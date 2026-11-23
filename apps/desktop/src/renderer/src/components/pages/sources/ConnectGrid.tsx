@@ -60,6 +60,8 @@ export function ConnectGrid({
   configuredProviders,
   onFeishuLarkAuth,
   feishuConnected,
+  onTencentMeetingAuth,
+  tencentMeetingConnected,
 }: {
   busy: boolean
   limit?: number
@@ -84,6 +86,9 @@ export function ConnectGrid({
   /** 飞书走桌面本地 lark-cli 授权（不依赖 SaaS 配置,企业外部人员可用）；提供即显示固定入口。 */
   onFeishuLarkAuth?: () => void
   feishuConnected?: boolean
+  /** 腾讯会议走桌面本地 tmeet 授权；提供即显示固定入口。 */
+  onTencentMeetingAuth?: () => void
+  tencentMeetingConnected?: boolean
 }) {
   const { t } = useLocale()
   const metadata = providers ?? FALLBACK_CONNECTOR_PROVIDERS
@@ -129,10 +134,21 @@ export function ConnectGrid({
         onSelect: onFeishuLarkAuth,
       }
     : null
+  const tencentMeetingItem: ConnectItem | null = onTencentMeetingAuth && !tencentMeetingConnected
+    ? {
+        key: 'tencent-meeting-tmeet',
+        icon: 'tencent-meeting',
+        label: t('surface:agentAuthCard.tencentMeeting'),
+        group: 'cloud',
+        provider: 'tencent-meeting',
+        onSelect: onTencentMeetingAuth,
+      }
+    : null
+  const cliItems = [feishuItem, tencentMeetingItem].filter((item): item is ConnectItem => item !== null)
   const cloud: ConnectItem[] = connectorsEnabled && onConnectorProvider
-    ? [...(feishuItem ? [feishuItem] : []), ...oauthItems, ...webcalItems]
+    ? [...cliItems, ...oauthItems, ...webcalItems]
     : [
-        ...(feishuItem ? [feishuItem] : []),
+        ...cliItems,
         { key: 'google-docs', icon: 'google-docs', label: 'Google Docs', group: 'cloud', onSelect: onGoogleDocs },
         { key: 'notion', icon: 'notion', label: 'Notion', group: 'cloud', onSelect: onNotion },
       ]

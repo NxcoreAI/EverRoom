@@ -212,6 +212,9 @@ importers:
       '@sentry/vite-plugin':
         specifier: 5.4.0
         version: 5.4.0(rollup@4.62.4)(supports-color@8.1.1)
+      '@tencentcloud/tmeet':
+        specifier: v1.1.0
+        version: 1.1.0
       '@types/better-sqlite3':
         specifier: ^9.6.0
         version: 9.6.0
@@ -3931,6 +3934,11 @@ packages:
   '@szmarczak/http-timer@4.0.6':
     resolution: {integrity: sha512-4BAffykYOgO+5nzBWYwE3W90sBgLJoUPRWWcL8wlyiM8IB8ipJz3UMJ9KXQd1RKQXpKp8Tutn80HZtWsu2u76w==}
     engines: {node: '>=10'}
+
+  '@tencentcloud/tmeet@1.1.0':
+    resolution: {integrity: sha512-fHlcCuQdyo7Aw7ENLeCM0GSqh5omF3Ttgz7fbgA31QBl1sM47yQEzGKXTj3pfohOjeTsE6mfdhp3blV6q3q1Mw==}
+    engines: {node: '>=14'}
+    hasBin: true
 
   '@tencentdb-agent-memory/knowledge-service@git+https://github.com/NxcoreAI/TencentDB-Agent-Memory.git#91c967a8aee65346bbc89d64681a14cf2b085f8e&path:MemoryKnowledge':
     resolution: {commit: 91c967a8aee65346bbc89d64681a14cf2b085f8e, path: MemoryKnowledge, repo: https://github.com/NxcoreAI/TencentDB-Agent-Memory.git, type: git}
@@ -13046,6 +13054,8 @@ snapshots:
   '@szmarczak/http-timer@4.0.6':
     dependencies:
       defer-to-connect: 2.0.1
+
+  '@tencentcloud/tmeet@1.1.0': {}
 
   '@tencentdb-agent-memory/knowledge-service@git+https://github.com/NxcoreAI/TencentDB-Agent-Memory.git#91c967a8aee65346bbc89d64681a14cf2b085f8e&path:MemoryKnowledge(patch_hash=72ec217ec3103c2023a4df142f8d84bec94528bb20df2d49214506925cfdd883)(@cfworker/json-schema@4.1.1)(@opentelemetry/core@2.10.0(@opentelemetry/api@1.9.1))(@opentelemetry/exporter-trace-otlp-http@0.219.0(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-trace-base@2.10.0(@opentelemetry/api@1.9.1))(@types/better-sqlite3@9.6.0)(graphology-types@0.24.8)(pg@8.23.0)(supports-color@8.1.1)':
     dependencies:

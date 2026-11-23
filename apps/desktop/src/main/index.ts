@@ -13,6 +13,7 @@ import { convertOfficeFileToPdf } from './office/legacy-convert'
 import type {
   ImportRoomDocumentInput,
   DocumentOperationCommandInput,
+  ExternalDocumentProvider,
   LocalAgentInvocationTarget,
   LocalAcpAdapterSpawn,
   SaveRoomDocumentInput,
@@ -152,6 +153,7 @@ import { AgentAuthController } from './agent-auth/controller'
 import { ExternalDocumentsGatewayBridge } from './gateway/external-documents-gateway-bridge'
 import { startDocumentAssetBridge, type DocumentAssetBridge } from './document-asset-bridge'
 import { NtnAuthRunner } from './agent-auth/ntn-auth-runner'
+import { TmeetAuthRunner } from './agent-auth/tmeet-auth-runner'
 import { createAgentAuthPersistence } from './agent-auth/persistence'
 import type {
   AgentAuthEnvironmentStatus,
@@ -1900,6 +1902,15 @@ function resolveLarkCliExecutable(): string {
   return packagedCandidates.find((candidate) => existsSync(candidate)) ?? 'lark-cli'
 }
 
+/** tmeet npm 包内的平台产物名（与 scripts/prepare-tmeet.mjs 的 PLATFORM_BINARY 同源）。 */
+const TMEET_PLATFORM_BINARY: Record<string, string> = {
+  'darwin-x64': 'tmeet-macOS-Intel',
+  'darwin-arm64': 'tmeet-macOS-AppleSilicon',
+  'linux-x64': 'tmeet-Linux-x86_64',
+  'linux-arm64': 'tmeet-Linux-ARM64',
+  'win32-x64': 'tmeet-Windows-x86_64.exe',
+}
+
 /** ntn（Notion 官方 CLI）随包分发，当前仅 macOS 支持 Notion 导出；其余平台返回 null。 */
 function resolveNtnCliExecutable(): string | null {
   const configured = process.env.NXCORE_NTN_CLI_PATH?.trim()
@@ -1908,6 +1919,19 @@ function resolveNtnCliExecutable(): string | null {
   const packagedCandidates = [
     join(process.resourcesPath, 'ntn', `${process.platform}-${process.arch}`, 'ntn'),
     join(app.getAppPath(), 'build', 'ntn', `${process.platform}-${process.arch}`, 'ntn'),
+  ]
+  return packagedCandidates.find((candidate) => existsSync(candidate)) ?? null
+}
+
+/** tmeet（腾讯会议 CLI）随包分发：npm 包内五平台二进制，prepare-tmeet.mjs 拷到 build/tmeet/。 */
+function resolveTmeetCliExecutable(): string | null {
+  const configured = process.env.NXCORE_TMEET_CLI_PATH?.trim()
+  if (configured) return configured
+  const binaryName = TMEET_PLATFORM_BINARY[`${process.platform}-${process.arch}`]
+  if (!binaryName) return null
+  const packagedCandidates = [
+    join(process.resourcesPath, 'tmeet', `${process.platform}-${process.arch}`, binaryName),
+    join(app.getAppPath(), 'build', 'tmeet', `${process.platform}-${process.arch}`, binaryName),
   ]
   return packagedCandidates.find((candidate) => existsSync(candidate)) ?? null
 }
@@ -2238,15 +2262,17 @@ function registerOpenConnectorHandlers(): void {
 function registerAgentAuthHandlers(): void {
   handle(AGENT_AUTH_CHANNELS.status, () => {
     if (!agentAuthController) {
+      const missing = (cliPath: string, message: string) => ({
+        cliState: 'missing' as const,
+        cliPath,
+        appConfigured: null,
+        userAuthorized: null,
+        userName: null,
+        message,
+      })
       return {
-        feishu: {
-          cliState: 'missing' as const,
-          cliPath: resolveLarkCliExecutable(),
-          appConfigured: null,
-          userAuthorized: null,
-          userName: null,
-          message: '授权控制器尚未就绪。',
-        },
+        feishu: missing(resolveLarkCliExecutable(), '授权控制器尚未就绪。'),
+        tencentMeeting: missing(resolveTmeetCliExecutable() ?? 'tmeet', '授权控制器尚未就绪。'),
         activeChallenge: null,
       }
     }
@@ -2256,7 +2282,9 @@ function registerAgentAuthHandlers(): void {
     if (!agentAuthController) throw new Error('授权控制器尚未就绪。')
     const value = input as AgentAuthStartInput
     if (!value || typeof value !== 'object') throw new Error('无效的授权请求。')
-    if (value.provider !== 'feishu' && value.provider !== 'notion') throw new Error('provider 只支持 feishu 或 notion。')
+    if (value.provider !== 'feishu' && value.provider !== 'tencent-meeting' && value.provider !== 'notion') {
+      throw new Error('provider 只支持 feishu、tencent-meeting 或 notion。')
+    }
     if (value.phase !== undefined && value.phase !== 'app_setup' && value.phase !== 'user_auth') throw new Error('phase 只支持 app_setup 或 user_auth。')
     return agentAuthController.start({
       provider: value.provider,
@@ -2268,8 +2296,8 @@ function registerAgentAuthHandlers(): void {
   })
   handle(AGENT_AUTH_CHANNELS.disconnect, (_event, provider: unknown) => {
     if (!agentAuthController) throw new Error('授权控制器尚未就绪。')
-    if (provider !== 'feishu') throw new Error('断开目前仅支持飞书。')
-    return agentAuthController.disconnect('feishu') as Promise<AgentAuthEnvironmentStatus>
+    if (provider !== 'feishu' && provider !== 'tencent-meeting') throw new Error('断开仅支持飞书或腾讯会议。')
+    return agentAuthController.disconnect(provider) as Promise<AgentAuthEnvironmentStatus>
   })
   handle(AGENT_AUTH_CHANNELS.resume, (_event, challengeId: unknown) => {
     if (!agentAuthController) throw new Error('授权控制器尚未就绪。')
@@ -2283,21 +2311,29 @@ function registerAgentAuthHandlers(): void {
   })
 }
 
+const EXTERNAL_DOCUMENT_PROVIDERS: readonly ExternalDocumentProvider[] = ['feishu', 'notion', 'tencent-meeting']
+
+/** 渲染层传来的 provider 字符串 → 契约类型（白名单校验，拒绝未知来源）。 */
+function externalDocumentProviderOf(value: string): ExternalDocumentProvider {
+  if ((EXTERNAL_DOCUMENT_PROVIDERS as readonly string[]).includes(value)) return value as ExternalDocumentProvider
+  throw new Error(`无效的文档来源：${value}`)
+}
+
 function registerExternalDocumentHandlers(bridge: ExternalDocumentsGatewayBridge): void {
   handle(EXTERNAL_DOCUMENT_CHANNELS.importSearch, (_event, provider: unknown, query: unknown) => {
     if (typeof provider !== 'string' || typeof query !== 'string') throw new Error('无效的导入搜索请求。')
-    return bridge.importSearch(provider as 'feishu' | 'notion', query)
+    return bridge.importSearch(externalDocumentProviderOf(provider), query)
   })
   handle(EXTERNAL_DOCUMENT_CHANNELS.importList, (_event, provider: unknown, connectionName: unknown, cachedOnly: unknown, mode: unknown) => {
     if (typeof provider !== 'string') throw new Error('无效的文档列举请求。')
     if (connectionName !== undefined && typeof connectionName !== 'string') throw new Error('无效的连接名。')
     if (cachedOnly !== undefined && typeof cachedOnly !== 'boolean') throw new Error('无效的缓存参数。')
     if (mode !== undefined && mode !== 'full' && mode !== 'delta') throw new Error('无效的列举模式。')
-    return bridge.importList(provider as 'feishu' | 'notion', connectionName, cachedOnly, mode as 'full' | 'delta' | undefined)
+    return bridge.importList(externalDocumentProviderOf(provider), connectionName, cachedOnly, mode as 'full' | 'delta' | undefined)
   })
   handle(EXTERNAL_DOCUMENT_CHANNELS.importExistingInRoom, (_event, provider: unknown, roomId: unknown, ids: unknown) => {
     if (typeof provider !== 'string' || typeof roomId !== 'string' || !Array.isArray(ids)) throw new Error('无效的已导入检查请求。')
-    return bridge.importExistingInRoom(provider as 'feishu' | 'notion', roomId, ids as string[])
+    return bridge.importExistingInRoom(externalDocumentProviderOf(provider), roomId, ids as string[])
   })
   handle(EXTERNAL_DOCUMENT_CHANNELS.importBatch, (_event, input: unknown) => bridge.importBatch(input as never))
   handle(EXTERNAL_DOCUMENT_CHANNELS.importBatchStatus, (_event, batchId: unknown) => {
@@ -2307,7 +2343,7 @@ function registerExternalDocumentHandlers(bridge: ExternalDocumentsGatewayBridge
   handle(EXTERNAL_DOCUMENT_CHANNELS.activeImportBatch, (_event, provider: unknown, connectionName: unknown) => {
     if (typeof provider !== 'string') throw new Error('无效的文档来源。')
     if (connectionName !== undefined && typeof connectionName !== 'string') throw new Error('无效的连接名。')
-    return bridge.activeImportBatch(provider as 'feishu' | 'notion', connectionName)
+    return bridge.activeImportBatch(externalDocumentProviderOf(provider), connectionName)
   })
   handle(EXTERNAL_DOCUMENT_CHANNELS.cancelImportBatch, (_event, batchId: unknown) => {
     if (typeof batchId !== 'string') throw new Error('无效的批量导入标识。')
@@ -2315,7 +2351,7 @@ function registerExternalDocumentHandlers(bridge: ExternalDocumentsGatewayBridge
   })
   handle(EXTERNAL_DOCUMENT_CHANNELS.importPreview, (_event, provider: unknown, remoteDocumentId: unknown) => {
     if (typeof provider !== 'string' || typeof remoteDocumentId !== 'string') throw new Error('无效的导入预览请求。')
-    return bridge.importPreview(provider as 'feishu' | 'notion', remoteDocumentId)
+    return bridge.importPreview(externalDocumentProviderOf(provider), remoteDocumentId)
   })
   handle(EXTERNAL_DOCUMENT_CHANNELS.importCommit, (_event, input: unknown) => bridge.importCommit(input as never))
   handle(EXTERNAL_DOCUMENT_CHANNELS.importRun, (_event, runId: unknown) => {
@@ -4434,6 +4470,9 @@ if (hasSingleInstanceLock) app.whenReady().then(async () => {
       persist: createAgentAuthPersistence(join(dataDirectory, 'agent-auth', 'challenge.bin')),
     },
     resolveNtnCliExecutable() ? new NtnAuthRunner(resolveNtnCliExecutable()!) : null,
+    resolveTmeetCliExecutable()
+      ? new TmeetAuthRunner(resolveTmeetCliExecutable()!, join(dataDirectory, 'tmeet'))
+      : null,
   )
   registerAgentAuthHandlers()
   // 中转额度视图：窗口即将创建而 SaaS 客户端要到启动链后段才构造，设置页

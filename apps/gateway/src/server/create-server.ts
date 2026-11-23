@@ -709,6 +709,8 @@ export async function createServer(config: GatewayConfig, overrides: ServerOverr
       notionCli: config.notionCli ?? null,
       // 飞书导入通道（列举/正文/评论/媒体）换轨 lark-cli。
       larkCli: config.larkCli ?? null,
+      // 腾讯会议导入通道（录制列举 / 纪要 / 待办 / 参会人 / 转写）走 tmeet。
+      tmeetCli: config.tmeetCli ?? null,
     },
   );
   const agentDocumentExportService = new AgentDocumentExportService(

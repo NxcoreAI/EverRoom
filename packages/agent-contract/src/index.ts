@@ -1813,9 +1813,9 @@ export interface SaveRoomDocumentInput {
   contentJson: TiptapJsonContent;
 }
 
-/* ---- 外部文档导入（飞书 / Notion，OpenConnector 读通道）与 Agent 导出 ---- */
+/* ---- 外部文档导入（飞书 / Notion OpenConnector 读通道、腾讯会议 tmeet CLI）与 Agent 导出 ---- */
 
-export type ExternalDocumentProvider = "feishu" | "notion";
+export type ExternalDocumentProvider = "feishu" | "notion" | "tencent-meeting";
 
 export interface ExternalDocumentWarning {
   code: string;
@@ -1837,7 +1837,7 @@ export interface ExternalDocumentSearchResponse {
   warnings: ExternalDocumentWarning[];
 }
 
-/** 连接器页全量列举的单条文档（drive=飞书云空间、wiki=飞书知识库、page=Notion 页面）。 */
+/** 连接器页全量列举的单条文档（drive=飞书云空间、wiki=飞书知识库、page=Notion 页面、record=腾讯会议云录制）。 */
 export interface ExternalDocumentListItem {
   provider: ExternalDocumentProvider;
   remoteDocumentId: string;
@@ -1845,7 +1845,7 @@ export interface ExternalDocumentListItem {
   sourceUrl: string | null;
   updatedAt: string | null;
   ownerName: string | null;
-  origin: "drive" | "wiki" | "page";
+  origin: "drive" | "wiki" | "page" | "record";
   wikiSpaceName: string | null;
   /** 该来源已有落 Room 的导入记录（重导入走现有候选版本语义）。 */
   imported: boolean;

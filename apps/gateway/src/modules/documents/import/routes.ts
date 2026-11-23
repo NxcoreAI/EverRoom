@@ -3,7 +3,7 @@ import { Type } from "@sinclair/typebox";
 import type { ExternalDocumentProvider } from "@nxcore/agent-contract";
 import { ImportServiceError, type DocumentImportService } from "./service.js";
 
-const providerSchema = Type.Union([Type.Literal("feishu"), Type.Literal("notion")]);
+const providerSchema = Type.Union([Type.Literal("feishu"), Type.Literal("notion"), Type.Literal("tencent-meeting")]);
 const idText = { minLength: 1, maxLength: 256 } as const;
 
 function errorPayload(error: unknown): { status: number; body: Record<string, unknown> } | null {

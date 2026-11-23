@@ -42,6 +42,7 @@ const PROVIDER_ICON_KINDS: Record<string, SourceIconKind> = {
   googledrive: 'google-docs',
   notion: 'notion',
   feishu: 'feishu',
+  tencentmeeting: 'tencent-meeting',
   github: 'github',
   claude: 'claude',
   codex: 'codex',
@@ -66,6 +67,7 @@ export function providerLabel(provider: string): string {
     case 'googledrive': return 'Google Drive'
     case 'notion': return 'Notion'
     case 'feishu': return 'Feishu'
+    case 'tencentmeeting': return 'Tencent Meeting'
     case 'claude': return 'Claude Code'
     case 'codex': return 'Codex'
     case 'openclaw': return 'OpenClaw'

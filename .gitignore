@@ -17,6 +17,7 @@ agents/**/.DS_Store
 
 apps/desktop/build/oo/
 apps/desktop/build/lark-cli/
+apps/desktop/build/tmeet/
 apps/desktop/build/ntn/
 apps/desktop/build/open-connector/
 apps/desktop/build/nango-runtime/

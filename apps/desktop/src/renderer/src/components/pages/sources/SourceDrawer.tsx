@@ -15,6 +15,7 @@ export type DrawerTarget =
   | { type: 'local'; source: DataSourceSummary }
   | { type: 'obsidian' }
   | { type: 'feishu' }
+  | { type: 'tencent-meeting' }
   | { type: 'cloud'; connection: ConnectorConnection }
 
 /** connector 状态/模式 → 既有 i18n key。 */
@@ -130,6 +131,9 @@ export function SourceDrawer({
   feishuUserName,
   onFeishuReplace,
   onFeishuDisconnect,
+  tencentMeetingUserName,
+  onTencentMeetingReplace,
+  onTencentMeetingDisconnect,
 }: {
   target: DrawerTarget
   open: boolean
@@ -162,6 +166,10 @@ export function SourceDrawer({
   feishuUserName?: string | null
   onFeishuReplace?: () => void
   onFeishuDisconnect?: () => void
+  /** 腾讯会议 tmeet 授权抽屉：账号信息与换绑/断开。 */
+  tencentMeetingUserName?: string | null
+  onTencentMeetingReplace?: () => void
+  onTencentMeetingDisconnect?: () => void
 }) {
   const { locale, t } = useLocale()
   const logo = (kind: SourceIconKind, glyph = false) => (
@@ -324,6 +332,31 @@ export function SourceDrawer({
         <div className="src-drawer-list">
           <div className="src-drawer-doc-import">
             <ConnectorDocumentImportPanel provider="feishu" standalone embedded />
+          </div>
+        </div>
+      </>
+    )
+  }
+
+  if (target.type === 'tencent-meeting') {
+    const busy = busyId === 'tencent-meeting'
+    content = (
+      <>
+        {head(
+          logo('tencent-meeting'),
+          t('surface:agentAuthCard.tencentMeeting'),
+          tencentMeetingUserName ?? t('surface:sources.tencentMeetingUnnamedAccount'),
+          <StatePill tone="ok" label={t('surface:connector.active')} />,
+          onTencentMeetingReplace
+            ? <button type="button" className="src-mini-btn primary" disabled={busy} onClick={onTencentMeetingReplace}><ArrowLeftRight aria-hidden="true" strokeWidth={1.8} />{t('surface:sources.replaceAccount')}</button>
+            : null,
+          onTencentMeetingDisconnect
+            ? <button type="button" className="src-mini-btn danger" disabled={busy} onClick={onTencentMeetingDisconnect}><LogOut aria-hidden="true" strokeWidth={1.8} />{t('surface:sources.tencentMeetingDisconnect')}</button>
+            : null,
+        )}
+        <div className="src-drawer-list">
+          <div className="src-drawer-doc-import">
+            <ConnectorDocumentImportPanel provider="tencent-meeting" standalone embedded />
           </div>
         </div>
       </>

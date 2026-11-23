@@ -45,6 +45,15 @@ export function useAgentAuthChallenge(): DesktopAgentAuthChallenge | null {
   return status?.activeChallenge ?? null
 }
 
+/** provider → 显示名（授权卡标题/成功态）。 */
+function providerLabel(provider: DesktopAgentAuthChallenge['provider'], t: ReturnType<typeof useLocale>['t']): string {
+  switch (provider) {
+    case 'feishu': return t('surface:agentAuthCard.feishu')
+    case 'tencent-meeting': return t('surface:agentAuthCard.tencentMeeting')
+    case 'notion': return t('surface:agentAuthCard.notion')
+  }
+}
+
 function AgentAuthChallengeBody({ challenge, autoScroll }: { challenge: DesktopAgentAuthChallenge | null; autoScroll: boolean }) {
   const { t } = useLocale()
   const cardRef = useRef<HTMLElement | null>(null)
@@ -135,11 +144,7 @@ function AgentAuthChallengeBody({ challenge, autoScroll }: { challenge: DesktopA
           <BadgeCheck aria-hidden="true" />
         </span>
         <strong className="agent-auth-challenge-success-title">
-          {t('surface:agentAuthCard.successTitle', {
-            provider: challenge.provider === 'feishu'
-              ? t('surface:agentAuthCard.feishu')
-              : t('surface:agentAuthCard.notion'),
-          })}
+          {t('surface:agentAuthCard.successTitle', { provider: providerLabel(challenge.provider, t) })}
         </strong>
         {challenge.message && <small className="agent-auth-challenge-success-hint">{challenge.message}</small>}
       </section>
@@ -161,7 +166,7 @@ function AgentAuthChallengeBody({ challenge, autoScroll }: { challenge: DesktopA
         <div>
           <strong>{challenge.title}</strong>
           <small>
-            {challenge.provider === 'feishu' ? t('surface:agentAuthCard.feishu') : t('surface:agentAuthCard.notion')}
+            {providerLabel(challenge.provider, t)}
             {' · '}
             {phaseLabel}
           </small>

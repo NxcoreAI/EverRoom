@@ -22,7 +22,7 @@ import { MarkdownSourceDialog } from './sources/MarkdownSourceDialog'
 import { MarkdownPreviewDialog } from './sources/MarkdownPreviewDialog'
 import { ObsidianImportDialog } from './sources/ObsidianImportDialog'
 import { describeSync } from './sources/sourceFormatters'
-import { CloudSourceCard, FeishuAuthCard, LocalSourceCard, ObsidianSourceCard } from './sources/SourceCard'
+import { CloudSourceCard, FeishuAuthCard, LocalSourceCard, ObsidianSourceCard, TencentMeetingAuthCard } from './sources/SourceCard'
 import { SourceDrawer, type DrawerTarget } from './sources/SourceDrawer'
 import { IngestFeed } from './sources/IngestFeed'
 import { SourceIcon } from './sources/SourceIcon'
@@ -55,6 +55,9 @@ function markProviderGuided(provider: string): void {
 
 type DeletionProgress = NonNullable<SourceChangeEvent['deletion']> & { sourceId: string }
 
+/** 走"列举 → 勾选 → 导入"面板的数据源（飞书 / Notion / 腾讯会议）。 */
+type DocsProvider = 'feishu' | 'notion' | 'tencent-meeting'
+
 export function SourcesPage() {
   const { t } = useLocale()
   const api = window.nxcore?.sources
@@ -85,8 +88,8 @@ export function SourcesPage() {
   const [connectorStatus, setConnectorStatus] = useState<ConnectorStatus | null>(null)
   // 各连接的已同步记录总数（mail/calendar）：抽屉/卡片统计用。
   const [recordTotals, setRecordTotals] = useState<Record<string, { mail: number; calendar: number }>>({})
-  /** docs 类连接（飞书/Notion）的导入侧汇总：文档可见数 + 已导入数（列举缓存）。 */
-  const [importSummaries, setImportSummaries] = useState<Partial<Record<'feishu' | 'notion', { documents: number; imported: number; listed: boolean }>>>({})
+  /** docs 类连接（飞书/Notion/腾讯会议）的导入侧汇总：可见数 + 已导入数（列举缓存）。 */
+  const [importSummaries, setImportSummaries] = useState<Partial<Record<DocsProvider, { documents: number; imported: number; listed: boolean }>>>({})
   const [cloudBusyId, setCloudBusyId] = useState<string | null>(null)
   const [drawer, setDrawer] = useState<DrawerTarget | null>(null)
   // 二级页（页内下钻,不占全局导航）：最近进入全量 / 全部连接器。
@@ -101,13 +104,15 @@ export function SourcesPage() {
   const runs = connectorStatus?.runs ?? []
   const agentAuthStatus = useAgentAuthStatus()
   const feishuAuthorized = agentAuthStatus?.feishu.userAuthorized === true
+  const tencentMeetingAuthorized = agentAuthStatus?.tencentMeeting.userAuthorized === true
   // 已连接的 provider 集合：待连接区隐藏这些条目（OAuth 单槽位,换账号从已连接卡片的「更换账号」进）
   const connectedProviders = new Set(connections.map((item) => item.provider))
   if (feishuAuthorized) connectedProviders.add('feishu')
+  if (tencentMeetingAuthorized) connectedProviders.add('tencent-meeting')
 
   // 云服务卡与抽屉的数据源：页面级轮询。
   // docs 类连接统计走导入列举缓存（cachedOnly 秒回，不拉远端）；连接变化时重算。
-  const refreshImportSummaries = useCallback((providers: Array<'feishu' | 'notion'>) => {
+  const refreshImportSummaries = useCallback((providers: DocsProvider[]) => {
     const external = window.nxcore?.externalDocuments
     if (!external || providers.length === 0) return
     for (const provider of providers) {
@@ -140,11 +145,15 @@ export function SourcesPage() {
   useEffect(() => {
     const fromConnections = (connections ?? [])
       .map((connection) => connection.provider)
-      .filter((provider): provider is 'feishu' | 'notion' => provider === 'feishu' || provider === 'notion')
-    // 飞书不走 oo 连接，授权态由 lark-cli 维护：已授权即拉导入统计。
-    const providers = [...new Set([...fromConnections, ...(feishuAuthorized ? (['feishu'] as const) : [])])]
-    refreshImportSummaries(providers)
-  }, [connections, feishuAuthorized, refreshImportSummaries])
+      .filter((provider): provider is DocsProvider => provider === 'feishu' || provider === 'notion')
+    // 飞书/腾讯会议不走 oo 连接，授权态由各自 CLI 维护：已授权即拉导入统计。
+    const providers = [
+      ...fromConnections,
+      ...(feishuAuthorized ? (['feishu'] as const) : []),
+      ...(tencentMeetingAuthorized ? (['tencent-meeting'] as const) : []),
+    ]
+    refreshImportSummaries([...new Set(providers)])
+  }, [connections, feishuAuthorized, tencentMeetingAuthorized, refreshImportSummaries])
   useEffect(() => {
     const tick = () => { if (!document.hidden) void refreshConnectorStatus() }
     tick()
@@ -382,6 +391,30 @@ export function SourcesPage() {
       setMessage(t('surface:sources.feishuDisconnected'))
     } catch (error) {
       setMessage(error instanceof Error ? error.message : t('surface:sources.feishuDisconnectFailed'))
+    } finally {
+      setBusyId(null)
+    }
+  }
+
+  // 腾讯会议（tmeet 本地授权）：点击即发起，授权链接一到自动打开浏览器。
+  const connectTencentMeeting = async () => {
+    setMessage(null)
+    try {
+      await window.nxcore?.agentAuth?.start({ provider: 'tencent-meeting' })
+      setMessage(t('surface:sources.theAuthorizationPageIsOpenCompleteAuthorizationIn'))
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : t('surface:sources.failedToOpenTheAuthorizationPage'))
+    }
+  }
+
+  const disconnectTencentMeeting = async () => {
+    setBusyId('tencent-meeting')
+    setMessage(null)
+    try {
+      await window.nxcore?.agentAuth?.disconnect('tencent-meeting')
+      setMessage(t('surface:sources.tencentMeetingDisconnected'))
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : t('surface:sources.tencentMeetingDisconnectFailed'))
     } finally {
       setBusyId(null)
     }
@@ -660,12 +693,14 @@ export function SourcesPage() {
     if (drawer?.type === 'local' && !drawerSource) setDrawer(null)
     if (drawer?.type === 'cloud' && !connections.some((item) => item.id === drawer.connection.id)) setDrawer(null)
     if (drawer?.type === 'feishu' && !feishuAuthorized) setDrawer(null)
-  }, [connections, drawer, drawerSource, feishuAuthorized])
+    if (drawer?.type === 'tencent-meeting' && !tencentMeetingAuthorized) setDrawer(null)
+  }, [connections, drawer, drawerSource, feishuAuthorized, tencentMeetingAuthorized])
 
   // ── 脉搏行（全部由现有状态计算）──
   const obsidianPending = obsidianCandidates.filter((candidate) => !candidate.mountedVaultId)
   const hasObsidian = vaults.length + obsidianPending.length > 0
-  const sourceCount = sources.length + (hasObsidian ? 1 : 0) + connections.length + (feishuAuthorized ? 1 : 0)
+  const cliConnectedCount = (feishuAuthorized ? 1 : 0) + (tencentMeetingAuthorized ? 1 : 0)
+  const sourceCount = sources.length + (hasObsidian ? 1 : 0) + connections.length + cliConnectedCount
   const attentionCount
     = sources.filter((source) => source.status === 'error' || source.status === 'disconnected').length
     + connections.filter((connection) => connection.status === 'error').length
@@ -735,6 +770,8 @@ export function SourcesPage() {
             onWebcalSubscription={() => setWebcalOpen(true)}
             onFeishuLarkAuth={window.nxcore?.agentAuth ? () => void connectFeishuLark() : undefined}
             feishuConnected={feishuAuthorized}
+            onTencentMeetingAuth={window.nxcore?.agentAuth ? () => void connectTencentMeeting() : undefined}
+            tencentMeetingConnected={tencentMeetingAuthorized}
           />
         </section>
       ) : null}
@@ -762,12 +799,14 @@ export function SourcesPage() {
               onWebcalSubscription={() => setWebcalOpen(true)}
               onFeishuLarkAuth={window.nxcore?.agentAuth ? () => void connectFeishuLark() : undefined}
               feishuConnected={feishuAuthorized}
+              onTencentMeetingAuth={window.nxcore?.agentAuth ? () => void connectTencentMeeting() : undefined}
+              tencentMeetingConnected={tencentMeetingAuthorized}
             />
           </section>
           {loading ? <div className="src-feed-empty" role="status">{t('surface:sourceTable.loadingSources')}</div> : null}
-          {!loading && (sources.length > 0 || hasObsidian || connections.length > 0 || feishuAuthorized) ? (
+          {!loading && (sources.length > 0 || hasObsidian || connections.length > 0 || cliConnectedCount > 0) ? (
             <section className="src-zone">
-              <header className="src-zone-head"><h2>{t('surface:sources.connectedSources')}</h2><small>{sources.length + (hasObsidian ? 1 : 0) + connections.length + (feishuAuthorized ? 1 : 0)}</small></header>
+              <header className="src-zone-head"><h2>{t('surface:sources.connectedSources')}</h2><small>{sources.length + (hasObsidian ? 1 : 0) + connections.length + cliConnectedCount}</small></header>
               <div className="src-cards">
                 {sources.map((source) => (
                   <LocalSourceCard key={source.id} source={source} busy={busyId === source.id} onOpen={() => setDrawer({ type: 'local', source })} onSync={() => void runAction(source.id, async () => { const result = await api.sync(source.id); setMessage(describeSync(result, t)) })} onTogglePaused={() => void runAction(source.id, () => api.setPaused(source.id, source.status === 'connected'))} onClear={() => clearSourceData(source)} />
@@ -812,7 +851,7 @@ export function SourcesPage() {
           scopes={drawerScopes}
           runs={drawerRuns}
           totals={drawer.type === 'cloud' ? recordTotals[drawer.connection.id] : undefined}
-          busyId={drawer.type === 'cloud' ? cloudBusyId : drawer.type === 'feishu' || drawerSource ? busyId : null}
+          busyId={drawer.type === 'cloud' ? cloudBusyId : drawer.type === 'feishu' || drawer.type === 'tencent-meeting' || drawerSource ? busyId : null}
           onClose={() => setDrawer(null)}
           onSync={() => { if (drawerSource && api) void runAction(drawerSource.id, async () => { const result = await api.sync(drawerSource.id); setMessage(describeSync(result, t)) }) }}
           onTogglePaused={() => { if (drawerSource && api) void runAction(drawerSource.id, () => api.setPaused(drawerSource.id, drawerSource.status === 'connected')) }}
@@ -831,6 +870,9 @@ export function SourcesPage() {
           feishuUserName={agentAuthStatus?.feishu.userName ?? null}
           onFeishuReplace={() => { setDrawer(null); void connectFeishuLark() }}
           onFeishuDisconnect={() => { setDrawer(null); void disconnectFeishu() }}
+          tencentMeetingUserName={agentAuthStatus?.tencentMeeting.userName ?? null}
+          onTencentMeetingReplace={() => { setDrawer(null); void connectTencentMeeting() }}
+          onTencentMeetingDisconnect={() => { setDrawer(null); void disconnectTencentMeeting() }}
         />
       ) : null}
       {evidenceDocument ? <EvidenceViewer evidence={evidenceDocument} activeBlockId={activeEvidenceId} onClose={() => { setEvidenceDocument(null); setActiveEvidenceId(null) }} onShowFile={() => showFile(evidenceDocument.sourceId, evidenceDocument.fileId)} /> : null}

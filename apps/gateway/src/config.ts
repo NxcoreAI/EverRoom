@@ -372,6 +372,8 @@ export interface GatewayConfig {
   cliConnector?: OpenConnectorCliConfig | null;
   /** Agent 飞书导出用 lark-cli（发行包预装；桌面注入 NXCORE_LARK_CLI_PATH）。 */
   larkCli?: { executable: string } | null;
+  /** 腾讯会议数据源用 tmeet（发行包预装；桌面注入 NXCORE_TMEET_CLI_PATH + TMEET_CLI_CONFIG_DIR）。 */
+  tmeetCli?: { executable: string; configDirectory: string | null } | null;
   /** Notion 导出用官方 ntn CLI（macOS 随包；桌面注入 NXCORE_NTN_CLI_PATH）。 */
   notionCli?: { executable: string } | null;
   /** 桌面文档资产本地桥（loopback）；飞书导出时本地图改写为该 URL 前缀由 lark-cli 下载。 */
@@ -1249,6 +1251,12 @@ export function loadConfig(
     larkCli: {
       executable: firstEnvValue(env, "NXCORE_LARK_CLI_PATH")?.trim() || "lark-cli",
     },
+    tmeetCli: firstEnvValue(env, "NXCORE_TMEET_CLI_PATH")?.trim()
+      ? {
+          executable: firstEnvValue(env, "NXCORE_TMEET_CLI_PATH")!.trim(),
+          configDirectory: firstEnvValue(env, "TMEET_CLI_CONFIG_DIR")?.trim() || null,
+        }
+      : null,
     documentAssetBridgeUrl: firstEnvValue(env, "NXCORE_DOCUMENT_ASSET_BRIDGE_URL")?.trim() || null,
     notionCli: firstEnvValue(env, "NXCORE_NTN_CLI_PATH")?.trim()
       ? { executable: firstEnvValue(env, "NXCORE_NTN_CLI_PATH")!.trim() }

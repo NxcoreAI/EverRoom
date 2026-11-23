@@ -1,10 +1,10 @@
 /**
- * Agent 授权引导（飞书 lark-cli / Notion）的桌面端共享类型。
+ * Agent 授权引导（飞书 lark-cli / 腾讯会议 tmeet / Notion）的桌面端共享类型。
  * 约束（feishu-notion-document-export-plan.md §7）：device code、app secret、
  * access token 只留在主进程与 CLI 自己的系统安全存储，永不过 IPC 进入渲染层。
  */
 
-export type AgentAuthProvider = 'feishu' | 'notion'
+export type AgentAuthProvider = 'feishu' | 'tencent-meeting' | 'notion'
 
 export type AgentAuthPhase = 'app_setup' | 'user_auth'
 
@@ -40,15 +40,20 @@ export interface DesktopAgentAuthChallenge {
   expiresAt: string | null
 }
 
+/** CLI 就绪态（飞书 / 腾讯会议共用）。 */
+export interface AgentCliEnvironmentStatus {
+  cliState: 'ready' | 'missing' | 'error' | 'unknown'
+  cliPath: string
+  appConfigured: boolean | null
+  userAuthorized: boolean | null
+  userName: string | null
+  message: string | null
+}
+
 export interface AgentAuthEnvironmentStatus {
-  feishu: {
-    cliState: 'ready' | 'missing' | 'error' | 'unknown'
-    cliPath: string
-    appConfigured: boolean | null
-    userAuthorized: boolean | null
-    userName: string | null
-    message: string | null
-  }
+  feishu: AgentCliEnvironmentStatus
+  /** 腾讯会议（tmeet）：OAuth 单阶段，appConfigured 恒与 cliState 同步（无自建应用步骤）。 */
+  tencentMeeting: AgentCliEnvironmentStatus
   activeChallenge: DesktopAgentAuthChallenge | null
 }
 

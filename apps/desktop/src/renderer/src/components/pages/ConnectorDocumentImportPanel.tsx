@@ -1,4 +1,4 @@
-import { ArrowUpRight, BookOpen, Bot, Boxes, FileDown, FileText, Files, FolderOpen, Info, LoaderCircle, PlugZap, RefreshCw, Search, TriangleAlert, X } from 'lucide-react'
+import { ArrowUpRight, BookOpen, Bot, Boxes, FileDown, FileText, Files, FolderOpen, Info, LoaderCircle, PlugZap, RefreshCw, Search, TriangleAlert, Video, X } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 import type {
@@ -22,6 +22,51 @@ import './ConnectorSyncPage.css'
  */
 
 const BATCH_POLL_MS = 2_000
+
+/** provider 差异：名称 / 列表措辞。腾讯会议一场录制 = 一篇文档，单位用"场"。 */
+type ProviderCopy = {
+  nameKey: 'surface:connectorSync.providerFeishu' | 'surface:connectorSync.providerNotion' | 'surface:connectorSync.providerTencentMeeting'
+  filterPlaceholderKey: 'surface:connectorSync.filterDocuments' | 'surface:connectorSync.filterMeetings'
+  emptyKey: 'surface:connectorSync.documentListEmpty' | 'surface:connectorSync.meetingListEmpty'
+  unitKey: 'surface:connectorSync.headCount' | 'surface:connectorSync.headCountMeetings'
+  allImportedKey: 'surface:connectorSync.allImported' | 'surface:connectorSync.allImportedMeetings'
+  filterNoMatchKey: 'surface:connectorSync.filterNoMatch' | 'surface:connectorSync.filterNoMatchMeetings'
+  importToRoomTooltipKey: 'surface:connectorSync.importToRoomTooltip' | 'surface:connectorSync.importMeetingsToRoomTooltip'
+  isCliStandalone: boolean
+}
+
+const PROVIDER_COPY: Record<ExternalDocumentProvider, ProviderCopy> = {
+  feishu: {
+    nameKey: 'surface:connectorSync.providerFeishu',
+    filterPlaceholderKey: 'surface:connectorSync.filterDocuments',
+    emptyKey: 'surface:connectorSync.documentListEmpty',
+    unitKey: 'surface:connectorSync.headCount',
+    allImportedKey: 'surface:connectorSync.allImported',
+    filterNoMatchKey: 'surface:connectorSync.filterNoMatch',
+    importToRoomTooltipKey: 'surface:connectorSync.importToRoomTooltip',
+    isCliStandalone: true,
+  },
+  notion: {
+    nameKey: 'surface:connectorSync.providerNotion',
+    filterPlaceholderKey: 'surface:connectorSync.filterDocuments',
+    emptyKey: 'surface:connectorSync.documentListEmpty',
+    unitKey: 'surface:connectorSync.headCount',
+    allImportedKey: 'surface:connectorSync.allImported',
+    filterNoMatchKey: 'surface:connectorSync.filterNoMatch',
+    importToRoomTooltipKey: 'surface:connectorSync.importToRoomTooltip',
+    isCliStandalone: false,
+  },
+  'tencent-meeting': {
+    nameKey: 'surface:connectorSync.providerTencentMeeting',
+    filterPlaceholderKey: 'surface:connectorSync.filterMeetings',
+    emptyKey: 'surface:connectorSync.meetingListEmpty',
+    unitKey: 'surface:connectorSync.headCountMeetings',
+    allImportedKey: 'surface:connectorSync.allImportedMeetings',
+    filterNoMatchKey: 'surface:connectorSync.filterNoMatchMeetings',
+    importToRoomTooltipKey: 'surface:connectorSync.importMeetingsToRoomTooltip',
+    isCliStandalone: true,
+  },
+}
 
 function formatTime(value: string | null, locale: AppLocale): string {
   return value ? new Date(value).toLocaleDateString(locale) : ''
@@ -58,6 +103,7 @@ export function ConnectorDocumentImportPanel({
 }) {
   const { locale, t } = useLocale()
   const external = window.nxcore?.externalDocuments
+  const copy = PROVIDER_COPY[lockedProvider ?? 'feishu']
 
   const [ownConnections, setOwnConnections] = useState<OpenConnectorConnectionSummary[]>([])
   const connections = useMemo(
@@ -468,7 +514,7 @@ export function ConnectorDocumentImportPanel({
     }
   }
 
-  const connectionMissing = !standalone && !listLoading
+  const connectionMissing = !standalone && !copy.isCliStandalone && !listLoading
     && (activeConnections.length === 0 || Boolean(listError?.includes('IMPORT_CONNECTION_REQUIRED')))
   // 授权中轮询：主进程打开授权页后，每 3s 检查一次连接，新连接出现即提示卡消失。
   useEffect(() => {
@@ -480,6 +526,12 @@ export function ConnectorDocumentImportPanel({
     if (authorizing && activeConnections.length > 0) setAuthorizing(false)
   }, [authorizing, activeConnections])
   const goAuthorize = () => {
+    // CLI 本地授权的 provider（飞书 lark-cli / 腾讯会议 tmeet）：授权态由数据源页
+    // 的 agent-auth 控制器维护，不走 oo 的 startAuthorization。
+    if (copy.isCliStandalone) {
+      void window.nxcore?.agentAuth?.start({ provider: lockedProvider === 'tencent-meeting' ? 'tencent-meeting' : 'feishu' }).catch(() => undefined)
+      return
+    }
     setAuthorizing(true)
     void window.nxcore?.cliConnector.startAuthorization(provider)
       .then(() => {
@@ -510,7 +562,7 @@ export function ConnectorDocumentImportPanel({
   }, [rooms, roomQuery])
 
   const originIcon = (origin: ExternalDocumentListItem['origin']) =>
-    origin === 'wiki' ? <BookOpen aria-hidden="true" /> : origin === 'drive' ? <FolderOpen aria-hidden="true" /> : <FileText aria-hidden="true" />
+    origin === 'wiki' ? <BookOpen aria-hidden="true" /> : origin === 'drive' ? <FolderOpen aria-hidden="true" /> : origin === 'record' ? <Video aria-hidden="true" /> : <FileText aria-hidden="true" />
 
   const renderRow = (item: ExternalDocumentListItem) => {
     const status = batchStatusById.get(item.remoteDocumentId)
@@ -569,14 +621,14 @@ export function ConnectorDocumentImportPanel({
         {lockedProvider && !embedded ? (
           <span className="connector-doc-provider-chip">
             <SourceIcon kind={lockedProvider} />
-            {t(lockedProvider === 'feishu' ? 'surface:connectorSync.providerFeishu' : 'surface:connectorSync.providerNotion')}
+            {t(copy.nameKey)}
           </span>
         ) : null}
         {!lockedProvider ? (
           <div className="connector-segmented">
             {providerOptions.map((service) => (
               <button key={service} type="button" data-active={String(provider === service)} onClick={() => setProvider(service)}>
-                {t(service === 'feishu' ? 'surface:connectorSync.providerFeishu' : 'surface:connectorSync.providerNotion')}
+                {t(PROVIDER_COPY[service].nameKey)}
               </button>
             ))}
           </div>
@@ -597,7 +649,7 @@ export function ConnectorDocumentImportPanel({
             <input
               value={filter}
               onChange={(event) => setFilter(event.target.value)}
-              placeholder={t('surface:connectorSync.filterDocuments')}
+              placeholder={t(copy.filterPlaceholderKey)}
             />
             {filter ? (
               <button
@@ -675,14 +727,14 @@ export function ConnectorDocumentImportPanel({
                 aria-label={t('surface:connectorSync.selectAllDocuments')}
               />
               <span>{t('surface:connectorSync.selectAllDocuments')}</span>
-              <span className="connector-doc-head-count">{t('surface:connectorSync.headCount', { selected: String(selected.size), total: String(visibleSelectableIds.length) })}</span>
+              <span className="connector-doc-head-count">{t(copy.unitKey, { selected: String(selected.size), total: String(visibleSelectableIds.length) })}</span>
             </label>
             {visibleItems.length === 0 ? (
               <div className="connector-doc-list-empty">
                 <span>
                   {filter.trim()
-                    ? t('surface:connectorSync.filterNoMatch', { query: filter.trim() })
-                    : t('surface:connectorSync.allImported', { count: String(importedCount) })}
+                    ? t(copy.filterNoMatchKey, { query: filter.trim() })
+                    : t(copy.allImportedKey, { count: String(importedCount) })}
                 </span>
                 {filter.trim() ? (
                   <button type="button" onClick={() => setFilter('')}>{t('surface:connectorSync.filterClear')}</button>
@@ -738,7 +790,7 @@ export function ConnectorDocumentImportPanel({
                   type="button"
                   className="primary-button"
                   disabled={selected.size === 0 || batchStarting}
-                  title={t('surface:connectorSync.importToRoomTooltip')}
+                  title={t(copy.importToRoomTooltipKey)}
                   onClick={() => void openRoomPicker()}
                 >
                   <FileDown aria-hidden="true" />
@@ -795,7 +847,7 @@ export function ConnectorDocumentImportPanel({
       ) : !listError ? (
         <div className="connector-doc-empty">
           <Files aria-hidden="true" />
-          <p>{t('surface:connectorSync.documentListEmpty')}</p>
+          <p>{t(copy.emptyKey)}</p>
           <button type="button" className="primary-button" disabled={batchRunning} onClick={() => void loadDocuments()}>
             <RefreshCw aria-hidden="true" />
             {t('surface:connectorSync.loadDocuments')}
