@@ -184,6 +184,7 @@ const routeAction = (roomId, q) => {
 const authSubs = new Set()
 const authEmit = (frame) => { for (const cb of authSubs) cb(frame) }
 let authState = { appConfigured: false, userAuthorized: false, userName: null }
+let tmeetState = { userAuthorized: false, userName: null }
 let authChallenge = null
 const mkChallenge = (phase) => ({
   id: 'challenge-mock-' + Date.now(),
@@ -203,6 +204,7 @@ const mkChallenge = (phase) => ({
 })
 const authStatus = () => ({
   feishu: { cliState: 'ready', cliPath: '/mock/lark-cli', appConfigured: authState.appConfigured, userAuthorized: authState.userAuthorized, userName: authState.userName, message: null },
+  tencentMeeting: { cliState: 'ready', cliPath: '/mock/tmeet', appConfigured: true, userAuthorized: tmeetState.userAuthorized, userName: tmeetState.userName, message: null },
   activeChallenge: authChallenge,
 })
 window.__feishu = {
@@ -217,6 +219,35 @@ window.__feishu = {
     authEmit({ type: 'environment.changed', status: authStatus() })
   },
 }
+// 腾讯会议 mock：独立授权态，浏览器里验证已连接卡 / 抽屉 / 列表行样式。
+window.__tmeet = {
+  completeAuth: (userName = '卡夫卡.') => {
+    tmeetState = { userAuthorized: true, userName }
+    authChallenge = authChallenge ? { ...authChallenge, status: 'authorized', message: '已连接 ' + userName } : null
+    authEmit({ type: 'environment.changed', status: authStatus() })
+  },
+  reset: () => {
+    tmeetState = { userAuthorized: false, userName: null }
+    authEmit({ type: 'environment.changed', status: authStatus() })
+  },
+}
+const mkTmeetChallenge = () => ({
+  id: 'challenge-mock-' + Date.now(),
+  provider: 'tencent-meeting',
+  phase: 'user_auth',
+  status: 'pending',
+  reason: 'not_connected',
+  title: '授权腾讯会议账号',
+  verificationUrl: 'https://meeting.tencent.com/marketplace/tencentmeeting-cli-auth.html?code=mock123',
+  steps: [
+    { id: 'open-browser', title: '打开授权页面，扫码登录腾讯会议并同意授权', description: '仅申请读取会议录制、纪要与参会记录所需权限', action: 'open_url', url: 'https://meeting.tencent.com/marketplace/tencentmeeting-cli-auth.html?code=mock123', completed: false },
+    { id: 'wait-local', title: '本地等待授权完成', description: '凭据由 tmeet 加密保存在本机，不经过 EverRoom 服务端', action: 'wait_local_result', completed: false },
+  ],
+  exportRunId: null,
+  message: null,
+  startedAt: new Date().toISOString(),
+  expiresAt: new Date(Date.now() + 30 * 60_000).toISOString(),
+})
 const base = {
   platform: ${JSON.stringify(process.env.MOCK_PLATFORM || 'win32')},
   window: {
@@ -230,6 +261,11 @@ const base = {
   agentAuth: {
     status: async () => authStatus(),
     start: async (input) => {
+      if (input?.provider === 'tencent-meeting') {
+        authChallenge = mkTmeetChallenge()
+        authEmit({ type: 'environment.changed', status: authStatus() })
+        return authChallenge
+      }
       const phase = input?.phase ?? (authState.appConfigured ? 'user_auth' : 'app_setup')
       authChallenge = mkChallenge(phase)
       authEmit({ type: 'environment.changed', status: authStatus() })
@@ -245,8 +281,13 @@ const base = {
       return authStatus()
     },
     disconnect: async (provider) => {
-      if (provider !== 'feishu') throw new Error('仅支持飞书')
-      authState = { appConfigured: false, userAuthorized: false, userName: null }
+      if (provider === 'tencent-meeting') {
+        tmeetState = { userAuthorized: false, userName: null }
+      } else if (provider === 'feishu') {
+        authState = { appConfigured: false, userAuthorized: false, userName: null }
+      } else {
+        throw new Error('仅支持飞书或腾讯会议')
+      }
       authChallenge = null
       authEmit({ type: 'environment.changed', status: authStatus() })
       return authStatus()
@@ -292,9 +333,26 @@ const base = {
     openConsole: async () => {},
   },
   externalDocuments: {
-    importList: async (provider, _conn, cachedOnly) => provider === 'notion'
-      ? { provider, items: notionDocs, truncated: false, warnings: cachedOnly ? [] : [], fetchedAt: cachedOnly ? '2026-09-08T09:30:00.000Z' : new Date().toISOString() }
-      : { provider, items: [], truncated: false, warnings: [], fetchedAt: null },
+    importList: async (provider, _conn, cachedOnly) => {
+      if (provider === 'notion') {
+        return { provider, items: notionDocs, truncated: false, warnings: cachedOnly ? [] : [], fetchedAt: cachedOnly ? '2026-09-08T09:30:00.000Z' : new Date().toISOString() }
+      }
+      // 腾讯会议：origin=record、无副标题（会议号不展示）， imported 混合看徽标。
+      if (provider === 'tencent-meeting') {
+        const mk = (id, title, owner, daysAgo, imported) => ({
+          provider, remoteDocumentId: id, title, sourceUrl: null,
+          updatedAt: new Date(Date.now() - daysAgo * 86400_000).toISOString(),
+          ownerName: owner, origin: 'record', wikiSpaceName: null, imported,
+        })
+        return { provider, items: [
+          mk('rec-1', '产品周会：Q4 路线评审与埋点方案', '张三', 0, false),
+          mk('rec-2', '设计系统重构——组件 API 对齐', '李四', 1, true),
+          mk('rec-3', '客户访谈：FA 机构档案需求', '王小雨', 3, false),
+          mk('rec-4', '知识库路由瀑布复盘', '卡夫卡.', 5, true),
+        ], truncated: false, warnings: [], fetchedAt: new Date().toISOString() }
+      }
+      return { provider, items: [], truncated: false, warnings: [], fetchedAt: null }
+    },
     importBatch: async (input) => mkBatch(input),
     importBatchStatus: async () => tickBatch(),
     cancelImportBatch: async () => { if (batchState) { batchState.status = 'cancelled'; batchState.completedAt = new Date().toISOString() } return batchState },

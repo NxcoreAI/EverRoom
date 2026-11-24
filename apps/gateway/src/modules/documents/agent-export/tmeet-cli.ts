@@ -131,9 +131,11 @@ export interface TmeetAuthStatus {
 }
 
 /**
- * `tmeet auth status --format json` 的防御性解析（与桌面 TmeetAuthRunner 同判定）：
- * 未登录时 CLI 输出纯文本 `Not logged in…` 且 exit 0；已登录输出 JSON（形状随版本
- * 变化）。显式 authorized/loggedIn 布尔优先；无标记时能解析出用户名即视为已登录。
+ * `tmeet auth status` 的防御性解析。实测（v1.1.0）`--format json` 对 auth status
+ * 无效，**永远输出纯文本**：未登录 `Not logged in. Please use 'tmeet auth login'…`，
+ * 已登录 `Logged in\n  OpenId:  cli_x\n  UserName:  张三\n  AccessToken:  valid (…)`。
+ * 与桌面 TmeetAuthRunner.parseTmeetAuthStatus 同判定（两处共用同一组真实样本测试）：
+ * 显式 Logged in 标记 > JSON 对象 > "not logged in" 文案 > 其余按未授权。
  */
 export async function tmeetAuthStatus(config: TmeetCliConfig): Promise<TmeetAuthStatus> {
   let outcome: TmeetRawRunResult;
@@ -148,7 +150,7 @@ export async function tmeetAuthStatus(config: TmeetCliConfig): Promise<TmeetAuth
   }
   const stdout = outcome.stdout.trim();
   if (!stdout.startsWith("{")) {
-    return { userAuthorized: false, userName: null };
+    return parsePlainTextAuthStatus(stdout);
   }
   const parsed = safeParse(stdout);
   if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
@@ -166,6 +168,15 @@ export async function tmeetAuthStatus(config: TmeetCliConfig): Promise<TmeetAuth
     userAuthorized: explicit ?? (userName !== undefined),
     userName: userName?.trim() ?? null,
   };
+}
+
+/** 纯文本 auth status：`Logged in` + `UserName:  张三`（兼容多空格 / 全角冒号）。 */
+function parsePlainTextAuthStatus(text: string): TmeetAuthStatus {
+  if (/^logged in\b/im.test(text)) {
+    const match = /^\s*UserName\s*[:：]\s*(.+?)\s*$/im.exec(text);
+    return { userAuthorized: true, userName: match?.[1]?.trim() || null };
+  }
+  return { userAuthorized: false, userName: null };
 }
 
 /** stderr 纯文本错误 → 分类。未登录 / 配置为空是最常见形态。 */

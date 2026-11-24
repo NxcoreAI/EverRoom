@@ -7,12 +7,17 @@ import { LarkAuthRunner } from '../src/main/agent-auth/lark-auth-runner'
 import { TmeetAuthRunner, parseTmeetAuthStatus } from '../src/main/agent-auth/tmeet-auth-runner'
 
 /**
- * 假 tmeet：复现 v1.1.0 实测契约——
- * - `auth status` 未登录输出纯文本 "Not logged in…" 且 exit 0；已登录输出 JSON。
+ * 假 tmeet：复现 v1.1.0 **真实**契约——
+ * - `auth status` 不论 --format 都输出纯文本：未登录 `Not logged in…`；已登录
+ *   `Logged in\n  OpenId: …\n  UserName: …\n  AccessToken: valid (…)`（exit 0）。
  * - `auth login --no-browser` 以纯文本流式打出 "authorize url: https://…"，
- *   等待状态文件出现后 exit 0（模拟 CLI 阻塞轮询扫码结果）。
+ *   等待状态文件出现后 exit 0（模拟 CLI 阻塞轮询扫码结果）；**已登录时直接报错**。
  * - `auth logout` 清状态。
  */
+export const REAL_LOGGED_IN_STATUS = 'Logged in\n  OpenId:  cli_81ac8985694605fe46a00b4b5cef\n  UserName:  卡夫卡.\n  AccessToken:  valid (expires at 2026-11-24 22:54:40, remaining 5h 50m)\n  RefreshToken: valid (expires at 2026-12-24 16:54:40, remaining 29d 23h 50m)'
+export const REAL_NOT_LOGGED_IN_STATUS = "Not logged in. Please use 'tmeet auth login' to authenticate."
+export const REAL_ALREADY_LOGIN_ERROR = "Error: user has been login, please use 'tmeet cmd [flags]' to use"
+
 async function writeFakeTmeetCli(): Promise<{ path: string; stateFile: string; configDir: string }> {
   const dir = await mkdtemp(join(tmpdir(), 'nxcore-tmeet-auth-'))
   const path = join(dir, 'tmeet')
@@ -22,14 +27,22 @@ async function writeFakeTmeetCli(): Promise<{ path: string; stateFile: string; c
 STATE_FILE="${stateFile}"
 if [ "$1" = "--version" ]; then echo "tmeet version v1.1.0-test"; exit 0; fi
 if [ "$1" = "auth" ] && [ "$2" = "status" ]; then
+  # 真实 CLI：--format json 对 auth status 无效，永远纯文本
   if [ -f "$STATE_FILE" ] && [ "$(cat "$STATE_FILE")" = "logged-in" ]; then
-    echo '{"authorized":true,"userName":"腾讯会议测试用户"}'
+    cat <<'EOF_STATUS'
+${REAL_LOGGED_IN_STATUS}
+EOF_STATUS
   else
-    echo "Not logged in. Please use 'tmeet auth login' to authenticate."
+    echo "${REAL_NOT_LOGGED_IN_STATUS}"
   fi
   exit 0
 fi
 if [ "$1" = "auth" ] && [ "$2" = "login" ]; then
+  # 真实 CLI：已登录再 login 直接报错
+  if [ -f "$STATE_FILE" ] && [ "$(cat "$STATE_FILE")" = "logged-in" ]; then
+    echo "${REAL_ALREADY_LOGIN_ERROR}" >&2
+    exit 1
+  fi
   if [[ " $* " != *" --no-browser "* ]]; then echo "Error: --no-browser required in fake" >&2; exit 2; fi
   echo ""
   echo "Please open the following URL in your browser to authorize"
@@ -48,7 +61,7 @@ if [ "$1" = "auth" ] && [ "$2" = "login" ]; then
 fi
 if [ "$1" = "auth" ] && [ "$2" = "logout" ]; then
   rm -f "$STATE_FILE"
-  echo '{"loggedOut":true}'
+  echo "Logged out"
   exit 0
 fi
 echo "Error: user config is empty, please use 'tmeet auth login'" >&2
@@ -129,7 +142,29 @@ describe('tmeet auth controller', () => {
     const done = await controller.status()
     expect(done.activeChallenge?.status).toBe('authorized')
     expect(done.tencentMeeting.userAuthorized).toBe(true)
-    expect(done.tencentMeeting.userName).toBe('腾讯会议测试用户')
+    expect(done.tencentMeeting.userName).toBe('卡夫卡.')
+  })
+
+  it('真实纯文本已登录态（Logged in + UserName）被识别为已授权——回归：此前被判未授权导致 UI 永不显示已连接', async () => {
+    const fake = await writeFakeTmeetCli()
+    await writeFile(fake.stateFile, 'logged-in', 'utf8')
+    const controller = createController('/nonexistent/lark-cli-xyz', new TmeetAuthRunner(fake.path, fake.configDir))
+    const status = await controller.status()
+    expect(status.tencentMeeting.cliState).toBe('ready')
+    expect(status.tencentMeeting.userAuthorized).toBe(true)
+    expect(status.tencentMeeting.userName).toBe('卡夫卡.')
+  })
+
+  it('已登录时 start(tencent-meeting) 短路返回"已授权"卡，不 spawn auth login——回归：此前会撞 CLI "user has been login" 报错', async () => {
+    const fake = await writeFakeTmeetCli()
+    await writeFile(fake.stateFile, 'logged-in', 'utf8')
+    const controller = createController('/nonexistent/lark-cli-xyz', new TmeetAuthRunner(fake.path, fake.configDir))
+    const challenge = await controller.start({ provider: 'tencent-meeting' })
+    expect(challenge.status).toBe('authorized')
+    expect(challenge.message).toContain('卡夫卡.')
+    expect(challenge.steps.every((step) => step.completed)).toBe(true)
+    // 没有进行中的 CLI 子进程（短路不 spawn login）
+    expect(controller.cancel()).toBeNull()
   })
 
   it('start(tencent-meeting) fails when cli cannot start', async () => {
@@ -163,11 +198,18 @@ describe('tmeet auth controller', () => {
     })
   })
 
-  it('parseTmeetAuthStatus handles plain-text not-logged-in, JSON authorized, and non-zero exit', () => {
-    expect(parseTmeetAuthStatus({ code: 0, stdout: 'Not logged in. Please use \'tmeet auth login\' to authenticate.', stderr: '' }))
+  it('parseTmeetAuthStatus handles real plain-text shapes, JSON, and non-zero exit', () => {
+    // 真实未登录（纯文本，exit 0）
+    expect(parseTmeetAuthStatus({ code: 0, stdout: REAL_NOT_LOGGED_IN_STATUS, stderr: '' }))
       .toEqual({ userAuthorized: false, userName: null, raw: {} })
-    expect(parseTmeetAuthStatus({ code: 1, stdout: '', stderr: 'Error: user config is empty, please use \'tmeet auth login\'' }))
+    // 真实已登录（纯文本，exit 0）——此前被误判为未授权
+    const loggedIn = parseTmeetAuthStatus({ code: 0, stdout: REAL_LOGGED_IN_STATUS, stderr: '' })
+    expect(loggedIn.userAuthorized).toBe(true)
+    expect(loggedIn.userName).toBe('卡夫卡.')
+    // exit≠0
+    expect(parseTmeetAuthStatus({ code: 1, stdout: '', stderr: "Error: user config is empty, please use 'tmeet auth login'" }))
       .toMatchObject({ userAuthorized: false })
+    // JSON 形态兼容（未来版本若改为 JSON）
     const parsed = parseTmeetAuthStatus({ code: 0, stdout: '{"authorized":true,"data":{"userName":"张三"}}', stderr: '' })
     expect(parsed.userAuthorized).toBe(true)
     expect(parsed.userName).toBe('张三')

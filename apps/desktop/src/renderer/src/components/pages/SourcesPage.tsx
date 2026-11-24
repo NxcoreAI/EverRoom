@@ -831,6 +831,16 @@ export function SourcesPage() {
                     onDisconnect={() => void disconnectFeishu()}
                   />
                 ) : null}
+                {tencentMeetingAuthorized ? (
+                  <TencentMeetingAuthCard
+                    userName={agentAuthStatus?.tencentMeeting.userName ?? null}
+                    docs={importSummaries['tencent-meeting']}
+                    busy={busyId === 'tencent-meeting'}
+                    onOpen={() => setDrawer({ type: 'tencent-meeting' })}
+                    onReplaceAccount={() => void connectTencentMeeting()}
+                    onDisconnect={() => void disconnectTencentMeeting()}
+                  />
+                ) : null}
               </div>
             </section>
           ) : null}

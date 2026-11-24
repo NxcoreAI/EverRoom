@@ -8,8 +8,9 @@ import { randomUUID } from 'node:crypto'
  * 契约（tmeet v1.1.0 实测）：
  * - `auth login` 没有两步设备码模式，CLI 自己阻塞轮询（约 5 分钟）；URL 以
  *   纯文本 `authorize url: https://…` 打到输出，授权完成进程 exit 0。
- * - `auth status` 未登录输出纯文本 `Not logged in…` 且 exit 0；已登录输出 JSON
- *   （形状随版本变化，做防御性解析，解析不出按未登录处理）。
+ *   **已登录时再调 auth login 会报错**（`user has been login`），调用方须先查
+ *   auth status 短路。
+ * - `auth status` 不论 --format 都输出纯文本（见 parseTmeetAuthStatus）。
  * - 配置目录由 TMEET_CLI_CONFIG_DIR 指定（EverRoom 数据目录），token 以
  *   AES-256-GCM 加密落盘，不经过 IPC。
  */
@@ -173,10 +174,12 @@ export class TmeetAuthRunner {
 }
 
 /**
- * `auth status` 防御性解析：
- * - exit≠0 → 未授权（user config is empty 等）。
- * - stdout 可解析为对象 → 从常见字段取用户名；含 authorized/logged_in 等显式标记则以其为准。
- * - 其余纯文本：命中 "not logged in" 判未授权；否则视为未授权（宁缺勿假）。
+ * `auth status` 防御性解析。实测（tmeet v1.1.0）`--format json` 对 auth status
+ * 无效，**永远输出纯文本**：
+ *   未登录：`Not logged in. Please use 'tmeet auth login' to authenticate.` exit 0
+ *   已登录：`Logged in\n  OpenId:  cli_x\n  UserName:  张三\n  AccessToken:  valid (...)`
+ * 未来版本若改为 JSON 也能兼容：可解析为对象时按常见字段取。
+ * 判定顺序：显式 Logged in 标记 > JSON 对象 > "not logged in" 文案 > 其余按未授权。
  */
 export function parseTmeetAuthStatus(outcome: TmeetRunOutcome): TmeetAuthStatusPayload {
   const text = `${outcome.stdout}\n${outcome.stderr}`.trim()
@@ -197,10 +200,19 @@ export function parseTmeetAuthStatus(outcome: TmeetRunOutcome): TmeetAuthStatusP
       raw: parsed,
     }
   }
+  if (/^logged in\b/im.test(text)) {
+    return { userAuthorized: true, userName: pickPlainTextUserNames(outcome.stdout) ?? pickPlainTextUserNames(outcome.stderr), raw: {} }
+  }
   if (/not logged in|please use 'tmeet auth login'/i.test(text)) {
     return { userAuthorized: false, userName: null, raw: {} }
   }
   return { userAuthorized: false, userName: null, raw: {} }
+}
+
+/** 纯文本已登录态的 `UserName:  张三` 行取值（兼容多空格 / 全角冒号）。 */
+function pickPlainTextUserNames(value: string): string | null {
+  const match = /^\s*UserName\s*[:：]\s*(.+?)\s*$/im.exec(value)
+  return match?.[1]?.trim() || null
 }
 
 function parseJsonObject(value: string): Record<string, unknown> | null {

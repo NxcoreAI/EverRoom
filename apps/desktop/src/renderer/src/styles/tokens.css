@@ -31,6 +31,11 @@
   --nav-tone-indigo: #6172c8;
   --nav-tone-orange: #d9954f;
   --nav-tone-slate: #7c817f;
+  /* 字号阶梯（基准 13px = body）：元信息不低于 --fs-xs，避免 9px 级小字难读。
+   * 高信息密度靠行高与间距控制，不靠缩小字号。 */
+  --fs-xs: 11px;
+  --fs-sm: 12px;
+  --fs-base: 13px;
   --shadow: 0 1px 1px rgba(21, 26, 34, 0.04), 0 8px 22px rgba(21, 26, 34, 0.07);
   --raised-shadow: 0 1px 2px rgba(21, 26, 34, 0.06);
   --inset-shadow: inset 0 1px 1px rgba(21, 26, 34, 0.04);

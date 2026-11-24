@@ -92,10 +92,6 @@ function recordFileIdOf(record: Record<string, unknown>): string | null {
     ?? textOf(record.id);
 }
 
-function meetingIdOf(record: Record<string, unknown>): string | null {
-  return textOf(record.meeting_id) ?? textOf(record.meetingId) ?? textOf(objectOf(record.meeting_info).meeting_id);
-}
-
 function mapRecordItem(record: Record<string, unknown>): ExternalDocumentListItem | null {
   const recordFileId = recordFileIdOf(record);
   if (!recordFileId) return null;
@@ -104,8 +100,6 @@ function mapRecordItem(record: Record<string, unknown>): ExternalDocumentListIte
     ?? textOf(objectOf(record.meeting_info).subject)
     ?? textOf(objectOf(record.meeting_info).title)
     ?? `未命名会议录制 ${recordFileId.slice(0, 8)}`;
-  const meetingId = meetingIdOf(record);
-  const meetingCode = textOf(record.meeting_code) ?? textOf(objectOf(record.meeting_info).meeting_code);
   const ownerName = (() => {
     const creator = objectOf(record.creator);
     return textOf(creator.user_name)
@@ -122,8 +116,8 @@ function mapRecordItem(record: Record<string, unknown>): ExternalDocumentListIte
     updatedAt: tmeetTimeToIso(record.create_time) ?? tmeetTimeToIso(record.created_at) ?? tmeetTimeToIso(record.start_time),
     ownerName,
     origin: "record",
-    // wikiSpaceName 复用为"会议号"副标题（列表行的小字），与飞书知识库名同位。
-    wikiSpaceName: meetingCode ? `会议号 ${meetingCode}` : meetingId ? `会议 ID ${meetingId}` : null,
+    // 副标题位留空：用户认会议主题不认会议号；在抽屉宽度下多一行小字只增噪音。
+    wikiSpaceName: null,
     imported: false,
   };
 }

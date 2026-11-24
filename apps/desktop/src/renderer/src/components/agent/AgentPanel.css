@@ -138,7 +138,7 @@
 
 .agent-session-trigger small {
   color: var(--subtle);
-  font-size: 9px;
+  font-size: var(--fs-xs);
   font-weight: 600;
   line-height: 12px;
 }
@@ -252,7 +252,7 @@
   display: block;
   padding: 18px 10px;
   color: var(--subtle);
-  font-size: 10px;
+  font-size: var(--fs-xs);
   text-align: center;
 }
 
@@ -305,7 +305,7 @@
 
 .agent-session-select small {
   color: var(--subtle);
-  font-size: 10px;
+  font-size: var(--fs-xs);
   line-height: 14px;
 }
 
@@ -369,7 +369,7 @@
 .agent-detail-heading {
   margin-bottom: 9px;
   color: var(--subtle);
-  font-size: 10px;
+  font-size: var(--fs-xs);
   font-weight: 700;
   text-transform: uppercase;
 }
@@ -726,7 +726,7 @@
   padding: 6px;
   box-shadow: 0 2px 8px rgb(15 23 42 / 0.08);
 }
-.agent-auth-challenge-qr-hint { color: var(--muted, #6a737d); font-size: 10.5px; }
+.agent-auth-challenge-qr-hint { color: var(--muted, #6a737d); font-size: var(--fs-xs); }
 .agent-auth-challenge-actions {
   flex: 1;
   display: flex;

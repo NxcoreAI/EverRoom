@@ -340,7 +340,7 @@
 .src-card-title small {
   display: block;
   color: var(--subtle);
-  font-size: 11.5px;
+  font-size: var(--fs-sm);
   line-height: 1.4;
   margin-top: 1px;
   white-space: nowrap;
@@ -358,7 +358,7 @@
   border-radius: 999px;
   background: var(--chrome);
   color: var(--muted);
-  font-size: 11px;
+  font-size: var(--fs-sm);
   font-weight: 550;
 }
 .src-state .dot {
@@ -486,7 +486,7 @@
   border-radius: 9px;
   background: var(--chrome);
   color: var(--muted);
-  font-size: 10.5px;
+  font-size: var(--fs-xs);
   white-space: nowrap;
 }
 .src-feed-kind[data-status="filtered"] { background: #fdf3f3; color: var(--danger); }
@@ -631,7 +631,7 @@
 }
 .src-drawer-close:hover { background: var(--hover); color: var(--text); }
 .src-drawer-close svg { width: 15px; height: 15px; display: block; }
-.src-drawer-sub { margin-top: 8px; color: var(--subtle); font-size: 11.5px; word-break: break-all; }
+.src-drawer-sub { margin-top: 8px; color: var(--subtle); font-size: var(--fs-sm); word-break: break-all; }
 .src-meta-error { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--danger); }
 .src-drawer-meta {
   display: flex;
@@ -644,7 +644,7 @@
 }
 .src-drawer-stats { display: flex; gap: 26px; padding: 14px 20px; border-bottom: 1px solid var(--border); }
 .src-drawer-stats b { display: block; font-size: 16px; font-weight: 650; font-variant-numeric: tabular-nums; }
-.src-drawer-stats small { color: var(--subtle); font-size: 10.5px; }
+.src-drawer-stats small { color: var(--subtle); font-size: var(--fs-xs); }
 .src-drawer-list { flex: 1; overflow-y: auto; padding: 6px 20px 20px; }
 .src-list-head { display: flex; align-items: baseline; justify-content: space-between; padding: 12px 0 6px; }
 .src-list-head h4 { margin: 0; font-size: 11px; font-weight: 650; letter-spacing: 0.06em; color: var(--muted); }
@@ -665,10 +665,10 @@
 .src-file-glyph svg { width: 13px; height: 13px; }
 .src-file-copy { flex: 1; min-width: 0; }
 .src-file-copy strong { display: block; font-size: 12px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.src-file-copy small { display: block; color: var(--subtle); font-size: 10.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.src-file-copy small { display: block; color: var(--subtle); font-size: var(--fs-xs); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .src-file-badge {
   flex: none;
-  font-size: 10.5px;
+  font-size: var(--fs-xs);
   padding: 1px 8px;
   border-radius: 9px;
   background: var(--chrome);
@@ -678,7 +678,7 @@
 .src-file-badge[data-tone="mod"] { background: var(--accent-soft); color: var(--accent-strong); }
 .src-file-badge[data-tone="err"] { background: #fdf3f3; color: var(--danger); }
 .src-file-badge[data-tone="evidence"] { background: var(--accent-soft); color: var(--accent-strong); cursor: pointer; border: 0; font-family: inherit; }
-.src-file-meta { flex: none; color: var(--subtle); font-size: 10.5px; font-variant-numeric: tabular-nums; text-align: right; }
+.src-file-meta { flex: none; color: var(--subtle); font-size: var(--fs-xs); font-variant-numeric: tabular-nums; text-align: right; }
 .src-file-actions { display: inline-flex; gap: 4px; flex: none; }
 .src-file-actions .icon-button { width: 24px; height: 24px; }
 .src-file-actions .icon-button svg { width: 13px; height: 13px; }
@@ -690,7 +690,7 @@
 /* 抽屉内 scope/run 行（云服务） */
 .src-scope-row, .src-run-row { padding: 9px 2px; border-top: 1px solid var(--border); display: flex; align-items: center; gap: 10px; }
 .src-scope-row:first-of-type, .src-run-row:first-of-type { border-top: 0; }
-.src-run-row small { color: var(--subtle); font-size: 10.5px; }
+.src-run-row small { color: var(--subtle); font-size: var(--fs-xs); }
 
 /* ── 响应式 & 动效偏好 ────────────────────────────────── */
 @media (max-width: 900px) {

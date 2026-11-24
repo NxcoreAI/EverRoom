@@ -168,6 +168,40 @@ export class AgentAuthController {
       if (!this.tmeet) throw new Error('当前平台不支持腾讯会议接入（tmeet 未随发行包预装）。')
       const version = await this.tmeet.version()
       if (!version) throw new Error('tmeet 不可用，请先通过产品更新修复接入环境。')
+      // tmeet 已登录时再调 auth login 会直接报错（user has been login）：
+      // 先查状态短路，直接给一张"已授权"卡，不再发起登录。
+      const status = await this.tmeet.authStatus().catch(() => null)
+      if (status?.userAuthorized) {
+        const challenge = this.beginChallenge({
+          provider: 'tencent-meeting',
+          phase: 'user_auth',
+          reason: 'not_connected',
+          title: '授权腾讯会议账号',
+          exportRunId: input.exportRunId ?? null,
+          steps: [
+            {
+              id: 'open-browser',
+              title: '打开授权页面，扫码登录腾讯会议并同意授权',
+              description: '仅申请读取会议录制、纪要与参会记录所需权限',
+              action: 'open_url',
+              completed: true,
+            },
+            {
+              id: 'wait-local',
+              title: '本地等待授权完成',
+              description: '凭据由 tmeet 加密保存在本机，不经过 EverRoom 服务端',
+              action: 'wait_local_result',
+              completed: true,
+            },
+          ],
+        })
+        this.updateChallenge({
+          status: 'authorized',
+          message: `${status.userName ? `以授权账号：${status.userName}，` : ''}腾讯会议数据源已连接`,
+        })
+        void this.status().then(() => undefined)
+        return this.currentChallenge() ?? challenge
+      }
       return this.startTencentMeetingLogin(input.exportRunId ?? null)
     }
     // Notion（macOS）：走官方 ntn CLI 两步登录（--no-browser 出 URL+校验码 → poll 等待）。

@@ -1510,7 +1510,7 @@
   "connectorSync.providerFeishu": "飞书",
   "connectorSync.providerNotion": "Notion",
   "connectorSync.providerTencentMeeting": "腾讯会议",
-  "connectorSync.filterMeetings": "按会议主题 / 会议号过滤…",
+  "connectorSync.filterMeetings": "按会议主题过滤…",
   "connectorSync.loadDocuments": "加载文档列表",
   "connectorSync.loadingDocuments": "正在列举…",
   "connectorSync.filterDocuments": "按标题 / 知识库名过滤…",

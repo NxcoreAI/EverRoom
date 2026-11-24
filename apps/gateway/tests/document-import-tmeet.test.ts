@@ -15,9 +15,14 @@ import type { OpenConnectorCliConfig } from '../src/config.js'
 
 /**
  * 腾讯会议（tmeet）导入链路单测。假 CLI 是 bash 脚本，按子命令出 JSON
- * （形状对齐 tmeet v1.1.0 实测：成功 stdout 裸 JSON、失败 stderr 纯文本 exit 1、
- * auth status 未登录为纯文本 exit 0）。每次调用把子命令追加到 calls.log。
+ * （形状对齐 tmeet v1.1.0 实测：成功 stdout 裸 JSON、失败 stderr 纯文本 exit 1；
+ * **auth status 不论 --format 都输出纯文本**，已登录为 `Logged in + UserName:`）。
+ * 每次调用把子命令追加到 calls.log。
  */
+
+/** 真实 auth status 纯文本样本（与 desktop tmeet-auth-controller.test.ts 同源）。 */
+export const REAL_LOGGED_IN_STATUS = 'Logged in\n  OpenId:  cli_81ac8985694605fe46a00b4b5cef\n  UserName:  卡夫卡.\n  AccessToken:  valid (expires at 2026-11-24 22:54:40, remaining 5h 50m)\n  RefreshToken: valid (expires at 2026-12-24 16:54:40, remaining 29d 23h 50m)'
+export const REAL_NOT_LOGGED_IN_STATUS = "Not logged in. Please use 'tmeet auth login' to authenticate."
 
 const connectorConfig: OpenConnectorCliConfig = {
   executable: 'oo',
@@ -43,10 +48,13 @@ async function writeFakeTmeetCli(options: { authOk?: boolean; emptyRecord?: bool
   const script = `#!/bin/bash
 echo "$*" >> "${callsFile}"
 if [ "$1" = "auth" ] && [ "$2" = "status" ]; then
+  # 真实 CLI：--format json 对 auth status 无效，永远纯文本
   if [ "$(cat "${authFile}")" = "yes" ]; then
-    echo '{"authorized":true,"userName":"导入测试用户"}'
+    cat <<'EOF_STATUS'
+${REAL_LOGGED_IN_STATUS}
+EOF_STATUS
   else
-    echo "Not logged in. Please use 'tmeet auth login' to authenticate."
+    echo "${REAL_NOT_LOGGED_IN_STATUS}"
   fi
   exit 0
 fi
@@ -275,6 +283,15 @@ describe('tencent-meeting 经 DocumentImportService', () => {
     expect(error.message).toContain('数据源页')
   })
 
+  it('真实纯文本已登录态（Logged in + UserName）通过授权门禁——回归：此前被判未授权导致导入 422', async () => {
+    const cli = await writeFakeTmeetCli({ authOk: true })
+    cleanups.push(cli.cleanup)
+    const { imports } = await createHarness(cli.config)
+    // 不抛 422 即通过门禁（列表内容另测）
+    const listed = await imports.listAllDocuments('tencent-meeting')
+    expect(listed.items.length).toBeGreaterThan(0)
+  })
+
   it('列举：分页拉全、缓存回显、imported 标记在 commit 后翻为 true', async () => {
     const cli = await writeFakeTmeetCli()
     cleanups.push(cli.cleanup)
@@ -286,7 +303,7 @@ describe('tencent-meeting 经 DocumentImportService', () => {
       origin: 'record',
       title: '产品周会',
       ownerName: '张三',
-      wikiSpaceName: '会议号 123456789',
+      wikiSpaceName: null,
       imported: false,
     })
     // 翻页参数透传到 CLI
