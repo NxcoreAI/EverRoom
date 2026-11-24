@@ -239,7 +239,9 @@ describe("ai relay session routes", () => {
 
 describe("ai relay proxy", () => {
   async function withUpstream(handlers: Array<{ method: string; url: string; handler: (request: FastifyRequest, reply: FastifyReply) => unknown }>) {
-    const upstream = Fastify();
+    // bodyLimit 放宽：模拟真实中转站可收大 body；默认 1MiB 会在大图用例里
+    // 提前断连，让代理侧表现为 502 而非上游语义。
+    const upstream = Fastify({ bodyLimit: 16 * 1024 * 1024 });
     for (const item of handlers) {
       const registry = upstream as unknown as Record<string, ((url: string, handler: (request: FastifyRequest, reply: FastifyReply) => unknown) => unknown) | undefined>;
       registry[item.method.toLowerCase()]?.(item.url, item.handler);
@@ -330,6 +332,54 @@ describe("ai relay proxy", () => {
       expect(response.json()).toMatchObject({ error: { code: "ai_relay_not_ready" } });
     } finally {
       await app.close();
+    }
+  });
+
+  it("accepts multimodal image bodies beyond the Fastify default bodyLimit", async () => {
+    // VLM 截图 base64 后可达数 MiB；代理 bodyLimit 过小会让 413 在本地网关
+    // 先于上游发生（Fastify 默认 1MiB）。
+    const { upstream, baseUrl } = await withUpstream([
+      {
+        method: "POST",
+        url: "/v1/chat/completions",
+        handler: async (request, reply) => {
+          const body = request.body as { messages?: Array<{ content?: Array<{ image_url?: { url?: string } }> }> };
+          const dataUrl = body.messages?.[0]?.content?.find((part) => "image_url" in part)?.image_url?.url ?? "";
+          return reply.code(200).send({ choices: [{ message: { content: `image bytes: ${dataUrl.length}` } }] });
+        },
+      },
+    ]);
+    const sessions = new AiRelaySessionStore();
+    sessions.set({
+      baseUrl,
+      token: "sk-relay-51",
+      expiresAt: new Date(Date.now() + 60_000).toISOString(),
+      proxyOrigin: "http://127.0.0.1:49152",
+    });
+    const app = sessionApp({ sessions });
+    try {
+      // ~4.5MiB 的 base64 图（超过 Fastify 默认 1MiB，低于代理 8MiB 上限）。
+      const imageBase64 = Buffer.alloc(3_400_000, 7).toString("base64");
+      const response = await app.inject({
+        method: "POST",
+        url: "/ai-relay/v1/chat/completions",
+        headers: { authorization: "Bearer gw-token-51" },
+        payload: {
+          model: "qwen3-vl-flash",
+          messages: [{
+            role: "user",
+            content: [
+              { type: "text", text: "describe" },
+              { type: "image_url", image_url: { url: `data:image/png;base64,${imageBase64}` } },
+            ],
+          }],
+        },
+      });
+      expect(response.statusCode).toBe(200);
+      expect(response.json()).toMatchObject({ choices: [{ message: { content: expect.stringContaining("image bytes:") } }] });
+    } finally {
+      await app.close();
+      await upstream.close();
     }
   });
 });

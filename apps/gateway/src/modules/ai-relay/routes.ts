@@ -91,7 +91,10 @@ export function aiRelayRoutes(options: {
       return { ok: true };
     });
 
-    app.all("/ai-relay/*", async (request, reply) => {
+    // 透明代理必须放大 bodyLimit：Fastify 默认 1MiB 会先于上游拒绝 VLM 的
+    // base64 图请求（视觉截图经 downscaleForVlm 后 base64 可到 ~4MiB）。
+    // 取 8MiB：覆盖缩图预算上限并留余量，与 clipper 整包上传（8MiB）同量级。
+    app.all("/ai-relay/*", { bodyLimit: 8 * 1024 * 1024 }, async (request, reply) => {
       const session = sessions.current();
       if (!session) {
         return reply.code(503).send({

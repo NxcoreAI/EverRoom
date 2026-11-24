@@ -106,4 +106,62 @@ describe("visual inference parser", () => {
     expect(String(init.body)).not.toContain("/Users/");
     expect(JSON.stringify(init.headers)).not.toContain("image");
   });
+
+  it("retries once as jpeg after an upstream 413 and surfaces the upstream detail on final failure", async () => {
+    const request = vi.fn()
+      .mockResolvedValueOnce(new Response(JSON.stringify({
+        error: { message: "payload too large", code: "invalid_parameter_error" },
+      }), { status: 413 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({
+        choices: [{ message: { content: JSON.stringify({
+          eventType: "屏幕活动", title: "截图", summary: "桌面截图", keyPoints: [],
+          representativeTags: [], confidence: 0.9,
+        }) } }],
+      }), { status: 200 }));
+    vi.stubGlobal("fetch", request);
+    const client = new OpenAiCompatibleVlmClient({
+      baseUrl: "https://vlm.example/v1", apiKey: "secret", model: "vision-model",
+    }, async () => Buffer.alloc(100 * 1024, 2)); // 确定性 JPEG（更小）
+
+    const largePng = Buffer.alloc(600 * 1024, 1); // >512KB 触发重试门槛
+    const result = await client.infer({ buffer: largePng, mime: "image/png" });
+    expect(result).toMatchObject({ title: "截图" });
+    expect(request).toHaveBeenCalledTimes(2);
+
+    // 重试请求携带 JPEG 编码的 data URL
+    const retryInit = request.mock.calls[1]?.[1] as RequestInit;
+    expect(String(retryInit.body)).toContain("data:image/jpeg;base64,");
+  });
+
+  it("reports the upstream response body when the jpeg converter cannot shrink the image", async () => {
+    const request = vi.fn().mockResolvedValue(new Response(
+      JSON.stringify({ error: { message: "payload too large" } }),
+      { status: 413 },
+    ));
+    vi.stubGlobal("fetch", request);
+    const client = new OpenAiCompatibleVlmClient({
+      baseUrl: "https://vlm.example/v1", apiKey: "secret", model: "vision-model",
+    }, async () => null); // 转换器不可用（非 darwin / sips 失败）
+
+    const largePng = Buffer.alloc(600 * 1024, 1);
+    await expect(client.infer({ buffer: largePng, mime: "image/png" }))
+      .rejects.toThrow(/VLM request failed with HTTP 413: .*payload too large/);
+    expect(request).toHaveBeenCalledTimes(1); // 无法缩图时不重试
+  });
+
+  it("does not retry when the first request already fits the body budget", async () => {
+    const request = vi.fn().mockResolvedValue(new Response(JSON.stringify({
+      choices: [{ message: { content: JSON.stringify({
+        eventType: "屏幕活动", title: "小图", summary: "普通图片", keyPoints: [],
+        representativeTags: [], confidence: 1,
+      }) } }],
+    }), { status: 200 }));
+    vi.stubGlobal("fetch", request);
+    const client = new OpenAiCompatibleVlmClient({
+      baseUrl: "https://vlm.example/v1", apiKey: "secret", model: "vision-model",
+    });
+
+    await client.infer({ buffer: Buffer.from("small"), mime: "image/png" });
+    expect(request).toHaveBeenCalledTimes(1);
+  });
 });
