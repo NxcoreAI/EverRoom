@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { annotations, manifest } from "./shared.js";
+import { inspectOfficeHtml, summarizeFindings } from "./office-quality.js";
 import { stringArg, success, type DocumentCapabilityPlugin, type DocumentCapabilityTool, type SlidesPageProgressReporter } from "./types.js";
 import { bundledAgentDefinitionsDir } from "../../../config.js";
 import type {
@@ -418,7 +419,9 @@ export function officePlugin(
       + "生成的是真实 Word 排版（表格、列表、代码块、引用），适合正式报告、交付文档、需要 Word 排版的内容。"
       + "本工具只产出正式 Office 文件；笔记、速记、会议纪要、清单这类轻量文本用云文档工具（document_draft + document_write_*），聊天里随口的短答复直接用文字回复即可。"
       + `title 用作文档标题与默认文件名（<title>.docx，可用 fileName 覆盖）。${HTML_GUIDE}`
-      + "生成完成后在回复中告知文件名即可，一句带过。",
+      + "生成后会对 html 做发出前自检（算术、已过期的日期、内部批注、身份证号、空占位符【 】、表格列数、标题层级），结果在 qualityFindings/qualitySummary 里返回："
+      + "有问题时文件照常生成，但你必须在最终回复的「未核实」区逐项列出并说明处理方式，不得只报文件名。"
+      + "自检通过时在回复中告知文件名即可，一句带过。",
     inputSchema: {
       type: "object",
       additionalProperties: false,
@@ -440,6 +443,9 @@ export function officePlugin(
       const format = args.format === undefined ? "docx" : args.format;
       if (format !== "docx") throw new Error("INVALID_REQUEST: 目前仅支持 docx 格式");
       const fileName = optionalFileName(args, ".docx");
+      // 发出前确定性自检（算术/时效/内部批注/敏感信息/空占位符/表格/标题）：只检查不拦截，
+      // 结果随 success 回给 Agent，由 Agent 按 SYSTEM.md「对外文件发出前自检」在回复里列明。
+      const qualityFindings = inspectOfficeHtml(html);
       // 同 run 同标题幂等：桌面侧以 sourceKey=agent:word:<key> 去重/续版本链。
       const result = await bridge.generate({
         title,
@@ -449,6 +455,7 @@ export function officePlugin(
         idempotencyKey: idempotencyKey("agent-word", context.runId, title),
       });
       if (!result.fileEntryId) throw new Error("OFFICE_GENERATION_FAILED: 桌面端未返回文件条目");
+      const qualitySummary = summarizeFindings(qualityFindings);
       return success({
         fileEntryId: result.fileEntryId,
         fileVersionId: result.fileVersionId,
@@ -459,7 +466,12 @@ export function officePlugin(
         deduped: result.versionDeduped || result.blobDeduped,
         // Room 已删除：roomId 恒为空、roomRoutingRequested 恒为 false，字段保留兼容旧消费方。
         roomRoutingRequested: result.roomRequested,
+        ...(qualityFindings.length ? { qualityFindings } : {}),
+        qualitySummary,
         nextAction: "report_result",
+        ...(qualitySummary ? {
+          hint: `自检发现 ${qualityFindings.length} 项问题，文件已生成但发出前必须逐项处理并在回复「未核实」区列明：${qualitySummary}`,
+        } : {}),
       });
     },
   };
