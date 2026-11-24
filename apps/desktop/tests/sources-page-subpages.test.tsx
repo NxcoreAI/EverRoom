@@ -85,6 +85,18 @@ async function clickAsync(node: { props: { onClick?: () => void } }) {
   })
 }
 
+/** 节点上用户看到的文字。标签内可有多层包裹,按渲染结果取,不依赖层级。 */
+function textOf(node: TestRenderer.ReactTestInstance): string {
+  return node.children.map((child) => typeof child === 'string' ? child : textOf(child)).join('')
+}
+
+/** 页面上全部连接入口 tile 的标签文字。 */
+function tileLabels(renderer: TestRenderer.ReactTestRenderer): string[] {
+  return renderer.root
+    .findAllByProps({ className: 'src-connect-tile' })
+    .map((tile) => textOf(tile.findByProps({ className: 'src-connect-tile-label' })))
+}
+
 describe('SourcesPage second-level pages', () => {
   let renderer: TestRenderer.ReactTestRenderer | null = null
 
@@ -131,9 +143,9 @@ describe('SourcesPage second-level pages', () => {
     mockWindow()
     renderer = await mount()
 
-    // 主页默认 6 项里没有本地导入组的条目（Claude Code 排在第 9 位）
-    const mainGrid = renderer.root.findByProps({ className: 'src-connect-grid' })
-    const mainLabels = mainGrid.props.children.map((child: { props?: { children?: unknown[] } }) => String(child?.props?.children?.[1]?.props?.children))
+    // 主页默认 6 项里没有本地导入组的条目（Claude Code 在 6 项之后）
+    const mainLabels = tileLabels(renderer)
+    expect(mainLabels).toHaveLength(6)
     expect(mainLabels).not.toContain('Claude Code')
 
     click(renderer.root.findByProps({ className: 'src-connect-more' }))
@@ -141,7 +153,7 @@ describe('SourcesPage second-level pages', () => {
     // 二级页:分组全量,每组一个 grid
     const groups = renderer.root.findAllByProps({ className: 'src-connect-group' })
     expect(groups).toHaveLength(3)
-    const labels = renderer.root.findAllByProps({ className: 'src-connect-tile' }).map((node) => String(node.props.children[1].props.children))
+    const labels = tileLabels(renderer)
     expect(labels).toContain('Claude Code')
     expect(labels).toContain('OpenClaw')
     expect(renderer.root.findAllByProps({ className: 'src-connect-more' })).toHaveLength(0)
@@ -192,8 +204,8 @@ describe('SourcesPage second-level pages', () => {
     renderer = await mount()
 
     // 待连接 tile：Gmail 已连接被隐藏（webcal 入口在二级页验证）
-    const labels = renderer.root.findAllByProps({ className: 'src-connect-tile' })
-      .map((node) => String(node.props.children[1].props.children))
+    const labels = tileLabels(renderer)
+    expect(labels).toHaveLength(6)
     expect(labels).not.toContain('Gmail')
 
     // 已连接区渲染出两张云卡,但只有 OAuth 的 Gmail 卡有「更换账号」动作
@@ -204,8 +216,7 @@ describe('SourcesPage second-level pages', () => {
 
     // 全部连接器二级页:webcal 虽已有连接,订阅入口仍在（按地址建连,可继续添加）
     click(renderer.root.findByProps({ className: 'src-connect-more' }))
-    const subLabels = renderer.root.findAllByProps({ className: 'src-connect-tile' })
-      .map((node) => String(node.props.children[1].props.children))
+    const subLabels = tileLabels(renderer)
     expect(subLabels).toContain('日历订阅（WebCal）')
     expect(subLabels).not.toContain('Gmail')
   })
@@ -217,9 +228,8 @@ describe('SourcesPage second-level pages', () => {
     mockWindow([], undefined, undefined, async () => ['gmail', 'google-docs'])
     renderer = await mount()
 
-    // 主页 6 格 = 本地3 + Gmail + Google Docs + Notion ZIP；名单外（Outlook/Notion 硬编码两条）不出现。
-    const mainLabels = renderer.root.findAllByProps({ className: 'src-connect-tile' })
-      .map((node) => String(node.props.children[1].props.children))
+    // 主页 6 格 = 本地3 + Gmail + Google Docs + 日历订阅；名单外（Outlook/Notion 硬编码两条）不出现。
+    const mainLabels = tileLabels(renderer)
     expect(mainLabels).toContain('Gmail')
     expect(mainLabels).toContain('Google Docs')
     expect(mainLabels).not.toContain('Outlook')
@@ -227,8 +237,7 @@ describe('SourcesPage second-level pages', () => {
 
     // 二级页全量视图同样只含名单内云端源 + webcal 订阅入口。
     click(renderer.root.findByProps({ className: 'src-connect-more' }))
-    const subLabels = renderer.root.findAllByProps({ className: 'src-connect-tile' })
-      .map((node) => String(node.props.children[1].props.children))
+    const subLabels = tileLabels(renderer)
     expect(subLabels).toContain('Gmail')
     expect(subLabels).toContain('Google Docs')
     expect(subLabels).toContain('日历订阅（WebCal）')
