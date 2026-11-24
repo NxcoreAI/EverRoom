@@ -14,9 +14,11 @@ import {
   faPositions,
   faMeetingFeedbacks,
   faRelations,
+  fileEntries,
   roomEntityFacts,
   rooms,
 } from "../../infrastructure/database/schema.js";
+import { notFromArtifactFile } from "../files/file-kind.js";
 
 export interface FaMeetingBriefInput {
   /** 项目 Room（被路演的项目）。 */
@@ -85,30 +87,32 @@ export function buildMeetingBrief(db: GatewayDatabase, input: FaMeetingBriefInpu
     .where(and(eq(faMeetingFeedbacks.roomId, projectRoomId), isNull(faMeetingFeedbacks.deletedAt)))
     .orderBy(desc(faMeetingFeedbacks.createdAt)).limit(20).all();
 
-  const institutionSignals = db.select({ content: roomEntityFacts.content })
+  // grade=fact 信号只取真实来源：产物文件（Agent 生成的 TS/BP 等）回流的事实读侧剔除——
+  // 否则会前简报会把生成产物里的算术错误当"已核事实"喂给 FA（见 files/file-kind.ts）。
+  const factSignalsOf = (roomId: string, limit: number): string[] => db
+    .select({ content: roomEntityFacts.content })
     .from(roomEntityFacts)
-    .where(and(eq(roomEntityFacts.roomId, institutionRoomId), eq(roomEntityFacts.grade, "fact")))
-    .orderBy(desc(roomEntityFacts.createdAt)).limit(15).all()
+    .leftJoin(fileEntries, and(
+      eq(fileEntries.id, roomEntityFacts.sourceId),
+      eq(roomEntityFacts.sourceKind, "file"),
+    ))
+    .where(and(
+      eq(roomEntityFacts.roomId, roomId),
+      eq(roomEntityFacts.grade, "fact"),
+      notFromArtifactFile(roomEntityFacts),
+    ))
+    .orderBy(desc(roomEntityFacts.createdAt)).limit(limit).all()
     .map((r) => r.content);
 
-  const personSignals = input.personRoomId
-    ? db.select({ content: roomEntityFacts.content })
-        .from(roomEntityFacts)
-        .where(and(eq(roomEntityFacts.roomId, input.personRoomId), eq(roomEntityFacts.grade, "fact")))
-        .orderBy(desc(roomEntityFacts.createdAt)).limit(10).all()
-        .map((r) => r.content)
-    : [];
+  const institutionSignals = factSignalsOf(institutionRoomId, 15);
+  const personSignals = input.personRoomId ? factSignalsOf(input.personRoomId, 10) : [];
 
   const pendingReopenConditions = pastFeedbacks
     .filter((f) => f.status === "confirmed" && f.reopenConditions && f.disposition !== "strong_interest")
     .map((f) => f.reopenConditions!)
     .slice(0, 5);
 
-  const verifiedProjectFacts = db.select({ content: roomEntityFacts.content })
-    .from(roomEntityFacts)
-    .where(and(eq(roomEntityFacts.roomId, projectRoomId), eq(roomEntityFacts.grade, "fact")))
-    .orderBy(desc(roomEntityFacts.createdAt)).limit(20).all()
-    .map((r) => r.content);
+  const verifiedProjectFacts = factSignalsOf(projectRoomId, 20);
 
   // 已确认的介绍路径：项目 → 介绍人（introduced_by 的 object 是人物实体）
   const introPaths = db.select({

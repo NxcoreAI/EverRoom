@@ -14,7 +14,8 @@ import type {
 } from "@nxcore/agent-contract";
 import { and, asc, eq, inArray, isNull, ne, or } from "drizzle-orm";
 import type { GatewayDatabase } from "../../infrastructure/database/client.js";
-import { contextRooms, documents, entities as entitiesTable, roomEntityFacts, roomEntityMentions, roomSourceMemberships } from "../../infrastructure/database/schema.js";
+import { contextRooms, documents, entities as entitiesTable, fileEntries, roomEntityFacts, roomEntityMentions, roomSourceMemberships } from "../../infrastructure/database/schema.js";
+import { notFromArtifactFile } from "../files/file-kind.js";
 import {
   fallbackContextRoomEnrichment,
   invocationText,
@@ -468,9 +469,16 @@ export class ContextRoomService {
         eq(documents.id, roomEntityFacts.sourceId),
         eq(roomEntityFacts.sourceKind, "everroom-doc"),
       ))
+      // 同上：产物文件（Agent 生成/导入的交付物）的事实读侧剔除——防止生成产物
+      // 回流成"已确认事实"（见 files/file-kind.ts notFromArtifactFile）。
+      .leftJoin(fileEntries, and(
+        eq(fileEntries.id, roomEntityFacts.sourceId),
+        eq(roomEntityFacts.sourceKind, "file"),
+      ))
       .where(and(
         eq(roomEntityFacts.roomId, resolved),
         or(isNull(documents.deletedAt), ne(roomEntityFacts.sourceKind, "everroom-doc")),
+        notFromArtifactFile(roomEntityFacts),
       ))
       .all();
     const factsGrouped = new Map<string, {

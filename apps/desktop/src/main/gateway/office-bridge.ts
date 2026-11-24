@@ -935,7 +935,6 @@ export class OfficeBridgeServer {
           // 同 idempotencyKey 重试 → 同 sourceKey：同内容去重 / 新内容进版本链。
           sourceKey: `agent:${FORMAT_SOURCE[format]}:${parsed.idempotencyKey}`,
           ...(parsed.roomId ? { roomId: parsed.roomId } : {}),
-          ...(parsed.roomId ? { roomId: parsed.roomId } : {}),
         })
       } catch (error) {
         // 入库失败保留临时文件供人工恢复（docx 在 defaultSaveDir，其余在系统 temp）。

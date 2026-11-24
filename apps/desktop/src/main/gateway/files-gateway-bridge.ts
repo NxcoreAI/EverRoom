@@ -926,8 +926,12 @@ export class FilesGatewayBridge {
       sourceKind: 'agent-generated',
       sourceKey: input.sourceKey,
       originalName: input.originalName,
+      // 产物归属 Room（Room 内可见、可引用），但不进 Room 抽取链路：Agent 写出来的
+      // 文件不是"收到的资料"，抽成事实会回流污染 room_entity_facts（fa-ts-eval 实测
+      // TS 里的算术错误被标成 grade=fact）。gateway 入口与消费端另有同名守卫，这里
+      // 是源头默认。memory 保留：它是"我们写过什么"的记忆。
       ...(input.roomId
-        ? { roomId: input.roomId, pipelines: { room: true, wiki: false, memory: true } }
+        ? { roomId: input.roomId, pipelines: { room: false, wiki: false, memory: true } }
         : {}),
       ...(input.fileEntryId ? { fileEntryId: input.fileEntryId } : {}),
     })

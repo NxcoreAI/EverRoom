@@ -5,6 +5,7 @@ import {
   contextRooms,
   documents,
   entities,
+  fileEntries,
   roomContextCorrections,
   roomDocumentLinks,
   roomEntityFacts,
@@ -13,6 +14,7 @@ import {
   roomSourceMemberships,
 } from "../../infrastructure/database/schema.js";
 import { tiptapToMarkdown } from "../knowledge/tiptap-markdown.js";
+import { notFromArtifactFile } from "../files/file-kind.js";
 
 /** Room 材料投影的单文档与总量 Markdown 预算：约束下游输入体积（子 Agent 工具与 content-analyst 投喂共用）。 */
 export const PER_DOCUMENT_MARKDOWN_LIMIT = 12_000;
@@ -102,7 +104,14 @@ export function buildRoomContextDigest(db: GatewayDatabase, roomId: string) {
       eq(roomSourceMemberships.roomId, roomEntityFacts.roomId),
       eq(roomSourceMemberships.sourceKind, roomEntityFacts.sourceKind),
       eq(roomSourceMemberships.sourceId, roomEntityFacts.sourceId),
-    )).where(eq(roomEntityFacts.roomId, normalizedRoomId)).all().slice(0, 200).map((fact) => ({
+    // 读侧剔除产物来源的事实行（Agent 生成的文件不作为"已确认事实"喂回 Agent，见 notFromArtifactFile）。
+    )).leftJoin(fileEntries, and(
+      eq(fileEntries.id, roomEntityFacts.sourceId),
+      eq(roomEntityFacts.sourceKind, "file"),
+    )).where(and(
+      eq(roomEntityFacts.roomId, normalizedRoomId),
+      notFromArtifactFile(roomEntityFacts),
+    )).all().slice(0, 200).map((fact) => ({
       ...fact,
       updatedAt: fact.updatedAt.toISOString(),
     })),

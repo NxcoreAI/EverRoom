@@ -133,6 +133,7 @@ import { filesRoutes } from "../modules/files/routes.js";
 import { materialsRoutes } from "../modules/materials/routes.js";
 import { MaterialsService } from "../modules/materials/service.js";
 import { FilesService } from "../modules/files/service.js";
+import { ARTIFACT_SOURCE_KINDS } from "../modules/files/file-kind.js";
 import { ImageDescribeService } from "../modules/files/image-describe.js";
 import { FileClusteringService } from "../modules/files/clustering-service.js";
 import { ClipperService } from "../modules/clipper/service.js";
@@ -1841,7 +1842,8 @@ export async function createServer(config: GatewayConfig, overrides: ServerOverr
       sourceKey: input.sourceKey,
       originalName: input.filename,
       stream: Readable.from(input.buffer),
-      ...(input.roomId ? { roomId: input.roomId, pipelines: { room: true, wiki: false, memory: false } } : {}),
+      // room 管线关闭：外部 Agent 提交的产物归属 Room 但不抽事实（同 setVersionIngestor 守卫理由）。
+      ...(input.roomId ? { roomId: input.roomId, pipelines: { room: false, wiki: false, memory: true } } : {}),
     });
     return {
       fileEntryId: result.fileEntryId,
@@ -2092,6 +2094,18 @@ export async function createServer(config: GatewayConfig, overrides: ServerOverr
   filesService.setVersionIngestor(async (input) => {
     await documentUnderstandingService.parseVersion(input.fileEntryId, input.fileVersionId);
     const versionContext = filesService.getVersionContext(input.fileEntryId, input.fileVersionId);
+    // 产物（agent-generated / artifact-imported）不进 Room 抽取链路：防止生成产物被抽成
+    // "事实"回流 room_entity_facts（fa-ts-eval 实测：TS 里的算术错误被标成 grade=fact）。
+    // 入口（registerImportedFile）已对显式 pipelines 做了同样处理；这里兜住 payload 无
+    // pipelines 走策略层默认（room: true）的情况，以及旧 job 残留。归属 Room 不受影响。
+    const sourceKind = versionContext?.entry.sourceKind;
+    const isArtifact = sourceKind !== undefined && (ARTIFACT_SOURCE_KINDS as readonly string[]).includes(sourceKind);
+    // memory 链路：显式 pipelines 听调用方的；否则沿用 router 开关（关=仅记忆，开=策略层默认 memory:false）。
+    const artifactMemory = input.pipelines
+      ? input.pipelines.memory
+      : config.knowledge?.routerEnabled
+        ? false
+        : true;
     return ingestService.ingest({
       source: { ref: {
         sourceKind: "file",
@@ -2102,13 +2116,15 @@ export async function createServer(config: GatewayConfig, overrides: ServerOverr
       // router），与连接器 sink 同款策略；桌面 packaged 环境不注入
       // NXCORE_KNOWLEDGE_ROUTER_ENABLED，不降级会把每个文件导入整单
       // router_disabled 拒绝。显式 pipelines（如测试/内部调用）原样透传。
-      ...(input.pipelines
-        ? { pipelines: input.pipelines }
-        : config.knowledge?.routerEnabled
-          ? {}
-          : { pipelines: { room: false, wiki: false, memory: true } }),
+      ...(isArtifact
+        ? { pipelines: { room: false, wiki: false, memory: artifactMemory } }
+        : input.pipelines
+          ? { pipelines: input.pipelines }
+          : config.knowledge?.routerEnabled
+            ? {}
+            : { pipelines: { room: false, wiki: false, memory: true } }),
       ...(input.roomId ? { roomId: input.roomId } : {}),
-      ...(versionContext?.entry.sourceKind === "web-clipper" ? { originChannel: "web-clipper" as const } : {}),
+      ...(sourceKind === "web-clipper" ? { originChannel: "web-clipper" as const } : {}),
     });
   });
   realityService.setReadySink(async (event) => {

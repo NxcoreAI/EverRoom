@@ -36,17 +36,15 @@ import {
   fileFormatCapability,
   normalizedFileExtension,
 } from "./format-registry.js";
+import { ARTIFACT_SOURCE_KINDS, effectiveIngestPipelines, type FileSourceKind } from "./file-kind.js";
 
 export type UploadedFileRow = typeof uploadedFiles.$inferSelect;
 
 /**
  * 产物库口径：Agent 生成 + 用户导入的产物。其余 sourceKind 一律归资料库。
- *
- * Agent 侧为什么要这个维度：用户在界面里看到的是「资料库 / 产物」两个分区，
- * 说「产物库里那本 PPT」时模型只有文件名和扩展名可依，靠猜。file_search 带上
- * scope 才能把「产物」这个说法翻成确定过滤条件。
+ * 真源在 file-kind.ts（service → file-kind 单向依赖，避免成环）；此处 re-export 保既有导入方不变。
  */
-export const ARTIFACT_SOURCE_KINDS: readonly FileSourceKind[] = ["agent-generated", "artifact-imported"];
+export { ARTIFACT_SOURCE_KINDS, type FileSourceKind };
 
 /** file_search / files.list 的范围口径：all = 整个文件库。 */
 export type FileCatalogScope = "all" | "library" | "artifacts";
@@ -59,8 +57,6 @@ export const SUPPORTED_UPLOAD_EXTENSIONS = new Set([
 export function isSupportedUploadFilename(filename: string): boolean {
   return SUPPORTED_UPLOAD_EXTENSIONS.has(normalizedFileExtension(filename));
 }
-
-export type FileSourceKind = "manual-upload" | "local-folder" | "connector" | "migration" | "web-clipper" | "legacy-upload" | "agent-generated" | "artifact-imported";
 
 export interface FileImportInput {
   sourceKind: Exclude<FileSourceKind, "legacy-upload">;
@@ -339,6 +335,9 @@ export class FilesService {
     const capability = fileFormatCapability(input.originalName)!;
     const existingBlob = this.db.select().from(fileBlobs)
       .where(eq(fileBlobs.contentHash, contentHash)).get();
+    // 产物（agent-generated / artifact-imported）强制不进 Room 抽取链路——防止生成
+    // 产物被抽成"事实"回流污染 room_entity_facts（见 effectiveIngestPipelines 注释）。
+    const pipelines = effectiveIngestPipelines(input.sourceKind, input.pipelines);
 
     const now = new Date();
     let entry = input.fileEntryId
@@ -365,7 +364,7 @@ export class FilesService {
           fileEntryId,
           fileVersionId: existingVersion.id,
           attempts: 0,
-          ...(input.pipelines ? { pipelines: input.pipelines } : {}),
+          ...(pipelines ? { pipelines } : {}),
           ...(input.roomId ? { roomId: input.roomId } : {}),
         };
         this.db.transaction((tx) => {
@@ -476,7 +475,7 @@ export class FilesService {
             fileEntryId,
             fileVersionId,
             attempts: 0,
-            ...(input.pipelines ? { pipelines: input.pipelines } : {}),
+            ...(pipelines ? { pipelines } : {}),
             ...(input.roomId ? { roomId: input.roomId } : {}),
           },
         }).run();
