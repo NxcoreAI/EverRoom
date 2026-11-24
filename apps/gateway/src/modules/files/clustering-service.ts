@@ -36,7 +36,7 @@ export class FileClusteringService {
 
   constructor(
     private readonly db: GatewayDatabase,
-    private readonly agentResolver: AgentResolver | null,
+    private agentResolver: AgentResolver | null,
     embeddingClient: EmbeddingClient | null,
     embeddingModel: string | null,
   ) {
@@ -48,6 +48,18 @@ export class FileClusteringService {
   replaceEmbedding(client: EmbeddingClient | null, model: string | null): void {
     this.embeddingClient = client;
     this.embeddingModel = model;
+  }
+
+  /**
+   * runtime config 变更后替换 agent resolver（null = knowledge agent 未注册）。
+   * 冷启动竞态修复：本服务构造于 create-server 函数体（先于端口监听），而
+   * knowledge agent 要等首次 onChange（SaaS relay 会话激活 → runtime config
+   * refresh）才注册——构造时 has(knowledge)=false 会把 null 永久冻结，
+   * 此后所有分类静默 fallback（2026-11-23 排障：212 个文件全部 fallback、
+   * 且 agent-debug 归档里 0 个 File classification run）。
+   */
+  replaceAgentResolver(resolver: AgentResolver | null): void {
+    this.agentResolver = resolver;
   }
 
   initialize(): void {

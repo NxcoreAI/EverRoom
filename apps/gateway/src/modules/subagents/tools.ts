@@ -2307,7 +2307,9 @@ export function createSubagentPiTools(
           // 正文配图交互路由：带 decision/regenerate 参数续跑已落库的配图会话；
           // 无参且会话仍在等待（confirm/review）时只重展示确认卡，不重排不烧配额。
           const styleDeps = (typeof options.slidesStyle === "function" ? options.slidesStyle() : options.slidesStyle) ?? null;
-          const imageVlmReviewer = createSlideImageVlmReviewer(styleDeps?.vlm ?? null);
+          // vlm 支持惰性 getter：runtime vlm 槽位在 ai-relay 会话/设置页补齐后才有值。
+          const styleVlm = typeof styleDeps?.vlm === "function" ? styleDeps.vlm() : styleDeps?.vlm ?? null;
+          const imageVlmReviewer = createSlideImageVlmReviewer(styleVlm);
           const pageImagesStoreRef: SlidesPageImageSessionStore | null = styleDeps?.pageImageSessions ?? null;
           const pageImagesDecision = params.pageImagesDecision;
           const regenerateIndex = typeof params.regeneratePageImage === "number" ? params.regeneratePageImage : null;

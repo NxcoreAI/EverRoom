@@ -31,7 +31,10 @@ import { parseDraftMarkdown, type SlidesProgressPage } from "./slides-draft-doc.
 export interface SlidesStyleStageDeps {
   sessions: SlidesStyleSessionStore;
   images: SlidesStyleImageGenerator;
-  vlm: VlmPromptAnalyzer | null;
+  /** VLM 提供者：值或惰性 getter。getter 形态供网关装配使用——runtime vlm
+   *  槽位在网关 boot 后才由 ai-relay 会话/设置页补齐，boot 时冻结求值会
+   *  永远拿到 null（风格提取/配图质检静默降级整个进程周期）。 */
+  vlm: VlmPromptAnalyzer | null | (() => VlmPromptAnalyzer | null);
   /** 按 hash 读素材字节（网关 /v1/materials/:hash 同源）。 */
   readMaterialBytes: (hash: string) => Promise<{ buffer: Buffer; mime: string } | null>;
   demoRenderer: DemoPptxRenderer;
@@ -419,7 +422,8 @@ async function runStyleSelect(
   };
   let extraction: OverviewExtraction;
   try {
-    extraction = await extractFromOverview(bytes, deps.vlm ?? failingVlm, input.signal);
+    const styleVlm = typeof deps.vlm === "function" ? deps.vlm() : deps.vlm;
+    extraction = await extractFromOverview(bytes, styleVlm ?? failingVlm, input.signal);
   } catch {
     // VLM 出界/不可用：聚类与角色仍是确定性的，气质/装饰退中性。
     const clusters = await extractColorClusters(bytes);

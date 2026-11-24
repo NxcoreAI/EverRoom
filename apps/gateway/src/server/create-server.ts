@@ -1488,6 +1488,12 @@ export async function createServer(config: GatewayConfig, overrides: ServerOverr
       });
       app.log.info("knowledge agent registered from runtime config");
     }
+    // 文件分类聚类：resolver 跟随 knowledge agent 注册状态热替换（构造时
+    // agent 可能尚未注册——SaaS relay 会话激活才补齐，冷启动窗口内构造
+    // 会把 null 冻结，之后所有分类静默 fallback）。
+    fileClusteringService.replaceAgentResolver(
+      agentResolver.has(BUILTIN_AGENT_IDS.knowledge) ? agentResolver : null,
+    );
     // 抽取/判定 LLM 同步热替换：KnowledgeService 构造于 runtime config 到达
     // 之前，boot 时 llm 冻结为 null——不替换的话路由永远走「未识别」出口。
     if (config.knowledge?.llm) {
@@ -1575,7 +1581,10 @@ export async function createServer(config: GatewayConfig, overrides: ServerOverr
   slidesStyleDepsRef.current = {
     sessions: new SlidesStyleSessionStore(db),
     images: new SlidesStyleImageGenerator(aiRelaySessions, materialsService),
-    vlm: createVlmProvider(config),
+    // vlm 惰性解析：boot 时 relay 会话尚未推送、runtime vlm 槽位为空，冻结求值
+    // 会让风格提取/配图质检静默降级整个进程周期；getter 每次现取 config.vlm，
+    // 与下方 slidesVisualReviewer 的惰性模式一致。
+    vlm: () => createVlmProvider(config),
     readMaterialBytes: (hash) => materialsService.readByHash(hash),
     demoRenderer: slidesStyleOfficeClient
       ? {
