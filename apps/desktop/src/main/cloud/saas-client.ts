@@ -34,7 +34,7 @@ import type {
 } from '../../shared/notifications'
 import type { CredentialStore } from '../security/credential-store'
 import { createLoggedHttpClient } from '../network/http-client'
-import everroomFullLogo from '../../renderer/src/assets/everroom-full.png'
+import everroomFullLogo from './assets/everroom-full.png'
 
 const REFRESH_TOKEN_KEY = 'everroom:saas:refresh-token'
 const DEVICE_KEY_KEY = 'everroom:saas:device-key'
