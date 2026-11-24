@@ -159,7 +159,9 @@ function cellText(value: ExcelJS.CellValue): string {
   if (value === null || value === undefined) return " ";
   let text: string;
   if (typeof value === "object") {
-    if ("text" in value && value.text !== null && value.text !== undefined) text = String(value.text);
+    if ("richText" in value && Array.isArray(value.richText)) {
+      text = value.richText.map((part) => part.text).join("");
+    } else if ("text" in value && value.text !== null && value.text !== undefined) text = String(value.text);
     else if ("result" in value && value.result !== null && value.result !== undefined) text = String(value.result);
     else if (value instanceof Date) text = value.toISOString();
     else text = " ";
@@ -167,6 +169,36 @@ function cellText(value: ExcelJS.CellValue): string {
     text = String(value);
   }
   return text.replace(/\|/g, "\\|").replace(/\r?\n/g, " ").trim() || " ";
+}
+
+/**
+ * 清洗 exceljs 无法解析的 sharedStrings 变体（2026-11-23 排障：
+ * 「AI3D团队成员介绍(1).xlsx」整表 ingest_failed，exceljs 4.4.0 的
+ * SharedStringXform 对 `<si><t></t><r>…</r></si>`（裸 <t> 与富文本 run
+ * 混合，腾讯文档/WPS 产出）在 parseClose 对字符串 model 设 richText
+ * 属性，抛 "Cannot create property 'richText' on string ''"）。
+ * 规则：si 内同时存在顶层 <t> 与 <r>/<rPh> 时删掉顶层 <t>（其内容
+ * 与首个 run 重复或为空，信息无损）。仅文本骨架改写，不动转义实体。
+ */
+async function sanitizeXlsxSharedStrings(archive: JSZip, entryName: string): Promise<boolean> {
+  const entry = archive.file(entryName);
+  if (!entry) return false;
+  const xml = await entry.async("string");
+  if (!xml.includes("<r") || !xml.includes("<t")) return false;
+  let changed = false;
+  const cleaned = xml.replace(/<si\b[^>]*>([\s\S]*?)<\/si>/g, (whole, inner: string) => {
+    if (!/<(?:r|rPh)\b/.test(inner)) return whole;
+    // 按 run 边界切分：run 片段原样保留，run 之间的顶层 <t> 删除。
+    const segments = inner.split(/(<(?:r|rPh)\b[\s\S]*?<\/(?:r|rPh)>)/g);
+    const rebuilt = segments
+      .map((segment, index) => (index % 2 === 1 ? segment : segment.replace(/<t(?:\s[^>]*)?>[\s\S]*?<\/t>/g, "")))
+      .join("");
+    if (rebuilt !== inner) changed = true;
+    return `<si>${rebuilt}</si>`;
+  });
+  if (!changed) return false;
+  archive.file(entryName, cleaned);
+  return true;
 }
 
 /** xlsx → md：每个 sheet 一个二级标题 + GFM 表。 */
@@ -177,7 +209,17 @@ export async function xlsxToMarkdown(buffer: Buffer): Promise<string> {
     // 运行时接受任意 Uint8Array——经函数签名断言桥接
     const load = workbook.xlsx.load.bind(workbook.xlsx) as unknown as
       (data: Uint8Array) => Promise<ExcelJS.Workbook>;
-    await load(buffer);
+    try {
+      await load(buffer);
+    } catch (error) {
+      // 已知 exceljs 解析 bug（见 sanitizeXlsxSharedStrings）：清洗 zip 内
+      // sharedStrings 后重试一次，仍失败才落 convert_failed。
+      if (!/richText|sharedStrings/i.test(error instanceof Error ? error.message : String(error))) throw error;
+      const archive = await JSZip.loadAsync(buffer);
+      await sanitizeXlsxSharedStrings(archive, "xl/sharedStrings.xml");
+      const repaired = await archive.generateAsync({ type: "nodebuffer" });
+      await load(repaired);
+    }
     const parts: string[] = [];
     workbook.eachSheet((sheet) => {
       const rows: string[] = [];
