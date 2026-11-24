@@ -32,10 +32,18 @@ update("slides-planner", "input", s => {
   s.properties.draftPages = { type: "array", minItems: 1, maxItems: 32, items: draftPageItem };
 });
 update("slides-planner", "output", s => {
-  s.properties.pages.items.properties.content = SEMANTIC_PAGE_SCHEMA;
-  // arrange 页必带语义 content（draft 页不带）；把 arrange 分支的必填写清楚。
+  // submit 放宽：content 必填只保留 id/sourceRefs/blocks（模型常省略可选数组、
+  // 把 role/message 写在 page 级；2026-10-23 实测）。字段定义与权威 schema 完全
+  // 一致，必填是权威必填的子集——网关归位后再用权威 schema 严格校验。
+  // 与 slides-semantic.test.ts 的「generated agent schemas share the authoritative
+  // page schema」断言对齐：单一定义源是本脚本，测试固化此语义。
+  s.properties.pages.items.properties.content = JSON.parse(JSON.stringify(SEMANTIC_PAGE_SCHEMA));
+  s.properties.pages.items.properties.content.required = ["id", "sourceRefs", "blocks"];
+  // arrange 页必带 role/density/content；draft 页只必填 title（模型常省略可选数组，
+  // 2026-10-23 实测放宽）。必填差异只写进 allOf 的 arrange 分支 items，
+  // 顶层 items.required 保持手改版语义（不含 role），与 slides-semantic.test.ts 对齐。
   const items = s.properties.pages.items;
-  const arrangeItems = { ...items, required: [...(items.required ?? ["title"]), "role", "density", "content"] };
+  const arrangeItems = { ...items, required: ["title", "role", "density", "content"] };
   s.allOf = [
     { if: { properties: { phase: { const: "draft" } }, required: ["phase"] }, then: { properties: { pages: s.properties.pages } } },
     { if: { properties: { phase: { const: "arrange" } }, required: ["phase"] }, then: { properties: { pages: { ...s.properties.pages, items: arrangeItems } } } },
@@ -62,7 +70,10 @@ update("slides-editor", "output", s => {
 update("slides-layouter", "input", s => {
   s.properties.content = SEMANTIC_PAGE_SCHEMA;
   s.properties.materials.maxItems = 8;
-  Object.assign(s.properties.neighbors.items.properties, { role: { type: "string" }, message: { type: "string", maxLength: 8000 } });
+  // neighbors 字段已在布局树 v2（d6bb4dec）中移除；脚本不再假设其存在。
+  if (s.properties.neighbors) {
+    Object.assign(s.properties.neighbors.items.properties, { role: { type: "string" }, message: { type: "string", maxLength: 8000 } });
+  }
 });
 update("slides-layouter", "output", s => Object.assign(s.properties, {
   designIntent: { type: "string", minLength: 1, maxLength: 1000 },
