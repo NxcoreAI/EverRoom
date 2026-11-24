@@ -179,6 +179,9 @@ export function createPixiForceGraphRenderer(
     autoStart: true,
     backgroundAlpha: 0,
     height,
+    // WebGPU 探测在部分环境（headless Chrome --disable-gpu、旧显卡驱动）会抛错
+    // 导致 autoDetectRenderer 整体失败；显式锁定 WebGL 管线，失败再由调用方兜底。
+    preference: 'webgl',
     resolution: renderResolution,
     sharedTicker: true,
     width,
