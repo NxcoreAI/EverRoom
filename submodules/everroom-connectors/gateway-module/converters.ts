@@ -296,6 +296,26 @@ export async function legacySlidesToMarkdown(buffer: Buffer, filename: string): 
   }
 }
 
+/**
+ * 扫描件 PDF 的 VLM OCR 通道（2026-11-23 排障引入）：文字层为空时逐页
+ * 渲染成图交给视觉模型（SaaS 下发的 vlm 槽位，如 qwen3-vl-flash）。
+ * 模块级注入点——create-server 装配时 setPdfVlmOcr(client)，
+ * null/未注入时保持旧行为（empty_content 报错）。
+ */
+export interface PdfVlmOcrChannel {
+  readonly model: string;
+  ocrPage(buffer: Buffer, pageNo: number, total: number): Promise<string>;
+}
+
+let pdfVlmOcr: PdfVlmOcrChannel | null = null;
+
+export function setPdfVlmOcr(channel: PdfVlmOcrChannel | null): void {
+  pdfVlmOcr = channel;
+}
+
+/** VLM OCR 页数上限：盖章合同/NDA 通常 ≤30 页，超出按混合文档截断保护预算。 */
+const PDF_VLM_MAX_PAGES = 30;
+
 /** PDF -> md: retain page boundaries so citations can refer back to the source. */
 export async function pdfToMarkdown(buffer: Buffer): Promise<string> {
   // extractText 不透传文档参数，先带 CJK 静态资源开文档再传 proxy，
@@ -304,13 +324,38 @@ export async function pdfToMarkdown(buffer: Buffer): Promise<string> {
   try {
     const { text } = await extractText(pdf, { mergePages: false });
     const pages = Array.isArray(text) ? text : [text];
-    const markdown = pages
-      .map((page, index) => ({ page: index + 1, text: page.trim() }))
+    const textPages = pages.map((page, index) => ({ page: index + 1, text: page.trim() }));
+    const markdown = textPages
       .filter((page) => page.text.length > 0)
       .map((page) => `## 第 ${page.page} 页\n\n${page.text}`)
       .join("\n\n");
-    if (!markdown.trim()) throw new IngestError("PDF 无可提取文本，扫描件请先执行 OCR", "empty_content");
-    return markdown;
+    if (markdown.trim()) return markdown;
+
+    // 文字层为空 → 扫描件：VLM 通道可用时逐页 OCR，否则保持旧报错。
+    if (!pdfVlmOcr) {
+      throw new IngestError("PDF 无可提取文本，扫描件请先执行 OCR", "empty_content");
+    }
+    const total = Math.min(pages.length, PDF_VLM_MAX_PAGES);
+    if (total === 0) throw new IngestError("PDF 无页面", "empty_content");
+    const ocrParts: string[] = [];
+    let ocrFailures = 0;
+    for (let pageNo = 1; pageNo <= total; pageNo += 1) {
+      try {
+        const pageText = await pdfVlmOcr.ocrPage(buffer, pageNo, total);
+        ocrParts.push(`## 第 ${pageNo} 页${pageText.trim() ? `\n\n${pageText.trim()}` : ""}`);
+      } catch {
+        ocrFailures += 1;
+        ocrParts.push(`## 第 ${pageNo} 页\n\n<!-- VLM OCR 失败，本页内容缺失 -->`);
+      }
+    }
+    const recovered = ocrParts.join("\n\n");
+    if (ocrFailures === total) {
+      throw new IngestError(`PDF 无可提取文本，且 VLM OCR 全部失败（${pdfVlmOcr.model}）`, "empty_content");
+    }
+    if (pages.length > PDF_VLM_MAX_PAGES) {
+      return `${recovered}\n\n<!-- 超过 ${PDF_VLM_MAX_PAGES} 页，后续 ${pages.length - PDF_VLM_MAX_PAGES} 页未 OCR -->`;
+    }
+    return recovered;
   } catch (error) {
     if (error instanceof IngestError) throw error;
     throw new IngestError(`PDF 转换失败：${(error as Error).message}`, "convert_failed");

@@ -174,6 +174,8 @@ import { ScreenMemoryService } from "../modules/screen-memory/service.js";
 import { createScreenMemorySearchPiTools } from "../modules/screen-memory/agent-tool.js";
 import { DocumentUnderstandingService } from "../modules/document-understanding/service.js";
 import { documentUnderstandingRoutes } from "../modules/document-understanding/routes.js";
+import { renderPdfPage } from "../modules/document-understanding/pdf.js";
+import { setPdfVlmOcr } from "@nxcore/connectors-module/converters.js";
 import {
   createDocumentAnalysisResultValidator,
   createDocumentUnderstandingTools,
@@ -391,6 +393,29 @@ function createVlmProvider(config: GatewayConfig): OpenAiCompatibleVlmClient | n
   return vlm && vlm.baseUrl && vlm.apiKey && vlm.model
     ? new OpenAiCompatibleVlmClient({ baseUrl: vlm.baseUrl, apiKey: vlm.apiKey, model: vlm.model })
     : null;
+}
+
+/**
+ * 扫描件 PDF 的 VLM OCR 通道装配（2026-11-23 排障引入）：converters 的
+ * pdfToMarkdown 文字层为空时逐页渲染 → 视觉模型 OCR。模型来自 SaaS 下发
+ * 的 vlm 槽位（config.vlm 经 applyRuntimeConfig 热更新，onChange 时重注入）。
+ * null（VLM 未配置）时 converters 保持旧行为：empty_content 报错提示先 OCR。
+ */
+function setPdfVlmOcrChannel(vlm: OpenAiCompatibleVlmClient | null): void {
+  if (!vlm) {
+    setPdfVlmOcr(null);
+    return;
+  }
+  setPdfVlmOcr({
+    model: vlm.model,
+    async ocrPage(buffer: Buffer, pageNo: number, total: number): Promise<string> {
+      const image = await renderPdfPage(buffer, pageNo);
+      const ocr = await vlm.ocrDocumentPage({ buffer: image, mime: "image/png" });
+      // blocks 按版面顺序拼正文；只有整页 text 时直接用。
+      if (ocr.blocks.length > 0) return ocr.blocks.map((block) => block.text).join("\n\n");
+      return ocr.text;
+    },
+  });
 }
 
 function swaggerAssetsDirectory(): string {
@@ -1650,7 +1675,10 @@ export async function createServer(config: GatewayConfig, overrides: ServerOverr
     const visualProvider = createVlmProvider(config);
     documentUnderstandingService.replaceVisualProvider(visualProvider);
     clipperService.replaceVisualProvider(visualProvider);
+    setPdfVlmOcrChannel(visualProvider);
   });
+  // boot 即注入一次（env/已存 runtime config 已带 vlm 槽位时不必等首次 onChange）。
+  setPdfVlmOcrChannel(createVlmProvider(config));
   subagentRuntimeManager.registerAgentTools(
     "multimodal-document-parser",
     () => createDocumentUnderstandingTools(documentUnderstandingService),
