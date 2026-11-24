@@ -213,3 +213,22 @@ export function truncateUtf8(text: string, maxBytes: number, marker: string): st
   }
   return `${text.slice(0, low)}\n\n${marker}`;
 }
+
+/** markdown 内联 data:image base64 图；!alt 前缀与裸引用两种形态都吃。 */
+const INLINE_IMAGE_BYTES = /(!?\[[^\]]*\]\s*)?\(data:image\/[a-zA-Z0-9.+-]+;base64,([A-Za-z0-9+/=\s]+)\)/g;
+
+/**
+ * 记忆链路载荷瘦身：把 markdown 内嵌的 data:image base64 图替换为字节量
+ * 占位（alt 语义保留）。背景（2026-11-23 排障）：Plaud 录音纪要 docx 内嵌
+ * ~2MB 波形 PNG，mammoth 直译成 base64 内联图，记忆导入整段 markdown 逼近
+ * MEMORY_MAX_BYTES 上限——MemoryCore 处理该量级载荷时崩溃断连（4 个
+ * Summary 纪要 ingest.memory.failed，同批 transcript 纯文本全部成功）。
+ * 文字内容零损失；图片本体仍住 parsed_contents/对象库，溯源不受影响。
+ */
+export function stripInlineImagesForMemory(markdown: string): string {
+  if (!markdown.includes("data:image")) return markdown;
+  return markdown.replace(INLINE_IMAGE_BYTES, (_whole, altPrefix: string | undefined, base64: string) => {
+    const label = altPrefix?.trim() || "";
+    return `${label}[内联图已省略：${String(base64.length)} 字符 base64]`;
+  });
+}

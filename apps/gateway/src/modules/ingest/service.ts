@@ -43,6 +43,7 @@ import {
   normalizeJsonPayload,
   normalizeMarkdown,
   sniffAsMarkdown,
+  stripInlineImagesForMemory,
   truncateUtf8,
 } from "./normalizers.js";
 import { converterOfExtension } from "@nxcore/connectors-module/converters.js";
@@ -937,8 +938,11 @@ export class IngestService {
         try {
           const imported = await this.memory.importToMemoryCore({
             title: unit.title,
+            // 先剥离 base64 内联图再截断：内联图（Plaud 波形 PNG 等）会把载荷
+            // 推到 MemoryCore 崩溃区间（2026-11-23 排障）；剥离后正常纪要
+            // 远低于 2MB，截断退化为极端兜底。
             markdown: truncateUtf8(
-              unit.markdown,
+              stripInlineImagesForMemory(unit.markdown),
               MEMORY_MAX_BYTES,
               "<!-- 截断：原文超 2MB 消费端上限，全文见文件中心 -->",
             ),
@@ -1464,8 +1468,10 @@ export class IngestService {
       && (!memoryResult || "error" in memoryResult)) {
       const imported = await this.memory.importToMemoryCore({
         title: event.title,
+        // 与 fanOut 同款瘦身：重导/恢复路径同样先剥离内联图（已失败事件的
+        // 自愈通道，载荷形态不变会再次打崩 MemoryCore）。
         markdown: truncateUtf8(
-          parsed.markdown,
+          stripInlineImagesForMemory(parsed.markdown),
           MEMORY_MAX_BYTES,
           "<!-- 截断：原文超 2MB 消费端上限，全文见文件中心 -->",
         ),
