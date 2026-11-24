@@ -264,6 +264,35 @@ describe("文件读取面与归属清单（资料模型修订）", () => {
     test.sqlite.close();
   });
 
+  it("时序竞争：rooms 未上报（context_rooms 已建）→ 同步入口决策兜底落库", async () => {
+    const test = await serviceForTest();
+    test.files.setRoomEntrySink((input) => test.service.recordImportRoomDecision(input));
+    // 手动新建的 Room 尚未 syncKnowledgeRooms 上报：rooms 无行、context_rooms 有行
+    test.sqlite.prepare(
+      "INSERT INTO context_rooms (id, title, kind, data, position, lifecycle, created_at, updated_at) VALUES (?, ?, ?, ?, 0, 'active', 1, 1)",
+    ).run("room-race-sync", "竞争房（同步）", "项目", JSON.stringify({}));
+
+    const imported = await test.files.importFile({
+      sourceKind: "manual-upload",
+      sourceKey: "manual:race-1",
+      originalName: "竞争资料.docx",
+      buffer: Buffer.from("docx 字节", "utf8"),
+      roomId: "room-race-sync",
+    });
+
+    // 同步保底决策已落：清单立即可见，无需等异步路由
+    const files = test.service.listRoomFiles("room-race-sync");
+    expect(files).toHaveLength(1);
+    expect(files[0]).toMatchObject({
+      id: imported.fileEntryId,
+      originalName: "竞争资料.docx",
+      decidedBy: "entry",
+    });
+    // rooms 表已兜底注册
+    expect(test.rows<{ id: string }>("SELECT id FROM rooms WHERE id = 'room-race-sync'")).toHaveLength(1);
+    test.sqlite.close();
+  });
+
   it("存量回填：旧随机 sourceId 决策迁移到确定性身份并落对象库", async () => {
     const test = await serviceForTest();
     test.sqlite.prepare(

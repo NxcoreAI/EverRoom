@@ -5,6 +5,7 @@ import { and, asc, desc, eq, inArray, isNotNull, isNull, lt, or, sql } from "dri
 import type { KnowledgeLlmConfig } from "../../config.js";
 import type { GatewayDatabase } from "../../infrastructure/database/client.js";
 import {
+  contextRooms,
   documents,
   entities as entitiesTable,
   fileBlobs,
@@ -526,6 +527,8 @@ export class KnowledgeService {
       preferenceDigest: () => this.knowledgePreferences?.digestForInjection() ?? "",
       // FA 语义关系候选落库（fa-relations；工作项一）。
       faRelations: this.faRelations,
+      // entryRoomId 兜底解析（时序竞争修复）：rooms 未上报时从 context_rooms 补注册。
+      ensureEntryRoom: (roomId) => this.ensureRoomRegistered(roomId),
       logger: {
         info: (bindings, message) => this.logger.info(bindings, message),
         warn: (bindings, message) => this.logger.warn(bindings, message),
@@ -1371,6 +1374,67 @@ export class KnowledgeService {
   }
 
   /**
+   * Room 户口兜底注册（时序竞争修复）：手动新建的 Room 先落在 context_rooms
+   * （网关直建），rooms 行要等渲染端 syncKnowledgeRooms 异步上报。若导入抢在
+   * 上报前，显式归属会被「查无此房」丢弃、异步路由落瀑布做实体抽取。这里查
+   * rooms 无存活行时从 context_rooms 兜底补一行（含户口实体种子化，ED4 同
+   * 语义）。刻意不走 upsertRoom：不带 recomputeAll/重复索引/搜索索引等重副
+   * 作用——渲染端稍后的上报会幂等覆盖，这里只求归属链路可用。
+   * 返回存活 roomId；房间不存在（或已软删/已合并到别房）返回 null。
+   */
+  private ensureRoomRegistered(roomId: string): string | null {
+    const trimmed = roomId.trim();
+    if (!trimmed) return null;
+    const living = this.db.select({
+      id: rooms.id,
+      deletedAt: rooms.deletedAt,
+      lifecycle: rooms.lifecycle,
+      mergedIntoRoomId: rooms.mergedIntoRoomId,
+    })
+      .from(rooms).where(eq(rooms.id, trimmed)).get();
+    if (living) {
+      if (living.lifecycle === "active" && !living.deletedAt) return living.id;
+      // 合并态跟随 canonical 目标；其余（软删等）不可用
+      const canonical = this.canonicalRoomId(trimmed);
+      return canonical !== trimmed ? this.ensureRoomRegistered(canonical) : null;
+    }
+    // context_rooms 兜底（手动新建未上报的窗口期）
+    const context = this.db.select({ id: contextRooms.id, title: contextRooms.title, kind: contextRooms.kind })
+      .from(contextRooms)
+      .where(and(eq(contextRooms.id, trimmed), isNull(contextRooms.deletedAt), eq(contextRooms.lifecycle, "active")))
+      .get();
+    if (!context) return null;
+    const now = new Date();
+    this.db.insert(rooms).values({
+      id: context.id,
+      title: context.title.trim().slice(0, 120) || context.id,
+      kind: context.kind?.trim() || "议题",
+      origin: "user",
+      createdAt: now,
+      updatedAt: now,
+    }).onConflictDoNothing().run();
+    // ED4：户口实体种子化（幂等；失败不阻断——归属决策本身不依赖它）
+    try {
+      const seeded = this.entityRegistry.seedRoomEntity({
+        id: context.id,
+        title: context.title.trim().slice(0, 120) || context.id,
+        kind: context.kind?.trim() || "议题",
+      });
+      // FA 关系端点回填：渲染器上报 Room 与手动建 Room 同源（backfill 路径）
+      if (seeded) {
+        try { this.faRelations.backfillRoomIds(seeded.id, context.id); } catch { /* best-effort */ }
+      }
+    } catch {
+      // best-effort：上报路径会重试种子化
+    }
+    this.logger.info(
+      { event: "knowledge.room.backfill_registered", roomId: context.id },
+      "room backfilled from context_rooms before renderer sync",
+    );
+    return context.id;
+  }
+
+  /**
    * 显式 roomId 导入的入口决策（同步落库）：Room 文件清单读侧只认
    * route_decisions，而常规链路（file.ingest job → route job）是异步的，
    * router 关闭时甚至整单拒绝——导入方拿到 202 时归属尚不存在，Room 里
@@ -1378,8 +1442,7 @@ export class KnowledgeService {
    * 稍后的同名决策 latest-wins，语义不变（entry 本就确定性直连）。
    */
   recordImportRoomDecision(input: { fileEntryId: string; roomId: string; sourceTitle: string }): void {
-    const room = this.db.select({ id: rooms.id }).from(rooms)
-      .where(and(eq(rooms.id, input.roomId), isNull(rooms.deletedAt))).get();
+    const room = this.ensureRoomRegistered(input.roomId);
     if (!room) return;
     this.db.insert(routeDecisions).values({
       id: randomUUID(),
@@ -1387,7 +1450,7 @@ export class KnowledgeService {
       sourceId: input.fileEntryId,
       sourceVersion: 1,
       sourceTitle: input.sourceTitle,
-      primaryRoomId: room.id,
+      primaryRoomId: room,
       decidedBy: "entry",
       confidence: 1,
       reason: "导入时显式指定 Room（入口确定性）",

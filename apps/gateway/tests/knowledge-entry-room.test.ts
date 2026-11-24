@@ -156,4 +156,64 @@ describe("Room 内上传的入口直达路由（entryRoomId → ①-bis）", () 
     expect(decision.status).toBe("awaiting_review");
     test.sqlite.close();
   });
+
+  it("时序竞争：rooms 未上报但 context_rooms 已建 → 兜底注册后入口直达（不落瀑布）", async () => {
+    const test = await serviceForTest();
+    // 手动新建 Room 只落在 context_rooms（渲染端 syncKnowledgeRooms 尚未上报 rooms）
+    test.sqlite.prepare(
+      "INSERT INTO context_rooms (id, title, kind, data, position, lifecycle, created_at, updated_at) VALUES (?, ?, ?, ?, 0, 'active', 1, 1)",
+    ).run("room-race", "竞争房", "项目", JSON.stringify({}));
+
+    test.service.submitEnvelope({
+      sourceKind: "file",
+      sourceId: "file-race",
+      sourceVersion: 1,
+      title: "竞争资料",
+      markdown: "# 竞争资料",
+      entryRoomId: "room-race",
+    });
+
+    // 异步 route job：entry 分支经 ensureEntryRoom 兜底注册后 execute 直达
+    const decision = await until("backfilled entry decision", 5_000, () =>
+      test.rows<{ primary_room_id: string | null; decided_by: string | null; status: string }>(
+        "SELECT * FROM route_decisions WHERE source_kind = 'file' AND source_id = 'file-race'",
+      )[0] ?? null,
+    );
+    expect(decision.primary_room_id).toBe("room-race");
+    expect(decision.decided_by).toBe("entry");
+    expect(decision.status).toBe("auto");
+
+    // rooms 表已兜底补行 + 户口实体种子化（ED4）
+    expect(test.rows<{ id: string }>("SELECT id FROM rooms WHERE id = 'room-race'")).toHaveLength(1);
+    expect(test.rows<{ room_id: string }>("SELECT room_id FROM entities WHERE room_id = 'room-race'")).toHaveLength(1);
+    test.sqlite.close();
+  });
+
+  it("时序竞争（回归护栏）：rooms 有软删行时不得从 context_rooms 复活归属", async () => {
+    const test = await serviceForTest();
+    test.sqlite.prepare(
+      "INSERT INTO context_rooms (id, title, kind, data, position, lifecycle, created_at, updated_at) VALUES (?, ?, ?, ?, 0, 'active', 1, 1)",
+    ).run("room-ghost", "幽灵房", "项目", JSON.stringify({}));
+    test.service.upsertRoom({ id: "room-ghost", title: "幽灵房" });
+    test.sqlite.prepare("UPDATE rooms SET deleted_at = 1 WHERE id = 'room-ghost'").run();
+
+    test.service.submitEnvelope({
+      sourceKind: "file",
+      sourceId: "file-ghost",
+      sourceVersion: 1,
+      title: "幽灵资料",
+      markdown: "# 幽灵资料",
+      entryRoomId: "room-ghost",
+    });
+
+    // 软删行挡住兜底：落瀑布（无 LLM → awaiting_review），不再被 context_rooms 复活
+    const decision = await until("ghost decision", 5_000, () =>
+      test.rows<{ primary_room_id: string | null; decided_by: string | null; status: string }>(
+        "SELECT * FROM route_decisions WHERE source_kind = 'file' AND source_id = 'file-ghost'",
+      )[0] ?? null,
+    );
+    expect(decision.primary_room_id).toBeNull();
+    expect(decision.status).toBe("awaiting_review");
+    test.sqlite.close();
+  });
 });

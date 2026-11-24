@@ -56,6 +56,12 @@ export interface RouterDeps {
   preferenceDigest?: () => string;
   /** FA 语义关系候选落库（fa-relations store；未注入=关闭该链路）。 */
   faRelations?: FaRelationStore;
+  /**
+   * entryRoomId 的户口兜底解析（时序竞争修复）：rooms 无存活行时从
+   * context_rooms 补注册，返回可用 roomId 或 null。注入方持有 entity
+   * registry 与 canonical 合并语义；未注入则仅查 rooms（测试轻量场景）。
+   */
+  ensureEntryRoom?: (roomId: string) => string | null;
   logger: {
     info(bindings: Record<string, unknown>, message: string): void;
     warn(bindings: Record<string, unknown>, message: string): void;
@@ -166,6 +172,13 @@ export class KnowledgeRouter {
     this.deps.llm = llm;
   }
 
+  /** entryRoomId 的存活检查（无兜底注入时的默认实现）：软删/合并态返回 null。 */
+  private resolveLivingRoom(roomId: string): string | null {
+    const row = this.deps.db.select({ id: rooms.id }).from(rooms)
+      .where(and(eq(rooms.id, roomId), isNull(rooms.deletedAt))).get();
+    return row?.id ?? null;
+  }
+
   /**
    * 跑完整瀑布并落 decision 行。
    * skipEntry：revert 后重路由时跳过 ①（否则同 Room 直连死循环）。
@@ -173,12 +186,13 @@ export class KnowledgeRouter {
   async route(envelope: DocEnvelope, options: { skipEntry?: boolean; entryRoomId?: string } = {}): Promise<RouteResult> {
     // ── ① 入口确定性：EverRoom 内文档天然带 Room（ED5：不跑抽取，零 LLM 成本）
     if (!options.skipEntry && options.entryRoomId) {
-      const entry = this.deps.db.select({ id: rooms.id }).from(rooms)
-        .where(and(eq(rooms.id, options.entryRoomId), isNull(rooms.deletedAt))).get();
+      const entry = this.deps.ensureEntryRoom
+        ? this.deps.ensureEntryRoom(options.entryRoomId)
+        : this.resolveLivingRoom(options.entryRoomId);
       if (entry) {
         return this.persist(envelope, {
           disposition: "execute",
-          roomId: entry.id,
+          roomId: entry,
           decidedBy: "entry",
           confidence: 1,
           reason: "文档创建于该 Room（入口确定性）",
