@@ -6,6 +6,8 @@
  * 零 API 成本、零状态，单测直接覆盖。
  */
 
+import { pinyinSignature } from "./pinyin.js";
+
 /**
  * 实体名归一化：NFC → 去首尾空白 → 折叠连续空白为单空格 → 小写。
  * 精确匹配与 Dice 比对都在归一化形态上进行。
@@ -15,9 +17,58 @@ export function normalizeEntityName(name: string): string {
 }
 
 /**
+ * FA 场景的实体名归并打分（多信号融合，返回 0~1）。
+ *
+ * 单靠 bigram Dice 在真实 FA 材料上大面积失效（实测）：
+ * - 转写稿同音异字：鲁阳/鲁扬 Dice=0，周引路/邹郢路 Dice=0
+ * - 简称 vs 工商全称：清蓝/北京清蓝智汇科技有限公司 Dice=0.17
+ * - 品牌 vs 品牌+英文：清蓝/PureblueAI清蓝 Dice=0.17
+ * - 简称 vs 全称：祥峰/祥峰中国 Dice=0.5（低于 0.6 判定带）
+ *
+ * 这里按优先级融合四个信号，任一强信号即返回高分：
+ * 1. 拼音签名相等（同音异字）→ 1.0
+ * 2. 拼音签名 Dice ≥ 0.8（转写漏字/多字）→ 该分
+ * 3. 包含关系（短名是长名的子串，短名 ≥2 字）→ 0.85（简称/全称）
+ * 4. 以上都不中 → 回退 bigram Dice（保留原有行为）
+ */
+export function faNameAffinity(a: string, b: string): number {
+  const na = normalizeEntityName(a);
+  const nb = normalizeEntityName(b);
+  if (!na || !nb) return 0;
+  if (na === nb) return 1;
+
+  // 3. 包含关系（最优先）：简称 vs 全称——"清蓝" ⊂ "北京清蓝智汇科技有限公司"，
+  // "祥峰" ⊂ "祥峰中国"。字面包含比拼音相似更强（拼音分支对 "祥峰/祥峰中国"
+  // 只能给 0.75 的 Dice，而包含关系就是 0.85 的简称信号）。
+  const ca = na.replace(/\s+/g, "");
+  const cb = nb.replace(/\s+/g, "");
+  if (ca.length >= 2 && cb.length >= 2 && (ca.includes(cb) || cb.includes(ca))) {
+    // 短名至少 2 个 CJK 字或 4 个字符，避免 "AI" ⊂ 一切
+    const shorter = ca.length < cb.length ? ca : cb;
+    const cjk = (shorter.match(/[\u4e00-\u9fff]/g) ?? []).length;
+    if (cjk >= 2 || shorter.length >= 4) return 0.85;
+  }
+
+  // 1/2. 拼音签名：同音异字（鲁阳/鲁扬）或转写音节差（周引路/邹郢路）
+  const pa = pinyinSignature(a);
+  const pb = pinyinSignature(b);
+  if (pa && pb) {
+    if (pa === pb) return 1;
+    const pyDice = bigramDiceSimilarity(pa, pb);
+    // 短名（三音节内人名，签名 ≤10 字母）是强信号：转写差一个音节仍近似同一人
+    if (pyDice >= 0.8) return pyDice;
+    if (pyDice >= 0.55 && Math.min(pa.length, pb.length) <= 10) return 0.75;
+  }
+
+  // 4. 回退原 Dice
+  return bigramDiceSimilarity(na, nb);
+}
+
+/**
  * bigram Dice 系数：模糊匹配/同名扫描的统一量尺。
  * ≥0.75 且同 kind 且双方 weak → 确定性自动合并；
  * [0.6, 0.75) → LLM 同一性判定带；<0.6 → 分立。
+ * FA 场景优先用 faNameAffinity（融合拼音/包含信号），本函数是其回退信号。
  */
 export function bigramDiceSimilarity(a: string, b: string): number {
   const gramsOf = (text: string): string[] => {
@@ -92,6 +143,7 @@ export interface NameMatch {
 /**
  * 在候选池（name + aliases 全量、已归一化）里找与 input 最接近的一个。
  * 并列取先出现者；池空或 input 归一化后为空返回 null。
+ * 打分用 faNameAffinity（精确=1；拼音同音=1；简称包含=0.85；回退 Dice）。
  */
 export function bestMatch(input: string, pool: string[]): NameMatch | null {
   const query = normalizeEntityName(input);
@@ -102,7 +154,7 @@ export function bestMatch(input: string, pool: string[]): NameMatch | null {
     const normalized = normalizeEntityName(candidate);
     if (!normalized || seen.has(normalized)) continue;
     seen.add(normalized);
-    const score = normalized === query ? 1 : bigramDiceSimilarity(query, normalized);
+    const score = normalized === query ? 1 : faNameAffinity(query, normalized);
     if (!best || score > best.score) best = { value: candidate, score };
   }
   return best;
