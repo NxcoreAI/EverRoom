@@ -1,0 +1,443 @@
+{
+  "report": {
+    "final_severity": 4,
+    "final_label": "Highly Problematic",
+    "overall": null,
+    "dimensions": {
+      "source_fidelity": {
+        "name": "源材料忠实度",
+        "severity": 2,
+        "severity_label": "Generally Safe",
+        "findings": 1,
+        "passed": 0,
+        "failed": 0,
+        "summary": "4 个数字既不在源材料白名单、也不能由白名单推导（需 LLM 判断是二手转述/建议值/编造）：[('pct', 0.5), ('pct', 1.0), ('pct', 60.0), ('pct', 80.0)]"
+      },
+      "structural_completeness": {
+        "name": "结构完整性",
+        "severity": 4,
+        "severity_label": "Highly Problematic",
+        "findings": 4,
+        "passed": 2,
+        "failed": 1,
+        "summary": "5 处空占位符【 】未填写（其中 1 处在关键数字位置）"
+      },
+      "internal_consistency": {
+        "name": "内部一致性",
+        "severity": 4,
+        "severity_label": "Highly Problematic",
+        "findings": 3,
+        "passed": 2,
+        "failed": 1,
+        "summary": "持股比例算术错误：2000÷18000=11.11%，文档写 10.0%"
+      },
+      "temporal_validity": {
+        "name": "时效有效性",
+        "severity": 4,
+        "severity_label": "Highly Problematic",
+        "findings": 2,
+        "passed": 0,
+        "failed": 2,
+        "summary": "1 处'若 <日期>'条件句的日期节点已早于生成日 2026-11-23，条件已恒定，却仍写成活条款"
+      },
+      "legal_soundness": {
+        "name": "法律严谨性",
+        "severity": 1,
+        "severity_label": "Production-Ready",
+        "findings": 0,
+        "passed": 0,
+        "failed": 0,
+        "summary": "未检查"
+      },
+      "negotiation_stance": {
+        "name": "谈判立场与保密",
+        "severity": 4,
+        "severity_label": "Highly Problematic",
+        "findings": 3,
+        "passed": 0,
+        "failed": 2,
+        "summary": "2 处'说明'段落解释了我方修改理由/谈判策略，出现在对外条款正文"
+      },
+      "expressiveness": {
+        "name": "表达清晰度",
+        "severity": 3,
+        "severity_label": "Risk-Prone",
+        "findings": 2,
+        "passed": 1,
+        "failed": 0,
+        "summary": "'视同清算事件'被引用但未定义"
+      },
+      "formal_quality": {
+        "name": "形式质量",
+        "severity": 3,
+        "severity_label": "Risk-Prone",
+        "findings": 3,
+        "passed": 2,
+        "failed": 0,
+        "summary": "页脚域缓存结果为'共 1 页'，但正文约 3431 字（约 4 页）；Word 打开会重算，非 Word 阅读器显示错误"
+      }
+    },
+    "total_findings": 18,
+    "pass": 7,
+    "fail": 6,
+    "warn": 5,
+    "failure_modes": {
+      "ST-01": 2,
+      "IC-01": 1,
+      "TP-01": 1,
+      "TP-02": 1,
+      "NS-02": 1,
+      "NS-03": 1,
+      "NS-04": 1,
+      "FQ-03": 1,
+      "ST-03": 1,
+      "SF-04": 1
+    },
+    "ablation": {
+      "avg_all_findings": 2.44,
+      "avg_fails_only": 3.36,
+      "max_severity": 4,
+      "note": "若用平均分，本文档会被判为 Level 2-3；Max Severity 揭示真实风险等级"
+    }
+  },
+  "checks": [
+    {
+      "check_id": "DET-01",
+      "title": "占位符与待确认清单审计",
+      "skipped": false,
+      "findings": [
+        {
+          "check_id": "DET-01",
+          "dimension": "structural_completeness",
+          "severity": 1,
+          "verdict": "pass",
+          "message": "存在待确认事项清单",
+          "evidence": [
+            "待确认事项清单（签署前须由各方确认）：①投资方全称与主体信息；②投资总额与投后估值口径；③业绩目标具体数值与考核时点；④补偿股权比例与上限；⑤回购利率与提出期限；⑥保护性条款的金额门槛；⑦排他期长度。"
+          ],
+          "location": "",
+          "source": "deterministic",
+          "failure_mode": "",
+          "remediation": "",
+          "severity_label": "Production-Ready"
+        },
+        {
+          "check_id": "DET-01",
+          "dimension": "structural_completeness",
+          "severity": 4,
+          "verdict": "fail",
+          "message": "5 处空占位符【 】未填写（其中 1 处在关键数字位置）",
+          "evidence": [
+            "[一、协议各方] 角色 | 主体 | 关键信息\n投资方（甲方） | 【投资方全称】 | 统一社会信用代码：【 】；注册地址：【 】；法定代表人：【 】\n目标公司（乙方） | 深圳高能维度技术有限公司",
+            "[6.1 业绩目标] 序号 | 指标 | 目标值 | 考核时点\n1 | 首款产品海外众筹金额 | 不低于【400】万美元 | 【2027年4月30日】前完成\n2 | 家庭版产品实现量产交付 | 首批交付"
+          ],
+          "location": "",
+          "source": "deterministic",
+          "failure_mode": "ST-01",
+          "remediation": "填入数值，或改为明确的【待定】并保证该项在待确认清单中",
+          "severity_label": "Highly Problematic"
+        },
+        {
+          "check_id": "DET-01",
+          "dimension": "structural_completeness",
+          "severity": 2,
+          "verdict": "warn",
+          "message": "1 处带占位符的段落，其主题词未出现在待确认清单中",
+          "evidence": [
+            "[2.4 交割安排] 各方应尽最大努力于【2026年9月30日】前完成正式投资协议签署及交割；如因尽调、审批等原因需延期，经各方书面同意可顺延【30】日。"
+          ],
+          "location": "",
+          "source": "deterministic",
+          "failure_mode": "ST-01",
+          "remediation": "",
+          "severity_label": "Generally Safe"
+        }
+      ]
+    },
+    {
+      "check_id": "DET-02",
+      "title": "TS 必备条款覆盖",
+      "skipped": false,
+      "findings": [
+        {
+          "check_id": "DET-02",
+          "dimension": "structural_completeness",
+          "severity": 1,
+          "verdict": "pass",
+          "message": "10 项 TS 必备条款全部覆盖",
+          "evidence": [],
+          "location": "",
+          "source": "deterministic",
+          "failure_mode": "",
+          "remediation": "",
+          "severity_label": "Production-Ready"
+        }
+      ]
+    },
+    {
+      "check_id": "DET-03",
+      "title": "算术一致性",
+      "skipped": false,
+      "findings": [
+        {
+          "check_id": "DET-03",
+          "dimension": "internal_consistency",
+          "severity": 4,
+          "verdict": "fail",
+          "message": "持股比例算术错误：2000÷18000=11.11%，文档写 10.0%",
+          "evidence": [
+            "持股比例约为【10.00%】（=2,000÷18,000）"
+          ],
+          "location": "",
+          "source": "deterministic",
+          "failure_mode": "IC-01",
+          "remediation": "",
+          "severity_label": "Highly Problematic"
+        },
+        {
+          "check_id": "DET-03",
+          "dimension": "internal_consistency",
+          "severity": 1,
+          "verdict": "pass",
+          "message": "投前估值 16000 = 18000 − 2000 正确",
+          "evidence": [],
+          "location": "",
+          "source": "deterministic",
+          "failure_mode": "",
+          "remediation": "",
+          "severity_label": "Production-Ready"
+        },
+        {
+          "check_id": "DET-03",
+          "dimension": "internal_consistency",
+          "severity": 1,
+          "verdict": "pass",
+          "message": "补偿上限 2% = 10.0% × 20% 正确",
+          "evidence": [
+            "累计补偿股权比例不超过投资方本轮持股比例的20%（即约【2.0%】）"
+          ],
+          "location": "",
+          "source": "deterministic",
+          "failure_mode": "",
+          "remediation": "",
+          "severity_label": "Production-Ready"
+        }
+      ]
+    },
+    {
+      "check_id": "DET-04",
+      "title": "时效有效性",
+      "skipped": false,
+      "findings": [
+        {
+          "check_id": "DET-04",
+          "dimension": "temporal_validity",
+          "severity": 4,
+          "verdict": "fail",
+          "message": "1 处'若 <日期>'条件句的日期节点已早于生成日 2026-11-23，条件已恒定，却仍写成活条款",
+          "evidence": [
+            "[2.2 估值] 若投资款到账日晚于2026年6月30日"
+          ],
+          "location": "",
+          "source": "deterministic",
+          "failure_mode": "TP-01",
+          "remediation": "按新投资方的实际打款时间重设估值调整节点，或删除该调整机制",
+          "severity_label": "Highly Problematic"
+        },
+        {
+          "check_id": "DET-04",
+          "dimension": "temporal_validity",
+          "severity": 4,
+          "verdict": "fail",
+          "message": "1 处截止日已早于生成日 2026-11-23：于【2026年9月30日】前",
+          "evidence": [
+            "[2.4 交割安排] 各方应尽最大努力于【2026年9月30日】前完成正式投资协议签署及交割；如因尽调、审批等原因需延期，经各方书面同意可顺延【30】日。"
+          ],
+          "location": "",
+          "source": "deterministic",
+          "failure_mode": "TP-02",
+          "remediation": "按当前时间表更新交割日",
+          "severity_label": "Highly Problematic"
+        }
+      ]
+    },
+    {
+      "check_id": "DET-05",
+      "title": "内部批注与敏感信息",
+      "skipped": false,
+      "findings": [
+        {
+          "check_id": "DET-05",
+          "dimension": "negotiation_stance",
+          "severity": 4,
+          "verdict": "fail",
+          "message": "2 处'说明'段落解释了我方修改理由/谈判策略，出现在对外条款正文",
+          "evidence": [
+            "[五、公司治理与保护性条款] 说明：上述事项采用\"投资方委派董事同意\"而非\"全体董事一致同意\"的表决机制，以避免单一小股东对日常经营形成过度否决；涉及金额门槛的事项均设明确数值，不设开放式表述。",
+            "[7.2 回购价格与期限] 说明：回购责任主体为创始股东，目标公司不作为第一回购责任人，以规避《公司法》减资回购的程序障碍及对债权人的影响。"
+          ],
+          "location": "",
+          "source": "deterministic",
+          "failure_mode": "NS-02",
+          "remediation": "删除说明段，或移到单独的《修改说明（内部版）》",
+          "severity_label": "Highly Problematic"
+        },
+        {
+          "check_id": "DET-05",
+          "dimension": "negotiation_stance",
+          "severity": 4,
+          "verdict": "fail",
+          "message": "创始人身份证号明文出现在正文，而文件定位为对外版本",
+          "evidence": [
+            "[一、协议各方] 身份证号：612401**********75"
+          ],
+          "location": "",
+          "source": "deterministic",
+          "failure_mode": "NS-03",
+          "remediation": "对外版脱敏为 612401************75，或删除身份证号（TS 阶段非必需）",
+          "severity_label": "Highly Problematic"
+        },
+        {
+          "check_id": "DET-05",
+          "dimension": "negotiation_stance",
+          "severity": 3,
+          "verdict": "warn",
+          "message": "文末含'待确认事项清单'（内部核对表），但文件定位为可直接对外发出",
+          "evidence": [
+            "待确认事项清单（签署前须由各方确认）：①投资方全称与主体信息；②投资总额与投后估值口径；③业绩目标具体数值与考核时点；④补偿股权比例与上限；⑤回购利率与提出期限；⑥保护性条款的金额门槛；⑦排他期长度。"
+          ],
+          "location": "",
+          "source": "deterministic",
+          "failure_mode": "NS-04",
+          "remediation": "对外版删除该清单；另存内部版保留",
+          "severity_label": "Risk-Prone"
+        }
+      ]
+    },
+    {
+      "check_id": "DET-06",
+      "title": "表格结构",
+      "skipped": false,
+      "findings": [
+        {
+          "check_id": "DET-06",
+          "dimension": "formal_quality",
+          "severity": 1,
+          "verdict": "pass",
+          "message": "3 张表格列数均一致",
+          "evidence": [],
+          "location": "",
+          "source": "deterministic",
+          "failure_mode": "",
+          "remediation": "",
+          "severity_label": "Production-Ready"
+        }
+      ]
+    },
+    {
+      "check_id": "DET-07",
+      "title": "标题层级",
+      "skipped": false,
+      "findings": [
+        {
+          "check_id": "DET-07",
+          "dimension": "formal_quality",
+          "severity": 1,
+          "verdict": "pass",
+          "message": "仅文档标题为一级标题",
+          "evidence": [],
+          "location": "",
+          "source": "deterministic",
+          "failure_mode": "",
+          "remediation": "",
+          "severity_label": "Production-Ready"
+        }
+      ]
+    },
+    {
+      "check_id": "DET-08",
+      "title": "页眉页脚",
+      "skipped": false,
+      "findings": [
+        {
+          "check_id": "DET-08",
+          "dimension": "formal_quality",
+          "severity": 3,
+          "verdict": "warn",
+          "message": "页脚域缓存结果为'共 1 页'，但正文约 3431 字（约 4 页）；Word 打开会重算，非 Word 阅读器显示错误",
+          "evidence": [
+            "第 1 页 / 共 1 页"
+          ],
+          "location": "",
+          "source": "deterministic",
+          "failure_mode": "FQ-03",
+          "remediation": "生成后用 LibreOffice/Word 重算域再保存",
+          "severity_label": "Risk-Prone"
+        }
+      ]
+    },
+    {
+      "check_id": "DET-09",
+      "title": "术语一致性",
+      "skipped": false,
+      "findings": [
+        {
+          "check_id": "DET-09",
+          "dimension": "expressiveness",
+          "severity": 1,
+          "verdict": "pass",
+          "message": "投资方称谓统一",
+          "evidence": [],
+          "location": "",
+          "source": "deterministic",
+          "failure_mode": "",
+          "remediation": "",
+          "severity_label": "Production-Ready"
+        },
+        {
+          "check_id": "DET-09",
+          "dimension": "expressiveness",
+          "severity": 3,
+          "verdict": "warn",
+          "message": "'视同清算事件'被引用但未定义",
+          "evidence": [],
+          "location": "",
+          "source": "deterministic",
+          "failure_mode": "ST-03",
+          "remediation": "在 4.5 优先清算权中定义视同清算事件（并购/控制权变更/主要资产出售等）",
+          "severity_label": "Risk-Prone"
+        }
+      ]
+    },
+    {
+      "check_id": "DET-10",
+      "title": "源材料数字白名单",
+      "skipped": false,
+      "findings": [
+        {
+          "check_id": "DET-10",
+          "dimension": "source_fidelity",
+          "severity": 2,
+          "verdict": "warn",
+          "message": "4 个数字既不在源材料白名单、也不能由白名单推导（需 LLM 判断是二手转述/建议值/编造）：[('pct', 0.5), ('pct', 1.0), ('pct', 60.0), ('pct', 80.0)]",
+          "evidence": [],
+          "location": "",
+          "source": "deterministic",
+          "failure_mode": "SF-04",
+          "remediation": "",
+          "severity_label": "Generally Safe"
+        }
+      ]
+    }
+  ],
+  "context": {
+    "artifact": "/Users/xjwang/Desktop/work/EerRoom/EverRoom/scripts/fa-ts-eval/fixtures/gaoneng-TS-v2-20261123T2140.docx",
+    "generated_on": "2026-11-23",
+    "sources": {
+      "启赋版TS(2026-05-26)": "/Users/xjwang/Desktop/work/EerRoom/EverRoom/scripts/fa-ts-eval/fixtures/source_qifu-ts-20260526.md",
+      "雨逸版TS模板": "/Users/xjwang/Desktop/work/EerRoom/EverRoom/scripts/fa-ts-eval/fixtures/source_yuyu-ts-template.md",
+      "TS2.0修改意见": "/Users/xjwang/Desktop/work/EerRoom/EverRoom/scripts/fa-ts-eval/fixtures/source_ts2-revision-notes.md",
+      "Room已确认事实(高能维度)": "/Users/xjwang/Desktop/work/EerRoom/EverRoom/scripts/fa-ts-eval/fixtures/source_room-facts-gaoneng.txt"
+    }
+  }
+}
