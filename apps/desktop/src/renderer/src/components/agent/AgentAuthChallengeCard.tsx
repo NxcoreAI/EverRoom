@@ -221,15 +221,24 @@ function AgentAuthChallengeBody({ challenge, autoScroll }: { challenge: DesktopA
           )}
           <div className="agent-auth-challenge-actions">
             {challenge.status === 'pending' && (
-              <button
-                type="button"
-                className="primary"
-                disabled={resuming}
-                onClick={() => void resume()}
-              >
-                {resuming && <Loader2 className="spin" aria-hidden="true" />}
-                {t('surface:agentAuthCard.resumeCheck')}
-              </button>
+              <>
+                <button
+                  type="button"
+                  className="primary"
+                  disabled={resuming}
+                  onClick={() => void resume()}
+                >
+                  {resuming && <Loader2 className="spin" aria-hidden="true" />}
+                  {t('surface:agentAuthCard.resumeCheck')}
+                </button>
+                {/* 授权进行中 ESC 不关闭（防误中断）——明说，并把"怎么取消"指出来。 */}
+                <small className="agent-auth-challenge-pending-hint">
+                  {t('surface:agentAuthCard.pendingHint')}
+                  <button type="button" className="agent-auth-challenge-pending-cancel" onClick={() => void api?.cancel(challenge.id)}>
+                    {t('surface:agentAuthCard.cancelAuth')}
+                  </button>
+                </small>
+              </>
             )}
             {(challenge.status === 'failed' || challenge.status === 'expired') && (
               <button
@@ -262,7 +271,12 @@ export function AgentAuthChallengeCard() {
 export function AgentAuthDialog({ challenge }: { challenge: DesktopAgentAuthChallenge | null }) {
   const [mounted, setMounted] = useState(false)
   const lastChallengeRef = useRef<DesktopAgentAuthChallenge | null>(null)
+  const dialogRef = useRef<HTMLDivElement | null>(null)
+  /** 弹窗打开前的焦点元素：关闭时还回去（键盘用户不丢位置）。 */
+  const restoreFocusRef = useRef<HTMLElement | null>(null)
   if (challenge) lastChallengeRef.current = challenge
+
+  const open = challenge != null
 
   useEffect(() => {
     if (challenge) {
@@ -274,7 +288,46 @@ export function AgentAuthDialog({ challenge }: { challenge: DesktopAgentAuthChal
     return () => window.clearTimeout(exit)
   }, [challenge])
 
-  const open = challenge != null
+  // 焦点管理分三段：
+  // ① 打开且真正挂载后（mounted 落后 open 一帧，ref 此时才非空）把焦点移进弹窗，
+  //    否则停留在背后的按钮上，回车会误触页面；并记下触发元素。
+  // ② Tab/Shift+Tab 困在弹窗内。
+  // ③ 关闭时把焦点还给触发元素（键盘用户不丢位置）。
+  useEffect(() => {
+    if (!open || !mounted) return
+    const active = document.activeElement
+    if (active instanceof HTMLElement && !dialogRef.current?.contains(active) && active !== document.body) {
+      restoreFocusRef.current = active
+    }
+    dialogRef.current?.focus({ preventScroll: true })
+  }, [open, mounted])
+
+  useEffect(() => {
+    if (!open) {
+      const restore = restoreFocusRef.current
+      restoreFocusRef.current = null
+      restore?.focus?.({ preventScroll: true })
+    }
+  }, [open])
+
+  useEffect(() => {
+    if (!open) return
+    const onKey = (event: KeyboardEvent): void => {
+      if (event.key !== 'Tab' || !dialogRef.current) return
+      const focusables = Array.from(dialogRef.current.querySelectorAll<HTMLElement>(
+        'a[href], button:not([disabled]), input:not([disabled]), [tabindex]:not([tabindex="-1"])',
+      )).filter((el) => el.offsetParent !== null)
+      if (focusables.length === 0) { event.preventDefault(); return }
+      const first = focusables[0]!
+      const last = focusables[focusables.length - 1]!
+      const current = document.activeElement
+      if (event.shiftKey && (current === first || current === dialogRef.current)) { event.preventDefault(); last.focus() }
+      else if (!event.shiftKey && (current === last || current === dialogRef.current)) { event.preventDefault(); first.focus() }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [open])
+
   const dismiss = () => {
     const api = window.nxcore?.agentAuth
     const shown = challenge ?? lastChallengeRef.current
@@ -306,7 +359,7 @@ export function AgentAuthDialog({ challenge }: { challenge: DesktopAgentAuthChal
         dismiss()
       }}
     >
-      <div className="agent-auth-dialog" data-open={String(open)} role="dialog" aria-modal="true" aria-label={shown?.title ?? ''}>
+      <div ref={dialogRef} tabIndex={-1} className="agent-auth-dialog" data-open={String(open)} role="dialog" aria-modal="true" aria-label={shown?.title ?? ''}>
         <AgentAuthChallengeBody challenge={shown} autoScroll={false} />
       </div>
     </div>,

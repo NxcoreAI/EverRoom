@@ -189,6 +189,14 @@
 .connector-doc-empty { display: grid; justify-items: center; gap: 9px; padding: 30px 16px 26px; border: 1px dashed var(--border); border-radius: 8px; color: var(--subtle); text-align: center; }
 .connector-doc-empty > svg { width: 20px; height: 20px; }
 .connector-doc-empty p { margin: 0; max-width: 300px; font-size: var(--fs-xs); line-height: 1.55; }
+/* 引导式空态：左对齐的"为什么空 + 下一步"，替代只有一个假按钮的居中空态。 */
+.connector-doc-empty-guided { justify-items: stretch; gap: 10px; padding: 18px 16px 16px; text-align: left; color: var(--muted); }
+.connector-doc-empty-guided .connector-doc-empty-icon { width: 22px; height: 22px; margin-bottom: 2px; color: var(--muted); }
+.connector-doc-empty-title { font-size: var(--fs-base); font-weight: 650; color: var(--text); }
+.connector-doc-empty-reasons { margin: 0; padding: 0; list-style: none; display: grid; gap: 7px; font-size: var(--fs-sm); line-height: 1.5; }
+.connector-doc-empty-reasons li { position: relative; padding-left: 16px; }
+.connector-doc-empty-reasons li::before { content: ''; position: absolute; left: 3px; top: 8px; width: 5px; height: 5px; border-radius: 50%; background: var(--subtle); }
+.connector-doc-empty-actions { display: flex; margin-top: 6px; }
 .connector-doc-skeleton { display: grid; gap: 8px; padding: 10px 0; }
 .connector-doc-skeleton > span { height: 40px; border-radius: 7px; background: linear-gradient(90deg, var(--surface-alt) 25%, color-mix(in srgb, var(--surface-alt) 55%, var(--surface)) 45%, var(--surface-alt) 65%); background-size: 240% 100%; animation: connector-doc-shimmer 1.3s ease-in-out infinite; }
 @keyframes connector-doc-shimmer { from { background-position: 120% 0; } to { background-position: -120% 0; } }

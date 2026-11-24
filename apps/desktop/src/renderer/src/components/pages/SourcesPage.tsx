@@ -384,6 +384,7 @@ export function SourcesPage() {
   }
 
   const disconnectFeishu = async () => {
+    if (!window.confirm(t('surface:sources.feishuDisconnectConfirm'))) return
     setBusyId('feishu')
     setMessage(null)
     try {
@@ -408,6 +409,8 @@ export function SourcesPage() {
   }
 
   const disconnectTencentMeeting = async () => {
+    // 断开会清除本机凭据（需重新扫码）：不可逆，先确认——与 Obsidian 断开同规则。
+    if (!window.confirm(t('surface:sources.tencentMeetingDisconnectConfirm'))) return
     setBusyId('tencent-meeting')
     setMessage(null)
     try {

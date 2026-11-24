@@ -33,6 +33,8 @@ type ProviderCopy = {
   filterNoMatchKey: 'surface:connectorSync.filterNoMatch' | 'surface:connectorSync.filterNoMatchMeetings'
   importToRoomTooltipKey: 'surface:connectorSync.importToRoomTooltip' | 'surface:connectorSync.importMeetingsToRoomTooltip'
   isCliStandalone: boolean
+  /** 空态下一步（可执行引导）。缺省只给"重新拉取"。 */
+  emptyNextStep?: { titleKey: string; bulletsKey: string[]; primaryLabelKey: string }
 }
 
 const PROVIDER_COPY: Record<ExternalDocumentProvider, ProviderCopy> = {
@@ -65,6 +67,15 @@ const PROVIDER_COPY: Record<ExternalDocumentProvider, ProviderCopy> = {
     filterNoMatchKey: 'surface:connectorSync.filterNoMatchMeetings',
     importToRoomTooltipKey: 'surface:connectorSync.importMeetingsToRoomTooltip',
     isCliStandalone: true,
+    emptyNextStep: {
+      titleKey: 'surface:connectorSync.meetingEmptyTitle',
+      bulletsKey: [
+        'surface:connectorSync.meetingEmptyBulletRecord',
+        'surface:connectorSync.meetingEmptyBulletScope',
+        'surface:connectorSync.meetingEmptyBulletEdition',
+      ],
+      primaryLabelKey: 'surface:connectorSync.meetingEmptyAction',
+    },
   },
 }
 
@@ -617,6 +628,9 @@ export function ConnectorDocumentImportPanel({
         </div>
       )}
 
+      {/* 引导式空态下列表为空且无过滤词：工具条只剩一个孤零零的刷新图标，隐藏
+       *（空态卡片自带操作按钮）。有过滤词/警告/已导入项时照常显示。 */}
+      {!(copy.emptyNextStep && items.length === 0 && !listLoading && !filter) && (
       <div className="connector-doc-toolbar">
         {lockedProvider && !embedded ? (
           <span className="connector-doc-provider-chip">
@@ -686,6 +700,7 @@ export function ConnectorDocumentImportPanel({
           {listLoading ? <LoaderCircle className="spin" /> : <RefreshCw />}
         </button>
       </div>
+      )}
 
       {connectionMissing ? (
         <div className="connector-doc-connect-hint">
@@ -702,7 +717,8 @@ export function ConnectorDocumentImportPanel({
           </div>
         </div>
       ) : null}
-      {warnings.length > 0 ? (
+      {/* 引导式空态（emptyNextStep）已在下方解释"为什么空"，不再叠一条同义警告。 */}
+      {warnings.length > 0 && !(copy.emptyNextStep && items.length === 0 && !listLoading) ? (
         <div className="connector-doc-warning">
           <TriangleAlert aria-hidden="true" />
           <span>{warnings.join(' · ')}</span>
@@ -845,6 +861,23 @@ export function ConnectorDocumentImportPanel({
           {[0, 1, 2, 3, 4].map((index) => <span key={index} style={{ animationDelay: `${index * 120}ms` }} />)}
         </div>
       ) : !listError ? (
+        copy.emptyNextStep ? (
+          // 腾讯会议空态：说清"为什么空"的三个原因 + 可执行的下一步，
+          // 而不是一个在空列表上再点还是空的"加载"按钮。
+          <div className="connector-doc-empty connector-doc-empty-guided">
+            <Video aria-hidden="true" className="connector-doc-empty-icon" />
+            <strong className="connector-doc-empty-title">{t(copy.emptyNextStep.titleKey)}</strong>
+            <ul className="connector-doc-empty-reasons">
+              {copy.emptyNextStep.bulletsKey.map((key) => <li key={key}>{t(key)}</li>)}
+            </ul>
+            <div className="connector-doc-empty-actions">
+              <button type="button" className="primary-button" disabled={batchRunning} onClick={() => void loadDocuments()}>
+                <RefreshCw aria-hidden="true" />
+                {t(copy.emptyNextStep.primaryLabelKey)}
+              </button>
+            </div>
+          </div>
+        ) : (
         <div className="connector-doc-empty">
           <Files aria-hidden="true" />
           <p>{t(copy.emptyKey)}</p>
@@ -853,6 +886,7 @@ export function ConnectorDocumentImportPanel({
             {t('surface:connectorSync.loadDocuments')}
           </button>
         </div>
+        )
       ) : null}
 
       {roomPickerOpen ? (
