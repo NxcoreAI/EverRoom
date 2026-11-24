@@ -1,5 +1,5 @@
 import { ArrowLeft, HardDrive } from 'lucide-react'
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 
 import type {
   DataSourceSummary,
@@ -99,7 +99,12 @@ export function SourcesPage() {
   const obsidianCandidateIdsRef = useRef(new Set<string>())
   const connectorsEnabled = connectorStatus?.enabled ?? false
   // 飞书授权与导入均已换轨 lark-cli：存量 oo 飞书连接在数据源页隐藏。
-  const connections = (connectorStatus?.connections ?? []).filter((item) => item.provider !== 'feishu')
+  // 必须随 connectorStatus 记忆：每次渲染新建会让依赖它的 effect 逐渲染重跑
+  // （刷新导入统计 → 更新 state → 再渲染），页面陷入死循环。
+  const connections = useMemo(
+    () => (connectorStatus?.connections ?? []).filter((item) => item.provider !== 'feishu'),
+    [connectorStatus],
+  )
   const scopes = connectorStatus?.scopes ?? []
   const runs = connectorStatus?.runs ?? []
   const agentAuthStatus = useAgentAuthStatus()

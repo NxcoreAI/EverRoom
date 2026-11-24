@@ -191,6 +191,8 @@ export function ConnectorDocumentImportPanel({
   const [roomsLoading, setRoomsLoading] = useState(false)
   const [roomQuery, setRoomQuery] = useState('')
   const pollRef = useRef<number | null>(null)
+  /** 已自动拉取过的目标（provider::connectionName）。 */
+  const autoLoadedTargetRef = useRef('')
   const runCancelRef = useRef(false)
   const currentBatchIdRef = useRef<string | null>(null)
   const unmountedRef = useRef(false)
@@ -234,6 +236,14 @@ export function ConnectorDocumentImportPanel({
     if (!external) return
     setShowImported(false)
     setVisibleCount(RENDER_BATCH)
+    // 同一目标只自动拉取一次：加载会翻转 listLoading → loadDocuments 换新 → 本 effect
+    // 重跑。不设闸门时，列表为空 / 缓存过期 / 刷新失败都会拉完又拉，界面来回闪动。
+    const target = `${provider}::${connectionName}`
+    const autoLoad = (mode: 'full' | 'delta') => {
+      if (autoLoadedTargetRef.current === target || listLoading) return
+      autoLoadedTargetRef.current = target
+      void loadDocuments(mode)
+    }
     void external.importList(provider, connectionName || undefined, true)
       .then((response) => {
         if (response.fetchedAt && response.items.length > 0) {
@@ -241,16 +251,16 @@ export function ConnectorDocumentImportPanel({
           setWarnings(response.warnings.map((warning) => warning.message))
           setSelected(new Set())
           if (Date.now() - new Date(response.fetchedAt).getTime() > LIST_STALE_MS) {
-            void loadDocuments('delta')
+            autoLoad('delta')
           }
         } else {
-          void loadDocuments('full')
+          autoLoad('full')
         }
       })
       .catch(() => {
-        void loadDocuments('full')
+        autoLoad('full')
       })
-  }, [external, provider, connectionName, loadDocuments])
+  }, [external, provider, connectionName, loadDocuments, listLoading])
 
   // 已导入的默认收起：列表只呈现增量，开关放出全量（重导入走候选版本语义）。
   const importedCount = useMemo(() => items.filter((item) => item.imported).length, [items])
