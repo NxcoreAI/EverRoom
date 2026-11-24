@@ -95,6 +95,8 @@ const ManualRelationType = Type.Union([
   // FA 语义关系（fa-industry-iteration 工作项一）
   Type.Literal("employed_by"), Type.Literal("invested_in"),
   Type.Literal("founder_of"), Type.Literal("introduced_by"),
+  // FA 聘用：FA 机构受聘服务项目（财务顾问协议）
+  Type.Literal("fa_engaged"),
 ]);
 
 const CreateRoomRelationBody = Type.Object({

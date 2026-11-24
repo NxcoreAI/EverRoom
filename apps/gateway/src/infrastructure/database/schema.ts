@@ -1917,6 +1917,7 @@ export const roomRelations = sqliteTable(
         "invested_in", // 投资：机构/基金 → 项目
         "founder_of", // 创始人：人物 → 项目
         "introduced_by", // 介绍路径：项目/人物 → 人物（manualNote 记介绍人）
+        "fa_engaged", // FA 聘用：FA 机构 → 项目（签了财务顾问协议）
         "custom"],
     }),
     manualFromRoomId: text("manual_from_room_id"),

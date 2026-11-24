@@ -18,6 +18,7 @@ export const ROOM_RELATION_TYPE_COLORS: Record<RoomRelationType, number> = {
   invested_in: 0xb87a1e,
   founder_of: 0x8a5a2e,
   introduced_by: 0x5a7a3d,
+  fa_engaged: 0x8a2a5a,
   custom: 0x9a673d,
 }
 

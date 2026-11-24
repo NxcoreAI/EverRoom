@@ -14,7 +14,7 @@ import { FaArchiveService, FaArchiveError } from "./service.js";
 import { FaFeedbackService, FaFeedbackError, FA_PASS_REASONS } from "./feedback.js";
 import { buildMeetingBrief } from "./brief.js";
 import { screenInstitutions } from "./matching.js";
-import type { FaRelationStore } from "../knowledge/fa-relations.js";
+import type { FaRelationRow, FaRelationStore } from "../knowledge/fa-relations.js";
 
 const iso = (value: Date | number | null): string | null =>
   value === null ? null : (value instanceof Date ? value : new Date(value)).toISOString();
@@ -476,8 +476,31 @@ export function faArchiveRoutes(db: GatewayDatabase, faRelations?: FaRelationSto
       };
     });
 
-    // ── FA 实体级语义关系（工作项一：抽取候选 → 待确认 → 确认后投影房边）──
+    // ── FA 实体级语义关系（工作项一：抽取候选 → 两端晋升即自动投影房边；
+    //    队列退化为纠错队列：用户只驳回抽错的，正确的不用管）──
     if (faRelations) {
+      // employed_by 联动落 fa_positions（结构化任职档案；人物/机构 Room 齐备时）。
+      // 手动 confirm 与自动确认共用：自动路径通过 store 回调接线，避免
+      // knowledge 模块反向依赖 fa-archive。
+      const syncPosition = (relation: FaRelationRow): void => {
+        if (relation.type !== "employed_by" || !relation.subjectRoomId || !relation.objectRoomId) return;
+        try {
+          service.upsertPosition({
+            personRoomId: relation.subjectRoomId,
+            institutionRoomId: relation.objectRoomId,
+            ...(relation.title ? { title: relation.title } : {}),
+            ...(relation.fromYear != null ? { fromYear: relation.fromYear } : {}),
+            ...(relation.toYear != null ? { toYear: relation.toYear } : {}),
+            ...(relation.sourceKind ? { sourceKind: relation.sourceKind } : {}),
+            ...(relation.sourceId ? { sourceId: relation.sourceId } : {}),
+          });
+        } catch { /* 联动失败不回滚确认；任职可在档案面板手动补 */ }
+      };
+      faRelations.setAutoConfirmHook(syncPosition);
+      // 启动顺序补齐：KnowledgeService 构造期的 projectAllReady 早于本 hook 接线，
+      // 那批自动确认的 employed_by 没触发任职联动——这里按 fa_positions 缺口补一次
+      // （upsertPosition 幂等，requireRoom 校验失败即跳过该行）。
+      for (const row of faRelations.list("confirmed", 200)) syncPosition(row);
       const FaRelationDtoSchema = Type.Object({
         id: Type.String(),
         type: Type.String(),
@@ -525,20 +548,8 @@ export function faArchiveRoutes(db: GatewayDatabase, faRelations?: FaRelationSto
       }, async (request, reply) => {
         const relation = faRelations.confirm(request.params.id, request.body.confirmedBy ?? "user");
         if (!relation) return reply.code(404).send({ error: "fa_relation_not_found" });
-        // employed_by 确认 → 联动落 fa_positions（结构化任职档案；人物/机构 Room 齐备时）
-        if (relation.type === "employed_by" && relation.subjectRoomId && relation.objectRoomId) {
-          try {
-            service.upsertPosition({
-              personRoomId: relation.subjectRoomId,
-              institutionRoomId: relation.objectRoomId,
-              ...(relation.title ? { title: relation.title } : {}),
-              ...(relation.fromYear != null ? { fromYear: relation.fromYear } : {}),
-              ...(relation.toYear != null ? { toYear: relation.toYear } : {}),
-              ...(relation.sourceKind ? { sourceKind: relation.sourceKind } : {}),
-              ...(relation.sourceId ? { sourceId: relation.sourceId } : {}),
-            });
-          } catch { /* 联动失败不回滚确认；任职可在档案面板手动补 */ }
-        }
+        // 手动确认（两端晋升前 pending 的行）：联动落 fa_positions
+        syncPosition(relation);
         const dto = faRelations.listByIds([relation.id])[0] ?? null;
         if (!dto) return reply.code(404).send({ error: "fa_relation_not_found" });
         return { ...dto, createdAt: dto.createdAt.toISOString() };

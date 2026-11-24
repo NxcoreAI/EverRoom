@@ -44,7 +44,13 @@ export function RelationsPane({
     setInspectorOpen(true)
   }, [room.id])
 
-  const nodeIds = useMemo(() => new Set(graph?.nodes.map((node) => node.id) ?? [room.id]), [graph?.nodes, room.id])
+  // 布局只计算真正上屏的元素：语义边端点 + 本 Room 自身（中心）。
+  // graph.nodes 是全部活跃 Room（网关口快），无语义关系的 Room 不进画布。
+  const nodeIds = useMemo(() => {
+    const ids = new Set(graph?.edges.flatMap((edge) => [edge.sourceRoomId, edge.targetRoomId]) ?? [])
+    ids.add(room.id)
+    return ids
+  }, [graph?.edges, room.id])
   const graphRooms = useMemo(() => rooms.filter((candidate) => nodeIds.has(candidate.id)), [nodeIds, rooms])
   // 证据行跳转用的资源库：关系两端的共享来源属于本 Room，云文档/上传文件可点开。
   const library = useMemo(

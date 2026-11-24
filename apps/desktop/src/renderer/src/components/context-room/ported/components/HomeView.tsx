@@ -38,7 +38,15 @@ function RoomGraph({
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [selectedRelationId, setSelectedRelationId] = useState<string | null>(null);
   const { error, graph, loading, reload } = useRoomRelationGraph(null);
-  const selected = rooms.find((room) => room.id === selectedId);
+  // 布局只计算真正上屏的元素：语义优先策略下图谱只显示语义边端点。
+  // 无语义关系的 Room 不进画布——它们作为孤立节点只会摊薄斥力布局，
+  // 让几条真实的业务边挤成一团。点选的 Room 保持可见（检查器要引用）。
+  const edgeRoomIds = useMemo(() => new Set((graph?.edges ?? []).flatMap((edge) => [edge.sourceRoomId, edge.targetRoomId])), [graph?.edges]);
+  const graphRooms = useMemo(
+    () => rooms.filter((room) => edgeRoomIds.has(room.id) || room.id === selectedId),
+    [edgeRoomIds, rooms, selectedId],
+  );
+  const selected = graphRooms.find((room) => room.id === selectedId) ?? rooms.find((room) => room.id === selectedId);
   const selectedRelation = (graph?.edges ?? []).find((edge) => edge.id === selectedRelationId) ?? null;
 
   // 首页图谱对齐原型：无工具栏（搜索/筛选/关系管理收进 Room 详情的关系面板），
@@ -54,7 +62,7 @@ function RoomGraph({
           {loading && !graph ? <div className="context-room-graph-state">{t('contextRoom:relations.loadingGraph')}</div> : (
             <RoomGraphCanvas
               autoFitOnIdleMs={HOME_GRAPH_AUTO_FIT_IDLE_MS}
-              rooms={rooms}
+              rooms={graphRooms}
               relations={graph?.edges ?? []}
               selectedId={selectedId}
               selectedRelationId={selectedRelationId}

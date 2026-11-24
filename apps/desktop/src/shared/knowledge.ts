@@ -24,6 +24,7 @@ export type KnowledgeRoomRelationManualType =
   | 'invested_in'
   | 'founder_of'
   | 'introduced_by'
+  | 'fa_engaged'
   | 'custom'
 
 export interface KnowledgeRoomRelationReasonDto {

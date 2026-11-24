@@ -1,13 +1,14 @@
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import type { DocumentEvent, RoomDocument, TiptapJsonContent } from "@nxcore/agent-contract";
-import { and, asc, desc, eq, inArray, isNotNull, isNull, lt, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNotNull, isNull, like, lt, or, sql } from "drizzle-orm";
 import type { KnowledgeLlmConfig } from "../../config.js";
 import type { GatewayDatabase } from "../../infrastructure/database/client.js";
 import {
   contextRooms,
   documents,
   entities as entitiesTable,
+  faRelations as faRelationsTable,
   fileBlobs,
   fileEntries,
   fileVersions,
@@ -578,6 +579,40 @@ export class KnowledgeService {
         "uploaded files backfill failed",
       );
     });
+    // FA 关系端点自愈：手动合并实体后 fa_relations 若未跟改（mergeEntity
+    // 曾漏调 rewriteEntity），关系行永远指向 archived 实体、确认后投影不了
+    // 房边。按 aliases 反查合并目标修复（幂等，失败不阻塞启动）。
+    try {
+      const healed = this.healFaRelationEntityRefs();
+      if (healed > 0) {
+        this.logger.warn(
+          { event: "knowledge.fa.relation_refs_healed", healed },
+          "stale FA relation entity refs healed after merges",
+        );
+      }
+    } catch (error) {
+      this.logger.warn(
+        { event: "knowledge.fa.relation_refs_heal_failed", error: error instanceof Error ? error.message : String(error) },
+        "FA relation ref heal failed (non-blocking)",
+      );
+    }
+    // FA 关系全自动投影补投：存量 pending 行若两端 Room 已齐备（自动投影上线前
+    // 回填过 roomId，或合并后重新 backfill），启动时一次补齐——图谱不再依赖人工
+    // 在控制台逐条确认。失败不阻塞启动。
+    try {
+      const projected = this.faRelations.projectAllReady((roomId) => this.canonicalRoomId(roomId));
+      if (projected > 0) {
+        this.logger.info(
+          { event: "knowledge.fa.relations_auto_projected", projected },
+          "pending FA relations auto-projected on startup (both endpoints are rooms)",
+        );
+      }
+    } catch (error) {
+      this.logger.warn(
+        { event: "knowledge.fa.relations_auto_project_failed", error: error instanceof Error ? error.message : String(error) },
+        "FA relations auto-project failed (non-blocking)",
+      );
+    }
     // 崩溃/热重载恢复：运行中的本地任务没有外部 worker 接管，必须重新排队。
     const recoveredJobs = this.db.update(jobs).set({ status: "pending", updatedAt: new Date() })
       .where(and(
@@ -3183,6 +3218,10 @@ export class KnowledgeService {
     // preview + 用户确认流程，不能从旧实体治理接口旁路执行。
     this.entityRegistry.mergeEntities({ intoId: into.id, fromId: from.id, reason: "用户手动合并" });
     this.relationRegistry.rewriteEntity(from.id, into.id);
+    // FA 语义关系同步迁移：端点实体改指合并目标（与晋升路径的 rewrite 对齐；
+    // 漏掉会让 fa_relations 永远指向 archived 实体，确认后投影不了房边）
+    try { this.faRelations.rewriteEntity(from.id, into.id); } catch { /* best-effort */ }
+    try { this.faRelations.backfillRoomIds(into.id, into.roomId!); } catch { /* best-effort */ }
     if (into.roomId) {
       this.enqueueEntityBacklog(into.id);
       this.enqueueEntityRelationBacklog(into.id, into.roomId);
@@ -3191,6 +3230,33 @@ export class KnowledgeService {
       await this.ingestEntityBacklog(into.id);
     }
     return { ok: true };
+  }
+
+  /** mergeEntity 的 FA 关系迁移补丁（对存量已合并但 fa_relations 未跟改的行）：
+   * 把仍指向 archived from 实体的关系行改指 into。幂等，可重复调用。 */
+  healFaRelationEntityRefs(): number {
+    const archived = this.db.select({ id: entitiesTable.id, name: entitiesTable.name }).from(entitiesTable)
+      .where(eq(entitiesTable.status, "archived")).all();
+    let healed = 0;
+    for (const from of archived) {
+      // aliases 是 JSON 数组文本列；用 LIKE 匹配精确 JSON 字符串元素
+      // （'"清蓝"' 带引号，避免 '"清蓝X"' 这类前缀误中）。
+      const aliasTargets = this.db.select({ id: entitiesTable.id }).from(entitiesTable)
+        .where(and(
+          like(entitiesTable.aliases, `%"${from.name}"%`),
+          inArray(entitiesTable.status, ["weak", "ready", "room"]),
+        )).all();
+      if (aliasTargets.length !== 1) continue;
+      const into = aliasTargets[0]!;
+      const before = this.db.select({ id: faRelationsTable.id }).from(faRelationsTable)
+        .where(or(
+          eq(faRelationsTable.subjectEntityId, from.id),
+          eq(faRelationsTable.objectEntityId, from.id),
+        )).all().length;
+      if (before === 0) continue;
+      try { this.faRelations.rewriteEntity(from.id, into.id); healed += before; } catch { /* best-effort */ }
+    }
+    return healed;
   }
 
   /** Room 软删 + wiki 归档（合并/删除共用；KS 数据保留，可整卷恢复）。 */
@@ -3902,11 +3968,19 @@ export class KnowledgeService {
       kind: row!.kind,
       aliases: row!.aliases ?? [],
     });
+    // 手动建/更新 Room：户口实体绑定后 FA 关系端点 Room 引用同步回填
+    // （与晋升/认领路径对齐；无条件执行——同名 Room 也可能有待回填的关系行）。
+    if (entity) {
+      try { this.faRelations.backfillRoomIds(entity.id, row!.id); } catch { /* best-effort */ }
+    }
     if (entity && entity.name !== row!.title) {
       this.entityRegistry.updateEntityIdentity(entity.id, {
         name: row!.title,
         addAliases: row!.aliases ?? [],
       });
+      // 手动建/改名 Room 的户口实体：FA 关系端点 Room 引用同步回填
+      // （upsertRoom 也是手动建 Room 的路径，与晋升/认领路径对齐）。
+      try { this.faRelations.backfillRoomIds(entity.id, row!.id); } catch { /* best-effort */ }
     }
     this.relationRegistry.recomputeAll();
     this.roomDuplicateIndexTrigger?.();
@@ -3923,6 +3997,13 @@ export class KnowledgeService {
     const canonical = this.canonicalRoomId(roomId);
     const claimed = this.entityRegistry.claimEntitiesForRoom(canonical, entities);
     if (claimed > 0) {
+      // 认领即晋升（weak/ready → room）：FA 关系端点的 Room 引用同步回填，
+      // 否则以该实体为端点的语义关系确认后投影不了房边（与晋升路径对齐）。
+      const bound = this.db.select({ id: entitiesTable.id }).from(entitiesTable)
+        .where(eq(entitiesTable.roomId, canonical)).all();
+      for (const entity of bound) {
+        try { this.faRelations.backfillRoomIds(entity.id, canonical); } catch { /* best-effort */ }
+      }
       this.relationRegistry.recomputeAll();
       this.roomDuplicateIndexTrigger?.();
     }
