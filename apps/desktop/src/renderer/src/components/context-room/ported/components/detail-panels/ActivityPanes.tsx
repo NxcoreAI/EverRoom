@@ -569,6 +569,10 @@ export function MailPane({
   const localMailObject = detail?.kind === 'mail'
     ? room.materials.find((material) => material.id === detail.id && material.type === '邮件') ?? null
     : null;
+  // hooks 先于所有条件 return（react-hooks/rules-of-hooks）
+  const connectorMailDetail = detail?.kind === 'connector-mail' ? detail : null;
+  const mailDetailState = useConnectorMailDetail(room.id, connectorMailDetail?.sourceId ?? null);
+
   if (detail?.kind === 'mail' && localMailObject && onCloseDetail) {
     return (
       <div className="context-room-page context-room-object-page">
@@ -583,8 +587,6 @@ export function MailPane({
     );
   }
 
-  const connectorMailDetail = detail?.kind === 'connector-mail' ? detail : null;
-  const mailDetailState = useConnectorMailDetail(room.id, connectorMailDetail?.sourceId ?? null);
   if (connectorMailDetail && onCloseDetail) {
     return <ConnectorMailDetailPanel state={mailDetailState} locale={locale} onClose={onCloseDetail} />;
   }

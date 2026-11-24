@@ -53,6 +53,14 @@ jobs:
       - name: Check types
         run: pnpm typecheck
 
+      - name: Lint
+        run: pnpm lint
+
+      - name: Check generated skills and schemas
+        run: |
+          node scripts/render-layout-skills.mjs --check
+          pnpm --filter @nxcore/gateway exec tsx ../../scripts/sync-slides-semantic-schemas.ts --check
+
       - name: Run tests
         run: pnpm test:ci
 
