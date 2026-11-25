@@ -345,3 +345,42 @@ describe("runtime config slot connection inheritance", () => {
     expect(config.transcriptionSummary?.baseUrl ?? "").toBe("");
   });
 });
+
+describe("runtime config slot generation parameters", () => {
+  // 设置页只写连接字段：生成参数未写时沿用内置通用模型槽位的值。
+  const byok = {
+    schemaVersion: 1,
+    primary: { provider: "openai-compatible", model: "byok-model", baseUrl: "https://api.example.com/v1", apiKey: "sk-byok" },
+    background: { provider: "openai-compatible", model: "byok-model" },
+    lite: { provider: "openai-compatible", model: "byok-model" },
+  };
+
+  it("user 槽位未写生成参数时继承内置通用模型的输出上限与思考档位", async () => {
+    const { manager } = await dedupeManager();
+    manager.set("user", byok);
+    const { config, userConfig } = manager.snapshot();
+    for (const key of ["primary", "background", "lite"] as const) {
+      expect(config[key]).toMatchObject({ model: "byok-model", maxTokens: 128000, contextWindow: 128000, temperature: 0.3, reasoning: "off" });
+    }
+    // 连接仍是用户自己的，内置的模型名与端点不混入。
+    expect(config.primary).toMatchObject({ provider: "openai-compatible", baseUrl: "https://api.example.com/v1", apiKey: "sk-byok" });
+    // userConfig 是回显给设置页的原始 payload，不能被改写。
+    expect(userConfig?.primary).toEqual(byok.primary);
+  });
+
+  it("user 显式写的生成参数优先于内置值", async () => {
+    const { manager } = await dedupeManager();
+    manager.set("user", { ...byok, primary: { ...byok.primary, maxTokens: 4096, reasoning: "medium" } });
+    expect(manager.snapshot().config.primary).toMatchObject({ maxTokens: 4096, reasoning: "medium", temperature: 0.3, contextWindow: 128000 });
+  });
+
+  it("非文本槽位不继承生成参数", async () => {
+    const { manager } = await dedupeManager();
+    manager.set("user", {
+      schemaVersion: 1,
+      primary: byok.primary,
+      vlm: { provider: "openai-compatible", model: "my-vlm" },
+    });
+    expect(manager.snapshot().config.vlm).not.toHaveProperty("reasoning");
+  });
+});
