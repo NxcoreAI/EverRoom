@@ -1,4 +1,5 @@
 import type { InlineExtension } from "@earendil-works/pi-coding-agent";
+import { OUTPUT_LIMIT_RECOVERY_TEXT } from "../output-limit-recovery.js";
 import { MemoryCoreClient } from "./client.js";
 import { formatRecallResult } from "./format.js";
 import type {
@@ -157,6 +158,8 @@ export function extractCapturableMessages(
     if (role !== "user" && role !== "assistant") continue;
     const content = extractTextContent((message as { content?: unknown }).content);
     if (!content) continue;
+    // 输出上限恢复轮的纠偏是运行时排入的，不是用户说的话，不回写。
+    if (role === "user" && content === OUTPUT_LIMIT_RECOVERY_TEXT) continue;
     extracted.push({ role, content });
   }
   if (extracted.length === 0) return [];

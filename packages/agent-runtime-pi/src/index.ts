@@ -40,6 +40,11 @@ import {
   type ToolResultDedupeState,
 } from "./tool-result-dedupe.js";
 import { buildActiveFileContext, buildOpenFilesContext } from "./active-file-context.js";
+import {
+  isThinkingOnlyOutputLimit,
+  OUTPUT_LIMIT_RECOVERY_TEXT,
+  type OutputLimitMessageLike,
+} from "./output-limit-recovery.js";
 import { KnowledgeServiceClient } from "./knowledge/client.js";
 import { createKnowledgeTools, KNOWLEDGE_TOOL_NAMES } from "./knowledge/tools.js";
 import type { KnowledgeRuntimeConfig } from "./knowledge/types.js";
@@ -304,6 +309,13 @@ interface ActivePiRun {
   /** 已就空转 / 打转向模型纠偏过一次（第二次命中才中止）。 */
   noOpSteered: boolean;
   repeatSteered: boolean;
+  /**
+   * 思考占满输出预算的恢复：none＝未触发；pending＝本轮确认需要恢复、等 prompt()
+   * 追加纠偏轮；attempted＝纠偏轮已发出（每个 run 只恢复一次）。
+   */
+  outputLimitRecovery: "none" | "pending" | "attempted";
+  /** 本 run 最后一条模型回复。pi 压缩重试前会把它从会话状态里删掉，所以自己留一份。 */
+  lastAssistant?: OutputLimitMessageLike;
   terminal: boolean;
   finishPromise: Promise<void> | null;
 }
@@ -526,7 +538,10 @@ function compactHistoricalToolState(session: AgentSession): boolean {
       continue;
     }
     if (message.role === "user") {
-      const text = sanitizeConversationText(stripRunEnvelope(messageText(message.content)));
+      const raw = messageText(message.content);
+      // 输出上限恢复轮的纠偏是运行时排入的，不是用户说的话，不进对话摘要。
+      if (raw === OUTPUT_LIMIT_RECOVERY_TEXT) continue;
+      const text = sanitizeConversationText(stripRunEnvelope(raw));
       if (text) transcript.push(`用户：${text.slice(0, 1_500)}`);
       continue;
     }
@@ -688,6 +703,7 @@ export class PiAgentRuntime implements AgentRuntime {
       repeatLimitExceeded: false,
       noOpSteered: false,
       repeatSteered: false,
+      outputLimitRecovery: "none",
       terminal: false,
       finishPromise: null,
     };
@@ -1096,7 +1112,7 @@ export class PiAgentRuntime implements AgentRuntime {
       active.handle.session.setActiveToolsByName(
         this.activeToolNamesFor(input, active.handle.toolNames),
       );
-      active.handle.setMemoryRunContext({
+      const memoryRunContext: MemoryRunContext = {
         sessionId: input.sessionId,
         originalPrompt: input.prompt,
         pageLabel: input.pageLabel,
@@ -1104,7 +1120,8 @@ export class PiAgentRuntime implements AgentRuntime {
         captureEnabled: input.captureMemory !== false,
         recallEnabled: input.recallMemory !== false,
         roomMemories: await this.resolveRoomMemoriesForRun(input),
-      });
+      };
+      active.handle.setMemoryRunContext(memoryRunContext);
       const selectedRoom = input.roomId
         ? input.availableRooms?.find((room) => room.id === input.roomId)
         : undefined;
@@ -1205,6 +1222,15 @@ export class PiAgentRuntime implements AgentRuntime {
         }
         throw error;
       }
+      if (active.outputLimitRecovery === "pending" && !active.terminal) {
+        active.outputLimitRecovery = "attempted";
+        // 恢复轮不重复召回：召回结果已经在这一轮的对话里。
+        active.handle.setMemoryRunContext({ ...memoryRunContext, recallEnabled: false });
+        await active.handle.session.prompt(
+          OUTPUT_LIMIT_RECOVERY_TEXT,
+          { expandPromptTemplates: false, source: "rpc" },
+        );
+      }
       if (!active.terminal) await this.finish(input.runId, active.cancelled ? "cancelled" : "completed");
     } catch (error) {
       if (active.cancelled) {
@@ -1223,6 +1249,7 @@ export class PiAgentRuntime implements AgentRuntime {
     // before turn_end, including on the very first model request.
     if (event.type === "message_end" && event.message.role === "assistant") {
       active.stopReason = event.message.stopReason;
+      active.lastAssistant = event.message;
       const usage = (event.message as { usage?: { input?: number; output?: number; cacheRead?: number; cacheWrite?: number } }).usage;
       if (usage) {
         active.usage.input += usage.input ?? 0;
@@ -1336,6 +1363,14 @@ export class PiAgentRuntime implements AgentRuntime {
         .find((message) => message.role === "assistant");
       const outputLimitReached = active.stopReason === "length"
         || (lastAssistant?.role === "assistant" && lastAssistant.stopReason === "length");
+      // pi 自己的流重试与压缩重试都走完了，这一轮仍只有思考、以 length 收尾：run 先不
+      // 结束，由 prompt() 在同一个 run 内追加一轮纠偏。
+      if (active.outputLimitRecovery === "none" && !active.cancelled
+        && isThinkingOnlyOutputLimit(active.lastAssistant)) {
+        active.outputLimitRecovery = "pending";
+        return;
+      }
+      const recoveryAttempted = active.outputLimitRecovery === "attempted";
       void this.finish(
         runId,
         active.cancelled
@@ -1343,9 +1378,10 @@ export class PiAgentRuntime implements AgentRuntime {
           : active.toolLimitExceeded || sessionError || outputLimitReached ? "failed" : "completed",
         active.toolLimitExceeded
           ? new Error(this.toolLimitErrorMessage())
-          : sessionError
+          : sessionError && !recoveryAttempted
             ? new Error(friendlyRunError(sessionError))
-            : outputLimitReached
+            // 恢复轮自己出错时根因仍是输出预算，对用户沿用同一条可行动的文案。
+            : sessionError || outputLimitReached
               ? new Error("本次处理达到模型输出上限，未能生成最终结论。已保留处理过程，请缩小范围后重试。")
               : undefined,
       );
