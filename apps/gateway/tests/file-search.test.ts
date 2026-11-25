@@ -7,6 +7,7 @@ import type { StartRuntimeRunInput } from "@nxcore/agent-runtime";
 import { createDatabase } from "../src/infrastructure/database/client.js";
 import { fileEntries } from "../src/infrastructure/database/schema.js";
 import { FilesService } from "../src/modules/files/service.js";
+import { MaterialsService } from "../src/modules/materials/service.js";
 import { createFileSearchPiTool } from "../src/modules/files/pi-tools.js";
 
 const temporaryDirectories: string[] = [];
@@ -142,6 +143,36 @@ describe("FilesService.searchCatalog", () => {
     expect(test.service.searchCatalog("报告", { limit: 10_000 }).items.length).toBe(3);
     expect(test.service.searchCatalog("报告", { limit: 0 }).items.length).toBe(1);
   });
+
+  it("资料库图片经 file_search 拿到的 materialRef 能按内容哈希取回原字节", async () => {
+    const test = await catalogForTest();
+    const png = Buffer.concat([
+      Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+      Buffer.alloc(16, 7),
+    ]);
+    const imported = await test.service.importFile({
+      sourceKind: "manual-upload",
+      sourceKey: "manual:search:logo",
+      originalName: "产品logo.png",
+      buffer: png,
+    });
+    const tool = createFileSearchPiTool({ files: () => test.service });
+
+    const payload = JSON.parse((await tool.execute(runInput(), {
+      extension: ["png", "jpg", "jpeg", "webp", "gif"],
+      scope: "library",
+    })).content) as { items: Array<{ fileId: string; materialRef?: string }> };
+
+    expect(payload.items).toHaveLength(1);
+    expect(payload.items[0]!.fileId).toBe(imported.fileEntryId);
+    expect(payload.items[0]!.materialRef).toBe(`everroom-material://${imported.contentHash}`);
+
+    // 引用交给素材取图接口（桌面端回源走的就是它）必须拿得到图片字节。
+    const material = await new MaterialsService(test.db, test.dataDir)
+      .readByHash(payload.items[0]!.materialRef!.replace("everroom-material://", ""));
+    expect(material?.mime).toBe("image/png");
+    expect(Buffer.from(material!.buffer).equals(png)).toBe(true);
+  });
 });
 
 interface SearchOptions {
@@ -157,7 +188,23 @@ interface SearchHit {
   displayName: string | null;
   updatedAt: string;
   dataType: string | null;
+  contentHash: string;
   sourceKind: string;
+}
+
+const IMAGE_HASH = "ab".repeat(32);
+
+function imageHit(overrides: Partial<SearchHit> = {}): SearchHit {
+  return {
+    id: "fe-img",
+    originalName: "产品logo.png",
+    displayName: null,
+    updatedAt: "2026-10-30T10:00:00.000Z",
+    dataType: "image",
+    contentHash: IMAGE_HASH,
+    sourceKind: "manual-upload",
+    ...overrides,
+  };
 }
 
 type SearchCatalogStub = Mock<(
@@ -179,6 +226,7 @@ describe("file_search pi 工具", () => {
         displayName: "调研报告",
         updatedAt: "2026-10-30T10:00:00.000Z",
         dataType: "office-doc",
+        contentHash: "cd".repeat(32),
         sourceKind: "manual-upload",
       }],
     }));
@@ -205,6 +253,8 @@ describe("file_search pi 工具", () => {
       kind: "word",
       updatedAt: "2026-10-30T10:00:00.000Z",
     });
+    // 非图片条目不带素材引用。
+    expect(payload.items[0]).not.toHaveProperty("materialRef");
     expect((result.details as { returned: number }).returned).toBe(1);
   });
 
@@ -228,6 +278,44 @@ describe("file_search pi 工具", () => {
     expect(searchCatalog.mock.calls[0]![1]).toMatchObject({ extensions: ["md", "markdown", "txt"] });
     await tool.execute(runInput(), { query: "锥光", extension: "png, jpg" });
     expect(searchCatalog.mock.calls[1]![1]).toMatchObject({ extensions: ["png", "jpg"] });
+  });
+
+  it("图片条目带 materialRef（everroom-material:// + 内容哈希）；哈希不合法的图片不给引用", async () => {
+    const searchCatalog: SearchCatalogStub = vi.fn(() => ({
+      total: 2,
+      items: [
+        imageHit(),
+        imageHit({ id: "fe-broken", originalName: "损坏.png", contentHash: "" }),
+      ],
+    }));
+    const payload = JSON.parse((await toolWith(searchCatalog).execute(runInput(), {
+      extension: ["png"],
+      scope: "library",
+    })).content) as { items: Array<{ fileId: string; materialRef?: string }> };
+
+    expect(payload.items[0]!.materialRef).toBe(`everroom-material://${IMAGE_HASH}`);
+    // 给不出能回源的引用时宁可不给，免得模型拿去写脚本后落一堆占位图。
+    expect(payload.items[1]).not.toHaveProperty("materialRef");
+  });
+
+  it("结果全是图片时提示语讲配图，不再讲改 Word；图片与文档混排时两种提示都给", async () => {
+    const onlyImages: SearchCatalogStub = vi.fn(() => ({ total: 1, items: [imageHit()] }));
+    const imagePayload = JSON.parse(
+      (await toolWith(onlyImages).execute(runInput(), { extension: ["png"] })).content,
+    ) as { hint: string };
+    expect(imagePayload.hint).toContain("materialRef");
+    expect(imagePayload.hint).toContain("addImage");
+    expect(imagePayload.hint).not.toContain("要改 Word");
+
+    const mixed: SearchCatalogStub = vi.fn(() => ({
+      total: 2,
+      items: [imageHit(), imageHit({ id: "fe-doc", originalName: "报告.docx", dataType: "office-doc" })],
+    }));
+    const mixedPayload = JSON.parse(
+      (await toolWith(mixed).execute(runInput(), { query: "产品" })).content,
+    ) as { hint: string };
+    expect(mixedPayload.hint).toContain("要改 Word");
+    expect(mixedPayload.hint).toContain("materialRef");
   });
 
   it("limit 缺省 10、越界收敛 50", async () => {
@@ -256,6 +344,7 @@ describe("file_search pi 工具", () => {
           displayName: null,
           updatedAt: "2026-10-30T10:00:00.000Z",
           dataType: "office-slides",
+          contentHash: "ef".repeat(32),
           sourceKind: "agent-generated",
         },
         {
@@ -264,6 +353,7 @@ describe("file_search pi 工具", () => {
           displayName: null,
           updatedAt: "2026-10-29T10:00:00.000Z",
           dataType: "office-sheet",
+          contentHash: "12".repeat(32),
           sourceKind: "manual-upload",
         },
       ],

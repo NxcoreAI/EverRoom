@@ -65,6 +65,14 @@ describe("office 工具：PPT / Excel 扩展", () => {
     }
   });
 
+  it("slides_create 说明：配图来源指向 file_search 的 materialRef，不指向主 Agent 调不到的 workspace_files_*", () => {
+    const { tools } = createHarness();
+    const description = tools.get("slides_create")!.description;
+    expect(description).toContain("file_search");
+    expect(description).toContain("materialRef");
+    expect(description).not.toMatch(/workspace_files_|workspace_images_/);
+  });
+
   it("slides create：只落 1 页首页骨架（含演示标题与首页标题）、outline 原样回传作页序蓝图、format=pptx、幂等键前缀 agent-slides、nextAction=fill_pages", async () => {
     const { tools, generate } = createHarness();
     const result = await tools.get("context_room_slides_create")!.execute(

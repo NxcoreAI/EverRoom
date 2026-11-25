@@ -166,8 +166,32 @@ interface CatalogSearchHit {
   displayName: string | null;
   updatedAt: string;
   dataType: string | null;
+  /** 当前版本字节的 sha256；图片据此拼素材引用。 */
+  contentHash: string;
   /** 来源（产物/资料的判据）：agent-generated / artifact-imported 属产物库。 */
   sourceKind: string;
+}
+
+/** file_search 返回项；materialRef 只在图片条目上出现。 */
+interface FileSearchItem {
+  fileId: string;
+  originalName: string;
+  displayName: string | null;
+  extension: string;
+  kind: string;
+  readable: boolean;
+  scope: "产物" | "资料";
+  scopeKey: "artifacts" | "library";
+  sourceKind: string;
+  dataType: string | null;
+  materialRef?: string;
+  updatedAt: string;
+}
+
+/** 图片素材引用：桌面端回源器只认 64 位十六进制 sha256，其余形态一律按取图失败处理。 */
+function materialRefOf(dataType: string | null, contentHash: string): string | undefined {
+  if (dataType !== "image" || !/^[a-f0-9]{64}$/.test(contentHash)) return undefined;
+  return `everroom-material://${contentHash}`;
 }
 
 export interface FileSearchToolDeps {
@@ -206,7 +230,8 @@ export function createFileSearchPiTool(deps: FileSearchToolDeps): PiAgentRuntime
       + "说“资料库/我上传的/我的资料”传 library，不提则省略（= 整库搜）。"
       + "用户说“那份/之前生成的/叫 XX 的报告”但没给 fileId、或者要改的文件当前没打开时，先用本工具定位 fileId，"
       + "再把 fileId 传给 file_read / word_agent_read / word_agent_edit / word_agent_ops / slides_read / sheets_agent_read / sheets_agent_edit。"
-      + "用户提到“刚上传的 logo / 之前生成的那张图”时也先用本工具（extension 传 [\"png\",\"jpg\",\"jpeg\"]）找图片 fileId，再作为图片入参的 fileId。"
+      + "用户提到“刚上传的 logo / 之前生成的那张图”时也先用本工具（extension 传 [\"png\",\"jpg\",\"jpeg\"]）找图片："
+      + "Word 插图用条目的 fileId，PPT 配图用条目的 materialRef（原样作为 slides_create 脚本里 addImage 的 path）。"
       + "query 省略 = 按最近更新时间倒序列出（可在 scope/extension 过滤后浏览）。"
       + "每条结果带 scope 字段（产物/资料），可用来核对命中是不是用户说的那一栏。",
     parameters: Type.Object({
@@ -281,9 +306,10 @@ export function createFileSearchPiTool(deps: FileSearchToolDeps): PiAgentRuntime
         ...(offset > 0 ? { offset } : {}),
       });
       if (!found) throw new Error("FILE_SEARCH_UNAVAILABLE: 文件目录尚未就绪");
-      const items = found.items.map((item) => {
+      const items: FileSearchItem[] = found.items.map((item) => {
         const described = describeFileKind(item.originalName);
         const { scope: itemScope, scopeKey } = scopeLabelOf(item.sourceKind);
+        const materialRef = materialRefOf(item.dataType, item.contentHash);
         return {
           fileId: item.id,
           originalName: item.originalName,
@@ -295,10 +321,13 @@ export function createFileSearchPiTool(deps: FileSearchToolDeps): PiAgentRuntime
           scopeKey,
           sourceKind: item.sourceKind,
           dataType: item.dataType,
+          ...(materialRef ? { materialRef } : {}),
           updatedAt: item.updatedAt,
         };
       });
       const scopeLabel = scope === "artifacts" ? "产物" : scope === "library" ? "资料" : "全部文件";
+      const hasImages = items.some((item) => item.materialRef !== undefined);
+      const hasOthers = items.some((item) => item.materialRef === undefined);
       const payload = {
         query,
         ...(extensions.length > 0 ? { extension: extensions.length === 1 ? extensions[0] : extensions } : {}),
@@ -317,7 +346,13 @@ export function createFileSearchPiTool(deps: FileSearchToolDeps): PiAgentRuntime
                 : `${scopeLabel}里还没有匹配的文件。`,
             }
           : {
-              hint: "要改 Word 就取其中一条的 fileId，按 word_agent_read → word_agent_edit/word_agent_ops 走；不需要用户先打开文件。"
+              hint: (hasOthers
+                ? "要改 Word 就取其中一条的 fileId，按 word_agent_read → word_agent_edit/word_agent_ops 走；不需要用户先打开文件。"
+                : "")
+                + (hasImages
+                  ? "图片条目带 materialRef：做 PPT 配图时把它原样作为 slides_create 脚本里 addImage 的 path，"
+                    + "不要用 fileId 或文件名拼接；materialRef 相同即同一张图。"
+                  : "")
                 + (offset + items.length < found.total
                   ? `命中 ${found.total} 份，还有没列出的；要接着看传 offset=${offset + items.length}。`
                   : "")

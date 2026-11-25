@@ -480,11 +480,12 @@ export function officePlugin(
     name: "slides_create",
     title: "创建 PPT",
     description: "按系统提示词内联 pptx skill（<skill name=\"pptx\">）的方法，写一个完整的 pptxgenjs 构建脚本，一次性生成整册 .pptx 并保存到文件库。"
-      + "写脚本前必须先调用 workspace_files_list(kind=image) 查看工作区图片素材：有与主题相关的图就用其 materialRef（everroom-material://…）作为 addImage 的 path，不要凭空不配图。"
+      + "写脚本前必须先调用 file_search（extension 传 [\"png\",\"jpg\",\"jpeg\",\"webp\",\"gif\"]，scope 传 library）查看资料库图片素材："
+      + "有与主题相关的图就用条目的 materialRef（everroom-material://…）原样作为 addImage 的 path，不要凭空不配图。"
       + "脚本硬约定（其余设计规范一律以 skill 全文为准）：CommonJS 写法（require()，不要 import 语法，环境不装包）；"
       + "require 白名单只有 'pptxgenjs' 与 'pptx/apply_theme.js'（需要结构化 deck 主题色时用后者，路径相对当前目录写 \"deck.pptx\"）；"
       + "先设 pres.layout = \"LAYOUT_WIDE\"（13.33×7.5 英寸），最后一步必须 await pres.writeFile({ fileName: \"deck.pptx\" })；"
-      + "页数 1~" + MAX_SLIDES_PAGES + "；图片 path 用 http(s) 直链或 everroom-material://（workspace_files_list 返回的 materialRef），无素材不硬凑图。"
+      + "页数 1~" + MAX_SLIDES_PAGES + "；图片 path 用 http(s) 直链或 everroom-material://（file_search 返回的 materialRef，原样使用，不要用 fileId 或文件名拼接），无素材不硬凑图。"
       + "本环境没有命令行与 python：skill 的 QA 章节里脚本化校验/渲染不可用——生成结果带 warnings，内容核查用 slides_read，局部修改用 slides_edit。"
       + "title 用作默认文件名（<title>.pptx，可用 fileName 覆盖）。同一会话内修订脚本重新调用本工具：同内容去重、新内容进同一文件的版本链（不产生新文件）。",
     inputSchema: {
