@@ -59,6 +59,7 @@ worktrees/
 coverage/
 *.tsbuildinfo
 .turbo/
+__pycache__/
 
 # Electron 主进程打包产物（构建输出，勿提交；源码在 apps/desktop/src/main/）
 /index.js
