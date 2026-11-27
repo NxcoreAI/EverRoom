@@ -698,6 +698,42 @@
   .gline { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; font-size: 13.5px; line-height: 1.6; }
   .gline > .grow-sub { flex: 1 1 160px; min-width: 0; }
 
+  /* ---------- 进展最上面的概览带：状态和正在做的工作、四个关键数字、负责人这些 ---------- */
+  /* 白底加一圈细线：它是这一页的视觉中心，和下面的灰卡片区分开 */
+  .ov { margin-top: 6px; padding: 18px 18px 16px; border-radius: var(--radius); background: var(--paper); box-shadow: inset 0 0 0 1px var(--rule); }
+  .ov-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; }
+  .ov-state { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; min-width: 0; }
+  /* 状态是一个带颜色的小标签，正在做的工作才是标题 */
+  .ov-state .life-name { display: inline-flex; flex: none; align-items: center; gap: 6px; font-size: 13px; line-height: 1.4; }
+  .ov-state .life-name::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+  .ov-step { min-width: 0; font-size: 18px; font-weight: 600; line-height: 1.35; overflow-wrap: anywhere; }
+  .ov-meta { margin-top: 2px; color: var(--ink-2); font-size: 12.5px; line-height: 1.5; }
+  .ov-figs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 2px; margin-top: 16px; }
+  .sev.ov-fig { border: 0; color: var(--ink); font: inherit; text-align: left; }
+  button.ov-fig:hover { background: var(--well-2); }
+  .ov-fig b { display: block; min-width: 0; overflow-wrap: anywhere; }
+  .ov-fig span, .ov-fig em { overflow: visible; white-space: normal; overflow-wrap: anywhere; text-overflow: clip; }
+  .ov-fig em { color: var(--ink-3); font: 400 12px/1.45 var(--font); font-style: normal; }
+  .ov-fig .fval { font: inherit; color: inherit; }
+  .ov-fig .fedit { display: block; }
+  .ov-fig .fedit .inp { max-width: none; }
+  .ov-fig .fedit .link { margin-right: 8px; }
+  .ov-facts { display: flex; flex-wrap: wrap; gap: 4px 18px; margin-top: 14px; font-size: 13px; line-height: 1.55; }
+  .ov-fact { display: inline-flex; align-items: baseline; gap: 6px; min-width: 0; max-width: 100%; }
+  .ov-fact .sum-v { overflow-wrap: anywhere; }
+  .ov-plan { margin-top: 6px; color: var(--ink-2); font-size: 13px; line-height: 1.6; overflow-wrap: anywhere; }
+  /* 写得长的计划只画两行，点了展开 */
+  button.ov-plan { display: -webkit-box; width: 100%; padding: 6px 0 0; border: 0; background: none; font: inherit; text-align: left; cursor: pointer; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+  button.ov-plan[aria-expanded="true"] { -webkit-line-clamp: none; }
+  button.ov-plan:hover { color: var(--ink); }
+  .ov .life-kv { margin-top: 14px; }
+  .ov .kv, .ov .reasons, .ov .ta, .ov .inp, .ov .err, .ov > .acts { margin-top: 12px; }
+
+  @media (max-width: 1180px) {
+    .ov { padding: 16px 16px 14px; }
+    .ov-figs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
+
 /* ===== 日历：月历一张卡，选中日的日程一张卡。内容列够宽时左右排，月历停在上面不跟着滚；不够宽时上下排 ===== */
   .gcal { display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; padding-top: 12px; }
   .gcal.is-split { grid-template-columns: 272px minmax(0, 1fr); column-gap: 24px; }
@@ -1713,7 +1749,7 @@ span.gcontacts-open { cursor: default; }
   projects.forEach(addProjectSources);
 
   // 对话各人一份，留在本机：总助手的对话和每个项目的对话都按“人”分开存；drafts 存各对话输入框里没发出的文字
-  const state = { view: 'global', projectId: null, instId: null, open: new Set(), selected: new Set(['b1', 'b2', 'b3']), edit: null, log: [], threads: {}, drafts: {}, scrollThread: false, focusChat: false, content: { kind: 'gsteps' }, paraTo: null, jumpTo: null, rosterStop: '', focusPane: false, docMenu: false, fe: null, feFocus: false, inv: null, taskForm: null, taskDel: '', doneTasks: '', pausePick: null, pfFilter: 'all', pfOpen: '', pfRecs: '', pfRename: '', pfDel: '', lastTab: 'prog', endedOpen: false, restOpen: false, moreSteps: new Set(), openPre: new Set(), openEng: new Set(), openClosing: new Set(), passPick: null, passReasons: [], losePick: {}, me: 'lizp', personId: null, search: '', searchOpen: false, searchFocus: false, sideOff: false, appsOpen: false, contactOpen: new Set(), contactShown: new Set(), contactEdit: null, newLead: false };
+  const state = { view: 'global', projectId: null, instId: null, open: new Set(), selected: new Set(['b1', 'b2', 'b3']), edit: null, log: [], threads: {}, drafts: {}, scrollThread: false, focusChat: false, content: { kind: 'gsteps' }, paraTo: null, jumpTo: null, rosterStop: '', focusPane: false, docMenu: false, fe: null, feFocus: false, inv: null, taskForm: null, taskDel: '', doneTasks: '', pausePick: null, pfFilter: 'all', pfOpen: '', pfRecs: '', pfRename: '', pfDel: '', lastTab: 'prog', endedOpen: false, restOpen: false, ovPlan: '', moreSteps: new Set(), openPre: new Set(), openEng: new Set(), openClosing: new Set(), passPick: null, passReasons: [], losePick: {}, me: 'lizp', personId: null, search: '', searchOpen: false, searchFocus: false, sideOff: false, appsOpen: false, contactOpen: new Set(), contactShown: new Set(), contactEdit: null, newLead: false };
 
   /* ---------- 工具 ---------- */
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -2435,10 +2471,8 @@ span.gcontacts-open { cursor: default; }
     return `<div class="sheet"><div class="g head ${cls}">${head.map((h) => `<span>${h}</span>`).join('')}</div>${rows.map(([isNew, cells]) => `<div class="g ${cls}${isNew ? ' is-new' : ''}">${cells.map((c) => `<span>${c}</span>`).join('')}</div>`).join('')}</div>`;
   }
 
-  /* ---------- 进展里的状态块：现在是什么状态，该由人决定的放一个按钮 ---------- */
+  /* ---------- 进展里的状态：现在是什么状态，该由人决定的放一个按钮。画在进展最上面的概览带里 ---------- */
   const wan = (n) => n.toLocaleString('zh-CN') + ' 万';
-  // 进行中的项目：状态、正在做的工作、第几天、关口
-  const statusLine = (p) => `<div class="pstatus"><b class="life-name is-active">${LIFE[p.life].name}</b><span>${stepName(p.step)} · ${dayText(p)}${STEPS[p.step - 1].gate ? ` · 关口 ${STEPS[p.step - 1].gate}` : ''}</span></div>`;
   const pillBtn = (act, id, field, k, name, on) => `<button class="pill" data-action="${act}" data-id="${id}" data-field="${field}" data-reason="${k}" aria-pressed="${on}">${name}</button>`;
   // 不接：先选原因。选“其他”时可以写一句说明
   function passPickHtml(p) {
@@ -2459,11 +2493,11 @@ span.gcontacts-open { cursor: default; }
       <dt>原因</dt><dd>${reasons.length > 1 ? `<div class="reasons">${reasons.map((k) => pillBtn('lose-pick', p.id, 'why', k, LOSE_REASONS[pick.kind][k], pick.why === k)).join('')}</div>` : LOSE_REASONS[pick.kind][reasons[0]]}${pick.why === 'other' ? `<textarea class="ta" data-pick="note" rows="2" placeholder="写一句说明">${esc(pickVal('note'))}</textarea>` : ''}</dd></dl>
       <div class="acts"><button class="btn btn-ghost" data-action="lose-cancel" data-id="${p.id}">取消</button><button class="btn btn-primary" data-action="life" data-id="${p.id}" data-to="lose" ${pick.comp && pick.why ? '' : 'disabled'}>确认标为丢失</button></div>${pick.comp && pick.why ? '' : '<p class="err">竞争 FA 和原因都要先定</p>'}`;
   }
-  // 线索、争取中、暂停、等进展、已结束的项目：状态块上是状态，该由人决定的放一个按钮
-  function lifeBlock(p) {
-    const kind = LIFE[p.life].kind;
+  // 线索、争取中、暂停、等进展、已结束的项目：该由人决定的放一个按钮。
+  // 状态块拆成三样，由进展最上面的概览带来摆（K1.js 的 overviewBand）：
+  // sub 是状态下面的一句说明；acts 是按钮；rest 是原因、经过这些和弹出来要你填的那一块
+  function lifeParts(p) {
     const kv = (rows) => `<dl class="summary life-kv">${rows.map(([a, b]) => (b ? `<dt>${a}</dt><dd>${esc(b)}</dd>` : '')).join('')}</dl>`;
-    const top = (sub, acts) => `<div class="life"><div class="life-top"><div><span class="life-name is-${kind}">${LIFE[p.life].name}</span><span class="life-sub">${sub}</span></div>${acts ? `<div class="acts">${acts}</div>` : ''}</div>`;
     const passPicking = state.passPick === p.id;
     const passBtn = `<button class="btn" data-action="life-pass" data-id="${p.id}">不接</button>`;
     const passPicker = passPicking ? passPickHtml(p) : '';
@@ -2479,42 +2513,77 @@ span.gcontacts-open { cursor: default; }
       // 前置条件一：线索要往下走，先做完立项评估
       const ready = !!p.eval;
       const acts = busy ? '' : passBtn + (ready ? '' : `<button class="btn" data-action="life" data-id="${p.id}" data-to="eval">生成评估</button>`) + `<button class="btn btn-primary" data-action="life" data-id="${p.id}" data-to="pitch" ${ready ? '' : 'disabled'}>去争取</button>`;
-      return `${top(`${stepOf(p).a} 登记`, acts)}${kv(p.notes)}${ready || busy ? '' : '<p class="err">先完成创始人访谈和五项评分，才能去争取</p>'}${passPicker}</div>`;
+      return { sub: `${stepOf(p).a} 登记`, acts, rest: kv(p.notes) + (ready || busy ? '' : '<p class="err">先完成创始人访谈和五项评分，才能去争取</p>') + passPicker };
     }
     if (p.life === 'pitch') {
       const approved = !!p.approvedOn;
       const acts = busy ? '' : loseBtn + (approved
         ? `<button class="btn btn-primary" data-action="life" data-id="${p.id}" data-to="sign">已签约，启动项目</button>`
         : `<button class="btn btn-primary" data-action="life" data-id="${p.id}" data-to="approve">立项通过</button>`);
-      return `${top(approved ? `${p.approvedOn} 立项 · 等签约` : '争取签约中', acts)}${losePicker}</div>`;
+      return { sub: approved ? `${p.approvedOn} 立项 · 等签约` : '争取签约中', acts, rest: losePicker };
     }
-    if (p.life === 'hold') return `${top(`${p.end} 起 · 暂停于 ${stepName(p.step)}`, `<button class="btn btn-primary" data-action="life" data-id="${p.id}" data-to="run">恢复推进</button>`)}${kv([['原因', p.why], ['预计恢复', p.resume]])}</div>`;
-    if (p.life === 'run' || p.life === 'follow') {
-      const head = p.life === 'run' ? statusLine(p) : `<div class="pstatus"><b class="life-name is-active">follow</b><span>${p.since} 起 · 在等 ${stepName(p.step)} 的投资人</span></div>`;
-      return `<div class="life"><div class="life-top">${head}${busy ? '' : `<div class="acts">${p.life === 'run' ? pauseBtn : ''}${loseBtn}</div>`}</div>${pausePicker}${losePicker}</div>`;
-    }
+    if (p.life === 'hold') return { sub: `${p.end} 起 · 已暂停 ${daysBetween(p.end, TODAY)} 天`, acts: busy ? '' : `<button class="btn btn-primary" data-action="life" data-id="${p.id}" data-to="run">恢复推进</button>`, rest: kv([['原因', p.why], ['预计恢复', p.resume]]) };
+    if (p.life === 'run') return { sub: dayText(p) + (STEPS[p.step - 1].gate ? ` · 关口 ${STEPS[p.step - 1].gate}` : ''), acts: busy ? '' : pauseBtn + loseBtn, rest: pausePicker + losePicker };
+    if (p.life === 'follow') return { sub: `${p.since} 起 · 在等这一项的投资人`, acts: busy ? '' : loseBtn, rest: losePicker };
     if (p.life === 'won') {
       const long = STEPS.filter((s) => p.steps[s.n] && p.steps[s.n].s === 'd' && p.steps[s.n].b).map((s) => ({ n: s.n, d: daysBetween(p.steps[s.n].a, p.steps[s.n].b) })).sort((a, b) => b.d - a.d)[0];
-      return `${top(`${p.end} · 启动到交割 ${daysBetween(p.steps[4].a, p.end)} 天`, p.reviewOpen ? `<button class="btn btn-primary" data-action="life" data-id="${p.id}" data-to="review">确认复盘</button>` : '')}${kv([['用时最长', `${stepName(long.n)} ${long.d} 天`], ['复盘结论', p.review]])}</div>`;
+      return { sub: `${p.end} 交割 · 启动到交割 ${daysBetween(p.steps[4].a, p.end)} 天`, acts: p.reviewOpen ? `<button class="btn btn-primary" data-action="life" data-id="${p.id}" data-to="review">确认复盘</button>` : '', rest: kv([['用时最长', `${stepName(long.n)} ${long.d} 天`], ['复盘结论', p.review]]) };
     }
     const rows = p.life === 'lose' ? [['哪一种', p.loseKind ? LOSE_KINDS[p.loseKind] : ''], ['原因', [p.why, p.whyNote].filter(Boolean).join('：')], ['竞争 FA', p.competing], ['经过', p.how]] : [['原因', [p.why, p.whyNote].filter(Boolean).join('：')], ['经过', p.how]];
-    return `${top(`${p.end} ${p.life === 'lose' ? '终止' : '放弃'} · 停在 ${stepName(p.step)}`)}${kv(rows)}</div>`;
+    return { sub: `${p.end} ${p.life === 'lose' ? '终止' : '放弃'}`, acts: '', rest: kv(rows) };
   }
 
-  /* ---------- 进展：等你确认的事、状态块、项目甘特图、时间轴、汇总行、待办、交割合计 ---------- */
+  /* ---------- 进展：概览带、等你确认的事、项目甘特图、时间轴、待办、交割合计 ---------- */
   function progTab(p) {
     const ds = inbox.filter((d) => d.status === 'pending' && d.project === p.id);
     const single = ds.filter((d) => d.tier === 'single');
     const batch = ds.filter((d) => d.tier === 'batch');
     const sel = batch.filter((d) => state.selected.has(d.id)).length;
     return `<div class="cbody">
+      ${overviewBand(p)}
       ${ds.length ? csec(`等你确认${count(ds.length)}`, `<div class="sheet">${ds.map((d) => (d.tier === 'single' ? singleItem(d, false, single) : batchItem(d, false))).join('')}</div>${batch.length ? `<div class="acts sec-acts"><button class="btn btn-sm btn-primary" data-action="batch" ${sel ? '' : 'disabled'}>确认已选 ${sel} 条</button></div>` : ''}`) : ''}
-      ${csec('', `<div class="sheet"><div class="item life-item">${lifeBlock(p)}</div></div>`)}
       ${ganttSection(p)}
       ${csec('时间轴', timelineHtml(p))}
-      ${csec('', summaryHtml(p))}
       ${taskSection(p)}
       ${p.life === 'won' ? closingTotal(p) : ''}
+    </div>`;
+  }
+
+  /* ---------- 概览带：进展最上面的一块，一眼看清这个项目在哪一步、关键数字是多少 ----------
+   1. 状态和正在做的工作。改状态的按钮也在这里（暂停、标为丢失、立项通过……），弹出来要你填的那一块跟着按钮
+   2. 四个关键数字：融资、在接触的投资人、等你确认、待办。有事的点了滚到对应的那一段
+   3. 负责人、创始人、赛道、计划。赛道、轮次、金额点开就能改
+   不接、丢失这些的原因和经过，原来在状态块里，现在跟在概览带的最下面 */
+  function overviewBand(p) {
+    const kind = LIFE[p.life].kind;
+    const life = lifeParts(p);
+    const eng = p.engagements;
+    const ts = eng.filter((e) => ticks11(e).ts_out).length;
+    const who = [p.lead].concat((p.team || []).filter((x) => x !== p.lead)).join('、');
+    const ds = inbox.filter((d) => d.status === 'pending' && d.project === p.id);
+    const single = ds.filter((d) => d.tier === 'single').length;
+    const open = tasks.filter((t) => t.status === 'open' && t.project === p.id);
+    const late = open.filter((t) => t.due < NOW.date).length;
+    const today = open.filter((t) => t.due === NOW.date).length;
+    const dash = '<span class="dash">—</span>';
+    // 一个关键数字：大的是数，下面是名目，再下面一句补充。to 是点了滚到哪一段
+    const fig = (value, label, sub, to) => {
+      const inner = `<b>${value}</b><span>${label}</span><em>${sub}</em>`;
+      return to ? `<button type="button" class="sev ov-fig" data-action="jump" data-id="${to}" title="去看这一段">${inner}</button>` : `<div class="sev ov-fig">${inner}</div>`;
+    };
+    const fact = (k, v) => `<span class="ov-fact"><span class="sum-k">${k}</span><span class="sum-v">${v}</span></span>`;
+    return `<div class="life ov">
+      <div class="ov-top"><div class="ov-state"><span class="life-name is-${kind}">${LIFE[p.life].name}</span><span class="ov-step">${p.life === 'won' && p.reviewOpen ? '复盘' : stepName(p.step)}</span></div>${life.acts ? `<div class="acts">${life.acts}</div>` : ''}</div>
+      <div class="ov-meta">${life.sub} · 第 ${p.step} 项 / 共 ${STEPS.length} 项</div>
+      <div class="ov-figs">
+        ${fig(fieldHtml(p, 'sum', 'round'), '融资', `拟融资 ${fieldHtml(p, 'sum', 'ask')}`)}
+        ${p.life === 'leads' ? fig(dash, '投资人', '还没有开始接触') : fig(eng.length ? `${eng.length} 家` : dash, '在接触的投资人', ts ? `收到 TS ${ts} 份` : '还没有收到 TS', 'inv')}
+        ${fig(ds.length ? `${ds.length} 项` : dash, '等你确认', ds.length ? `逐条 ${single} · 可批量 ${ds.length - single}` : '现在没有', ds.length ? '等你确认' : '')}
+        ${fig(open.length ? `${open.length} 项` : dash, '未完成的待办', late ? `超期 ${late} 项` : today ? `今天到期 ${today} 项` : '没有超期的', open.length ? '待办' : '')}
+      </div>
+      <div class="ov-facts">${fact('负责人', esc(who))}${fact('创始人', esc(p.founder))}${fact('赛道', fieldHtml(p, 'sum', 'track'))}</div>
+      ${p.plan ? (p.plan.length > 40 ? `<button type="button" class="ov-plan is-clamped" data-action="ov-plan" data-id="${p.id}" aria-expanded="${state.ovPlan === p.id}">${esc(p.plan)}</button>` : `<div class="ov-plan">${esc(p.plan)}</div>`) : ''}
+      ${life.rest}
     </div>`;
   }
 
@@ -2600,16 +2669,6 @@ span.gcontacts-open { cursor: default; }
     };
     return `<div class="tl-chart"><div class="tl-axis">${ticks.map((t) => `<span style="left:${t.at}%">${t.key}</span>`).join('')}</div>
       <div class="tl-body"><i class="tl-now" style="left:${at(TODAY)}%" title="今天"></i>${dated.map(bar).join('')}</div></div>`;
-  }
-
-  /* ---------- 汇总行：赛道、轮次、简介、创始人、负责人、正在接触几家、收到几份 TS。赛道和轮次在这里点开改 ---------- */
-  function summaryHtml(p) {
-    const eng = p.engagements;
-    const ts = eng.filter((e) => ticks11(e).ts_out).length;
-    const who = [p.lead].concat((p.team || []).filter((x) => x !== p.lead)).join('、');
-    const ro = (label, v) => `<span class="sum"><span class="sum-k">${label}</span><span class="sum-v">${v}</span></span>`;
-    const ed = (k, label) => `<span class="sum"><span class="sum-k">${label}</span>${fieldHtml(p, 'sum', k)}</span>`;
-    return `<div class="summary-line">${ed('track', '赛道')}${ed('round', '轮次')}${ed('ask', '金额')}${ro('简介', esc(p.blurb))}${ro('创始人', esc(p.founder))}${ro('负责人', esc(who))}${ro('正在接触', eng.length ? `${eng.length} 家` : '<span class="dash">—</span>')}${ro('收到 TS', ts ? `${ts} 份` : '<span class="dash">—</span>')}</div>`;
   }
 
   /* ---------- 待办：一条一行，有截止时间、负责人、是否完成。可以新建、改、删、勾完成。截止了没完成的整行标红 ---------- */
@@ -3471,7 +3530,7 @@ span.gcontacts-open { cursor: default; }
       const card = el.closest('.sheet');
       if (card) { card.classList.add('flash'); setTimeout(() => card.classList.remove('flash'), 1700); }
     }
-    el.focus({ preventScroll: !!focus.scroll });
+    el.focus({ preventScroll: !!focus.scroll || !!focus.stay });
   }
   // 打开一个视图时内容区默认显示什么：项目显示进展，总助手显示项目分布和等你确认的事。
   // 同一个项目里来回（比如从机构页回来）才记住上次看的那一块；换了一个项目就回到进展
@@ -5284,14 +5343,17 @@ document.body.addEventListener('keydown', (e) => {
         break;
       // 身份行里的状态：滚到内容区里对应的那一段，或者切到那一块
       case 'jump':
-        if (state.view === 'project') { state.content = tabTo(id === 'inv' ? 'inv' : 'prog'); state.lastTab = state.content.tab; if (id !== 'inv') state.jumpTo = id; }
+        if (state.view === 'project') { state.content = tabTo(id === 'inv' ? 'inv' : 'prog'); state.lastTab = state.content.tab; if (id !== 'inv') state.jumpTo = id; else state.focusPane = true; }
         else { state.content = { kind: 'gsteps' }; state.jumpTo = id; }
-        render({ action: 'jump', id });
+        // 焦点放回点了的那个状态，但不跟着滚：它可能就在内容区里（概览带上的关键数字），跟着滚会把刚滚到的那一段又滚走
+        render({ action: 'jump', id, stay: true });
         break;
       // 交割合计旁边的“看明细”：去档案里的交割那一段
       case 'goto': state.content = tabTo(el.dataset.tab); state.lastTab = el.dataset.tab; state.jumpTo = el.dataset.to; render(); break;
       case 'tab': state.content = tabTo(el.dataset.tab); state.lastTab = el.dataset.tab; state.docMenu = false; render(); break;
       case 'gtab': openGlobalTab(el.dataset.tab); break;
+      // 概览带里写得长的计划：点一下展开，再点收起
+      case 'ov-plan': state.ovPlan = state.ovPlan === id ? '' : id; render({ action: 'ov-plan', id }); break;
       case 'filter': state.content.filter = el.dataset.filter; render(); break;
       case 'pf-filter': state.pfFilter = el.dataset.filter; render(); break;
       case 'open-src': openSrc(id, null, 'files'); render(); break;

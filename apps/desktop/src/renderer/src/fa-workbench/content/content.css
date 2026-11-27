@@ -36,15 +36,42 @@
 .fa-cx-pstatus { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; }
 .fa-cx-pstatus b { font-size: 14.5px; font-weight: 600; }
 .fa-cx-pstatus span { color: var(--fa-ink-2); font-size: 13px; }
-.fa-cx-life-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; }
+/* 进展最上面的概览带：状态和正在做的工作、四个关键数字、负责人这些。
+   白底加一圈细线：它是这一页的视觉中心，和下面的灰卡片区分开 */
+.fa-cx-ov-sec { margin-top: 6px; }
+.fa-cx-ov { padding: 18px 18px 16px; border-radius: var(--fa-radius); background: var(--fa-paper); box-shadow: inset 0 0 0 1px var(--fa-rule); }
+.fa-cx-ov-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; }
+.fa-cx-ov-state { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; min-width: 0; }
+/* 状态是一个带颜色的小标签，正在做的工作才是标题 */
+.fa-cx-ov-state .fa-cx-life-name { display: inline-flex; flex: none; align-items: center; gap: 6px; font-size: 13px; line-height: 1.4; }
+.fa-cx-ov-state .fa-cx-life-name::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
 .fa-cx-life-name { font-size: 14.5px; font-weight: 600; }
 .fa-cx-life-name.fa-cx-is-active { color: var(--fa-live-ink); }
 .fa-cx-life-name.fa-cx-is-paused { color: var(--fa-need-ink); }
 .fa-cx-life-name.fa-cx-is-ended { color: var(--fa-ink-2); }
-.fa-cx-life-sub { margin-left: 8px; color: var(--fa-ink-2); font-size: 13px; }
-.fa-cx-life-kv { margin-top: 8px; }
-.fa-cx-life > .fa-cx-reasons { margin-top: 12px; }
-.fa-cx-life > .fa-cx-acts { justify-content: flex-start; margin-top: 10px; }
+.fa-cx-ov-step { min-width: 0; font-size: 18px; font-weight: 600; line-height: 1.35; overflow-wrap: anywhere; }
+.fa-cx-ov-meta { margin-top: 2px; color: var(--fa-ink-2); font-size: 12.5px; line-height: 1.5; }
+.fa-cx-ov-figs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 2px; margin-top: 16px; }
+.fa-cx-sev.fa-cx-ov-fig { border: 0; color: var(--fa-ink); font: inherit; text-align: left; }
+/* 能点的数字：鼠标是手型，停上去底色深一点 */
+button.fa-cx-ov-fig { cursor: pointer; }
+button.fa-cx-ov-fig:hover { background: var(--fa-well-2); }
+.fa-cx-ov-fig b { display: block; min-width: 0; overflow-wrap: anywhere; }
+.fa-cx-ov-fig span, .fa-cx-ov-fig em { overflow: visible; white-space: normal; overflow-wrap: anywhere; text-overflow: clip; }
+.fa-cx-ov-fig em { color: var(--fa-ink-3); font: 400 12px/1.45 var(--fa-font); font-style: normal; }
+.fa-cx-ov-fig .fa-cx-fval { font: inherit; color: inherit; }
+.fa-cx-ov-fig .fa-cx-fedit { display: block; }
+.fa-cx-ov-fig .fa-cx-fedit .fa-cx-inp { max-width: none; }
+.fa-cx-ov-facts { display: flex; flex-wrap: wrap; gap: 4px 18px; margin-top: 14px; font-size: 13px; line-height: 1.55; }
+.fa-cx-ov-fact { display: inline-flex; align-items: baseline; gap: 6px; min-width: 0; max-width: 100%; }
+.fa-cx-ov-fact .fa-cx-sum-v { overflow-wrap: anywhere; }
+/* 能点开改的值（按钮）换行以后默认是居中的，这里靠左 */
+.fa-cx-ov-facts .fa-cx-fval { text-align: left; }
+.fa-cx-ov-plan { margin-top: 6px; color: var(--fa-ink-2); font-size: 13px; line-height: 1.6; overflow-wrap: anywhere; }
+/* 写得长的计划只画两行，点了展开 */
+button.fa-cx-ov-plan { display: -webkit-box; width: 100%; padding: 6px 0 0; border: 0; background: none; font: inherit; text-align: left; cursor: pointer; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+button.fa-cx-ov-plan[aria-expanded='true'] { -webkit-line-clamp: none; }
+.fa-cx-life > .fa-cx-reasons, .fa-cx-life > .fa-cx-tf, .fa-cx-life > .fa-cx-acts, .fa-cx-life > .fa-cx-inp, .fa-cx-life > .fa-cx-err { margin-top: 12px; }
 .fa-cx-tag-need { color: var(--fa-need-ink); }
 .fa-cx-btn { height: 34px; padding: 0 16px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; border: 0; border-radius: 999px; background: #fff; color: var(--fa-ink); font-size: 13.5px; font-weight: 500; white-space: nowrap; cursor: pointer; }
 .fa-cx-btn:hover { background: #fafafa; box-shadow: inset 0 0 0 1px var(--fa-rule); }
@@ -174,9 +201,7 @@ button.fa-cx-tick.fa-cx-is-on:hover { box-shadow: inset 0 0 0 1px var(--fa-ink-3
 .fa-cx-srow.fa-cx-is-head { padding: 0 0 4px; color: var(--fa-ink-3); font: 500 11.5px/1.5 var(--fa-mono); letter-spacing: .03em; }
 .fa-cx-shead-cite { display: inline-block; width: 56px; }
 .fa-cx-sright .fa-cx-shead-cite { justify-self: end; }
-/* 汇总行 */
-.fa-cx-summary-line { display: flex; flex-wrap: wrap; gap: 8px 20px; padding: 12px 4px 2px; font-size: 13.5px; }
-.fa-cx-sum { display: inline-flex; align-items: baseline; gap: 6px; max-width: 100%; }
+/* 名目和值（概览带里的负责人、创始人、赛道） */
 .fa-cx-sum-k { color: var(--fa-ink-3); font-size: 12.5px; white-space: nowrap; }
 .fa-cx-sum-v { min-width: 0; overflow-wrap: anywhere; }
 /* 行里能改的值：带一条淡下划线 */
@@ -289,6 +314,8 @@ span.fa-cx-wm { cursor: default; }
 .fa-cx-pf-recs { display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; border-radius: 10px; background: #fff; box-shadow: inset 0 0 0 1px var(--fa-line); }
 .fa-cx-is-upload { position: relative; overflow: hidden; cursor: pointer; }
 @media (max-width: 1180px) {
+.fa-cx-ov { padding: 16px 16px 14px; }
+.fa-cx-ov-figs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .fa-cx-seven { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .fa-cx-week-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .fa-cx-g.fa-cx-inv2 { --fa-cx-min: 520px; }

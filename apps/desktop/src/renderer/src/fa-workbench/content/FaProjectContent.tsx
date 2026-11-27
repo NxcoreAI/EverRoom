@@ -1,6 +1,6 @@
 /**
  * 项目的内容区：按选中的那一块画。顶部（头像、名称、状态、五块的切换）在外面的 FaProjectRail。
- * 摆法照原型 demo：进展 = 等你确认、状态块、项目甘特图、汇总行、待办、交割合计；
+ * 摆法照原型 demo：进展 = 概览带（状态、正在做的工作、四个关键数字、负责人）、等你确认、项目甘特图、待办、交割合计；
  * 投资人 = 七个数字、机构清单、分发、按周的安排；档案 = 分组的字段、立项评估、交割；资料 = 文档和文件、项目文件；动态 = 时间线加记录。
  */
 import { useEffect } from 'react'
@@ -13,7 +13,8 @@ import type { FaCallReportLike } from './review'
 import { InboxConfirmSection } from './ConfirmBlock'
 import { StatusBlock } from './StatusBlock'
 import { GanttSection } from './GanttSection'
-import { ClosingTotalLine, SummaryLine, TodoSection } from './ProgressBits'
+import { ClosingTotalLine, TodoSection } from './ProgressBits'
+import { OverviewFigures, OverviewFacts, type OverviewTarget } from './ProgressOverview'
 import { InvestorsBlock } from './InvestorsBlock'
 import { ProfileBlock } from './ProfileBlock'
 import { MaterialsBlock } from './MaterialsBlock'
@@ -108,24 +109,23 @@ export function FaProjectContent({
 
   const bundle = bundleOf(rows, project.dealId)
   const report: FaCallReportLike | null = bundle.report
+  // 概览带上的关键数字点了：滚到对应的那一段，或者切到投资人那一块。焦点留在数字上，不跟着滚
+  const openOverview = (to: OverviewTarget) => {
+    if (to === 'investors') { onOpenBlock('investors'); return }
+    document.getElementById(JUMP_IDS[to])?.scrollIntoView({ block: 'start' })
+  }
   return (
     <div className="fa-cx fa-cx-cbody" data-block={block}>
       {block === 'progress' ? (
         <>
+          <StatusBlock project={project} report={report} steps={steps} onGenerateEval={() => { generateEval(); onOpenBlock('profile') }}>
+            <OverviewFigures project={project} pending={pendingItems} onOpen={openOverview} />
+            <OverviewFacts project={project} plan={legacyView?.deal?.plan ?? null} />
+          </StatusBlock>
           <div id="fa-sec-confirm" tabIndex={-1}>
             <InboxConfirmSection items={pendingItems} state={{ busy: confirmBusy, error: confirmError, onConfirm, onReject }} />
           </div>
-          <section className="fa-sec">
-            <div className="fa-sheet"><div className="fa-cx-item">
-              <StatusBlock
-                project={project}
-                report={report}
-                onGenerateEval={() => { generateEval(); onOpenBlock('profile') }}
-              />
-            </div></div>
-          </section>
           <div id="fa-sec-gantt" tabIndex={-1}><GanttSection project={project} /></div>
-          <SummaryLine project={project} />
           <div id="fa-sec-todo" tabIndex={-1}><TodoSection project={project} /></div>
           {project.life === 'won' ? <ClosingTotalLine project={project} onOpenProfile={() => { onOpenBlock('profile') }} /> : null}
         </>

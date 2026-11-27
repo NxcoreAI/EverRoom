@@ -1,70 +1,22 @@
 /**
- * 进展块剩下的三样：汇总行、待办、交割合计。
- * 汇总行里的赛道、轮次、金额点开就改；待办可以新建、改、删、勾完成，新建时网关自动在日程里占一小时。
+ * 进展块的两样：待办、交割合计。
+ * 待办可以新建、改、删、勾完成，新建时网关自动在日程里占一小时。
+ * 赛道、轮次、金额这些原来在一条汇总行里，现在在进展最上面的概览带里（ProgressOverview）。
  */
-import { useState, type ReactNode } from 'react'
+import { useState } from 'react'
 import { useLocale } from '@/i18n/LocaleContext'
 import type { FaDealTodo } from '../../../../shared/fa-data'
 import type { FaListedProject } from './FaProjectList'
-import { meKey, optionsOf, personName, useFaLibrary, useFaWrite } from './FaLibrary'
+import { meKey, personName, useFaLibrary, useFaWrite } from './FaLibrary'
 import { faDayBucket, faMonthDayTime } from '../format'
 import { openTodos } from './model'
-import { FaDash } from '../primitives'
-import { FaActs, FaButton, FaConfirm, FaCxError, FaField, FaInline, FaInput, FaItem, FaLink, FaSection } from './atoms'
+import { FaActs, FaButton, FaConfirm, FaCxError, FaField, FaInput, FaItem, FaLink, FaSection } from './atoms'
 
 /** 同事的称呼：名字还没填时，本地当前用户显示成“我”。 */
 function useNames(): (id: string | null | undefined) => string {
   const { rows } = useFaLibrary()
   const { t } = useLocale()
   return (id) => personName(rows, id, t)
-}
-
-export function SummaryLine({ project }: { project: FaListedProject }) {
-  const { t } = useLocale()
-  const { rows, reload } = useFaLibrary()
-  const write = useFaWrite()
-  const nameOf = useNames()
-  const deal = project.deal
-  const options = optionsOf(rows)
-  const ts = project.tracklog.filter((row) => row.ts_issued_at).length
-
-  const save = (fields: Record<string, unknown>) => write.run(async (data, rowsApi) => {
-    const saved = await data.update('deals', deal.id, fields)
-    rowsApi.apply('deals', saved)
-    reload()
-  })
-
-  const cell = (label: string, children: ReactNode) => (
-    <span className="fa-cx-sum"><span className="fa-cx-sum-k">{label}</span><span className="fa-cx-sum-v">{children}</span></span>
-  )
-
-  return (
-    <div>
-      <div className="fa-cx-summary-line">
-        {cell(t('faWorkbench:summary.track'), (
-          <FaInline label={t('faWorkbench:summary.track')} value={deal.track.join('、')} onSave={(value) => save({ track: value ? value.split(/[、,，]/).map((item) => item.trim()).filter(Boolean) : [] })} />
-        ))}
-        {cell(t('faWorkbench:summary.round'), (
-          <FaInline
-            label={t('faWorkbench:summary.round')}
-            value={deal.funding_round ?? ''}
-            kind="select"
-            options={options.funding_round ?? []}
-            onSave={(value) => save({ funding_round: value || null })}
-          />
-        ))}
-        {cell(t('faWorkbench:summary.amount'), (
-          <FaInline label={t('faWorkbench:summary.amount')} value={deal.funding_amount ?? ''} onSave={(value) => save({ funding_amount: value || null })} />
-        ))}
-        {cell(t('faWorkbench:summary.blurb'), deal.highlights ?? <FaDash />)}
-        {cell(t('faWorkbench:summary.founder'), deal.founder ?? <FaDash />)}
-        {cell(t('faWorkbench:summary.owner'), nameOf(deal.deal_owner) || <FaDash />)}
-        {cell(t('faWorkbench:summary.inPlay'), project.tracklog.length ? t('faWorkbench:summary.inPlayValue', { n: project.tracklog.length }) : <FaDash />)}
-        {cell(t('faWorkbench:summary.ts'), ts ? t('faWorkbench:summary.tsValue', { n: ts }) : <FaDash />)}
-      </div>
-      {write.error ? <FaCxError>{write.error.message}</FaCxError> : null}
-    </div>
-  )
 }
 
 export function TodoSection({ project }: { project: FaListedProject }) {

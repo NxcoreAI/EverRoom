@@ -1,16 +1,17 @@
 /**
- * 状态块：现在是什么状态、正在做什么，该由人决定的放按钮。
+ * 进展最上面的概览带：现在是什么状态、正在做哪一项，该由人决定的放按钮。
+ * 带里还有四个关键数字和负责人、创始人、赛道（ProgressOverview），作为 children 画在按钮下面。
  * 按钮和原型 demo 一致。原型没定的两条转换（转已交割、执行中与等进展互转）界面不放按钮，接口里允许。
- * 点“不接”“标为丢失”“暂停”先展开原因，选齐了才让确认；原因就在这一块里填。
+ * 点“不接”“标为丢失”“暂停”先展开原因，选齐了才让确认；原因就在这一带里填。
  */
 import { useState, type ReactNode } from 'react'
 import { useLocale } from '@/i18n/LocaleContext'
 import type { FaListedProject } from './FaProjectList'
 import { optionsOf, useFaLibrary, useFaWrite, workItemsOf } from './FaLibrary'
-import { approvedOn, progressOf, REVIEW_ITEM } from './model'
+import { approvedOn, faDay, faDaysBetween, itemState, progressOf, REVIEW_ITEM, workingItems } from './model'
 import { faMonthDay } from '../format'
 import { evalComplete, type FaCallReportLike } from './review'
-import { FaActs, FaButton, FaCxError, FaInput, FaPill, FaReasons, FaSection, FaTextarea } from './atoms'
+import { FaActs, FaButton, FaCxError, FaInput, FaPill, FaReasons, FaTextarea } from './atoms'
 
 type Picker = 'pass' | 'lose' | 'pause' | null
 
@@ -21,14 +22,16 @@ const pickerNode = (picker: Picker, pass: ReactNode, lose: ReactNode, pause: Rea
 const OTHER = '其他'
 
 export function StatusBlock({
-  project,
-  report,
-  onGenerateEval,
+  project, report, onGenerateEval, steps = [], children,
 }: {
   project: FaListedProject
   report: FaCallReportLike | null
   /** 生成评估：先建一份空的评估，再去档案里填。 */
   onGenerateEval: () => void
+  /** 全部工作项和各自的关口。关口只在这里有，第几天从工作项的记录里算。 */
+  steps?: readonly { name: string; gate: string | null }[]
+  /** 画在按钮和关键数字的位置：概览带里的四个关键数字、负责人这些（ProgressOverview）。 */
+  children?: ReactNode
 }) {
   const { t } = useLocale()
   const { rows, reload } = useFaLibrary()
@@ -195,37 +198,52 @@ export function StatusBlock({
   }
 
   const kindClass = project.kind === 'active' ? 'fa-cx-is-active' : project.kind === 'paused' ? 'fa-cx-is-paused' : 'fa-cx-is-ended'
+  // 名单里给这个项目的那一句话是“状态 · 说明”，说明里写了在等谁、暂停于哪一项、立项的日子
+  const rest = project.note.split(' · ').slice(1)
+  const reviewOpen = life === 'won' && !!reviewItem && !reviewItem.ended
+  // 现在是第几项：第一项没做完的（在做、要重做，或者还没开始）
+  const names = [...project.plan.pre, ...project.plan.items, ...(project.plan.review ? [REVIEW_ITEM] : [])]
+  const current = Math.max(0, names.findIndex((phase) => itemState(progressOf(project.progress, phase)) !== 'done'))
+  // 标题是正在做的工作：在做或要重做的那一项，没有就是第 current 项。已交割、复盘还没确认时，要做的是复盘
+  const work = workingItems(project.plan, project.progress)[0] ?? null
+  const step = reviewOpen ? t('faWorkbench:ov.review') : work ?? names[current] ?? project.status
+  // 标题下面的一句：执行中写这一项做了几天、有没有关口（都从工作项的记录里算，和甘特图是同一份数据）；
+  // 其余照名单里那句话的说明，只是说明里要是已经写了标题那一项，就不重复；已结束写日期和原因
+  const started = work ? progressOf(project.progress, work)?.started_at : null
+  const days = started ? faDaysBetween(started, faDay(new Date())) + 1 : null
+  const gate = work ? steps.find((item) => item.name === work)?.gate ?? null : null
   const sub = project.kind === 'ended'
-    ? [faMonthDay(project.changedAt), project.reason].filter(Boolean).join(' · ')
-    : project.note.split(' · ').slice(1).join(' · ')
+    ? [faMonthDay(project.changedAt), project.reason].filter(Boolean)
+    : life === 'run' || life === 'won'
+      ? [days ? t('faWorkbench:ov.dayN', { n: days }) : '', gate ? t('faWorkbench:ov.gate', { gate }) : ''].filter(Boolean)
+      : rest.filter((part) => part !== step)
+  const meta = [...sub, t('faWorkbench:ov.itemOf', { n: current + 1, total: names.length })].join(' · ')
   const needsEvaluation = picker === null && !ready && (life === 'leads' || (life === 'pitch' && !approved))
 
   return (
-    <FaSection>
-      <div className="fa-sheet">
-        <div className="fa-cx-item">
-          <div className="fa-cx-life">
-            <div className="fa-cx-life-top">
-              <div>
-                <span className={`fa-cx-life-name ${kindClass}`}>{project.status}</span>
-                <span className="fa-cx-life-sub">{sub}</span>
-              </div>
-              {actions.length ? (
-                <FaActs>
-                  {actions.map((action) => (
-                    <FaButton key={action.key} size="sm" variant={action.primary ? 'primary' : 'default'} disabled={action.disabled || write.busy} onClick={action.onClick}>
-                      {action.label}
-                    </FaButton>
-                  ))}
-                </FaActs>
-              ) : null}
-            </div>
-            {pickerNode(picker, passPicker, losePicker, pausePicker)}
-            {write.error ? <FaCxError>{write.error.message}</FaCxError> : null}
+    <section className="fa-sec fa-cx fa-cx-ov-sec">
+      <div className="fa-cx-life fa-cx-ov">
+        <div className="fa-cx-ov-top">
+          <div className="fa-cx-ov-state">
+            <span className={`fa-cx-life-name ${kindClass}`}>{project.status}</span>
+            <span className="fa-cx-ov-step">{step}</span>
           </div>
+          {actions.length ? (
+            <FaActs>
+              {actions.map((action) => (
+                <FaButton key={action.key} size="sm" variant={action.primary ? 'primary' : 'default'} disabled={action.disabled || write.busy} onClick={action.onClick}>
+                  {action.label}
+                </FaButton>
+              ))}
+            </FaActs>
+          ) : null}
         </div>
+        <div className="fa-cx-ov-meta">{meta}</div>
+        {children}
+        {pickerNode(picker, passPicker, losePicker, pausePicker)}
+        {write.error ? <FaCxError>{write.error.message}</FaCxError> : null}
+        {needsEvaluation ? <FaCxError>{t('faWorkbench:status.evalNeeded')}</FaCxError> : null}
       </div>
-      {needsEvaluation ? <FaCxError>{t('faWorkbench:status.evalNeeded')}</FaCxError> : null}
-    </FaSection>
+    </section>
   )
 }
