@@ -20,7 +20,10 @@ import { AppToast } from '@/components/AppToast'
 import { RemoteAgentNotificationView } from '@/components/RemoteAgentNotificationView'
 import { HighRiskImportReview } from '@/components/HighRiskImportReview'
 import { PageCanvas } from '@/components/PageCanvas'
-import { Sidebar } from '@/components/Sidebar'
+import { FaSidebar } from '@/fa-workbench/FaSidebar'
+import { FaDialogs, openFaDialog } from '@/fa-workbench/dialogs/FaDialogs'
+import { FaWorkbenchProvider } from '@/fa-workbench/FaWorkbenchContext'
+import { takeOverOfficeOpen } from '@/fa-workbench/preview/officeOpen'
 import { TopBar } from '@/components/TopBar'
 import { MemoryOnboardingGate } from '@/components/onboarding/MemoryOnboardingGate'
 import { RoomOnboardingGate } from '@/components/onboarding/RoomOnboardingGate'
@@ -31,9 +34,6 @@ import { AgentMigrationOnboarding } from '@/components/onboarding/AgentMigration
 import { OnboardingFlowChrome, type OnboardingFlowStage } from '@/components/onboarding/OnboardingFlowChrome'
 import { RuntimeConfigGate } from '@/components/onboarding/RuntimeConfigGate'
 import {
-  hasExistingOnboardingData,
-  nextOnboardingProbeAction,
-  onboardingProbeRetryDelayMs,
   readFullOnboardingCompleted,
   writeFullOnboardingCompleted,
 } from '@/components/onboarding/fullOnboardingState'
@@ -122,6 +122,9 @@ export function App() {
   const { state: contextRoomState, backendReady: contextRoomBackendReady } = useContextRoomState()
   const isMacDesktop = detectMacDesktop()
   const [activePage, setActivePage] = useState<PageId>(readInitialPage)
+  // 页面事件的处理函数里要读当前页面，又不想让监听随页面切换反复重挂。
+  const activePageRef = useRef(activePage)
+  activePageRef.current = activePage
   const [contextRoomTabs, setContextRoomTabs] = useState<ContextRoomWorkspaceTab[]>([])
   const [activeContextRoomId, setActiveContextRoomId] = useState<string | null>(null)
   const [officeTabs, setOfficeTabs] = useState<OfficePreviewTab[]>([])
@@ -212,15 +215,23 @@ export function App() {
   const activeWorkspaceRoomId = activePage === 'rooms' ? activeContextRoomId : null
   const activeWorkspaceOfficeId = activePage === 'office-document' ? activeOfficeInstanceId : null
   const effectiveNavCollapsed = isContextRoomFocused ? !contextRoomNavRevealed : navCollapsed
+  // 名单一栏：用户收起时留一条窄栏；文稿聚焦阅读时整栏让开。
+  const faNavMode = isContextRoomFocused && !contextRoomNavRevealed ? 'hidden' : navCollapsed ? 'rail' : 'full'
   const availableContextRooms = useMemo(() => (
     contextRoomState.rooms.map(({ id, title, kind }) => ({ id, title, kind }))
   ), [contextRoomState.rooms])
 
-  // Office 预览实例激活仲裁：顶栏标签页 / Room 内嵌宿主
+  // Office 预览实例激活仲裁：顶栏标签页 / Room 内嵌宿主 / 工作台内容区的原位预览
   // 同一时刻只激活一个实例，离开对应页面时全部隐藏（标签与实例本体保留）。
   const focusedOfficeInstanceId = activePage === 'office-document' ? activeOfficeInstanceId
-    : activePage === 'rooms' ? embeddedOffice?.instanceId ?? null
+    : activePage === 'rooms' || activePage === 'home' ? embeddedOffice?.instanceId ?? null
     : null
+
+  // 工作台页面：mac 桌面端且没有打开 Office 文档时不出顶栏，侧栏的品牌行负责拖动窗口。
+  // 全局 Agent 面板只在工作台之外出现，工作台用自己的对话区。
+  const isWorkbench = activePage === 'home'
+  const topbarHidden = isMacDesktop && isWorkbench && officeTabs.length === 0
+  const agentVisible = agentOpen && !isWorkbench
 
   useEffect(() => {
     const office = window.nxcore?.office
@@ -376,6 +387,11 @@ export function App() {
       setContextRoomHomeRequest((request) => request + 1)
     }
     if (page === 'rooms') setActiveContextRoomId(null)
+    if (page === 'settings' || page === 'sources') {
+      // 设置和数据源是弹窗。开关放在 FaDialogs 自己那里，这里不改状态，界面其余部分不重画。
+      openFaDialog(page === 'settings' ? 'settings' : 'connect')
+      return
+    }
     setActivePage(page)
   }
 
@@ -429,104 +445,8 @@ export function App() {
     }
   }, [activePage])
 
-  useEffect(() => {
-    const onAccountChanged = (event: Event) => {
-      const authenticated = (event as CustomEvent<{ authenticated?: unknown }>).detail?.authenticated === true
-      logOnboarding('account-status', { authenticated })
-      if (!authenticated) {
-        fullOnboardingCompletedRef.current = readFullOnboardingCompleted()
-        fullOnboardingStageRef.current = 'idle'
-        setFullOnboardingStage('idle')
-        setFolderOnboardingOpen(false)
-        setMemoryReady(false)
-        setSuppressRoomOnboarding(false)
-        manualMemoryOnboardingRef.current = false
-        return
-      }
-    }
-    const checkAutomaticOnboarding = async () => {
-      const requestId = ++onboardingCheckRequestRef.current
-      logOnboarding('post-login-check', { completed: fullOnboardingCompletedRef.current })
-      setSuppressAutomaticOnboarding(true)
-      setSuppressRoomOnboarding(true)
-      if (fullOnboardingCompletedRef.current) return
-
-      const memoryApi = window.nxcore?.memory
-      const roomApi = window.nxcore?.contextRooms
-      const sourcesApi = window.nxcore?.sources
-      const apisAvailable = Boolean(memoryApi?.overview && roomApi?.list && sourcesApi?.list)
-      // Saving the runtime config restarts MemoryCore to pick up the AI env
-      // (a few-second window, same as the login restart in MemoryOnboardingGate).
-      // A failed probe here is usually transient: retry, and only after the
-      // retries are exhausted fall back to the operable main UI — never leave
-      // the first-run user on a hidden shell that only a restart would fix.
-      let attempt = 0
-      const probe = async (): Promise<void> => {
-        attempt += 1
-        const [memoryResult, roomsResult, sourcesResult] = await Promise.allSettled([
-          memoryApi?.overview() ?? Promise.resolve(null),
-          roomApi?.list() ?? Promise.resolve(null),
-          sourcesApi?.list() ?? Promise.resolve(null),
-        ])
-        if (requestId !== onboardingCheckRequestRef.current) return
-
-        const failed = [memoryResult, roomsResult, sourcesResult].some((result) => result?.status === 'rejected')
-        const memoryOverview = memoryResult?.status === 'fulfilled' ? memoryResult.value : null
-        const roomSnapshot = roomsResult?.status === 'fulfilled' ? roomsResult.value : null
-        const sources = sourcesResult?.status === 'fulfilled' ? sourcesResult.value : null
-        const hasData = hasExistingOnboardingData({
-          memoryOverview,
-          roomCount: roomSnapshot?.rooms.length ?? 0,
-          deletedRoomCount: roomSnapshot?.deletedRooms.length ?? 0,
-          sourceCount: Array.isArray(sources) ? sources.length : 0,
-        })
-        const action = nextOnboardingProbeAction({ failed, apisAvailable, hasData, attempt })
-        logOnboarding('data-check-complete', { failed, hasData, action, attempt })
-        if (action === 'complete-existing') {
-          completeAutomaticOnboarding()
-          return
-        }
-        if (action === 'retry') {
-          window.setTimeout(() => { void probe() }, onboardingProbeRetryDelayMs(attempt))
-          return
-        }
-        // 'stand-down' (services stay unreachable) and 'wait' (no preload
-        // APIs): stop probing without advancing or persisting completion.
-        // The stage stays where it is and any panel opened by an earlier
-        // check stays open, so the user lands on either the guide or the
-        // operable main UI — never a hidden shell — and later checks
-        // (runtime-config ready, next login) can still run the guide.
-        if (action === 'stand-down' || action === 'wait') return
-        // 探测重试（撞 MemoryCore 重启窗口）期间用户可能已手动走完引导：
-        // 晚到的 advance 不得把人拽回引导页。
-        if (fullOnboardingCompletedRef.current) return
-
-        setCompletedOnboardingStages(new Set())
-        fullOnboardingStageRef.current = 'folder'
-        setFullOnboardingStage('folder')
-        setFolderOnboardingOpen(true)
-        setMemoryReady(false)
-        setSuppressAutomaticOnboarding(false)
-        setSuppressRoomOnboarding(false)
-        setActivePage('settings')
-      }
-      await probe()
-    }
-    const onPostLogin = () => { void checkAutomaticOnboarding() }
-    const onRuntimeConfigStatus = (event: Event) => {
-      if ((event as CustomEvent<string>).detail === 'ready') void checkAutomaticOnboarding()
-    }
-    window.addEventListener('everroom-account-status-changed', onAccountChanged)
-    window.addEventListener('everroom-post-login-onboarding-check', onPostLogin)
-    window.addEventListener('everroom-runtime-config-status', onRuntimeConfigStatus)
-    void checkAutomaticOnboarding()
-    return () => {
-      onboardingCheckRequestRef.current += 1
-      window.removeEventListener('everroom-account-status-changed', onAccountChanged)
-      window.removeEventListener('everroom-post-login-onboarding-check', onPostLogin)
-      window.removeEventListener('everroom-runtime-config-status', onRuntimeConfigStatus)
-    }
-  }, [completeAutomaticOnboarding])
+  // FA 版只保留"配置模型"一道闸门：不再探测数据并自动启动首次引导。
+  // 下面的引导状态和面板保留在代码里，入口都已关闭（设置页不再提供重新引导）。
 
   useEffect(() => {
     if (fullOnboardingStage !== 'room') return
@@ -679,6 +599,8 @@ export function App() {
       const detail = (event as CustomEvent<{ fileId: string; originalName: string }>).detail
       const files = window.nxcore?.files
       if (!detail?.fileId || !files) return
+      // 工作台页面：项目的内容区原位预览；没有内容区接手时（总助手、机构页）照旧开顶栏标签。
+      if (takeOverOfficeOpen(activePageRef.current, detail)) return
       void files.openOriginal(detail.fileId, detail.originalName)
         .then((result) => {
           if (result?.openedWith === 'office') {
@@ -763,15 +685,22 @@ export function App() {
       // Room 资料页/产物库清单监听此 DOM 事件刷新（见 useRoomKnowledgeFiles）。
       window.dispatchEvent(new CustomEvent('everroom:knowledge-changed'))
       if (payload.fileId && payload.originalName && payload.roomId) {
-        const room = availableContextRooms.find((item) => item.id === payload.roomId)
-        if (room) openContextRoomTab(room)
-        else activateContextRoomTab(payload.roomId)
-        requestRoomOfficeFocus({
-          roomId: payload.roomId,
-          fileId: payload.fileId,
-          originalName: payload.originalName,
-          requestId: ++roomOfficeFocusRequestIdRef.current,
-        })
+        // 工作台页面留在原地：文件交给“打开文件”的统一入口，由项目的内容区原位预览。
+        if (activePageRef.current === 'home') {
+          window.dispatchEvent(new CustomEvent('nxcore:office:open', {
+            detail: { fileId: payload.fileId, originalName: payload.originalName },
+          }))
+        } else {
+          const room = availableContextRooms.find((item) => item.id === payload.roomId)
+          if (room) openContextRoomTab(room)
+          else activateContextRoomTab(payload.roomId)
+          requestRoomOfficeFocus({
+            roomId: payload.roomId,
+            fileId: payload.fileId,
+            originalName: payload.originalName,
+            requestId: ++roomOfficeFocusRequestIdRef.current,
+          })
+        }
       }
     })
   }, [activateContextRoomTab, availableContextRooms, openContextRoomTab, openOfficeTab, t])
@@ -1166,16 +1095,22 @@ export function App() {
         openRoomOnboardingRef.current = openRoomOnboarding
         return (
       <>
+      <FaWorkbenchProvider>
       <div
       className="app-shell"
-      data-agent-open={String(agentOpen)}
+      data-shell="fa"
+      data-fa-bare={String(topbarHidden)}
+      data-agent-open={String(agentVisible)}
       data-agent-resizing={String(agentResizing)}
       data-context-room-focused={String(isContextRoomFocused)}
       data-mac-desktop={String(isMacDesktop)}
       data-nav-collapsed={String(effectiveNavCollapsed)}
+      data-fa-nav={faNavMode}
       style={{ '--agent-width': `${String(agentWidth)}px` } as CSSProperties}
     >
+      {topbarHidden ? null : (
       <TopBar
+        showAgentToggle={!isWorkbench}
         contextRoomTabs={contextRoomTabs}
         activeContextRoomId={activeWorkspaceRoomId}
         officeTabs={officeTabs}
@@ -1193,7 +1128,14 @@ export function App() {
         onToggleAgent={() => setAgentOpen((open) => !open)}
         onOpenSearch={() => setSearchOpen(true)}
       />
-      <Sidebar activePage={activePage} onNavigate={navigate} />
+      )}
+      <FaSidebar
+        activePage={activePage}
+        onNavigate={navigate}
+        navMode={faNavMode}
+        onToggleNav={() => setNavCollapsed((value) => !value)}
+        onOpenSearch={() => setSearchOpen(true)}
+      />
       <main ref={workspaceMainRef} className="workspace-main">
         <PageCanvas
           page={activePage}
@@ -1211,33 +1153,9 @@ export function App() {
           onOpenDocument={openDocumentTarget}
           onOpenRoom={openContextRoomById}
           onOpenOfficePreview={openOfficeTab}
-          onStartFullOnboarding={() => {
-            logOnboarding('manual-full-onboarding-start', { destination: 'folder' })
-            if (agentNavigationTimerRef.current !== null) {
-              window.clearTimeout(agentNavigationTimerRef.current)
-              agentNavigationTimerRef.current = null
-            }
-            manualMemoryOnboardingRef.current = true
-            fullOnboardingCompletedRef.current = false
-            setCompletedOnboardingStages(new Set())
-            setSuppressAutomaticOnboarding(false)
-            setMemoryReady(false)
-            fullOnboardingStageRef.current = 'folder'
-            // Memory onboarding temporarily unmounts the nested Room gate.
-            // Do not call the opener captured from that old instance later.
-            openRoomOnboardingRef.current = null
-            setFullOnboardingStage('folder')
-            setSuppressRoomOnboarding(false)
-            setActiveContextRoomId(null)
-            setAgentNavigationRequest(null)
-            setAgentSessionRouteRequest(null)
-            setAgentDocumentFocus(null)
-            setActivePage('settings')
-            setFolderOnboardingOpen(true)
-          }}
         />
       </main>
-      {agentOpen ? (
+      {agentVisible ? (
         <div
           role="separator"
           tabIndex={0}
@@ -1250,7 +1168,7 @@ export function App() {
           onBlur={() => setAgentResizing(false)}
         />
       ) : null}
-      {agentOpen ? (
+      {agentVisible ? (
         <AgentPanel
           pageId={activePage}
           pageLabel={t(pageLabels[activePage])}
@@ -1287,6 +1205,7 @@ export function App() {
           }}
         />
       ) : null}
+      <FaDialogs />
       <SearchPalette
         open={searchOpen}
         onClose={() => setSearchOpen(false)}
@@ -1329,6 +1248,7 @@ export function App() {
         </section>
       ) : null}
       </div>
+      </FaWorkbenchProvider>
       <FolderSettingsOnboarding
         open={folderOnboardingOpen}
         memoryReady={memoryReady}

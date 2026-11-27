@@ -117,6 +117,12 @@
   "agentComposer.couldNotLoadMore": "Could not load more records. Try again.",
   "agentComposer.removeExternalConversation": "Remove external conversation reference",
   "agentComposer.mentionAgent": "Address an Agent",
+  "noteQueue.annotationsCount": "{count} annotations",
+  "noteQueue.annotationsPending": "Pending annotations",
+  "noteQueue.deleteAnnotationNamed": "Delete this annotation",
+  "noteQueue.editAnnotation": "Edit annotation",
+  "noteQueue.editAnnotationNamed": "Edit this annotation",
+  "noteQueue.noteEditorHint": "Enter to save · Esc to cancel",
   "useAgentSession.workspaceRequired": "Choose and authorize an Agent workspace first.",
   "agentComposer.localAttachments": "Local attachments",
   "agentComposer.onlySupportedDocumentFormatsUpTo10Mb": "Only supported document and image formats up to 10 MB each are allowed.",
@@ -2213,13 +2219,5 @@
   "agentChat.SLIDES_STYLE_VIEW_BIG_ACTION": "View large previews",
   "agentChat.SLIDES_WARNINGS_SUMMARY": "{{count}} notes",
   "agentChat.SLIDES_DRAFT_ARCHIVED": "The content draft was archived; you can restore it from the Materials panel.",
-  "agentConnections.loadTimeout": "Load timed out: gateway not responding. Use the refresh button; if it persists, restart the app.",
-  "noteQueue": {
-    "noteQueue.annotationsCount": "{count} annotations",
-    "noteQueue.annotationsPending": "Pending annotations",
-    "noteQueue.editAnnotationNamed": "Edit this annotation",
-    "noteQueue.deleteAnnotationNamed": "Delete this annotation",
-    "noteQueue.editAnnotation": "Edit annotation",
-    "noteQueue.noteEditorHint": "Enter to save · Esc to cancel"
-  }
+  "agentConnections.loadTimeout": "Load timed out: gateway not responding. Use the refresh button; if it persists, restart the app."
 }

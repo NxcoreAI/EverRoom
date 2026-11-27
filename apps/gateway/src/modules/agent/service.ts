@@ -894,9 +894,11 @@ export class AgentService {
     }
     const row: typeof agentSessions.$inferInsert = {
       id: randomUUID(),
-      // Room is run context, not session identity. Keep the legacy column
-      // nullable so old databases and specialized callers remain compatible.
-      roomId: null,
+      // A run's Room stays run context (each run carries its own selectedRoomId).
+      // The Room kept on a session only groups conversations: callers that pass
+      // one (the FA project chat) list their own sessions back by it. Callers
+      // that omit it keep the legacy null.
+      roomId: normalizeRoomId(input.roomId),
       pageLabel: input.pageLabel.trim(),
       runtimeId: this.runtime.id,
       activeAgentId,

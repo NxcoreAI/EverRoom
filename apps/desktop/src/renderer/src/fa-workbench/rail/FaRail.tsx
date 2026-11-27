@@ -1,0 +1,336 @@
+/**
+ * 内容区顶上的那条：左边是头像、名称、状态，右边是五块的切换。
+ * 项目的状态能点：等你确认的跳到“等你确认”，有超期的跳到待办，欠材料的跳到投资人。
+ * 线索阶段还没有对外推，没有“投资人”这一块。
+ */
+import type { ReactNode } from 'react'
+import type {
+  FaInboxItemView,
+  FaPresence,
+  FaProjectWorkbenchView,
+  FaSidebarProject,
+  FaSidebarView,
+  FaTimelineEntry,
+  FaTodayView,
+} from '../../../../shared/fa-workbench'
+import { useEffect, useRef, useState } from 'react'
+import { FaContentArea } from '../content/FaContentArea'
+import { FaGeneralTabPage, useFaGeneralTabs } from '../content/general/FaGeneralTabs'
+import { FA_CONTENT_BLOCKS, type FaContentBlock, type FaContentJump } from '../content/FaProjectContent'
+
+const JUMP_IDS: Record<FaContentJump['target'], string> = { confirm: 'fa-sec-confirm', gantt: 'fa-sec-gantt', todo: 'fa-sec-todo' }
+import { useFaProjectList, type FaListedProject } from '../content/FaProjectList'
+import { useLocale } from '@/i18n/LocaleContext'
+import { FaFace, FaGeneralFace } from '../avatar'
+import {
+  FA_PRESENCE_LABEL,
+  faAvatarOf,
+} from '../config'
+import { FaStatus } from '../primitives'
+import { FaOfficePreview } from '../preview/FaOfficePreview'
+import { useFaOfficePreview } from '../preview/useFaOfficePreview'
+
+const PRESENCE_TONE: Record<FaPresence['mood'], string> = {
+  need: 'pending',
+  alert: 'alert',
+  live: 'live',
+  calm: 'none',
+}
+
+/** 状态胶囊：名目和数字跟着具体的近况走（等你确认几项、哪一项超期、欠几份材料）。 */
+function presenceText(presence: FaPresence, listed: FaListedProject | null, t: (key: string, params?: Record<string, string | number>) => string): string {
+  const why = listed?.near.why
+  switch (why?.reason) {
+    case 'need': return t('faWorkbench:presence.need', { n: why.count })
+    case 'itemLate': return t('faWorkbench:presence.itemLate', { item: why.item, n: why.late })
+    case 'taskLate': return t('faWorkbench:presence.taskLate', { n: why.count })
+    case 'owed': return t('faWorkbench:presence.owed', { n: why.count })
+    case 'soon': return t('faWorkbench:presence.soon', { n: why.count })
+    default: return t(FA_PRESENCE_LABEL[presence.mood], { n: presence.pendingInbox })
+  }
+}
+
+function PresenceStatus({ presence, listed = null }: { presence: FaPresence; listed?: FaListedProject | null }) {
+  const { t } = useLocale()
+  return (
+    <FaStatus tone={PRESENCE_TONE[presence.mood]}>
+      {presenceText(presence, listed, t)}
+    </FaStatus>
+  )
+}
+
+function RailShell({ children }: { children: ReactNode }) {
+  const { t } = useLocale()
+  const railRef = useRef<HTMLElement>(null)
+  // 内容区上下撑满、超出就滚动：跳转要把这一栏滚到要处理的那一段，焦点也要跟到那里。
+  useEffect(() => {
+    const jump = (event: Event): void => {
+      const { target, block } = (event as CustomEvent<{ target: string; block: string }>).detail
+      window.setTimeout(() => {
+        const rail = railRef.current
+        if (!rail) return
+        const node = rail.querySelector<HTMLElement>(target)
+        if (!node) {
+          // 那一段就在屏幕里：滚到能看见，再把焦点给它。
+          const loose = document.querySelector<HTMLElement>(target)
+          loose?.scrollIntoView({ block: 'center', behavior: 'smooth' })
+          loose?.focus({ preventScroll: true })
+          return
+        }
+        // 真正滚动的是包着内容的那一层（fa-cx-cbody），从要跳的那一段往上找第一个能滚的。
+        let box: HTMLElement | null = node.parentElement
+        while (box && box !== rail && !(box.scrollHeight > box.clientHeight && /auto|scroll/.test(getComputedStyle(box).overflowY))) box = box.parentElement
+        if (box) {
+          const top = node.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop - 12
+          box.scrollTo({ top, behavior: 'smooth' })
+        }
+        node.focus({ preventScroll: true })
+      }, 40)
+      void block
+    }
+    window.addEventListener('FA_JUMP', jump)
+    return () => { window.removeEventListener('FA_JUMP', jump) }
+  }, [])
+  return (
+    <section ref={railRef} className="fa-rail" aria-label={t('faWorkbench:rail.name')}>
+      <div className="fa-rail-wrap">{children}</div>
+    </section>
+  )
+}
+
+/** 内容区顶部的身份行：左边是头像和名称，右边可以放切换标签。 */
+function RailHeader({
+  avatar,
+  name,
+  status,
+  note,
+  tabs,
+}: {
+  avatar: ReactNode
+  name: string
+  status: ReactNode
+  note: ReactNode
+  tabs?: ReactNode
+}) {
+  return (
+    <header className="fa-who">
+      {avatar}
+      <div className="fa-who-text">
+        <div className="fa-who-name">{name}</div>
+        <div className="fa-who-sub">{status}<span>{note}</span></div>
+      </div>
+      {tabs}
+    </header>
+  )
+}
+
+/** 总助手的内容区：顶上能切到投资人、日历、通讯录；概览是全部项目按环节排开。 */
+export function FaGeneralRail({
+  sidebar,
+  onOpenProject,
+  onOpenInstitution,
+  today,
+  confirmInbox,
+}: {
+  sidebar: FaSidebarView
+  onOpenProject: (roomId: string) => void
+  onOpenInstitution: (roomId: string) => void
+  today: FaTodayView | null
+  confirmInbox: (item: FaInboxItemView, reject?: boolean) => Promise<boolean>
+}) {
+  const { t } = useLocale()
+  const { tab, bar } = useFaGeneralTabs()
+  const [busy, setBusy] = useState<string | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const overdue = sidebar.projects.reduce((sum, project) => sum + project.presence.overdueTasks, 0)
+  const hasPending = sidebar.pendingCount > 0
+  const run = async (item: FaInboxItemView, reject: boolean): Promise<boolean> => {
+    setBusy(item.id)
+    setError(null)
+    const ok = await confirmInbox(item, reject)
+    if (!ok) setError(t('faWorkbench:content.writeFailed', { message: '' }))
+    setBusy(null)
+    return ok
+  }
+  return (
+    <RailShell>
+      <RailHeader
+        avatar={<FaGeneralFace size="lg" />}
+        name={t('faWorkbench:general.name')}
+        status={(
+          <FaStatus tone={hasPending ? 'pending' : 'none'}>
+            {t(FA_PRESENCE_LABEL[hasPending ? 'need' : 'calm'], { n: sidebar.pendingCount })}
+          </FaStatus>
+        )}
+        note={overdue > 0
+          ? t('faWorkbench:rail.projectOverdue', { projects: sidebar.projects.length, overdue })
+          : t('faWorkbench:general.projectCount', { n: sidebar.projects.length })}
+        tabs={bar}
+      />
+      {tab === 'overview' ? (
+        <FaContentArea
+          view={{ kind: 'general' }}
+          today={today}
+          timeline={null}
+          block="progress"
+          onBlockChange={() => { /* 总助手没有分块 */ }}
+          onOpenInstitution={() => { /* 概览里不跳机构 */ }}
+          onOpenDocument={() => { /* 概览里不打开文档 */ }}
+          onOpenProject={onOpenProject}
+          onConfirm={(item) => run(item, false)}
+          onReject={(item) => run(item, true)}
+          confirmBusy={busy}
+          confirmError={error}
+        />
+      ) : (
+        <FaGeneralTabPage tab={tab} onOpenProject={onOpenProject} onOpenInstitution={onOpenInstitution} />
+      )}
+    </RailShell>
+  )
+}
+
+/** 身份行里的状态点了以后跳到哪：等你确认、待办（待办不在这一块时切到进展）、投资人（欠材料）。 */
+interface JumpTarget {
+  block: FaContentBlock
+  to: FaContentJump['target']
+}
+
+export function jumpOf(project: FaListedProject): JumpTarget | null {
+  if (project.kind !== 'active') return null
+  const why = project.near.why
+  if (why.reason === 'need') return { block: 'progress', to: 'confirm' }
+  // 超期的是工作项，那一段在项目甘特图里；待办超期和快到期才去待办。
+  if (why.reason === 'itemLate') return { block: 'progress', to: 'gantt' }
+  if (why.reason === 'taskLate') return { block: 'progress', to: 'todo' }
+  if (why.reason === 'soon') return { block: 'progress', to: 'todo' }
+  if (why.reason === 'owed') return { block: 'investors', to: 'gantt' }
+  return null
+}
+
+/** 项目的内容区：顶部是项目，下面切换五块中的一块。线索没有“投资人”那块。 */
+export function FaProjectRail({
+  project,
+  view,
+  timeline,
+  block,
+  onBlockChange,
+  onOpenDocument,
+  onOpenInstitution,
+  onOpenProject,
+  today,
+  confirmInbox,
+}: {
+  /** 名单里的这个项目：项目详情还没到之前，头部先用它的数据。 */
+  project: FaSidebarProject
+  view: FaProjectWorkbenchView | null
+  timeline: FaTimelineEntry[] | null
+  block: FaContentBlock
+  onBlockChange: (block: FaContentBlock) => void
+  onOpenDocument: (target: { roomId: string; documentId: string }) => void
+  onOpenInstitution: (roomId: string) => void
+  onOpenProject: (roomId: string) => void
+  today: FaTodayView | null
+  confirmInbox: (item: FaInboxItemView, reject?: boolean) => Promise<boolean>
+}) {
+  const { t } = useLocale()
+  const listed = useFaProjectList()
+  const current = listed.find((entry) => entry.roomId === project.projectRoomId) ?? null
+  const face = faAvatarOf(project.projectRoomId)
+  // 文件的原位预览：打开时顶替整个内容区。
+  const preview = useFaOfficePreview(() => { onBlockChange('materials') })
+  const [busy, setBusy] = useState<string | null>(null)
+  const [confirmError, setConfirmError] = useState<string | null>(null)
+  const [jumped, setJumped] = useState<FaContentJump['target'] | null>(null)
+  const isLead = current?.life === 'leads'
+  const blocks = FA_CONTENT_BLOCKS.filter((option) => option.id !== 'investors' || !isLead)
+  const run = async (item: FaInboxItemView, reject: boolean): Promise<boolean> => {
+    setBusy(item.id)
+    setConfirmError(null)
+    const ok = await confirmInbox(item, reject)
+    if (!ok) setConfirmError(t('faWorkbench:content.writeFailed', { message: '' }))
+    setBusy(null)
+    return ok
+  }
+  // 线索没有投资人那块：切到那里时回到进展。
+  useEffect(() => {
+    if (isLead && block === 'investors') onBlockChange('progress')
+  }, [isLead, block, onBlockChange])
+
+  // 状态胶囊和头像跟新的数据走（旧接口的 presence 只在新数据还没有时兜底）。
+  const presence: FaPresence = current ? current.near : view?.presence ?? project.presence
+  const target = current ? jumpOf(current) : null
+  // 跳过去以后，身份行的说明换成那一段的标题；离开这一块就换回来。
+  useEffect(() => { setJumped(null) }, [block])
+  const jumpedTitle =
+    jumped === 'confirm' ? t('faWorkbench:confirm.title')
+      : jumped === 'todo' ? t('faWorkbench:todo.title')
+        : jumped === 'gantt' ? t('faWorkbench:item.title')
+          : null
+  const jumpTo = (): void => {
+    if (!target) return
+    onBlockChange(target.block)
+    // 内容区自己找不到这一段（它挂在外壳的另一个层里），交给外壳整栏滚过去。
+    setJumped(target.to)
+    window.dispatchEvent(new CustomEvent('FA_JUMP', { detail: { target: `#${JUMP_IDS[target.to]}`, block: target.block } }))
+  }
+  const note = jumpedTitle ?? (view?.step && current?.life !== 'leads' ? t('faWorkbench:step.label', { n: view.step.n, name: view.step.name }) : current?.note ?? '')
+
+  return (
+    <RailShell>
+      <RailHeader
+        avatar={<FaFace shape={face.shape} tone={face.tone} mood={presence.mood} large />}
+        name={project.title}
+        status={target
+          ? <button type="button" className="fa-cx-st-jump" title={t('faWorkbench:rail.jump')} onClick={jumpTo}><PresenceStatus presence={presence} listed={current} /></button>
+          : <PresenceStatus presence={presence} listed={current} />}
+        note={note}
+        tabs={(
+          <div className="fa-tabrow">
+            <div className="fa-tabs fa-cx-tabs" role="tablist">
+              {blocks.map((option) => (
+                <button
+                  key={option.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={block === option.id}
+                  className="fa-tab"
+                  onClick={() => {
+                    if (option.id !== 'materials') preview.close(false)
+                    onBlockChange(option.id)
+                  }}
+                >
+                  {t(option.label)}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+      />
+      {preview.target ? (
+        <FaOfficePreview
+          fileId={preview.target.fileId}
+          originalName={preview.target.originalName}
+          roomId={project.projectRoomId}
+          onBack={preview.close}
+        />
+      ) : (
+        <FaContentArea
+          view={{ kind: 'project', roomId: project.projectRoomId, title: project.title }}
+          today={today}
+          timeline={timeline}
+          legacyView={view}
+          steps={current?.plan ? (view?.step ? [view.step] : []) : []}
+          block={block}
+          onBlockChange={onBlockChange}
+          onOpenInstitution={onOpenInstitution}
+          onOpenDocument={onOpenDocument}
+          onOpenProject={onOpenProject}
+          onConfirm={(item) => run(item, false)}
+          onReject={(item) => run(item, true)}
+          confirmBusy={busy}
+          confirmError={confirmError}
+        />
+      )}
+    </RailShell>
+  )
+}

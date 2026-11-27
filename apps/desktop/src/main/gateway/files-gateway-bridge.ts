@@ -437,23 +437,28 @@ export class FilesGatewayBridge {
   async pickAndImport(options?: {
     pipelines?: IngestPipelines
     roomId?: string
+    /** 只列这几类文件，也不能选文件夹。项目文件（分发用的）只收 PDF，走这一条。 */
+    extensions?: string[]
   }): Promise<FileImportOutcome[]> {
+    const only = options?.extensions;
     const picked = await dialog.showOpenDialog({
-      title: desktopText('dialog.importFiles.title'),
+      title: only ? desktopText('dialog.faSave.pdf') : desktopText('dialog.importFiles.title'),
       // Allow the same import action to select individual files or directories.
       // Directories are expanded by importPathsOnce, so they retain the same
       // allowlist, ignored-directory rules, and high-risk review behavior.
-      properties: ['openFile', 'openDirectory', 'multiSelections'],
-      filters: [
-        {
-          name: desktopText('dialog.importFiles.documents'),
-          extensions: [...DOCUMENT_IMPORT_EXTENSIONS].map((extension) => extension.slice(1)),
-        },
-        {
-          name: desktopText('dialog.importFiles.images'),
-          extensions: [...IMAGE_FILE_EXTENSIONS].map((extension) => extension.slice(1)),
-        },
-      ],
+      properties: only ? ['openFile', 'multiSelections'] : ['openFile', 'openDirectory', 'multiSelections'],
+      filters: only
+        ? [{ name: desktopText('dialog.faSave.pdf'), extensions: only }]
+        : [
+          {
+            name: desktopText('dialog.importFiles.documents'),
+            extensions: [...DOCUMENT_IMPORT_EXTENSIONS].map((extension) => extension.slice(1)),
+          },
+          {
+            name: desktopText('dialog.importFiles.images'),
+            extensions: [...IMAGE_FILE_EXTENSIONS].map((extension) => extension.slice(1)),
+          },
+        ],
     })
     if (picked.canceled || picked.filePaths.length === 0) return []
 

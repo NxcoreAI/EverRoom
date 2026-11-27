@@ -1,0 +1,199 @@
+/*
+ * 内容区手写补的样式：原型里靠别的写法（内联模板、按钮重置）达到的效果，在这里补齐。
+ * 搬来的规则在 content.css；这里只放改写的、新增的，改以前先对照原型 demo 看一遍。
+ */
+@import './content.css';
+
+/* 清单卡片里的一条：上面一行是内容，下面是确认、编辑这些。 */
+.fa-cx-invrow {
+  text-align: left;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.fa-cx-invrow:hover {
+  background: var(--fa-well-2);
+}
+
+.fa-cx-invrow:focus-visible {
+  outline: 2px solid var(--fa-live);
+  outline-offset: -2px;
+}
+
+.fa-cx-invrow > span {
+  min-width: 0;
+}
+
+/* 清单的标题行放在卡片里，上边不留空 */
+.fa-sheet > .fa-cx-g.fa-cx-head:first-child {
+  border-top: 0;
+}
+
+/* 导入核对表：每行一个勾、一段贴的字、一个机构、一个联系人 */
+.fa-cx-g.fa-cx-imp {
+  padding: 8px 18px;
+  align-items: center;
+}
+
+.fa-cx-g.fa-cx-imp > span {
+  align-self: center;
+}
+
+/* 分栏行里的操作排成一行，不按按钮的样式画 */
+.fa-cx-g.fa-cx-imp .fa-cx-chk,
+.fa-cx-trow2 .fa-cx-chk {
+  margin: 0;
+}
+
+/* 项目分布：八种状态各一行，条的长短是项目数 */
+.fa-cx-drow {
+  display: grid;
+  grid-template-columns: 64px minmax(0, 1fr) 22px;
+  align-items: center;
+  gap: 10px;
+  min-height: 34px;
+  padding: 0 18px;
+  border-radius: 8px;
+}
+
+.fa-cx-dname {
+  font-size: 13px;
+}
+
+.fa-cx-dbar i {
+  display: block;
+  height: 8px;
+  min-width: 8px;
+  border-radius: 999px;
+  background: var(--fa-ink);
+}
+
+.fa-cx-drow.fa-cx-is-paused .fa-cx-dbar i {
+  background: #8a8a94;
+}
+
+.fa-cx-drow.fa-cx-is-ended .fa-cx-dbar i {
+  background: #d6d6dc;
+}
+
+.fa-cx-drow.fa-cx-is-ended .fa-cx-dname,
+.fa-cx-drow.fa-cx-is-ended .fa-cx-dn {
+  color: var(--fa-ink-3);
+}
+
+.fa-cx-dn {
+  color: var(--fa-ink-2);
+  font: 500 12px/1 var(--fa-mono);
+  text-align: right;
+}
+
+/* 等你处理：一行一个项目，右边一句近况 */
+.fa-cx-trow {
+  display: grid;
+  width: 100%;
+  grid-template-columns: 30px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 18px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.fa-cx-trow:hover {
+  background: var(--fa-well-2);
+}
+
+.fa-cx-tname {
+  min-width: 0;
+  font-size: 14.5px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+/* 其余项目：一种状态一行，名字点了打开 */
+.fa-cx-rest {
+  display: grid;
+  grid-template-columns: 64px minmax(0, 1fr);
+  gap: 10px;
+  padding: 10px 18px;
+  font-size: 13.5px;
+  line-height: 1.7;
+}
+
+.fa-cx-rest-name {
+  color: var(--fa-ink-2);
+}
+
+.fa-cx-rest-list {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.fa-cx-rest-note {
+  color: var(--fa-ink-3);
+}
+
+/* 时间轴上“今天”的竖线：标签写在伪元素里，从 data-label 取 */
+.fa-cx-tl-now::after {
+  content: attr(data-label);
+}
+
+/* 形态行：身份行里的状态能点，打开要处理的那一段 */
+.fa-cx-st-jump {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  cursor: pointer;
+}
+
+/* 待办的完成圈和表格里的勾 */
+.fa-cx-tck svg {
+  display: block;
+}
+
+/* 汇总结算的一行里挑一家机构加进来 */
+.fa-cx-total-row select.fa-cx-inp {
+  height: 28px;
+  width: auto;
+  max-width: 120px;
+  font-size: 12.5px;
+}
+
+/* 按周的安排：同一天几场会挨着排 */
+.fa-cx-wd > span {
+  display: block;
+}
+
+/* 筛选行里，按钮排在右边 */
+.fa-filters .fa-cx-spacer {
+  flex: 1;
+}
+
+/* 身份行的五块：一行五个胶囊，窄的时候换行 */
+.fa-who .fa-tabrow {
+  flex: 0 0 auto;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.fa-tabs.fa-cx-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  padding: 3px;
+}
+
+.fa-cx-tabs .fa-tab {
+  height: 30px;
+  padding: 0 13px;
+  white-space: nowrap;
+}

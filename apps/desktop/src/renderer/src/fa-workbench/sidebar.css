@@ -1,0 +1,717 @@
+/*
+ * 名单一栏（侧栏）：顶部的圆按钮、总助手卡片、两行名单、底部的账号和“连接应用”。
+ * 类名一律 fa- 前缀，样式值取自 Grok Bot 侧栏的截图，颜色用 --fa-* 令牌。
+ * 这里不改通用外壳的类，外壳的收起规则只在 [data-fa-nav='rail'] 下覆盖。
+ */
+
+.app-shell[data-shell='fa'] {
+  --fa-side-rail: 86px;
+}
+
+.sidebar.fa-sidebar {
+  width: var(--fa-sidebar);
+  padding: 0;
+  background: var(--fa-well);
+  color: var(--fa-ink);
+  font: 400 14px/1.6 var(--fa-font);
+  -webkit-font-smoothing: antialiased;
+}
+
+/* ===== 顶部：收起、搜索、新建 ===== */
+
+.fa-side-top {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  height: var(--topbar-height);
+  padding: 0 14px;
+}
+
+/* 不出顶栏时，这一行就是拖动窗口的区域；mac 上左边让给红绿灯。按钮自己不拖。 */
+.app-shell[data-shell='fa'][data-fa-bare='true'] .fa-side-top {
+  -webkit-app-region: drag;
+}
+
+.app-shell[data-shell='fa'][data-fa-bare='true'][data-mac-desktop='true'] .fa-side-top {
+  padding-left: 80px;
+}
+
+/* 圆按钮是平的白底，不带投影（照 Grok Bot 侧栏的样子）。 */
+.fa-side-btn {
+  display: grid;
+  flex: none;
+  width: 38px;
+  height: 38px;
+  place-items: center;
+  border: 0;
+  border-radius: 50%;
+  background: var(--fa-paper);
+  color: var(--fa-ink);
+  cursor: pointer;
+  -webkit-app-region: no-drag;
+  transition: background var(--shell-motion-duration) var(--shell-motion-easing),
+    transform var(--shell-motion-duration) var(--shell-motion-easing);
+}
+
+.fa-side-btn:hover {
+  background: var(--fa-well-2);
+}
+
+.fa-side-btn:active {
+  transform: scale(0.94);
+}
+
+.fa-side-btn svg {
+  width: 17px;
+  height: 17px;
+}
+
+/* ===== 名单 ===== */
+
+/* 名单区撑满底部按钮以上的全部高度：项目再少，底栏也贴在窗口底部。左右的内边距加在滚动区上，
+   顶部的按钮行和底栏各留 14 像素，三处的边距对齐。 */
+.fa-side-nav {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.fa-side-scroll {
+  flex: 1;
+  min-height: 0;
+  padding: 0 10px 8px;
+  overflow-y: auto;
+}
+
+.fa-row {
+  --fa-ring: var(--fa-well);
+  display: grid;
+  width: 100%;
+  min-height: 46px;
+  flex: none;
+  grid-template-columns: 44px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  padding: 8px;
+  border: 0;
+  border-radius: 16px;
+  background: none;
+  color: var(--fa-ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background var(--shell-motion-duration) var(--shell-motion-easing);
+}
+
+.fa-row:hover,
+.fa-row[data-current='true'] {
+  --fa-ring: #e4e4e8;
+  background: #e4e4e8;
+}
+
+.fa-row > .fa-face {
+  width: 44px;
+  height: 44px;
+}
+
+.fa-row > .fa-face .fa-face-dot {
+  right: -1px;
+  bottom: 0;
+  width: 14px;
+  height: 14px;
+}
+
+.fa-row-text {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+}
+
+.fa-row-name {
+  overflow: hidden;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.35;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.fa-row-sub {
+  overflow: hidden;
+  color: var(--fa-ink-2);
+  font-size: 13.5px;
+  line-height: 1.35;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.fa-row-step {
+  color: var(--fa-ink-3);
+  font: 500 11px/1 var(--fa-mono);
+}
+
+.fa-row-n {
+  color: var(--fa-ink-3);
+  font: 400 12px/1 var(--fa-mono);
+  white-space: nowrap;
+}
+
+/* 已结束的项目：整行变淡，名字不加粗（照原型）。 */
+.fa-row[data-ended='true'] .fa-face {
+  opacity: .45;
+}
+
+.fa-row[data-ended='true'] .fa-row-name {
+  color: var(--fa-ink-2);
+  font-weight: 400;
+}
+
+/* “已结束”那一组的标题：和“项目”一样的小标题，右边一个箭头，点一下展开。 */
+.fa-side-fold {
+  display: flex;
+  width: calc(100% - 16px);
+  align-items: center;
+  gap: 6px;
+  margin: 18px 8px 4px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--fa-ink-2);
+  font: inherit;
+  font-size: 13.5px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.fa-side-fold:hover {
+  color: var(--fa-ink);
+}
+
+.fa-side-fold .fa-cx-spacer {
+  flex: 1;
+}
+
+.fa-side-fold svg {
+  color: var(--fa-ink-3);
+  transition: transform var(--shell-motion-duration) var(--shell-motion-easing);
+}
+
+.fa-side-fold.fa-is-open svg {
+  transform: rotate(180deg);
+}
+
+/* 总助手是一张居中的卡片：头像在上，名字和一句数据在下。
+   和项目行一样，只有悬停和选中时带浅灰底。 */
+.fa-row[data-general] {
+  display: flex;
+  width: 176px;
+  min-height: 0;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0;
+  margin: 18px auto 0;
+  padding: 24px 12px 18px;
+  border-radius: 30px;
+  background: none;
+  text-align: center;
+}
+
+.fa-row[data-general]:hover,
+.fa-row[data-general][data-current='true'] {
+  --fa-ring: #e3e3e7;
+  background: #e3e3e7;
+}
+
+.fa-row[data-general] .fa-gface {
+  width: 78px;
+  height: 78px;
+  margin-bottom: 8px;
+}
+
+.fa-row[data-general] .fa-gface svg {
+  width: 36px;
+  height: 36px;
+}
+
+.fa-row[data-general] .fa-gface .fa-face-dot {
+  right: -2px;
+  bottom: -1px;
+  width: 20px;
+  height: 20px;
+  border-width: 3.5px;
+}
+
+.fa-row[data-general] .fa-row-text {
+  align-items: center;
+}
+
+.fa-row[data-general] .fa-row-name {
+  font-size: 15px;
+}
+
+.fa-row[data-general] .fa-row-sub {
+  font-size: 12.5px;
+  line-height: 1.4;
+}
+
+.fa-side-label {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  margin: 26px 8px 8px;
+  color: var(--fa-ink-2);
+  font-size: 13.5px;
+}
+
+/* 刚建好的项目：名称位置是输入框。 */
+.fa-row-input {
+  width: 100%;
+  min-width: 0;
+  height: 32px;
+  margin-left: -8px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 9px;
+  background: var(--fa-paper);
+  box-shadow: inset 0 0 0 1.5px var(--fa-live);
+  color: var(--fa-ink);
+  font: inherit;
+  font-size: 14.5px;
+  font-weight: 600;
+  outline: none;
+}
+
+/* 输入框自己的紫色内框就是焦点样子，不再叠一圈外框。选择器要压得过下面那条通用的焦点规则。 */
+.fa-sidebar .fa-row-input:focus-visible {
+  outline: none;
+}
+
+.fa-side-empty {
+  margin: 2px 12px;
+  color: var(--fa-ink-3);
+  font-size: 12.5px;
+}
+
+.fa-side-error {
+  margin: 8px 10px;
+}
+
+/* ===== 底部：账号、连接应用 ===== */
+
+.fa-sidebar .gateway-status {
+  margin: 0 10px 6px;
+  border-radius: 12px;
+  background: var(--fa-well-2);
+}
+
+.fa-side-foot {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px 16px;
+}
+
+.fa-side-me {
+  display: grid;
+  flex: none;
+  width: 42px;
+  height: 42px;
+  place-items: center;
+  border: 0;
+  border-radius: 50%;
+  background: var(--fa-well-2);
+  color: var(--fa-ink-2);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background var(--shell-motion-duration) var(--shell-motion-easing),
+    color var(--shell-motion-duration) var(--shell-motion-easing);
+}
+
+.fa-side-me:hover {
+  background: var(--fa-rule);
+  color: var(--fa-ink);
+}
+
+/* 胶囊也是平的白底，悬停时底色变深一点。 */
+.fa-side-connect {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  min-width: 0;
+  height: 46px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--fa-paper);
+  color: var(--fa-ink);
+  font: inherit;
+  font-size: 14.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background var(--shell-motion-duration) var(--shell-motion-easing),
+    transform var(--shell-motion-duration) var(--shell-motion-easing);
+}
+
+.fa-side-connect:hover {
+  background: var(--fa-well-2);
+}
+
+.fa-side-connect:active {
+  transform: scale(0.985);
+}
+
+.fa-side-connect-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fa-side-connect svg {
+  width: 17px;
+  height: 17px;
+}
+
+.fa-side-picons {
+  display: flex;
+}
+
+.fa-side-picons > * {
+  display: grid;
+  width: 20px;
+  height: 20px;
+  place-items: center;
+  overflow: hidden;
+  border-radius: 6px;
+  background: var(--fa-well-2);
+}
+
+.fa-side-picons > * + * {
+  margin-left: -6px;
+  box-shadow: 0 0 0 1.5px var(--fa-paper);
+}
+
+.fa-side-picons svg,
+.fa-side-picons img {
+  width: 13px;
+  height: 13px;
+}
+
+/* ===== 窄栏底部的图标按钮：不带底色，悬停时是一块浅灰圆底 ===== */
+
+.fa-side-icon {
+  display: grid;
+  flex: none;
+  width: 38px;
+  height: 38px;
+  place-items: center;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--fa-ink-2);
+  cursor: pointer;
+  transition: background var(--shell-motion-duration) var(--shell-motion-easing),
+    color var(--shell-motion-duration) var(--shell-motion-easing),
+    transform var(--shell-motion-duration) var(--shell-motion-easing);
+}
+
+.fa-side-icon:hover {
+  background: var(--fa-well-2);
+  color: var(--fa-ink);
+}
+
+.fa-side-icon:active {
+  transform: scale(0.94);
+}
+
+.fa-side-icon svg {
+  width: 24px;
+  height: 24px;
+}
+
+/* 总助手卡片下面的短分隔线，只在窄栏里显示。 */
+.fa-side-rule {
+  display: none;
+}
+
+/* ===== 收成窄栏：照 Grok Bot 折叠后的样子 =====
+   上面是总助手的方块卡片和一条分隔线，中间只有项目头像，
+   底部从上到下是展开、新建、连接应用三个图标，最后是账号头像。 */
+
+.app-shell[data-shell='fa'][data-fa-nav='rail'] {
+  --nav-width: var(--fa-side-rail);
+  grid-template-columns: var(--fa-side-rail) minmax(0, 1fr) var(--agent-width);
+}
+
+.app-shell[data-shell='fa'][data-fa-nav='rail'][data-agent-open='false'] {
+  grid-template-columns: var(--fa-side-rail) minmax(0, 1fr) 0;
+}
+
+.app-shell[data-shell='fa'][data-fa-nav='rail'] .fa-sidebar {
+  width: var(--fa-side-rail);
+  transform: none;
+  pointer-events: auto;
+}
+
+.app-shell[data-shell='fa'][data-fa-nav='rail'][data-nav-collapsed='true'] .topbar {
+  padding-left: max(var(--nav-width), 80px);
+  background: linear-gradient(90deg, var(--chrome) 0 var(--nav-width), var(--bg) var(--nav-width));
+}
+
+/* 顶部那一行不放按钮。不出顶栏时它仍是拖动窗口的区域，高度照旧，卡片紧跟在红绿灯下面。 */
+.app-shell[data-fa-nav='rail'] .fa-side-top {
+  justify-content: center;
+  padding: 0;
+}
+
+.app-shell[data-fa-nav='rail'][data-fa-bare='false'] .fa-side-top {
+  height: 0;
+}
+
+.app-shell[data-fa-nav='rail'] .fa-row-text,
+.app-shell[data-fa-nav='rail'] .fa-side-label,
+.app-shell[data-fa-nav='rail'] .fa-row-n {
+  display: none;
+}
+
+.app-shell[data-fa-nav='rail'] .fa-side-scroll {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 19px 0 8px;
+}
+
+/* 项目行是一块 52 像素的圆角方块，里面只有头像。悬停和当前项目是同一块浅灰底，不描边。
+   一定要把网格的列数改成一列：名字和天数藏着但列还在，方块会被撑成扁的。 */
+.app-shell[data-fa-nav='rail'] .fa-row {
+  display: grid;
+  width: 52px;
+  height: 52px;
+  min-height: 0;
+  padding: 3px;
+  place-items: center;
+  grid-template-columns: minmax(0, 1fr);
+  border-radius: 16px;
+  background: none;
+}
+
+.app-shell[data-fa-nav='rail'] .fa-row:hover,
+.app-shell[data-fa-nav='rail'] .fa-row[data-current='true'] {
+  --fa-ring: var(--fa-well-2);
+  background: var(--fa-well-2);
+}
+
+.app-shell[data-fa-nav='rail'] .fa-row > .fa-face {
+  width: 46px;
+  height: 46px;
+}
+
+.app-shell[data-fa-nav='rail'] .fa-row > .fa-face .fa-face-dot {
+  right: 0;
+  bottom: 0;
+  width: 14px;
+  height: 14px;
+}
+
+/* 新建项目：头像下面是起名输入框，定名后收回去。 */
+.app-shell[data-fa-nav='rail'] .fa-row[data-naming] {
+  display: flex;
+  width: 100%;
+  height: auto;
+  flex-direction: column;
+  gap: 6px;
+  padding: 0 0 4px;
+  border-radius: 16px;
+  background: none;
+}
+
+.app-shell[data-fa-nav='rail'] .fa-row[data-naming] > .fa-face {
+  box-sizing: content-box;
+  padding: 3px;
+  border-radius: 16px;
+  background: var(--fa-well-2);
+  --fa-ring: var(--fa-well-2);
+}
+
+.app-shell[data-fa-nav='rail'] .fa-row[data-naming] > .fa-row-input {
+  width: 74px;
+  height: 30px;
+  margin: 0;
+  padding: 0 8px;
+  font-size: 13px;
+  text-align: center;
+}
+
+/* 总助手是一块同样的方块，同样只有悬停和选中时带浅灰底。 */
+.app-shell[data-fa-nav='rail'] .fa-row[data-general] {
+  display: grid;
+  width: 52px;
+  height: 52px;
+  margin: 0 auto;
+  padding: 0;
+  place-items: center;
+  border-radius: 16px;
+  background: none;
+  --fa-ring: var(--fa-well);
+}
+
+.app-shell[data-fa-nav='rail'][data-fa-bare='false'] .fa-row[data-general] {
+  margin-top: 18px;
+}
+
+.app-shell[data-fa-nav='rail'] .fa-row[data-general]:hover,
+.app-shell[data-fa-nav='rail'] .fa-row[data-general][data-current='true'] {
+  --fa-ring: #e3e3e7;
+  background: #e3e3e7;
+}
+
+.app-shell[data-fa-nav='rail'] .fa-row[data-general] .fa-gface {
+  width: 46px;
+  height: 46px;
+  margin: 0;
+}
+
+.app-shell[data-fa-nav='rail'] .fa-row[data-general] .fa-gface svg {
+  width: 21px;
+  height: 21px;
+}
+
+.app-shell[data-fa-nav='rail'] .fa-row[data-general] .fa-gface .fa-face-dot {
+  width: 14px;
+  height: 14px;
+  border-width: 2.5px;
+}
+
+.app-shell[data-fa-nav='rail'] .fa-side-rule {
+  display: block;
+  flex: none;
+  width: 56px;
+  height: 1px;
+  margin: 11px auto 0;
+  background: var(--fa-rule);
+}
+
+.app-shell[data-fa-nav='rail'] .fa-side-empty,
+.app-shell[data-fa-nav='rail'] .fa-side-error {
+  max-width: 100%;
+  margin: 4px 6px;
+  font-size: 12px;
+  text-align: center;
+}
+
+.app-shell[data-fa-nav='rail'] .fa-sidebar .gateway-status {
+  justify-content: center;
+  min-height: 0;
+  margin: 0 auto 6px;
+  padding: 6px;
+}
+
+.app-shell[data-fa-nav='rail'] .fa-sidebar .gateway-status > span {
+  display: none;
+}
+
+/* 底部从上到下：展开、新建项目、连接应用，最后是白色的账号头像。 */
+.app-shell[data-fa-nav='rail'] .fa-side-foot {
+  flex-direction: column;
+  gap: 0;
+  padding: 8px 0 14px;
+}
+
+.app-shell[data-fa-nav='rail'] .fa-side-connect {
+  display: grid;
+  flex: none;
+  width: 38px;
+  height: 38px;
+  padding: 0;
+  place-items: center;
+  border-radius: 50%;
+  background: none;
+  color: var(--fa-ink-2);
+}
+
+.app-shell[data-fa-nav='rail'] .fa-side-connect:hover {
+  background: var(--fa-well-2);
+  color: var(--fa-ink);
+}
+
+.app-shell[data-fa-nav='rail'] .fa-side-connect:active {
+  transform: scale(0.94);
+}
+
+.app-shell[data-fa-nav='rail'] .fa-side-connect svg {
+  width: 24px;
+  height: 24px;
+}
+
+.app-shell[data-fa-nav='rail'] .fa-side-me {
+  width: 46px;
+  height: 46px;
+  margin-top: 8px;
+  background: var(--fa-paper);
+}
+
+.app-shell[data-fa-nav='rail'] .fa-side-me:hover {
+  background: var(--fa-well-2);
+}
+
+/* ===== 焦点、窄窗口、减少动效 ===== */
+
+.fa-sidebar :focus-visible {
+  outline: 2px solid var(--fa-live);
+  outline-offset: 2px;
+  border-radius: 10px;
+}
+
+@media (max-width: 1180px) {
+  .fa-row {
+    grid-template-columns: 38px minmax(0, 1fr) auto;
+    gap: 10px;
+  }
+
+  .fa-row > .fa-face {
+    width: 38px;
+    height: 38px;
+  }
+
+  .fa-row-name {
+    font-size: 14.5px;
+  }
+
+  .fa-row-sub {
+    font-size: 13px;
+  }
+
+  .fa-row[data-general] {
+    width: 160px;
+    padding: 22px 10px 16px;
+  }
+
+  .fa-row[data-general] .fa-gface {
+    width: 68px;
+    height: 68px;
+  }
+
+  .fa-row[data-general] .fa-gface svg {
+    width: 31px;
+    height: 31px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fa-sidebar *,
+  .fa-sidebar *::before,
+  .fa-sidebar *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}

@@ -1,0 +1,267 @@
+/* 工作台的对话区（项目对话和总助手对话共用）：用户气泡、助手消息、授权确认、选择卡片、转交记录、输入框。 */
+
+.fa-chat-body {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  timeline-scope: --fa-chat-scroll;
+}
+
+.fa-chat-body .fa-thread {
+  scroll-timeline: --fa-chat-scroll y;
+}
+
+/* 消息流下面还有内容时，底边淡出。不然最后一行被切一半，紧挨着输入框，看着像压在它下面。
+   滚到底、或者内容没超出时，这层是透明的。 */
+.fa-chat-fade {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  height: 32px;
+  background: linear-gradient(to bottom, rgba(255, 255, 255, 0), var(--fa-paper));
+  opacity: 0;
+  pointer-events: none;
+  animation: fa-chat-fade linear both;
+  animation-timeline: --fa-chat-scroll;
+}
+
+@keyframes fa-chat-fade {
+  0%, 94% { opacity: 1; }
+  100% { opacity: 0; }
+}
+
+.fa-msg-user {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 18px;
+  padding-left: 36px;
+}
+
+.fa-msg + .fa-msg-user,
+.fa-msg-user + .fa-msg-user {
+  margin-top: 6px;
+}
+
+.fa-bubble {
+  max-width: 100%;
+  padding: 9px 14px;
+  border-radius: 18px;
+  background: var(--fa-well);
+  font-size: 14px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.fa-msg-body > .fa-md + .fa-md {
+  margin-top: 4px;
+}
+
+.fa-chat-note {
+  margin: 4px 0 0;
+  color: var(--fa-ink-3);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+.fa-chat-end {
+  height: 0;
+}
+
+/* 对话里的旁白（总助手的转交记录）：不是谁说的话，靠左、字色淡一点。 */
+.fa-chat-handoff {
+  margin: 10px 0 0 36px;
+  color: var(--fa-ink-3);
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.fa-typing {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 22px;
+}
+
+.fa-typing i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--fa-ink-3);
+  animation: fa-typing 1.2s ease-in-out infinite;
+}
+
+.fa-typing i:nth-child(2) {
+  animation-delay: .2s;
+}
+
+.fa-typing i:nth-child(3) {
+  animation-delay: .4s;
+}
+
+@keyframes fa-typing {
+  0%, 60%, 100% { opacity: .3; transform: translateY(0); }
+  30% { opacity: 1; transform: translateY(-3px); }
+}
+
+.fa-approve,
+.fa-pick {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 10px 0 0 36px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: var(--fa-well);
+}
+
+.fa-approve-label,
+.fa-pick-label {
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.fa-approve-cmd {
+  display: block;
+  width: 100%;
+  margin-top: 2px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--fa-paper);
+  font: 500 12px/1.5 var(--fa-mono);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  user-select: text;
+}
+
+.fa-approve-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.fa-btn {
+  height: 30px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--fa-paper);
+  box-shadow: inset 0 0 0 1px var(--fa-rule);
+  color: var(--fa-ink);
+  font: 500 13px/1 var(--fa-font);
+  cursor: pointer;
+}
+
+.fa-btn:hover {
+  background: var(--fa-well-2);
+}
+
+.fa-btn:disabled {
+  cursor: default;
+  opacity: .6;
+}
+
+.fa-btn-ink {
+  background: var(--fa-ink);
+  box-shadow: none;
+  color: #fff;
+}
+
+.fa-btn-ink:hover {
+  background: var(--fa-ink);
+}
+
+.fa-pick-item {
+  max-width: 100%;
+  padding: 7px 12px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--fa-paper);
+  box-shadow: inset 0 0 0 1px var(--fa-rule);
+  color: var(--fa-ink);
+  font: 500 13.5px/1.4 var(--fa-font);
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.fa-pick-item:hover {
+  background: var(--fa-well-2);
+}
+
+.fa-pick .fa-btn {
+  margin-top: 4px;
+}
+
+.fa-composer {
+  display: flex;
+  flex: none;
+  align-items: flex-end;
+  gap: 8px;
+  margin-top: 12px;
+  padding: 6px 6px 6px 14px;
+  border-radius: 22px;
+  background: var(--fa-paper);
+  box-shadow: 0 0 0 1px var(--fa-line), 0 6px 18px rgba(10, 10, 11, .05);
+}
+
+/* 焦点圈画在输入框的外框上，里面不再叠一圈。 */
+.fa-composer:focus-within {
+  box-shadow: 0 0 0 1.5px var(--fa-ink), 0 6px 18px rgba(10, 10, 11, .05);
+}
+
+.fa-composer .fa-composer-input:focus-visible {
+  outline: none;
+}
+
+.fa-composer-input {
+  flex: 1;
+  min-width: 0;
+  min-height: 32px;
+  max-height: 160px;
+  padding: 6px 0;
+  border: 0;
+  outline: none;
+  resize: none;
+  background: none;
+  color: var(--fa-ink);
+  font: 400 14px/20px var(--fa-font);
+}
+
+.fa-send {
+  display: grid;
+  width: 32px;
+  height: 32px;
+  flex: none;
+  place-items: center;
+  border: 0;
+  border-radius: 50%;
+  background: var(--fa-ink);
+  color: #fff;
+  cursor: pointer;
+}
+
+.fa-send:disabled {
+  background: var(--fa-well-2);
+  color: var(--fa-ink-3);
+  cursor: default;
+}
+
+.fa-send:not(:disabled):hover {
+  background: var(--fa-live-ink);
+}
+
+.fa-send svg {
+  width: 15px;
+  height: 15px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fa-typing i {
+    animation: none;
+  }
+}

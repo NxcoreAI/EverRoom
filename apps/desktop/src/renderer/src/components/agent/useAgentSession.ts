@@ -33,6 +33,14 @@ import {
   type ReducedAgentRunEvents,
 } from './agentRunActivity'
 import { buildAgentRunContext } from './agentRunContext'
+import {
+  isUserSession,
+  sessionStorageKeyBase,
+  sessionCreateTarget,
+  sessionListQuery,
+  sessionScopeKey,
+  type AgentSessionScope,
+} from './agentSessionScope'
 import type { MentionedAgent, MentionedItem } from './agentMentions'
 import { plainTextFromMarkdown } from './agentTextUtils'
 import {
@@ -94,7 +102,6 @@ export interface QueuedAgentSubmission {
   displayContent?: string
 }
 
-const SESSION_KEY_BASE = 'nxcore-ce:agent-session'
 const SESSION_KEY_VERSION = 2
 /** 流式事件合并节拍：10fps 足够顺滑，同时把长对话的渲染负载压下来。 */
 const AGENT_EVENT_FLUSH_MS = 100
@@ -139,18 +146,9 @@ function persistChannelAgentId(agentId: string | null): void {
 // 认领时框架外兜底一次：取任一会话 id 作为当前选择。
 const LEGACY_SESSION_STORAGE_KEY = 'nxcore-ce:agent-sessions:v1'
 
-function isUserSession(session: AgentSession): boolean {
-  return session.pageLabel !== 'Remote Agent'
-    && !session.pageLabel.startsWith('AI ')
-}
-
-function sessionScope(_pageLabel?: string, _roomId?: string | null): string {
-  return 'global'
-}
-
-function createSessionStore() {
+function createSessionStore(scope?: AgentSessionScope | null) {
   return createVersionedLocalStorageStore<string>({
-    keyBase: SESSION_KEY_BASE,
+    keyBase: sessionStorageKeyBase(scope),
     version: SESSION_KEY_VERSION,
     adoptBaseline: () => '',
     fallback: '',
@@ -172,18 +170,19 @@ function readLegacySession(): string | null {
   }
 }
 
-function readStoredSession(): string | null {
+function readStoredSession(scope?: AgentSessionScope | null): string | null {
   try {
-    const stored = createSessionStore().get()
-    return stored || readLegacySession()
+    const stored = createSessionStore(scope).get()
+    // 只认全局那份的老键；项目作用域是新的，没有老数据可认。
+    return stored || (scope ? null : readLegacySession())
   } catch {
     return null
   }
 }
 
-function storeSession(sessionId: string | null): void {
+function storeSession(scope: AgentSessionScope | null | undefined, sessionId: string | null): void {
   try {
-    const store = createSessionStore()
+    const store = createSessionStore(scope)
     if (sessionId) store.set(sessionId)
     else store.clear()
   } catch {
@@ -200,13 +199,21 @@ export function isAutoFallbackTitle(serverTitle: string | null | undefined, acce
   return serverTitle?.trim() === acceptedPrompt.slice(0, 48).trim()
 }
 
+/**
+ * scope 缺省是全局那一份对话。按项目分开的对话传 scope：会话编号按作用域分开存，
+ * 只列出并新建这个作用域自己的会话。pageLabel 和 roomId 仍用于运行上下文。
+ */
 export function useAgentSession(
   pageLabel: string,
   roomId: string | null,
   rooms: AgentRoomReference[],
+  scope?: AgentSessionScope | null,
 ) {
   const { locale, t } = useLocale()
-  const api = window.nxcore?.agent
+  // 桌面端给的通道对象在应用运行期间不会换，只在挂载时取一次。
+  // 逐次渲染重取的话，遇到每次取都返回新对象的通道（验证页的 mock 就是这样），
+  // 以它为依赖的挂载副作用会每次渲染都重跑，界面陷入无限刷新。
+  const [api] = useState(() => window.nxcore?.agent)
   const [sessionId, setSessionId] = useState<string | null>(null)
   const [sessions, setSessions] = useState<AgentSession[]>([])
   const [currentSession, setCurrentSession] = useState<AgentSession | null>(null)
@@ -256,7 +263,9 @@ export function useAgentSession(
   const terminalRunIdsRef = useRef(new Set<string>())
   const messageStartedRunIdsRef = useRef(new Set<string>())
   const sessionIdRef = useRef<string | null>(null)
-  const activeScopeRef = useRef(sessionScope(pageLabel, roomId))
+  const scopeRef = useRef(scope)
+  scopeRef.current = scope
+  const activeScopeRef = useRef(sessionScopeKey(scope))
   /** AI 标题生成素材：runId → 网关脱敏后的用户 prompt（与兜底标题同源）。 */
   const userPromptByRun = useRef(new Map<string, string>())
   const assistantContentByRun = useRef(new Map<string, string>())
@@ -702,7 +711,7 @@ export function useAgentSession(
       : [snapshot.session, ...current])
     sessionIdRef.current = snapshot.session.id
     channelAgentRef.current = snapshot.session.channelAgentId ?? null
-    storeSession(snapshot.session.id)
+    storeSession(scopeRef.current, snapshot.session.id)
     return true
   }, [api])
 
@@ -711,7 +720,7 @@ export function useAgentSession(
     pendingMessages: DisplayAgentMessage[] = [],
   ): Promise<void> => {
     if (!api) return
-    const expectedScope = sessionScope(pageLabel, roomId)
+    const expectedScope = sessionScopeKey(scopeRef.current)
     setLoading(true)
     setScopeReady(false)
     setError(null)
@@ -725,7 +734,7 @@ export function useAgentSession(
       const snapshot = await api.getSession(session.id)
       const hydrated = await hydrateSnapshot(snapshot, pendingMessages, expectedScope)
       if (!hydrated || expectedScope !== activeScopeRef.current) return
-      storeSession(session.id)
+      storeSession(scopeRef.current, session.id)
       await api.subscribe(session.id)
     } catch (requestError) {
       if (expectedScope === activeScopeRef.current && session.id === sessionIdRef.current) {
@@ -740,7 +749,7 @@ export function useAgentSession(
 
   useLayoutEffect(() => {
     let alive = true
-    activeScopeRef.current = sessionScope(pageLabel, roomId)
+    activeScopeRef.current = sessionScopeKey(scopeRef.current)
     setScopeReady(false)
     setMessages([])
     setToolCallsByRun({})
@@ -773,12 +782,13 @@ export function useAgentSession(
 
     if (api) {
       setLoading(true)
-      void api.listSessions()
+      const [listPageLabel, listRoomId] = sessionListQuery(scopeRef.current)
+      void api.listSessions(listPageLabel, listRoomId)
         .then(async (listedSessions) => {
           if (!alive) return
-          const userSessions = listedSessions.filter(isUserSession)
+          const userSessions = listedSessions.filter((item) => isUserSession(item, scopeRef.current))
           setSessions(userSessions)
-          const storedSessionId = readStoredSession()
+          const storedSessionId = readStoredSession(scopeRef.current)
           const selected = userSessions.find((session) => session.id === storedSessionId)
             ?? userSessions[0]
           if (selected) await selectSession(selected)
@@ -860,8 +870,7 @@ export function useAgentSession(
     if (activeRunId) throw new Error(t('surface:useAgentSession.stopBeforeCreating'))
     try {
       const session = await api.createSession({
-        pageLabel: 'Agent',
-        roomId: null,
+        ...sessionCreateTarget(scopeRef.current),
         // 渠道优先：锁定后整个会话由该 CLI Agent 连续执行，档位被忽略。
         ...(channelAgentDefaultRef.current
           ? { channelAgentId: channelAgentDefaultRef.current }
@@ -882,7 +891,7 @@ export function useAgentSession(
     await api?.unsubscribe()
     setSessionId(null)
     sessionIdRef.current = null
-    storeSession(null)
+    storeSession(scopeRef.current, null)
     setCurrentSession(null)
     setSessionLinks([])
     channelAgentRef.current = null
@@ -1002,7 +1011,7 @@ export function useAgentSession(
           setQueuedSubmissions([])
           sequenceByRun.current.clear()
           setConnected(false)
-          storeSession(null)
+          storeSession(scopeRef.current, null)
           try {
             await createSession()
           } catch {
@@ -1178,6 +1187,7 @@ export function useAgentSession(
         ...(selectedAgentId !== 'main' ? { targetAgentId: selectedAgentId } : {}),
         invocationMode: 'explicit_switch',
         ...(replaceRunId ? { replaceRunId } : {}),
+        ...(scopeRef.current?.captureMemory === false ? { captureMemory: false } : {}),
         responseLanguage: locale,
         // 渠道会话下 @ 其他 Agent / 引用对话是主代理专属能力，网关会拒
         // （referenced_*_requires_main_agent）；UI 已隐藏入口，这里兜底剥离，

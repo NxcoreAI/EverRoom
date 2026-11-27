@@ -1,0 +1,281 @@
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+  type ReactNode,
+} from 'react'
+import { useLocale, translate } from '@/i18n/LocaleContext'
+import { useContextRoomState } from '@/components/context-room/ContextRoomStateProvider'
+import { createEmptyContextRoom } from '@/components/context-room/ported/contextRoomFactory'
+import type {
+  FaInboxItemView,
+  FaInstitutionProfileView,
+  FaMaterialItem,
+  FaProjectWorkbenchView,
+  FaSidebarView,
+  FaTimelineEntry,
+  FaTodayView,
+} from '../../../shared/fa-workbench'
+import type { FaDataApi } from '../../../shared/fa-data'
+import { desktopFaWorkbenchClient, type FaWorkbenchClient } from './api'
+import { desktopFaDataClient, FaLibraryProvider, notifyFaLibraryChanged, useFaLibrary } from './content/FaLibrary'
+import { faErrorText } from './format'
+
+export type FaView =
+  | { kind: 'general' }
+  | { kind: 'project'; roomId: string }
+  | { kind: 'institution'; roomId: string }
+
+/** 名单每 30 秒刷新一次：状态、角标和排序跟着数据走。 */
+const SIDEBAR_REFRESH_MS = 30_000
+
+interface FaWorkbenchContextValue {
+  client: FaWorkbenchClient
+  view: FaView
+  openGeneral: () => void
+  openProject: (roomId: string) => void
+  openInstitution: (roomId: string) => void
+  sidebar: FaSidebarView | null
+  sidebarError: string | null
+  refreshSidebar: () => void
+  /** 点一下就建好一个项目并打开；返回新项目的编号，失败返回 null。 */
+  createProject: () => Promise<string | null>
+  /** 给刚建好的项目起名。名字为空或没变就保留原来的名字。 */
+  renameProject: (roomId: string, title: string) => Promise<void>
+  /** 正在起名的项目编号：名单里这一行显示成输入框。 */
+  namingProjectId: string | null
+  cancelNaming: () => void
+  /** 新建或改名失败的原因。 */
+  actionError: string | null
+  /** 确认或驳回一条待确认项。写回由网关做（旧表和新表一起写），这里让名单和内容区的数据跟着重取。 */
+  confirmInbox: (item: FaInboxItemView, reject?: boolean) => Promise<boolean>
+}
+
+const FaWorkbenchContext = createContext<FaWorkbenchContextValue | null>(null)
+
+/** 默认名"新项目"；已经有同名的，就在后面加序号。 */
+export function nextProjectTitle(taken: Iterable<string>, base: string): string {
+  const used = new Set([...taken].map((title) => title.trim().toLowerCase()))
+  if (!used.has(base.toLowerCase())) return base
+  for (let n = 2; ; n += 1) {
+    const candidate = `${base} ${String(n)}`
+    if (!used.has(candidate.toLowerCase())) return candidate
+  }
+}
+
+interface Resource<T> {
+  key: string | null
+  data: T | null
+  error: string | null
+}
+
+/** 按键加载一份数据；键变化时重新取，旧数据在新数据到达前不显示。version 变化也重取，这时旧数据先留着。 */
+function useFaResource<T>(key: string | null, load: (() => Promise<T>) | null, version?: string) {
+  const [resource, setResource] = useState<Resource<T> | null>(null)
+  const [nonce, setNonce] = useState(0)
+
+  useEffect(() => {
+    if (!key || !load) return
+    let cancelled = false
+    void load().then(
+      (data) => { if (!cancelled) setResource({ key, data, error: null }) },
+      (error: unknown) => { if (!cancelled) setResource({ key, data: null, error: faErrorText(error) }) },
+    )
+    return () => { cancelled = true }
+  }, [key, load, nonce, version])
+
+  const refresh = useCallback(() => { setNonce((value) => value + 1) }, [])
+  const current = resource?.key === key ? resource : null
+  return { data: current?.data ?? null, error: current?.error ?? null, loading: key !== null && current === null, refresh }
+}
+
+/**
+ * 工作台的最外层：旧读接口的客户端，加上内容区的数据底座（新表）。名单、内容区、对话区共用这一份数据。
+ * 两样都可以由测试和验证页注入；不给就从桌面通道取，主进程和预加载层还是旧版本时如实报不可用。
+ */
+export function FaWorkbenchProvider({
+  client: injectedClient,
+  data: injectedData,
+  children,
+}: {
+  client?: FaWorkbenchClient
+  data?: FaDataApi
+  children: ReactNode
+}) {
+  const [client] = useState<FaWorkbenchClient>(() => injectedClient ?? desktopFaWorkbenchClient())
+  const [data] = useState<FaDataApi>(() => injectedData ?? desktopFaDataClient())
+  return (
+    <FaLibraryProvider data={data}>
+      <FaWorkbenchStateProvider client={client}>{children}</FaWorkbenchStateProvider>
+    </FaLibraryProvider>
+  )
+}
+
+function FaWorkbenchStateProvider({ client, children }: { client: FaWorkbenchClient; children: ReactNode }) {
+  const [view, setView] = useState<FaView>({ kind: 'general' })
+  const [sidebar, setSidebar] = useState<{ data: FaSidebarView | null; error: string | null }>({
+    data: null,
+    error: null,
+  })
+  const [nonce, setNonce] = useState(0)
+  const refreshSidebar = useCallback(() => { setNonce((value) => value + 1) }, [])
+  const [namingProjectId, setNamingProjectId] = useState<string | null>(null)
+  const [actionError, setActionError] = useState<string | null>(null)
+  const { locale } = useLocale()
+  const { state: roomState, setState: setRoomState } = useContextRoomState()
+
+  useEffect(() => {
+    let cancelled = false
+    let timer = 0
+    const run = () => {
+      void client.sidebar().then(
+        (data) => { if (!cancelled) setSidebar({ data, error: null }) },
+        (error: unknown) => { if (!cancelled) setSidebar({ data: null, error: faErrorText(error) }) },
+      ).finally(() => {
+        if (!cancelled) timer = window.setTimeout(run, SIDEBAR_REFRESH_MS)
+      })
+    }
+    run()
+    return () => {
+      cancelled = true
+      window.clearTimeout(timer)
+    }
+  }, [client, nonce])
+
+  const openGeneral = useCallback(() => { setView({ kind: 'general' }) }, [])
+  const openProject = useCallback((roomId: string) => { setView({ kind: 'project', roomId }) }, [])
+  const openInstitution = useCallback((roomId: string) => { setView({ kind: 'institution', roomId }) }, [])
+
+  // 新建项目照挂载本地目录的做法：界面生成编号、类别定为"项目"，房间状态提供方把它同步到
+  // 后端；再到知识库登记一行，工作台的项目名单读的是知识库这一行。
+  // 不走通用的"新建 Room"接口：那个接口默认建成"主题"，还会派子 Agent 来整理。
+  const createProject = useCallback(async (): Promise<string | null> => {
+    setActionError(null)
+    const id = `room-${crypto.randomUUID()}`
+    const base = translate(locale, 'faWorkbench:project.newTitle')
+    const taken = [
+      ...(sidebar.data?.projects.map((project) => project.title) ?? []),
+      ...roomState.rooms.filter((room) => room.kind === '项目').map((room) => room.title),
+    ]
+    const title = nextProjectTitle(taken, base)
+    setRoomState((current) => ({
+      ...current,
+      rooms: [createEmptyContextRoom({ id, title, kind: '项目', background: '', goal: '', briefStatus: '进行中' }), ...current.rooms],
+    }))
+    try {
+      await client.registerProject({ id, title })
+    } catch (error: unknown) {
+      // 没登记上就把刚加的房间撤掉，不留一个名单里看不见的项目。
+      setRoomState((current) => ({ ...current, rooms: current.rooms.filter((room) => room.id !== id) }))
+      setActionError(translate(locale, 'faWorkbench:project.createFailed', { message: faErrorText(error) }))
+      return null
+    }
+    // 新表那一行是登记时在网关补上的：让数据底座重取，内容区马上能看到这个项目。
+    notifyFaLibraryChanged()
+    refreshSidebar()
+    setNamingProjectId(id)
+    setView({ kind: 'project', roomId: id })
+    return id
+  }, [client, locale, refreshSidebar, roomState.rooms, setRoomState, sidebar.data?.projects])
+
+  const renameProject = useCallback(async (roomId: string, title: string) => {
+    setNamingProjectId(null)
+    const next = title.trim().slice(0, 120)
+    if (!next) return
+    const current = roomState.rooms.find((room) => room.id === roomId)
+    // 刚建好的项目可能还没进这次渲染读到的房间状态，照样按新名字登记。
+    if (current && current.title === next) return
+    setRoomState((currentRooms) => ({
+      ...currentRooms,
+      rooms: currentRooms.rooms.map((room) => (room.id === roomId ? { ...room, title: next } : room)),
+    }))
+    try {
+      await client.registerProject({ id: roomId, title: next })
+    } catch (error: unknown) {
+      setActionError(translate(locale, 'faWorkbench:project.renameFailed', { message: faErrorText(error) }))
+    }
+    notifyFaLibraryChanged()
+    refreshSidebar()
+  }, [client, locale, refreshSidebar, roomState.rooms, setRoomState])
+
+  const cancelNaming = useCallback(() => { setNamingProjectId(null) }, [])
+
+  // 确认和驳回：写回由网关做，这里重取一次名单，让待确认的数字跟着变。
+  // 确认和驳回：写回由网关做，这里让数据重取一次，待确认的数字和内容区跟着变。
+  const { data, reload } = useFaLibrary()
+  const confirmInbox = useCallback(async (item: FaInboxItemView, reject = false): Promise<boolean> => {
+    try {
+      await data.confirmInbox(item.id, reject)
+      reload()
+      refreshSidebar()
+      return true
+    } catch (error: unknown) {
+      setActionError(faErrorText(error))
+      return false
+    }
+  }, [data, reload, refreshSidebar])
+
+  const value = useMemo<FaWorkbenchContextValue>(() => ({
+    client,
+    view,
+    openGeneral,
+    openProject,
+    openInstitution,
+    sidebar: sidebar.data,
+    sidebarError: sidebar.error,
+    refreshSidebar,
+    createProject,
+    renameProject,
+    namingProjectId,
+    cancelNaming,
+    actionError,
+    confirmInbox,
+  }), [
+    actionError, cancelNaming, client, confirmInbox, createProject, namingProjectId, openGeneral, openInstitution, openProject,
+    refreshSidebar, renameProject, sidebar, view,
+  ])
+
+  return <FaWorkbenchContext.Provider value={value}>{children}</FaWorkbenchContext.Provider>
+}
+
+export function useFaWorkbench(): FaWorkbenchContextValue {
+  const value = useContext(FaWorkbenchContext)
+  if (!value) throw new Error('useFaWorkbench must be used inside FaWorkbenchProvider')
+  return value
+}
+
+export function useFaToday() {
+  const { client } = useFaWorkbench()
+  const load = useCallback(() => client.today(), [client])
+  return useFaResource<FaTodayView>('today', load)
+}
+
+export function useFaProject(roomId: string) {
+  const { client, sidebar } = useFaWorkbench()
+  // 名单里的名字变了（比如刚起完名）就重新取，主区跟着换成新名字。
+  const listedTitle = sidebar?.projects.find((project) => project.projectRoomId === roomId)?.title
+  const loadProject = useCallback(() => client.project(roomId), [client, roomId])
+  const loadTimeline = useCallback(() => client.timeline(roomId), [client, roomId])
+  const project = useFaResource<FaProjectWorkbenchView>(`project:${roomId}`, loadProject, listedTitle)
+  const timeline = useFaResource<{ items: FaTimelineEntry[] }>(`timeline:${roomId}`, loadTimeline)
+  return {
+    data: project.data,
+    error: project.error,
+    timeline: timeline.data?.items ?? null,
+  }
+}
+
+export function useFaInstitution(roomId: string) {
+  const { client } = useFaWorkbench()
+  const load = useCallback(() => client.institution(roomId), [client, roomId])
+  return useFaResource<FaInstitutionProfileView>(`institution:${roomId}`, load)
+}
+
+export function useFaMaterials(roomId: string) {
+  const { client } = useFaWorkbench()
+  const load = useCallback(() => client.materials(roomId), [client, roomId])
+  return useFaResource<{ items: FaMaterialItem[] }>(`materials:${roomId}`, load)
+}

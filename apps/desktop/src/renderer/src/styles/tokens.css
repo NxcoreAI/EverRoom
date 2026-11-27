@@ -44,6 +44,35 @@
   --topbar-height: 48px;
   --shell-motion-duration: 240ms;
   --shell-motion-easing: cubic-bezier(0.22, 1, 0.36, 1);
+  /* FA 工作台（Perago）：视觉以原型 demo 为准，只作用于 fa- 前缀的组件，不随主题切换。 */
+  --fa-paper: #ffffff;
+  --fa-well: #f6f6f7;
+  --fa-well-2: #ececef;
+  --fa-ink: #0a0a0b;
+  --fa-ink-2: #5c5c64;
+  --fa-ink-3: #767680;
+  --fa-line: #ececef;
+  --fa-rule: #e4e4e8;
+  --fa-live: #7c6cf0;
+  --fa-live-ink: #5b4bd9;
+  --fa-need: #e8891c;
+  --fa-need-ink: #a35d00;
+  --fa-alert: #e5484d;
+  --fa-alert-ink: #cf3a40;
+  --fa-good-ink: #15804b;
+  /* 项目头像的六个颜色，和原型 demo 的 --tone-* 是同一套值。 */
+  --fa-avatar-ink: #ef4444;
+  --fa-avatar-slate: #3b82f6;
+  --fa-avatar-clay: #f97316;
+  --fa-avatar-moss: #22b573;
+  --fa-avatar-plum: #e22c9b;
+  --fa-avatar-teal: #12a5a5;
+  --fa-sidebar: 276px;
+  --fa-chat: 440px;
+  --fa-focus: 720px;
+  --fa-radius: 18px;
+  --fa-font: -apple-system, BlinkMacSystemFont, "PingFang SC", "Helvetica Neue", "Microsoft YaHei", sans-serif;
+  --fa-mono: ui-monospace, "SF Mono", "Geist Mono", Menlo, Consolas, monospace;
 }
 
 :root[data-theme='mono'] {
@@ -120,4 +149,11 @@
   --shadow: 0 1px 1px rgba(21, 26, 34, 0.04), 0 8px 22px rgba(21, 26, 34, 0.07);
   --raised-shadow: 0 1px 2px rgba(21, 26, 34, 0.06);
   --inset-shadow: inset 0 1px 1px rgba(21, 26, 34, 0.04);
+}
+
+@media (max-width: 1180px) {
+  :root {
+    --fa-sidebar: 232px;
+    --fa-chat: 380px;
+  }
 }

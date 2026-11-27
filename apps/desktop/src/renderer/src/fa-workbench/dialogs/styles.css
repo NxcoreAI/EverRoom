@@ -1,0 +1,1092 @@
+/*
+ * 工作台的两个弹窗：设置、连接应用。类名一律 fa- 前缀。
+ * 弹窗里装的是原来的整页（设置页、数据源页）。它们的规则不改，只在弹窗根
+ * （.fa-dlg-settings、.fa-dlg-connect）下面覆盖。
+ */
+
+/* ===== 外壳 ===== */
+
+.fa-dlg-overlay {
+  position: fixed;
+  z-index: 1000;
+  inset: 0;
+  background: rgba(10, 10, 11, 0.36);
+  animation: fa-dlg-fade var(--shell-motion-duration) var(--shell-motion-easing) both;
+}
+
+/* 弹窗打开期间，从弹窗里打开、又挂在窗口上的几层要排到弹窗上面。它们原来的层次是 60 到 72，
+   低于遮罩的 1000：不抬上来就被遮罩压住。提示条同理。
+   弹窗打开时整个窗口不接收鼠标，只有弹窗里面的内容恢复。挂在窗口上的这几层不在弹窗里面，
+   要各自恢复，否则点它们点到的都是后面的遮罩。 */
+body:has(.fa-dlg) .src-scrim { z-index: 1002; }
+body:has(.fa-dlg) .src-drawer { z-index: 1003; }
+body:has(.fa-dlg) .src-drawer[data-open='true'] { pointer-events: auto; }
+body:has(.fa-dlg) .agent-auth-dialog-backdrop { z-index: 1004; }
+body:has(.fa-dlg) .agent-auth-dialog-backdrop[data-open='true'] { pointer-events: auto; }
+body:has(.fa-dlg) .app-toast { z-index: 1010; pointer-events: auto; }
+
+/* 不用 transform 居中：内容里还有自己的固定定位遮罩，祖先带 transform 会把它们框进弹窗。
+   层次要比遮罩高，否则遮罩会把弹窗自己也压暗。 */
+.fa-dlg {
+  position: fixed;
+  z-index: 1001;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  width: min(1060px, calc(100vw - 64px));
+  height: min(720px, calc(100dvh - 64px));
+  margin: auto;
+  border-radius: 30px;
+  background: var(--fa-well);
+  color: var(--fa-ink);
+  font: 400 14px/1.6 var(--fa-font);
+  -webkit-font-smoothing: antialiased;
+  animation: fa-dlg-fade var(--shell-motion-duration) var(--shell-motion-easing) both;
+  /* 原页面的控件从这些变量取色。在这里换成工作台的中性色：强调色是墨色，没有蓝。 */
+  --bg: var(--fa-well);
+  --chrome: var(--fa-well);
+  --surface: var(--fa-paper);
+  --surface-alt: var(--fa-well);
+  --text: var(--fa-ink);
+  --muted: var(--fa-ink-2);
+  --subtle: var(--fa-ink-3);
+  --border: var(--fa-line);
+  --border-strong: var(--fa-rule);
+  --hover: var(--fa-well-2);
+  --selected: var(--fa-well-2);
+  --accent: var(--fa-ink);
+  --accent-strong: #2b2b30;
+  --accent-soft: var(--fa-well-2);
+  --accent-contrast: #fff;
+  --danger: var(--fa-alert-ink);
+}
+
+/* 投影只出现在底边以下：投影画在这个伪元素上，再把它在弹窗范围以内的部分裁掉。
+   弹窗自己不再裁内容，裁剪交给里面的 .fa-dlg-in。 */
+.fa-dlg::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: 0 26px 52px rgba(10, 10, 11, 0.24);
+  clip-path: inset(100% -80px -100px -80px);
+  pointer-events: none;
+}
+
+.fa-dlg-in {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  border-radius: inherit;
+}
+
+.fa-dlg-close {
+  position: absolute;
+  z-index: 3;
+  top: 16px;
+  right: 16px;
+  display: grid;
+  width: 34px;
+  height: 34px;
+  place-items: center;
+  border: 0;
+  border-radius: 50%;
+  background: var(--fa-paper);
+  color: var(--fa-ink-2);
+  cursor: pointer;
+  transition: background var(--shell-motion-duration) var(--shell-motion-easing),
+    color var(--shell-motion-duration) var(--shell-motion-easing);
+}
+
+.fa-dlg-close:hover {
+  background: var(--fa-well-2);
+  color: var(--fa-ink);
+}
+
+.fa-dlg-close svg {
+  width: 16px;
+  height: 16px;
+}
+
+.fa-dlg-error {
+  margin: 64px 30px 30px;
+}
+
+.fa-dlg :focus-visible {
+  outline: 2px solid var(--fa-live);
+  outline-offset: 2px;
+  border-radius: 10px;
+}
+
+.fa-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+@keyframes fa-dlg-fade {
+  from { opacity: 0; }
+}
+
+/* ===== 设置 ===== */
+
+.fa-dlg-settings .settings-page {
+  padding: 0;
+  overflow: hidden;
+}
+
+.fa-dlg-settings .page-header {
+  display: none;
+}
+
+.fa-dlg-settings .settings-layout {
+  grid-template-columns: 216px minmax(0, 1fr);
+  align-items: stretch;
+  gap: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+}
+
+.fa-dlg-settings .settings-navigation {
+  position: static;
+  align-content: start;
+  gap: 2px;
+  padding: 20px 12px 16px;
+  overflow-y: auto;
+}
+
+.fa-dlg-settings .settings-navigation-item {
+  grid-template-columns: 20px minmax(0, 1fr);
+  height: 40px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 12px;
+  color: var(--fa-ink);
+}
+
+.fa-dlg-settings .settings-navigation-item:hover {
+  border: 0;
+  background: var(--fa-well-2);
+  color: var(--fa-ink);
+}
+
+.fa-dlg-settings .settings-navigation-item[data-active='true'] {
+  background: var(--fa-well-2);
+  color: var(--fa-ink);
+  box-shadow: none;
+}
+
+.fa-dlg-settings .settings-navigation-icon,
+.fa-dlg-settings .settings-navigation-item[data-active='true'] .settings-navigation-icon {
+  width: auto;
+  height: auto;
+  background: transparent;
+  color: var(--fa-ink-2);
+}
+
+.fa-dlg-settings .settings-navigation-item[data-active='true'] .settings-navigation-icon {
+  color: var(--fa-ink);
+}
+
+.fa-dlg-settings .settings-navigation-icon svg {
+  width: 17px;
+  height: 17px;
+}
+
+.fa-dlg-settings .settings-navigation-item strong {
+  font-size: 14px;
+  font-weight: inherit;
+}
+
+.fa-dlg-settings .settings-navigation-item[data-active='true'] strong {
+  font-weight: 600;
+}
+
+.fa-dlg-settings .settings-content {
+  align-content: start;
+  gap: 16px;
+  padding: 24px 64px 40px 26px;
+  overflow-y: auto;
+}
+
+/* 分区排成一张张圆角卡片：标题是卡片里的一行小字，下面一行一项。 */
+.fa-dlg-settings .settings-anchor-section,
+.fa-dlg-settings .settings-content > section {
+  overflow: hidden;
+  border: 0;
+  border-radius: 18px;
+  background: var(--fa-paper);
+  box-shadow: 0 0 0 1px var(--fa-line);
+}
+
+.fa-dlg-settings .reality-settings-section > header {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0;
+  padding: 18px 20px 4px;
+  border-bottom: 0;
+  background: transparent;
+}
+
+.fa-dlg-settings .reality-settings-section > header > span {
+  display: none;
+}
+
+.fa-dlg-settings .reality-settings-section h2,
+.fa-dlg-settings .cloud-account-header h2 {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--fa-ink-2);
+}
+
+/* 分区标题下的说明句不显示：选中哪一节，导航里已经写了。 */
+.fa-dlg-settings .reality-settings-section > header p,
+.fa-dlg-settings .cloud-account-header p {
+  display: none;
+}
+
+.fa-dlg-settings .reality-setting-row {
+  min-height: 56px;
+  padding: 12px 20px;
+}
+
+.fa-dlg-settings .reality-setting-row strong {
+  font-size: 14.5px;
+  font-weight: 500;
+}
+
+.fa-dlg-settings .reality-setting-row small {
+  max-width: none;
+  font-size: 13px;
+  white-space: normal;
+}
+
+/* 开关：墨色的滑动开关，不带“开/关”字样。文字留着给读屏。 */
+.fa-dlg-settings .settings-toggle {
+  position: relative;
+  width: 42px;
+  min-width: 42px;
+  height: 24px;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  border-radius: 999px;
+  background: #d3d3d9;
+  color: transparent;
+}
+
+.fa-dlg-settings .settings-toggle > span {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 20px;
+  height: 20px;
+  background: #fff;
+  box-shadow: 0 1px 2px rgba(10, 10, 11, 0.25);
+  transition: transform var(--shell-motion-duration) var(--shell-motion-easing);
+}
+
+.fa-dlg-settings .settings-toggle[data-active='true'] {
+  border-color: transparent;
+  background: var(--fa-ink);
+  color: transparent;
+}
+
+.fa-dlg-settings .settings-toggle[data-active='true'] > span {
+  background: #fff;
+  box-shadow: none;
+  transform: translateX(18px);
+}
+
+.fa-dlg-settings .reality-setting-row select {
+  min-width: 108px;
+  height: 34px;
+  padding: 0 30px 0 12px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--fa-well);
+  font-size: 13.5px;
+  appearance: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%235c5c64' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 10px center;
+}
+
+.fa-dlg-settings .segmented-control {
+  padding: 3px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--fa-well);
+}
+
+.fa-dlg-settings .segmented-control button {
+  min-height: 28px;
+  padding: 4px 12px;
+  border-radius: 999px;
+  font-size: 13px;
+}
+
+.fa-dlg-settings .segmented-control button[data-active='true'] {
+  background: var(--fa-paper);
+  font-weight: 600;
+}
+
+.fa-dlg-settings .primary-button,
+.fa-dlg-settings .secondary-button,
+.fa-dlg-settings .danger-button {
+  min-height: 34px;
+  padding: 6px 16px;
+  border: 0;
+  border-radius: 999px;
+  font-size: 13.5px;
+  font-weight: 500;
+}
+
+.fa-dlg-settings .primary-button {
+  background: var(--fa-ink);
+}
+
+.fa-dlg-settings .primary-button:hover:not(:disabled) {
+  background: #2b2b30;
+}
+
+.fa-dlg-settings .secondary-button {
+  background: var(--fa-well);
+}
+
+.fa-dlg-settings .secondary-button:hover:not(:disabled) {
+  border: 0;
+  background: var(--fa-well-2);
+}
+
+.fa-dlg-settings .danger-button,
+.fa-dlg-settings .danger-button:hover:not(:disabled) {
+  background: #fdecec;
+  color: var(--fa-alert-ink);
+}
+
+/* “删除本机全部数据”下面的说明句不显示：会删什么，确认框里逐条列着。 */
+.fa-dlg-settings #settings-data-management .reality-setting-row > div:first-child > small {
+  display: none;
+}
+
+/* 分区右上角的小图标按钮也换成圆形。 */
+.fa-dlg-settings .rc-icon-button {
+  border: 0;
+  border-radius: 50%;
+  background: var(--fa-well);
+}
+
+.fa-dlg-settings .rc-icon-button:hover:not(:disabled) {
+  background: var(--fa-well-2);
+}
+
+/* 账号分区是一张大卡，里面几块用细线隔开。 */
+.fa-dlg-settings .cloud-account-header {
+  grid-template-columns: minmax(0, 1fr) auto;
+  padding: 18px 20px 12px;
+  border-bottom: 0;
+  background: transparent;
+}
+
+.fa-dlg-settings .cloud-account-header > .cloud-account-icon {
+  display: none;
+}
+
+.fa-dlg-settings .cloud-account-session,
+.fa-dlg-settings .cloud-subscription,
+.fa-dlg-settings .cloud-devices,
+.fa-dlg-settings .cloud-keyring,
+.fa-dlg-settings .cloud-login-content {
+  border-radius: 0;
+}
+
+/* ===== 连接应用 ===== */
+
+.fa-dlg-connect .src-page {
+  display: flex;
+  height: 100%;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.fa-connect-bar {
+  flex: none;
+  padding: 22px 66px 0 30px;
+}
+
+.fa-connect-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.fa-connect-title h1 {
+  margin: 0;
+  font-size: 19px;
+  font-weight: 650;
+}
+
+.fa-connect-count {
+  display: flex;
+  gap: 10px;
+  margin: 0;
+  color: var(--fa-ink-2);
+  font-size: 13.5px;
+  white-space: nowrap;
+}
+
+.fa-connect-attention {
+  color: var(--fa-need-ink);
+}
+
+.fa-connect-search {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 46px;
+  margin-top: 16px;
+  padding: 0 16px;
+  border-radius: 15px;
+  background: var(--fa-paper);
+  box-shadow: 0 0 0 1px var(--fa-line);
+  color: var(--fa-ink-2);
+  transition: box-shadow var(--shell-motion-duration) var(--shell-motion-easing);
+}
+
+.fa-connect-search:focus-within {
+  box-shadow: 0 0 0 1.5px var(--fa-ink-2);
+}
+
+.fa-connect-search svg {
+  width: 17px;
+  height: 17px;
+}
+
+.fa-connect-search input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: none;
+  background: none;
+  color: var(--fa-ink);
+  font: inherit;
+  font-size: 14.5px;
+}
+
+.fa-connect-search input::placeholder {
+  color: var(--fa-ink-3);
+}
+
+.fa-connect-groups {
+  display: flex;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+.fa-connect-chip {
+  flex: none;
+  height: 32px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--fa-paper);
+  box-shadow: 0 0 0 1px var(--fa-line);
+  color: var(--fa-ink);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+  transition: background var(--shell-motion-duration) var(--shell-motion-easing);
+}
+
+.fa-connect-chip:hover {
+  background: var(--fa-well-2);
+}
+
+.fa-connect-chip[aria-checked='true'] {
+  background: var(--fa-ink);
+  color: #fff;
+  box-shadow: none;
+  font-weight: 500;
+}
+
+.fa-connect-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  padding: 6px 20px 24px 30px;
+  overflow-y: auto;
+}
+
+/* 已连接排在最前，然后是待连接和最近进入。 */
+.fa-connect-body > .src-zone[data-zone='connected'] { order: 1; }
+.fa-connect-body > .src-zone[data-zone='pending'] { order: 2; }
+.fa-connect-body > .src-zone[data-zone='ingest'] { order: 3; }
+.fa-connect-body > .src-feed-empty { order: 0; }
+
+.fa-connect-empty {
+  margin: 0;
+  padding: 18px 10px;
+  color: var(--fa-ink-2);
+  font-size: 14px;
+  text-align: center;
+}
+
+/* 二级页（最近进入的全部记录）沿用原来的返回按钮和标题，只换成弹窗里的位置。 */
+.fa-dlg-connect .src-page > .src-zone {
+  flex: 1;
+  min-height: 0;
+  margin: 0;
+  padding: 0 20px 24px 30px;
+  overflow-y: auto;
+}
+
+.fa-dlg-connect .src-head {
+  position: static;
+  flex: none;
+  align-items: center;
+  margin: 0;
+  padding: 22px 66px 16px 30px;
+}
+
+.fa-dlg-connect .src-head h1 {
+  margin: 0;
+  font-size: 19px;
+  font-weight: 650;
+}
+
+.fa-dlg-connect .src-back {
+  margin: 0;
+  border: 0;
+  border-radius: 999px;
+  background: var(--fa-paper);
+}
+
+.fa-dlg-connect .src-back:hover {
+  background: var(--fa-well-2);
+}
+
+.fa-dlg-connect .src-zone {
+  margin: 0 0 20px;
+}
+
+.fa-dlg-connect .src-zone-head {
+  margin-bottom: 8px;
+}
+
+.fa-dlg-connect .src-zone-head h2 {
+  font-size: 13.5px;
+  font-weight: 500;
+  letter-spacing: 0;
+}
+
+/* 已连接：原来的卡片排成两列的行。点一行打开抽屉，卡面上的小按钮照旧。 */
+.fa-dlg-connect .src-cards {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px 12px;
+}
+
+.fa-dlg-connect .src-card {
+  display: grid;
+  grid-template-columns: 32px minmax(0, 1fr) auto;
+  grid-template-rows: auto auto;
+  align-items: center;
+  column-gap: 12px;
+  row-gap: 0;
+  min-width: 0;
+  min-height: 68px;
+  padding: 10px 10px 10px 12px;
+  border: 0;
+  border-radius: 16px;
+  background: var(--fa-paper);
+  box-shadow: 0 0 0 1px var(--fa-line);
+}
+
+.fa-dlg-connect .src-card:hover {
+  background: var(--fa-well-2);
+  box-shadow: none;
+}
+
+.fa-dlg-connect .src-card[data-tone='attention'] {
+  box-shadow: 0 0 0 1px var(--fa-rule);
+}
+
+.fa-dlg-connect .src-card-head {
+  display: contents;
+}
+
+.fa-dlg-connect .src-card-logo {
+  grid-column: 1;
+  grid-row: 1 / 3;
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: 9px;
+  background: var(--fa-well);
+}
+
+.fa-dlg-connect .src-card-title {
+  grid-column: 2;
+  grid-row: 1;
+}
+
+.fa-dlg-connect .src-card-title h3 {
+  overflow: hidden;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.35;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.fa-dlg-connect .src-card-title small {
+  overflow: hidden;
+  font-size: 12.5px;
+  line-height: 1.35;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.fa-dlg-connect .src-card > .src-state {
+  grid-column: 3;
+  grid-row: 1;
+  justify-self: end;
+}
+
+.fa-dlg-connect .src-card-stats {
+  grid-column: 2;
+  grid-row: 2;
+  flex-wrap: nowrap;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.fa-dlg-connect .src-card-stats b {
+  font-size: 12.5px;
+}
+
+.fa-dlg-connect .src-card-stats small {
+  font-size: 12px;
+}
+
+.fa-dlg-connect .src-card-chip,
+.fa-dlg-connect .src-card-error {
+  grid-column: 2 / 4;
+  grid-row: 3;
+}
+
+.fa-dlg-connect .src-card-foot {
+  display: none;
+}
+
+.fa-dlg-connect .src-card-actions {
+  grid-column: 3;
+  grid-row: 2;
+  justify-self: end;
+  margin: 0;
+}
+
+.fa-dlg-connect .src-mini-btn {
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--fa-well);
+}
+
+.fa-dlg-connect .src-mini-btn:hover {
+  background: var(--fa-well-2);
+}
+
+.fa-dlg-connect .src-mini-btn.primary {
+  background: var(--fa-ink);
+  color: #fff;
+}
+
+/* 待连接：一行一个应用，右边是“连接”。 */
+.fa-dlg-connect .src-connect-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px 12px;
+}
+
+.fa-dlg-connect .src-connect-row {
+  display: grid;
+  grid-template-columns: 32px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  min-height: 58px;
+  padding: 8px 8px 8px 10px;
+  border: 0;
+  border-radius: 16px;
+  background: none;
+  color: var(--fa-ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background var(--shell-motion-duration) var(--shell-motion-easing);
+}
+
+.fa-dlg-connect .src-connect-row:hover:not(:disabled) {
+  background: var(--fa-well-2);
+}
+
+.fa-dlg-connect .src-connect-row-icon {
+  display: grid;
+  width: 32px;
+  height: 32px;
+  place-items: center;
+  overflow: hidden;
+  border: 0;
+  border-radius: 9px;
+  background: var(--fa-paper);
+  box-shadow: 0 0 0 1px var(--fa-line);
+}
+
+.fa-dlg-connect .src-connect-row-icon img {
+  width: 66%;
+  height: 66%;
+}
+
+.fa-dlg-connect .src-connect-row-icon img[data-fill='tile'] {
+  width: 100%;
+  height: 100%;
+}
+
+.fa-dlg-connect .src-connect-row-icon > .glyph {
+  width: 22px;
+  height: 22px;
+}
+
+.fa-dlg-connect .src-connect-row-label {
+  overflow: hidden;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.35;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.fa-dlg-connect .src-connect-go {
+  display: inline-flex;
+  align-items: center;
+  height: 34px;
+  padding: 0 14px;
+  border-radius: 999px;
+  background: var(--fa-paper);
+  box-shadow: 0 0 0 1px var(--fa-line);
+  font-size: 13.5px;
+  font-weight: 500;
+}
+
+.fa-dlg-connect .src-connect-row:hover:not(:disabled) .src-connect-go {
+  background: var(--fa-paper);
+}
+
+/* 最近进入：资料搜索放在这一段的标题右边，结果向上展开。 */
+.fa-dlg-connect .fa-connect-ingest {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 8px;
+}
+
+.fa-dlg-connect .fa-connect-ingest .src-zone-head {
+  margin: 0;
+}
+
+.fa-dlg-connect .src-search-wrap .evidence-search > label {
+  width: 240px;
+  height: 34px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--fa-paper);
+  box-shadow: 0 0 0 1px var(--fa-line);
+}
+
+.fa-dlg-connect .src-search-wrap .evidence-search > .secondary-button,
+.fa-dlg-connect .src-search-wrap .evidence-search > .icon-button {
+  height: 34px;
+  min-height: 34px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--fa-well);
+}
+
+.fa-dlg-connect .evidence-search-results {
+  top: auto;
+  bottom: calc(100% + 6px);
+  border: 0;
+  border-radius: 16px;
+  background: var(--fa-paper);
+  box-shadow: 0 12px 40px rgba(10, 10, 11, 0.16), 0 0 0 1px var(--fa-line);
+}
+
+.fa-dlg-connect .src-feed {
+  overflow: hidden;
+  border: 0;
+  border-radius: 16px;
+  background: var(--fa-paper);
+  box-shadow: 0 0 0 1px var(--fa-line);
+}
+
+.fa-dlg-connect .src-feed-more,
+.fa-dlg-connect .src-feed-page-btn {
+  border: 0;
+  border-radius: 999px;
+  background: none;
+}
+
+.fa-dlg-connect .source-feedback,
+.fa-dlg-connect .source-notice {
+  flex: none;
+  margin: 10px 30px 0;
+  border: 0;
+  border-radius: 12px;
+}
+
+/* 窄窗口：导航变窄，清单排成一列。 */
+@media (max-width: 1180px) {
+  .fa-dlg {
+    width: calc(100vw - 48px);
+    height: calc(100dvh - 48px);
+    border-radius: 26px;
+  }
+
+  .fa-dlg-settings .settings-layout {
+    grid-template-columns: 190px minmax(0, 1fr);
+  }
+
+  .fa-dlg-settings .settings-navigation {
+    padding: 18px 10px 14px;
+  }
+
+  .fa-dlg-settings .settings-content {
+    padding: 22px 62px 34px 14px;
+  }
+
+  .fa-dlg-settings .reality-setting-row {
+    padding: 12px 16px;
+  }
+
+  .fa-dlg-connect .src-cards,
+  .fa-dlg-connect .src-connect-list {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fa-dlg-overlay,
+  .fa-dlg,
+  .fa-dlg *,
+  .fa-dlg *::before,
+  .fa-dlg *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+/* ===== 新建项目 =====
+   照 Grok Bot 的“创建新 Bot”：上面放大的头像预览，中间起名，下面是形状和颜色两排，
+   底部左边取消、右边创建。内容不多，弹窗按内容定高、居中显示。 */
+
+.fa-dlg-new {
+  inset: auto;
+  top: 50%;
+  left: 50%;
+  width: min(520px, calc(100vw - 48px));
+  height: auto;
+  max-height: calc(100dvh - 48px);
+  border-radius: 24px;
+  transform: translate(-50%, -50%);
+}
+
+.fa-new {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.fa-new-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  padding: 22px 64px 12px 24px;
+}
+
+.fa-new-head h2 {
+  margin: 0;
+  font-size: 19px;
+  font-weight: 650;
+}
+
+.fa-new-body {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 18px;
+  padding: 6px 32px 22px;
+  overflow-y: auto;
+}
+
+.fa-new-face {
+  display: grid;
+  width: 176px;
+  height: 176px;
+  flex: none;
+  place-items: center;
+  border-radius: 24px;
+  background: var(--fa-well);
+}
+
+.fa-new-face .fa-face {
+  width: 148px;
+  height: 148px;
+}
+
+.fa-new-name {
+  width: 100%;
+  height: 52px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 14px;
+  background: var(--fa-paper);
+  box-shadow: 0 0 0 1px var(--fa-line);
+  color: var(--fa-ink);
+  font: inherit;
+  font-size: 16px;
+  text-align: center;
+  outline: none;
+}
+
+.fa-new-name::placeholder {
+  color: var(--fa-ink-3);
+}
+
+.fa-new-name:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 1.5px var(--fa-ink-2);
+}
+
+.fa-new-shapes {
+  display: grid;
+  width: 100%;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.fa-new-shape {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 1;
+  padding: 10px;
+  border: 0;
+  border-radius: 16px;
+  background: none;
+  cursor: pointer;
+  transition: background var(--shell-motion-duration) var(--shell-motion-easing);
+}
+
+.fa-new-shape .fa-face {
+  width: 100%;
+  height: 100%;
+}
+
+.fa-new-shape:hover {
+  background: var(--fa-well);
+}
+
+.fa-new-shape[aria-pressed='true'] {
+  background: var(--fa-well-2);
+}
+
+.fa-new-tones {
+  display: grid;
+  grid-template-columns: repeat(6, 34px);
+  justify-content: center;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.fa-new-tone {
+  width: 34px;
+  height: 34px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--fa-avatar-slate);
+  cursor: pointer;
+  transition: box-shadow var(--shell-motion-duration) var(--shell-motion-easing);
+}
+
+.fa-new-tone[data-tone='ink'] { background: var(--fa-avatar-ink); }
+.fa-new-tone[data-tone='slate'] { background: var(--fa-avatar-slate); }
+.fa-new-tone[data-tone='clay'] { background: var(--fa-avatar-clay); }
+.fa-new-tone[data-tone='moss'] { background: var(--fa-avatar-moss); }
+.fa-new-tone[data-tone='plum'] { background: var(--fa-avatar-plum); }
+.fa-new-tone[data-tone='teal'] { background: var(--fa-avatar-teal); }
+
+.fa-new-tone[aria-pressed='true'] {
+  box-shadow: 0 0 0 2px var(--fa-paper), 0 0 0 3.5px var(--fa-ink-3);
+}
+
+.fa-new-error {
+  margin: 0;
+  align-self: stretch;
+}
+
+.fa-new-foot {
+  flex: none;
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  padding: 16px 24px 20px;
+  border-top: 1px solid var(--fa-line);
+}
+
+.fa-new-cancel,
+.fa-new-create {
+  height: 42px;
+  padding: 0 24px;
+  border: 0;
+  border-radius: 999px;
+  font: inherit;
+  font-size: 14.5px;
+  cursor: pointer;
+  transition: background var(--shell-motion-duration) var(--shell-motion-easing);
+}
+
+.fa-new-cancel {
+  background: var(--fa-well-2);
+  color: var(--fa-ink);
+  font-weight: 500;
+}
+
+.fa-new-cancel:hover {
+  background: var(--fa-rule);
+}
+
+.fa-new-create {
+  background: var(--fa-ink);
+  color: #fff;
+  font-weight: 600;
+}
+
+.fa-new-create:disabled {
+  background: var(--fa-well-2);
+  color: var(--fa-ink-3);
+  cursor: default;
+}

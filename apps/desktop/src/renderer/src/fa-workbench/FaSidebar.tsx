@@ -1,12 +1,15 @@
-import { ChevronDown, Server } from 'lucide-react'
+import { LayoutGrid, PanelLeft, Plus, Server } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 
-import { navigationSections, type PageId } from '@/data/navigation'
+import type { PageId } from '@/data/navigation'
+import { SourceIcon } from '@/components/pages/sources/SourceIcon'
 import { useAccount } from '@/state/AccountContext'
 import type { GatewayState, GatewayStatus } from '../../../shared/sources'
 import { useLocale } from '@/i18n/LocaleContext'
-import { MemoryPipelineStatus } from './MemoryPipelineStatus'
-import { ProductBrand } from './ui/ProductBrand'
+import { openFaDialog } from './dialogs/store'
+import { FaSidebarNav } from './FaSidebarNav'
+import { useConnectedAppIcons } from './connectedApps'
+import './sidebar.css'
 
 const INITIAL_GATEWAY_STATUS: GatewayStatus = {
   state: 'starting',
@@ -29,19 +32,30 @@ function gatewayStatusLabel(status: GatewayStatus, t: (message: string, values?:
   }
 }
 
-export function Sidebar({
+/** full 是完整的栏；rail 是只留头像和图标的窄栏；hidden 是整栏让开（文稿聚焦阅读时）。 */
+export type FaNavMode = 'full' | 'rail' | 'hidden'
+
+/** 名单一栏：没收起时顶部是圆按钮，底部是账号和“连接应用”；收成窄栏后，按钮都排在底部。 */
+export function FaSidebar({
   activePage,
   onNavigate,
+  navMode = 'full',
+  onToggleNav,
+  onOpenSearch,
 }: {
   activePage: PageId
   onNavigate: (page: PageId) => void
+  navMode?: FaNavMode
+  onToggleNav?: () => void
+  onOpenSearch?: () => void
 }) {
-  const { t, formatNumber } = useLocale()
-  const [collapsedSections, setCollapsedSections] = useState<Set<string>>(() => new Set())
+  const { t } = useLocale()
   const [gatewayStatus, setGatewayStatus] = useState<GatewayStatus>(INITIAL_GATEWAY_STATUS)
   const [runtimeConfigStatus, setRuntimeConfigStatus] = useState<'checking' | 'testing' | 'degraded' | null>(null)
   const gatewayStateRef = useRef<GatewayState>(INITIAL_GATEWAY_STATUS.state)
   const { account } = useAccount()
+  const appIcons = useConnectedAppIcons()
+  const collapsed = navMode !== 'full'
 
   useEffect(() => {
     let disposed = false
@@ -84,12 +98,9 @@ export function Sidebar({
     // 启动中更密集地轮询(1s),让转圈尽快切换到就绪状态;就绪后降频(3s)。
     let timeout = 0
     const scheduleNext = () => {
-      timeout = window.setTimeout(
-        () => {
-          void refreshGatewayStatus().finally(scheduleNext)
-        },
-        gatewayStateRef.current === 'ready' ? 3_000 : 1_000,
-      )
+      timeout = window.setTimeout(() => {
+        void refreshGatewayStatus().finally(() => { if (!disposed) scheduleNext() })
+      }, gatewayStateRef.current === 'ready' ? 3_000 : 1_000)
     }
     scheduleNext()
     return () => {
@@ -107,71 +118,42 @@ export function Sidebar({
     return () => window.removeEventListener('everroom-runtime-config-status', onRuntimeConfigStatus)
   }, [])
 
-  const toggleSection = (sectionId: string) => {
-    setCollapsedSections((current) => {
-      const next = new Set(current)
-      if (next.has(sectionId)) next.delete(sectionId)
-      else next.add(sectionId)
-      return next
-    })
-  }
-
   const accountName = account?.authenticated
     ? account.user?.email || account.user?.name || account.user?.phone || t('surface:sidebar.everroomUser')
     : account === null ? t('surface:sidebar.checking') : t('surface:sidebar.localUser')
-  const accountDescription = account?.authenticated
-    ? account.subscription?.planName ? t('surface:sidebar.planPlan', { plan: account.subscription.planName }) : t('surface:sidebar.everroomSaasConnected')
-    : account === null ? t('surface:sidebar.accountStatus') : t('surface:sidebar.localMode')
-  const subscription = account?.authenticated ? account.subscription : undefined
-  const remainingQuotaMinutes = subscription ? formatNumber(Math.ceil(Math.max(0, subscription.remainingSeconds) / 60)) : null
+  const settingsLabel = t('surface:navigation.settings')
+  const connectLabel = t('faWorkbench:connect.title')
+  const meButton = (
+    <button type="button" className="fa-side-me" title={settingsLabel} aria-label={settingsLabel} onClick={() => onNavigate('settings')}>
+      <span aria-hidden="true">{accountName.slice(0, 1).toUpperCase()}</span>
+    </button>
+  )
+  const connectButton = (
+    <button type="button" className="fa-side-connect" title={connectLabel} aria-label={connectLabel} onClick={() => onNavigate('sources')}>
+      {collapsed ? (
+        <LayoutGrid strokeWidth={1.8} aria-hidden="true" />
+      ) : (
+        <>
+          <span className="fa-side-connect-text">{connectLabel}</span>
+          {appIcons.length ? (
+            <span className="fa-side-picons" aria-hidden="true">
+              {appIcons.map((kind, index) => <SourceIcon key={`${kind}-${String(index)}`} kind={kind} />)}
+            </span>
+          ) : null}
+        </>
+      )}
+    </button>
+  )
 
   return (
-    <aside className="sidebar">
-      <div className="brand-area">
-        <ProductBrand className="topbar-brand" />
-      </div>
-      <nav className="sidebar-nav" aria-label={t('surface:sidebar.mainNavigation')}>
-        {navigationSections.map((section) => (
-          <section
-            key={section.id}
-            className="nav-section"
-            data-collapsed={String(collapsedSections.has(section.id))}
-          >
-            <button
-              type="button"
-              className="nav-section-title"
-              aria-expanded={!collapsedSections.has(section.id)}
-              onClick={() => toggleSection(section.id)}
-            >
-              <ChevronDown aria-hidden="true" />
-              <span>{t(section.label)}</span>
-            </button>
-            <div className="nav-items" hidden={collapsedSections.has(section.id)}>
-              {section.items.map((item) => {
-                const Icon = item.icon
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    className="nav-item"
-                    data-active={String(item.id === activePage)}
-                    data-nav-tone={item.tone}
-                    aria-current={item.id === activePage ? 'page' : undefined}
-                    onClick={() => onNavigate(item.id)}
-                  >
-                    <span className="nav-item-icon" aria-hidden="true">
-                      <Icon strokeWidth={1.8} />
-                    </span>
-                    <span className="nav-item-label">{t(item.label)}</span>
-                  </button>
-                )
-              })}
-            </div>
-          </section>
-        ))}
-      </nav>
-
-      <MemoryPipelineStatus onNavigate={onNavigate} />
+    <aside className="sidebar fa-sidebar" data-collapsed={collapsed}>
+      <FaSidebarNav
+        activePage={activePage}
+        onNavigate={onNavigate}
+        collapsed={collapsed}
+        onToggleNav={onToggleNav}
+        onOpenSearch={onOpenSearch}
+      />
       {/* Gateway 正常运行时保持安静，只在启动/异常/停止时提示。 */}
       {gatewayStatus.state !== 'ready' || runtimeConfigStatus ? (
       <div
@@ -195,23 +177,27 @@ export function Sidebar({
         <i className="gateway-status-dot" aria-hidden="true" />
       </div>
       ) : null}
-      <button type="button" className="account-row" onClick={() => onNavigate('settings')}>
-        <span className="account-avatar" aria-hidden="true">{accountName.slice(0, 1).toUpperCase()}</span>
-        <span className="account-copy">
-          <strong>{accountName}</strong>
-          <small>{accountDescription}</small>
-          {subscription ? (
-            <span className="account-quota">
-              <span>{t('surface:sidebar.minutesMinutesRemaining', { minutes: remainingQuotaMinutes! })}</span>
-              <progress
-                aria-label={t('surface:sidebar.minutesTranscriptionMinutesRemaining', { minutes: remainingQuotaMinutes! })}
-                max={Math.max(1, subscription.quotaSeconds)}
-                value={Math.min(Math.max(0, subscription.remainingSeconds), subscription.quotaSeconds)}
-              />
-            </span>
-          ) : null}
-        </span>
-      </button>
+      <div className="fa-side-foot">
+        {collapsed ? (
+          <>
+            {onToggleNav ? (
+              <button type="button" className="fa-side-icon" title={t('faWorkbench:side.expand')} aria-label={t('faWorkbench:side.expand')} onClick={onToggleNav}>
+                <PanelLeft strokeWidth={1.8} aria-hidden="true" />
+              </button>
+            ) : null}
+            <button type="button" className="fa-side-icon" title={t('faWorkbench:action.newProject')} aria-label={t('faWorkbench:action.newProject')} onClick={() => { openFaDialog('new-project') }}>
+              <Plus strokeWidth={1.8} aria-hidden="true" />
+            </button>
+            {connectButton}
+            {meButton}
+          </>
+        ) : (
+          <>
+            {meButton}
+            {connectButton}
+          </>
+        )}
+      </div>
     </aside>
   )
 }

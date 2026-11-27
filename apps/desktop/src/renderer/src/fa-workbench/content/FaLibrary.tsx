@@ -1,0 +1,200 @@
+/**
+ * 内容区的数据底座：一份取数的客户端，一份全量的数据，一个写入的小钩子。
+ *
+ * 数据都在本机，量很小，所以一次把十七种资源全取回来放在内存里，各块自己按项目筛。
+ * 底座挂在工作台的最外层：名单、内容区、对话区用同一份数据，一处改了处处跟着变。
+ * 写入以后用接口返回的那一行就地替换；会带动别的表的写入（改状态、排会、分发）再整体重取一次。
+ */
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+  type ReactNode,
+} from 'react'
+import {
+  FA_DATA_CHANNEL_UNAVAILABLE,
+  faDataErrorOf,
+  type FaDataApi,
+  type FaDataError,
+  type FaResourceName,
+  type FaRow,
+} from '../../../../shared/fa-data'
+import { faErrorText } from '../format'
+
+/** 渲染层读写内容区数据的唯一入口。主进程和预加载层还是旧版本时（改了代码还没重启应用），如实报失败。 */
+export function desktopFaDataClient(): FaDataApi {
+  const api = window.nxcore?.faData
+  if (!api || typeof api.list !== 'function') {
+    const fail = async (): Promise<never> => { throw new Error(FA_DATA_CHANNEL_UNAVAILABLE) }
+    return { list: fail, get: fail, create: fail, update: fail, remove: fail, save: fail, confirmInbox: fail, registerRoom: fail, pickImportBackup: fail, runImport: fail, lastImport: fail }
+  }
+  return api
+}
+
+const LIBRARY_RESOURCES: readonly FaResourceName[] = [
+  'deals', 'deal_progress', 'deal_tracklog', 'deal_call_reports', 'deal_closings', 'deal_todos', 'calendar_events',
+  'deal_documents', 'watermark_logs', 'deal_roadshow_summaries', 'investment_firms', 'investor_contacts', 'custom_options',
+  'track_categories', 'profiles', 'deal_state_changes', 'activity_log',
+]
+/** 活动记录只取最近这么多条。 */
+const ACTIVITY_PAGE = 500
+
+export type FaLibraryRows = { [K in FaResourceName]: FaRow<K>[] }
+
+async function loadLibrary(data: FaDataApi): Promise<FaLibraryRows> {
+  const entries = await Promise.all(LIBRARY_RESOURCES.map(async (resource) => {
+    const page = await data.list(resource, { pageSize: resource === 'activity_log' ? ACTIVITY_PAGE : 2000 })
+    return [resource, page.items] as const
+  }))
+  return Object.fromEntries(entries) as FaLibraryRows
+}
+
+interface FaLibraryValue {
+  data: FaDataApi
+  /** 第一次取到以前是 null；以后重取时旧数据先留着。 */
+  rows: FaLibraryRows | null
+  error: string | null
+  /** 正在重取。第一次取的时候也是 true。 */
+  loading: boolean
+  reload: () => void
+  /** 写入成功以后，用接口返回的那一行替换或插入。 */
+  apply: <K extends FaResourceName>(resource: K, row: FaRow<K>) => void
+  /** 删除成功以后把它拿掉。 */
+  drop: (resource: FaResourceName, id: string) => void
+}
+
+const FaLibraryContext = createContext<FaLibraryValue | null>(null)
+
+const reloadListeners = new Set<() => void>()
+
+/** 数据在别处变了（刚登记了一个项目、确认了一条待确认项）：让挂着的数据底座都重取一次。 */
+export function notifyFaLibraryChanged(): void {
+  for (const reload of reloadListeners) reload()
+}
+
+export function FaLibraryProvider({ data, children }: { data: FaDataApi; children: ReactNode }) {
+  const [version, setVersion] = useState(0)
+  // 结果记着它是第几次取的。和当前的次数对不上，就是在取；出错时上一份数据先留着。
+  const [result, setResult] = useState<{ version: number; rows: FaLibraryRows | null; error: string | null } | null>(null)
+
+  useEffect(() => {
+    let cancelled = false
+    void loadLibrary(data).then(
+      (loaded) => { if (!cancelled) setResult({ version, rows: loaded, error: null }) },
+      (caught: unknown) => {
+        if (!cancelled) setResult((current) => ({ version, rows: current?.rows ?? null, error: faErrorText(caught) }))
+      },
+    )
+    return () => { cancelled = true }
+  }, [data, version])
+
+  const rows = result?.rows ?? null
+  const error = result?.error ?? null
+  const loading = result?.version !== version
+  const reload = useCallback(() => { setVersion((value) => value + 1) }, [])
+
+  useEffect(() => {
+    reloadListeners.add(reload)
+    return () => { reloadListeners.delete(reload) }
+  }, [reload])
+
+  const apply = useCallback(<K extends FaResourceName>(resource: K, row: FaRow<K>) => {
+    setResult((current) => {
+      if (!current?.rows) return current
+      const list = current.rows[resource] as FaRow<K>[]
+      const index = list.findIndex((item) => item.id === row.id)
+      const next = index >= 0 ? list.map((item) => (item.id === row.id ? row : item)) : [row, ...list]
+      return { ...current, rows: { ...current.rows, [resource]: next } as FaLibraryRows }
+    })
+  }, [])
+
+  const drop = useCallback((resource: FaResourceName, id: string) => {
+    setResult((current) => {
+      if (!current?.rows) return current
+      const next = { ...current.rows, [resource]: (current.rows[resource] as FaRow<FaResourceName>[]).filter((item) => item.id !== id) } as FaLibraryRows
+      return { ...current, rows: next }
+    })
+  }, [])
+
+  const value = useMemo<FaLibraryValue>(
+    () => ({ data, rows, error, loading, reload, apply, drop }),
+    [apply, data, drop, error, loading, reload, rows],
+  )
+  return <FaLibraryContext.Provider value={value}>{children}</FaLibraryContext.Provider>
+}
+
+export function useFaLibrary(): FaLibraryValue {
+  const value = useContext(FaLibraryContext)
+  if (!value) throw new Error('useFaLibrary must be used inside FaLibraryProvider')
+  return value
+}
+
+/** 选项表：一类一组，照登记的先后。 */
+export type FaOptions = Record<string, string[]>
+
+export function optionsOf(rows: FaLibraryRows | null): FaOptions {
+  const out: FaOptions = {}
+  for (const option of rows?.custom_options ?? []) {
+    ;(out[option.category] ??= []).push(option.label)
+  }
+  return out
+}
+
+/**
+ * 今天记的这个人是谁：名字还没填时，本地当前用户（表里最早的那个）写“我”。
+ * 界面上的同事称呼都从这一处取，免得各块写法不一样。
+ */
+export function personName(
+  rows: FaLibraryRows | null,
+  id: string | null | undefined,
+  t: (key: string) => string,
+): string {
+  if (!id) return ''
+  const profile = rows?.profiles.find((row) => row.id === id)
+  if (!profile) return id
+  const name = profile.chinese_name || profile.english_name
+  if (name) return name
+  return profile.id === rows?.profiles[0]?.id ? t('faWorkbench:act.me') : profile.title || t('faWorkbench:prof.member')
+}
+
+/** 工作项的名字：签约前三项在先，客户图的十六项在后。选项表里还没有时用一份兜底的，免得整块画不出来。 */
+export const FALLBACK_WORK_ITEMS: readonly string[] = [
+  '项目获取与登记', '初筛与创始人访谈', '评估与内部立项',
+  '正式启动', '行业研究', '管理层访谈', 'BP和Teaser', '数据包', '财务模型', '投资人清单梳理', '路演培训',
+  '投资人预沟通', '正式路演', 'TS', '三方尽调', 'SPA/SHA', '投资人打款', 'PR', '交割收款',
+]
+export const workItemsOf = (options: FaOptions): readonly string[] =>
+  options.work_item && options.work_item.length >= 6 ? options.work_item : FALLBACK_WORK_ITEMS
+
+/** 一次写入：带着忙碌和出错的状态。被网关拦下时，说明和出错的列都留着。 */
+export interface FaWrite {
+  busy: boolean
+  error: FaDataError | null
+  clear: () => void
+  /** step 里做写入。任何一步被拦下就停下，错误留在 error 里；返回有没有做成。 */
+  run: (step: (data: FaDataApi, rows: Pick<FaLibraryValue, 'apply' | 'drop'>) => Promise<void>) => Promise<boolean>
+}
+
+export function useFaWrite(): FaWrite {
+  const { data, apply, drop } = useFaLibrary()
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<FaDataError | null>(null)
+  const run = useCallback(async (step: (client: FaDataApi, rows: Pick<FaLibraryValue, 'apply' | 'drop'>) => Promise<void>) => {
+    setBusy(true)
+    setError(null)
+    try {
+      await step(data, { apply, drop })
+      return true
+    } catch (caught) {
+      setError(faDataErrorOf(caught) ?? { code: 'request_failed', message: faErrorText(caught), field: null })
+      return false
+    } finally {
+      setBusy(false)
+    }
+  }, [apply, data, drop])
+  const clear = useCallback(() => { setError(null) }, [])
+  return useMemo(() => ({ busy, error, clear, run }), [busy, clear, error, run])
+}
