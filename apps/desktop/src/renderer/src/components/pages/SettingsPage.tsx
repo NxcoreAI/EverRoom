@@ -6,6 +6,7 @@ import {
   CalendarClock,
   Check,
   Cloud,
+  DatabaseZap,
   LoaderCircle,
   Languages,
   LogOut,
@@ -44,6 +45,7 @@ import googleLogo from '@/assets/google-logo.svg'
 import { formatLlmUsd, type AiGatewayStatus, type CloudOidcProvider } from '../../../../shared/sources'
 import { ScreenMemorySettingsSection } from '../settings/ScreenMemorySettingsSection'
 import { DataManagementSettingsSection } from '../settings/DataManagementSettingsSection'
+import { DataMigrationSettingsSection } from '../settings/DataMigrationSettingsSection'
 import type { AccountKeyringStatus, CloudDevice, PerceptionSettings, WindowScreenshotStatus } from '../../../../shared/sources'
 import { PageHeader } from './PageHeader'
 import { McpSettingsSection } from '@/components/settings/McpSettingsSection'
@@ -63,12 +65,12 @@ const SETTINGS_NAV: SettingsNavItem[] = [
   { id: 'settings-models', label: 'surface:settings.navigationModels', icon: Brain },
   { id: 'settings-runtime-config', label: 'surface:settings.navigationRuntimeConfig', icon: ShieldCheck },
   { id: 'settings-token-usage', label: 'surface:settings.usageAndBudgets', icon: Activity },
-  { id: 'settings-onboarding', label: 'surface:settings.onboardingSetupTitle', icon: Sparkles },
   { id: 'settings-reality', label: 'surface:settings.realityPerception', icon: AudioLines },
   { id: 'settings-capture', label: 'surface:settings.windowScreenshots', icon: Camera },
   { id: 'settings-editor', label: 'surface:settings.documentEditing', icon: Sparkles },
   { id: 'settings-interface', label: 'surface:settings.interfaceLanguage', icon: Languages },
   { id: 'settings-update', label: 'surface:settings.navigationUpdate', icon: RefreshCw },
+  { id: 'settings-data-migration', label: 'surface:settings.dataMigrationTitle', icon: DatabaseZap },
   { id: 'settings-data-management', label: 'surface:settings.dataManagementTitle', icon: Trash2 },
 ]
 
@@ -117,7 +119,11 @@ function formatSyncTime(value: string | null, locale: AppLocale, t: Translate): 
   return t('surface:settings.lastSyncTime', { time: date.toLocaleString(locale, { dateStyle: 'short', timeStyle: 'short' }) })
 }
 
-export function SettingsPage({ onStartFullOnboarding }: { onStartFullOnboarding?: () => void }) {
+export function SettingsPage({ onStartFullOnboarding, lazySections = false }: {
+  onStartFullOnboarding?: () => void
+  /** 装进弹窗时用：只挂载打开过的分区。第一次打开只画第一节，切到哪一节才画哪一节。 */
+  lazySections?: boolean
+}) {
   const { locale, preference, setLocale, t } = useLocale()
   const { account, refreshAccount, setAccount } = useAccount()
   const [pending, setPending] = useState<PendingAction>(null)
@@ -148,6 +154,15 @@ export function SettingsPage({ onStartFullOnboarding }: { onStartFullOnboarding?
   const [perceptionBusy, setPerceptionBusy] = useState(false)
   const [lastScreenshotPath, setLastScreenshotPath] = useState<string | null>(null)
   const [activeSetting, setActiveSetting] = useState<string>(SETTINGS_NAV[0].id)
+  // 打开过的分区。不按需挂载时，一开始全都在。
+  const [mountedSections, setMountedSections] = useState<ReadonlySet<string>>(
+    () => new Set(lazySections ? [SETTINGS_NAV[0].id] : SETTINGS_NAV.map(({ id }) => id)),
+  )
+  const sectionOn = (id: string) => !lazySections || mountedSections.has(id)
+  const selectSection = (id: string) => {
+    setActiveSetting(id)
+    setMountedSections((current) => (current.has(id) ? current : new Set(current).add(id)))
+  }
   const [aiRelayStatus, setAiRelayStatus] = useState<AiGatewayStatus | null>(null)
   const redeemCode = useRedeemCode()
   const [qrActive, setQrActive] = useState(false)
@@ -489,7 +504,7 @@ export function SettingsPage({ onStartFullOnboarding }: { onStartFullOnboarding?
               className="settings-navigation-item"
               data-active={String(activeSetting === id)}
               aria-current={activeSetting === id ? 'location' : undefined}
-              onClick={() => setActiveSetting(id)}
+              onClick={() => selectSection(id)}
             >
               <span className="settings-navigation-icon"><Icon aria-hidden="true" /></span>
               <span>
@@ -501,6 +516,7 @@ export function SettingsPage({ onStartFullOnboarding }: { onStartFullOnboarding?
 
         <main className="settings-content" data-active-setting={activeSetting}>
 
+      {sectionOn('settings-interface') ? (
       <section id="settings-interface" className="reality-settings-section settings-anchor-section" aria-labelledby="interface-language-settings-title">
         <header>
           <span><Languages aria-hidden="true" /></span>
@@ -540,29 +556,43 @@ export function SettingsPage({ onStartFullOnboarding }: { onStartFullOnboarding?
           </div>
         </div>
       </section>
+      ) : null}
 
-      <section id="settings-onboarding" className="reality-settings-section settings-anchor-section" aria-labelledby="onboarding-settings-title">
-        <header>
-          <span><Sparkles aria-hidden="true" /></span>
-          <div>
-            <h2 id="onboarding-settings-title">{t('surface:settings.onboardingSetupTitle')}</h2>
+      {onStartFullOnboarding && sectionOn('settings-onboarding') ? (
+        <section id="settings-onboarding" className="reality-settings-section settings-anchor-section" aria-labelledby="onboarding-settings-title">
+          <header>
+            <span><Sparkles aria-hidden="true" /></span>
+            <div>
+              <h2 id="onboarding-settings-title">{t('surface:settings.onboardingSetupTitle')}</h2>
+            </div>
+          </header>
+          <div className="reality-setting-row">
+            <div>
+              <strong>{t('surface:settings.fullOnboardingActionTitle')}</strong>
+            </div>
+            <button type="button" className="primary-button" onClick={onStartFullOnboarding} disabled={!onStartFullOnboarding}>
+              <Sparkles aria-hidden="true" />{t('surface:settings.fullOnboardingAction')}
+            </button>
           </div>
-        </header>
-        <div className="reality-setting-row">
-          <div>
-            <strong>{t('surface:settings.fullOnboardingActionTitle')}</strong>
-          </div>
-          <button type="button" className="primary-button" onClick={onStartFullOnboarding} disabled={!onStartFullOnboarding}>
-            <Sparkles aria-hidden="true" />{t('surface:settings.fullOnboardingAction')}
-          </button>
-        </div>
-      </section>
+        </section>
+      ) : null}
 
-      <UpdateSection />
+      {sectionOn('settings-update') ? (
+        <UpdateSection />
+      ) : null}
 
-      <DataManagementSettingsSection />
+      {sectionOn('settings-data-migration') ? (
+        <DataMigrationSettingsSection />
+      ) : null}
 
-      <ConnectorModeSection />
+      {sectionOn('settings-data-management') ? (
+        <DataManagementSettingsSection />
+      ) : null}
+
+      {sectionOn('settings-connector-mode') ? (
+        <ConnectorModeSection />
+      ) : null}
+      {sectionOn('settings-account') ? (
       <section id="settings-account" className="cloud-account-section settings-anchor-section" aria-labelledby="cloud-account-title">
         <header className="cloud-account-header">
           <span className="cloud-account-icon"><Cloud aria-hidden="true" /></span>
@@ -813,7 +843,9 @@ export function SettingsPage({ onStartFullOnboarding }: { onStartFullOnboarding?
           </div>
         )}
       </section>
+      ) : null}
 
+      {sectionOn('settings-editor') ? (
       <section id="settings-editor" className="reality-settings-section settings-anchor-section" aria-labelledby="document-editing-settings-title">
         <header>
           <span><Sparkles aria-hidden="true" /></span>
@@ -893,19 +925,27 @@ export function SettingsPage({ onStartFullOnboarding }: { onStartFullOnboarding?
           </button>
         </div>
       </section>
+      ) : null}
 
+      {sectionOn('settings-models') ? (
       <div id="settings-models" className="settings-anchor-section settings-models-group">
         <LocalAgentSettingsSection />
 
         <McpSettingsSection />
       </div>
+      ) : null}
 
-      <RuntimeConfigSettingsSection />
+      {sectionOn('settings-runtime-config') ? (
+        <RuntimeConfigSettingsSection />
+      ) : null}
 
+      {sectionOn('settings-token-usage') ? (
       <div id="settings-token-usage" className="settings-anchor-section settings-token-usage-group">
         <UsageAndBudgetSettingsSection />
       </div>
+      ) : null}
 
+      {sectionOn('settings-reality') ? (
       <section id="settings-reality" className="reality-settings-section settings-anchor-section" aria-labelledby="reality-settings-title">
         <header>
           <span><AudioLines aria-hidden="true" /></span>
@@ -960,9 +1000,13 @@ export function SettingsPage({ onStartFullOnboarding }: { onStartFullOnboarding?
           </div>
         </div>
       </section>
+      ) : null}
 
-      <ScreenMemorySettingsSection />
+      {sectionOn('settings-screen-memory') ? (
+        <ScreenMemorySettingsSection />
+      ) : null}
 
+      {sectionOn('settings-capture') ? (
       <section id="settings-capture" className="reality-settings-section settings-anchor-section" aria-labelledby="screen-capture-settings-title">
         <header>
           <span><Camera aria-hidden="true" /></span>
@@ -1032,6 +1076,7 @@ export function SettingsPage({ onStartFullOnboarding }: { onStartFullOnboarding?
           </button>
         </div>
       </section>
+      ) : null}
 
         </main>
       </div>

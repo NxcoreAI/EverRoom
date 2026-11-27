@@ -2048,3 +2048,11 @@
   .data-wipe-confirm-overlay,
   .data-wipe-confirm-dialog { animation: none; }
 }
+
+/* 数据迁移：备份里各表的行数和导入按钮 */
+.data-migration-preview { padding: 10px 18px 14px; border-bottom: 1px solid var(--border); }
+.data-migration-preview ul { display: grid; margin: 0 0 10px; padding: 0; list-style: none; }
+.data-migration-preview li { display: flex; justify-content: space-between; gap: 16px; padding: 4px 0; font-size: 12px; }
+.data-migration-preview li span { color: var(--text); }
+.data-migration-preview li em { color: var(--muted); font-style: normal; }
+.data-migration-actions { display: flex; justify-content: flex-end; }
