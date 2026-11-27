@@ -45,7 +45,7 @@ export interface FaDataMcpDeps {
   readonly inbox?: FaInboxService;
 }
 
-/** 写入观察点那一类之外的事都走它：读选项表。 */
+/** 网关的连接，当成最小的执行方法用：读选项表、看房间。 */
 export function faDbOf(deps: FaDataMcpDeps): FaDb {
   return deps.db as unknown as FaDb;
 }
@@ -79,21 +79,25 @@ export interface BoundProject {
 }
 
 /** 项目对话绑定的项目。项目那一行还没有时补一行，和界面打开项目时的做法一样。 */
-export function boundProject(deps: FaDataMcpDeps, scope: FaMcpScope): Loaded<BoundProject> {
+export function boundProject(deps: FaDataMcpDeps, scope: FaMcpScope, context?: { source: "agent"; evidence: unknown }): Loaded<BoundProject> {
   if (scope.mode !== "project") return { failure: failure("failed", "这次调用没有绑定项目。") };
-  const db = faDbOf(deps);
-  const room = db.get(sql`select title from rooms where id = ${scope.roomId} and deleted_at is null`) as { title: string } | undefined;
+  const room = faDbOf(deps).get(sql`select title from rooms where id = ${scope.roomId} and kind = '项目' and deleted_at is null`) as { title: string } | undefined;
   if (!room) return { failure: failure("not_found", "这个对话绑定的房间不存在，或者不是一个项目。", { hint: "请用户重新打开这个项目。" }) };
   const deal = deps.service.list("deals", { room_id: scope.roomId }).items[0];
   if (deal) return { value: { dealId: String(deal.id), roomId: scope.roomId, title: String(deal.short_name ?? room.title) } };
-  const created = deps.service.create("deals", { room_id: scope.roomId, short_name: room.title });
+  let created: FaRow;
+  try {
+    created = deps.service.create("deals", { room_id: scope.roomId, short_name: room.title }, context);
+  } catch (error) {
+    return { failure: failOf(error, resourceOf("deals")) };
+  }
   return { value: { dealId: String(created.id), roomId: scope.roomId, title: room.title } };
 }
 
 /** 工具参数里的 deal_id：项目对话里不用给，用了当前项目；别处必须给。 */
-export function resolveDealId(deps: FaDataMcpDeps, scope: FaMcpScope, given: unknown): Loaded<string> {
+export function resolveDealId(deps: FaDataMcpDeps, scope: FaMcpScope, given: unknown, context?: { source: "agent"; evidence: unknown }): Loaded<string> {
   if (scope.mode === "project") {
-    const bound = boundProject(deps, scope);
+    const bound = boundProject(deps, scope, context);
     if ("failure" in bound) return bound;
     if (typeof given === "string" && given !== bound.value.dealId) {
       return {

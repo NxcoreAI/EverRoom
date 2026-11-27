@@ -22,7 +22,7 @@ const previewed = new Map<string, { path: string; at: number }>();
 
 /** 项目下的读：项目对话里只能看当前项目；别处给了编号就能看。 */
 function readableDeal(deps: FaDataMcpDeps, caller: FaMcpCaller, given: unknown): { row: FaRow } | { failure: FaMcpResult } {
-  const resolved = resolveDealId(deps, scopeOf(caller), given);
+  const resolved = resolveDealId(deps, scopeOf(caller), given, writeContextOf(caller));
   if ("failure" in resolved) return resolved;
   try {
     return { row: deps.service.get("deals", resolved.value) };

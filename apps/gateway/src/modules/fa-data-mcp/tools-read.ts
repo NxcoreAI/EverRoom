@@ -3,8 +3,9 @@
  * 这一层是分级加载的入口：模型先在这里读说明，再去写。
  */
 import type { FaQuery } from "../fa-data/service.js";
+import type { FaRow } from "../fa-data/rows.js";
 import { guideCatalog, guideText, isGuideTopic } from "./guides.js";
-import { failure } from "./result.js";
+import { failure, type FaMcpResult } from "./result.js";
 import { schemaText } from "./schema-text.js";
 import { rejectGeneralOnly, scopeOf } from "./scope.js";
 import {
@@ -13,11 +14,19 @@ import {
   failOf,
   guideDataOf,
   loadResource,
+  writeContextOf,
   type FaDataMcpDeps,
 } from "./shared.js";
 import { defineTool, enumeration, integer, list, object, resourceArg, text } from "./tool.js";
 
 const OUT_OF_PROJECT = "这个对话只能看当前项目。要查别的项目，请用户到那个项目的对话里做。";
+/** 不属于项目、但记的是项目的事的两类记录。 */
+const ARCHIVE_LOGS: ReadonlySet<string> = new Set(["activity_log", "deal_state_changes"]);
+
+/** 一份项目文件的全部分发记录，带着调用方给的筛选。 */
+function logsOfDocument(deps: FaDataMcpDeps, query: FaQuery, documentId: string): FaRow[] {
+  return deps.service.list("watermark_logs", { ...query, document_id: documentId, page: 1, pageSize: 2000 }).items;
+}
 
 export function readTools(deps: FaDataMcpDeps) {
   return [
@@ -86,14 +95,48 @@ export function readTools(deps: FaDataMcpDeps) {
           if (typeof value === "string" || typeof value === "number") query[key] = value;
         }
 
+        const fields = Array.isArray(args.fields) ? (args.fields as string[]) : [];
+        const picked = fields.filter((name) => name !== "all");
+        /** 列表里的一行：全部字段、挑出来的列，或者默认的常用字段。 */
+        const rowOf = (row: FaRow): FaRow => {
+          if (fields.includes("all")) return row;
+          if (picked.length === 0) return compactRow(resource, row);
+          const out: FaRow = { id: row.id, updated_at: row.updated_at };
+          for (const name of picked) if (name in row) out[name] = row[name];
+          return out;
+        };
+        const pageOf = (items: FaRow[], total: number, page: number, pageSize: number, project: string | null): FaMcpResult => ({
+          status: items.length === 0 ? "empty" : "ok",
+          ...(items.length === 0 ? { message: "没有查到记录。", hint: "换个条件，或者去掉筛选再查。" } : {}),
+          ...(total > page * pageSize ? { hint: `还有 ${String(total - page * pageSize)} 条没列出。用 page 翻页，或者加筛选条件。` } : {}),
+          data: { total, page, page_size: pageSize, items, ...(project ? { project } : {}) },
+        });
+        const pageSize = typeof query.pageSize === "number" ? query.pageSize : 20;
+
         let project: string | null = null;
-        if (scopeOf(caller).mode === "project" && resource.projectScoped) {
-          const bound = boundProject(deps, scopeOf(caller));
+        const scope = scopeOf(caller);
+        if (scope.mode === "project") {
+          const bound = boundProject(deps, scope, writeContextOf(caller));
           if ("failure" in bound) return bound.failure;
-          const key = resource.name === "deals" ? "id" : "deal_id";
-          if (typeof filters[key] === "string" && filters[key] !== bound.value.dealId) return failure("scope_blocked", OUT_OF_PROJECT);
-          query[key] = bound.value.dealId;
           project = bound.value.title;
+          const dealId = bound.value.dealId;
+          // 项目下的记录、项目自己的动态和状态变更，在项目对话里只看当前项目的。
+          const archive = resource.projectScoped || ARCHIVE_LOGS.has(resource.name);
+          const key = resource.name === "deals" ? "id" : "deal_id";
+          if (archive) {
+            if (typeof filters[key] === "string" && filters[key] !== dealId) return failure("scope_blocked", OUT_OF_PROJECT);
+            query[key] = dealId;
+          }
+          if (resource.name === "watermark_logs") {
+            // 分发记录不记项目编号，项目跟着文件走：按这个项目的文件取，再按时间从新到旧排。
+            const documents = deps.service.list("deal_documents", { deal_id: dealId, pageSize: 2000 }).items;
+            if (typeof filters.document_id === "string" && !documents.some((row) => row.id === filters.document_id)) return failure("scope_blocked", OUT_OF_PROJECT);
+            const logs = documents
+              .flatMap((row) => logsOfDocument(deps, query, String(row.id)))
+              .sort((x, y) => String(y.created_at).localeCompare(String(x.created_at)));
+            const page = typeof query.page === "number" ? query.page : 1;
+            return pageOf(logs.slice((page - 1) * pageSize, page * pageSize).map(rowOf), logs.length, page, pageSize, project);
+          }
         }
 
         let page;
@@ -102,25 +145,7 @@ export function readTools(deps: FaDataMcpDeps) {
         } catch (error) {
           return failOf(error, resource);
         }
-        if (page.items.length === 0) {
-          return { status: "empty", message: "没有查到记录。", hint: "换个条件，或者去掉筛选再查。", data: { total: 0 } };
-        }
-
-        const fields = Array.isArray(args.fields) ? (args.fields as string[]) : [];
-        const picked = fields.filter((name) => name !== "all");
-        const items = page.items.map((row) => {
-          if (fields.includes("all")) return row;
-          if (picked.length === 0) return compactRow(resource, row);
-          const out: Record<string, unknown> = { id: row.id, updated_at: row.updated_at };
-          for (const name of picked) if (name in row) out[name] = row[name];
-          return out;
-        });
-        const rest = page.total - page.items.length - (page.page - 1) * page.pageSize;
-        return {
-          status: "ok",
-          ...(rest > 0 ? { hint: `还有 ${String(rest)} 条没列出。用 page 翻页，或者加筛选条件。` } : {}),
-          data: { total: page.total, page: page.page, page_size: page.pageSize, items, ...(project ? { project } : {}) },
-        };
+        return pageOf(page.items.map(rowOf), page.total, page.page, page.pageSize, project);
       },
     }),
 
@@ -146,7 +171,7 @@ export function readTools(deps: FaDataMcpDeps) {
         }
         const scope = scopeOf(caller);
         if (scope.mode === "project" && resource.projectScoped) {
-          const bound = boundProject(deps, scope);
+          const bound = boundProject(deps, scope, writeContextOf(caller));
           if ("failure" in bound) return bound.failure;
           const dealId = resource.name === "deals" ? row.id : row.deal_id;
           if (typeof dealId === "string" && dealId !== bound.value.dealId) return failure("scope_blocked", OUT_OF_PROJECT);

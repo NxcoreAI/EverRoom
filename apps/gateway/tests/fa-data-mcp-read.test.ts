@@ -167,6 +167,35 @@ describe("FA 数据 MCP：读", () => {
     expect(listedEverywhere).toEqual(expect.arrayContaining([idOf(mine), idOf(theirs)]));
   });
 
+  it("项目对话里，动态、状态变更和分发记录也只看当前项目的", async () => {
+    const mine = createProject(test, "room-archive", "档案的项目");
+    const theirs = createProject(test, "room-archive-2", "另一个档案项目");
+    await todo(String(mine.id), "我的待办", "2026-11-28T06:00:00Z", projectCaller("room-archive"));
+    await todo(String(theirs.id), "别人的待办", "2026-11-28T06:00:00Z");
+    const inChat = projectCaller("room-archive");
+
+    const log = await test.call("fa_list", { resource: "activity_log" }, inChat);
+    expect((log.data as { items: Array<{ deal_id: string }> }).items.every((row) => row.deal_id === mine.id)).toBe(true);
+    expect((log.data as { total: number }).total).toBeGreaterThan(0);
+    expect((await test.call("fa_list", { resource: "activity_log", filters: { deal_id: theirs.id } }, inChat)).status).toBe("scope_blocked");
+    const changes = await test.call("fa_list", { resource: "deal_state_changes" }, inChat);
+    expect((changes.data as { items: unknown[] }).items.every((row) => (row as { deal_id: string }).deal_id === mine.id)).toBe(true);
+    // 库里的记录不限定：投资事件是公共的库。
+    expect((await test.call("fa_list", { resource: "investment_firms" }, inChat)).status).toBe("ok");
+
+    const myDoc = await test.call("fa_create", { resource: "deal_documents", fields: { deal_id: mine.id, doc_type: "teaser", file_name: "我的 Teaser.pdf", file_url: "file-a" } });
+    const theirDoc = await test.call("fa_create", { resource: "deal_documents", fields: { deal_id: theirs.id, doc_type: "teaser", file_name: "别人的 Teaser.pdf", file_url: "file-b" } });
+    await test.call("fa_create", { resource: "watermark_logs", fields: { document_id: idOf(myDoc), watermark_text: "仅供甲参考", recipient_type: "firm" } });
+    await test.call("fa_create", { resource: "watermark_logs", fields: { document_id: idOf(theirDoc), watermark_text: "仅供乙参考", recipient_type: "firm" } });
+
+    const logs = await test.call("fa_list", { resource: "watermark_logs" }, inChat);
+    expect((logs.data as { total: number; items: Array<{ watermark_text: string }> }).items.map((row) => row.watermark_text)).toEqual(["仅供甲参考"]);
+    const cross = await test.call("fa_list", { resource: "watermark_logs", filters: { document_id: idOf(theirDoc) } }, inChat);
+    expect(cross.status).toBe("scope_blocked");
+    const all = await test.call("fa_list", { resource: "watermark_logs" }, HTTP);
+    expect((all.data as { items: unknown[] }).items).toHaveLength(2);
+  });
+
   it("读只读的记录照常。待确认项没有时说没有", async () => {
     const options = await test.call("fa_list", { resource: "custom_options", filters: { category: "deal_status" } });
     expect((options.data as { items: Array<{ label: string }> }).items.map((row) => row.label)).toContain("Leads");

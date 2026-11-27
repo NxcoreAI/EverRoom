@@ -104,7 +104,7 @@ function guardWrite(
   }
   if (scope.mode !== "project") return null;
   if (resource.name === "deals" && creating) return failure("scope_blocked", "项目对话里不能再新建项目。", { hint: "请用户到总助手里说。" });
-  const bound = boundProject(deps, scope);
+  const bound = boundProject(deps, scope, writeContextOf(caller));
   if ("failure" in bound) return bound.failure;
   if (dealIds.some((dealId) => dealId !== bound.value.dealId)) return failure("scope_blocked", OUT_OF_PROJECT);
   return null;
@@ -146,7 +146,7 @@ export async function createRecord(
   if (fields.id !== undefined && !isUuid(fields.id)) return failure("invalid_input", "id 要是不带前缀的 uuid。", { field: "id" });
   if (scopeOf(caller).mode === "project" && resource.projectScoped && resource.name !== "deals") {
     // 项目对话里新增项目下的记录：项目编号自动补上当前项目。
-    const bound = boundProject(deps, scopeOf(caller));
+    const bound = boundProject(deps, scopeOf(caller), writeContextOf(caller));
     if ("failure" in bound) return bound.failure;
     if (typeof fields.deal_id === "string" && fields.deal_id && fields.deal_id !== bound.value.dealId) return failure("scope_blocked", OUT_OF_PROJECT);
     fields.deal_id = bound.value.dealId;

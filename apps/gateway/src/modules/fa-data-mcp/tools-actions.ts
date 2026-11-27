@@ -33,7 +33,7 @@ function guardProjectRecord(deps: FaDataMcpDeps, caller: FaMcpCaller, dealId: st
   const scope = scopeOf(caller);
   if (scope.mode === "unrestricted") return null;
   if (scope.mode === "general") return failure("scope_blocked", "总助手不改项目档案。", { hint: TO_PROJECT_CHAT });
-  const bound = boundProject(deps, scope);
+  const bound = boundProject(deps, scope, writeContextOf(caller));
   if ("failure" in bound) return bound.failure;
   if (dealId !== null && dealId !== bound.value.dealId) return failure("scope_blocked", OUT_OF_PROJECT);
   return null;
@@ -107,17 +107,20 @@ async function createProject(deps: FaDataMcpDeps, caller: FaMcpCaller, args: Rec
   const roomId = `room-${crypto.randomUUID()}`;
   const now = deps.now();
   deps.rooms.upsertRoom({ id: roomId, title, kind: "项目" });
+  let row: FaRow;
   try {
-    const row = deps.service.create("deals", { ...fields, room_id: roomId, short_name: title }, writeContextOf(caller));
-    deps.rooms.saveRoom(emptyRoom(roomId, title, now));
-    return {
-      status: "ok",
-      message: `已新建项目“${title}”。`,
-      data: { id: row.id, room_id: roomId, short_name: row.short_name, status: row.status, sync: "local" },
-    };
+    row = deps.service.create("deals", { ...fields, room_id: roomId, short_name: title }, writeContextOf(caller));
   } catch (error) {
     return failOf(error, DEALS);
   }
+  const created = { id: row.id, room_id: roomId, short_name: row.short_name, status: row.status, sync: "local" };
+  try {
+    deps.rooms.saveRoom(emptyRoom(roomId, title, now));
+  } catch (error) {
+    // 项目那一行已经有了。房间状态没存上时界面要重启才看得到，所以照实说，不报成“没建成”。
+    return { status: "partial", message: `项目“${title}”建好了，但房间状态没有存上。`, data: { ...created, error: error instanceof Error ? error.message : String(error) } };
+  }
+  return { status: "ok", message: `已新建项目“${title}”。`, data: created };
 }
 
 /* ── 改项目状态 ── */
@@ -158,7 +161,7 @@ function progressChanges(deps: FaDataMcpDeps, dealId: string, before: Map<string
 async function transitionDeal(deps: FaDataMcpDeps, caller: FaMcpCaller, args: Record<string, unknown>): Promise<FaMcpResult> {
   const offScope = rejectNonFaRun(caller);
   if (offScope) return offScope;
-  const resolved = resolveDealId(deps, scopeOf(caller), args.deal_id);
+  const resolved = resolveDealId(deps, scopeOf(caller), args.deal_id, writeContextOf(caller));
   if ("failure" in resolved) return resolved.failure;
   const owned = ownedRow(deps, caller, "deals", resolved.value);
   if ("failure" in owned) return owned.failure;
@@ -241,7 +244,7 @@ function itemFields(state: string, reason: string, today: string): Record<string
 async function setWorkItem(deps: FaDataMcpDeps, caller: FaMcpCaller, args: Record<string, unknown>): Promise<FaMcpResult> {
   const offScope = rejectNonFaRun(caller);
   if (offScope) return offScope;
-  const resolved = resolveDealId(deps, scopeOf(caller), args.deal_id);
+  const resolved = resolveDealId(deps, scopeOf(caller), args.deal_id, writeContextOf(caller));
   if ("failure" in resolved) return resolved.failure;
   const guard = guardProjectRecord(deps, caller, resolved.value);
   if (guard) return guard;
