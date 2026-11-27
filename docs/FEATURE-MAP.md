@@ -12,8 +12,8 @@
 | Home `home` | 最近 Room、快捷入口 | `components/pages/HomePage.tsx` | diary, context-rooms | main / main-lite | 手动：起 `pnpm dev` 看首页渲染 |
 | Context Room `rooms` | Room 列表 + 详情（文档/资料/记忆/关系图/日程/待办/邮件） | `components/context-room/`（`ContextRoomPage.tsx`、`ported/` 移植编辑器、`operations/`） | context-rooms, knowledge, documents, memory, materials | context-room, room-corrector, knowledge | desktop `tests/context-room*`（28 个）+ gateway `tests/context-room* room-context*`（11 个） |
 | 文档 `docs` | 全部文档库、预览 | `components/pages/DocsPage.tsx` | documents, files | doc-writer, multimodal-document-parser | gateway `tests/document* doc-* word-* office-* yjs-*`（39 个） |
-| 现实感知 `recording` | 事件卡实时转写、屏幕/视觉感知面板；**常驻 DOM 不卸载** | `components/reality/`（内嵌 `recording/`） | reality, perception, asr, screen-memory | transcription-summary | gateway `tests/reality* asr* perception*` |
-| 数据源 `sources` | 本地目录/GitHub/Obsidian/连接器、飞书（lark-cli）/腾讯会议（tmeet）本地授权 + 文档/会议录制导入（二级页 ingest/connectors） | `components/pages/SourcesPage.tsx` + `pages/sources/` + `ConnectorDocumentImportPanel.tsx` | ingest, connectors, documents(import) | connector-mapper, ingest-filter | desktop `tests/*source* tmeet-auth-controller agent-auth-controller` + gateway `tests/ingest* connector* document-import-*` |
+| 现实感知 `recording` | 事件卡实时转写、屏幕/视觉感知面板；**常驻 DOM 不卸载**。FA 版侧栏没有录音入口（2026-11-26 晚用户要求先隐藏，页面代码都在） | `components/reality/`（内嵌 `recording/`） | reality, perception, asr, screen-memory | transcription-summary | gateway `tests/reality* asr* perception*` |
+| 数据源 `sources` | 本地目录/GitHub/Obsidian/连接器、飞书（lark-cli）/腾讯会议（tmeet）本地授权 + 文档/会议录制导入（二级页 ingest/connectors）。FA 版不再占整页：从名单一栏底部的“连接应用”打开弹窗，已连接在前、待连接在后，可按名称和分类筛（`fa-workbench/dialogs/FaConnectDialog.tsx` + `SourcesPage embedded`）；整页保留作兜底 | `components/pages/SourcesPage.tsx` + `pages/sources/` + `ConnectorDocumentImportPanel.tsx` | ingest, connectors, documents(import) | connector-mapper, ingest-filter | desktop `tests/*source* tmeet-auth-controller agent-auth-controller` + gateway `tests/ingest* connector* document-import-*` |
 | 文件 `files` | 文件库、Office 原生预览标签、导入 | `components/pages/FilesPage.tsx` | files, ingest | — | gateway `tests/file*`（6 个）+ desktop `tests/files-*` |
 | 记忆 `memory` | 总览/原子记忆/对话/场景/画像/写作风格等 10+ 面板 | `components/pages/MemoryPage.tsx` + `pages/memory/` | memory | knowledge | gateway `tests/memory*`（6 个）+ desktop `tests/memory-*` |
 | Wiki `wiki` | Wiki 树 + Markdown 正文 + 图视图 | `components/pages/WikiPage.tsx` | knowledge | knowledge | gateway `tests/knowledge*`（16 个）+ desktop `tests/wiki-*` |
@@ -21,7 +21,7 @@
 | 日记 `diary` | 时间轴（最新在上）、事件跳转 | `components/diary/` | diary | diary | gateway `tests/diary-*`（2 个） |
 | 定时任务 `schedules` | agent 定时任务创建/启停 | `components/pages/AgentSchedulesPage.tsx` | agent-scheduler | — | gateway `tests/agent-scheduler*` |
 | Agent 连接 `agent-connections` | 外部 agent 接入（token/端口） | `components/pages/AgentConnectionsPage.tsx` | agent-access | 外部 agent | gateway `tests/agent-access*`（2 个） |
-| 设置 `settings` | 账号/runtime/MCP/连接器/屏幕记忆/预算/更新；onboarding 宿主 | `components/pages/SettingsPage.tsx` + `settings/` | runtime-config, system, ai-relay, external-calls, mcp | — | gateway `tests/runtime-config* config*`（4 个） |
+| 设置 `settings` | 账号/runtime/MCP/连接器/屏幕记忆/预算/更新；onboarding 宿主。FA 版从名单一栏左下角的账号头像打开弹窗，左导航加右侧卡片（`fa-workbench/dialogs/FaSettingsDialog.tsx`，设置页本身不改）；整页保留，引导流程仍用 | `components/pages/SettingsPage.tsx` + `settings/` | runtime-config, system, ai-relay, external-calls, mcp | — | gateway `tests/runtime-config* config*`（4 个） |
 | Office 文档 `office-document` | 顶栏动态标签；**页体由主进程 WebContentsView 叠加渲染**，React 侧只是空态兜底 | `App.tsx` + `PageCanvas.tsx` 分支 | files + office 桥 | slides-* 系列 | desktop `tests/office-*`（15 个） |
 | 灵感 `inspiration` | 截图捕获/视觉理解查看；**当前无导航入口（遗留/隐藏）** | `components/pages/InspirationPage.tsx` | files, vision-ocr | ? | — |
 
@@ -30,14 +30,14 @@
 | 层 | 位置 | 说明 |
 |---|---|---|
 | Agent 对话面板 | `components/agent/`（约 30 文件）+ `AgentPanel.tsx` | 右侧常驻：聊天、@点名、执行时间线、slides 进度卡 |
-| ⌘K 搜索 | `components/search/` | 走 gateway `search` 模块（FTS5 五类索引） |
-| 顶栏/侧栏 | `TopBar.tsx`（Room/Office 标签）、`Sidebar.tsx`（导航+网关状态） | |
+| ⌘K 搜索 | `components/search/`。名单顶部搜索按钮打开的面板 2026-11-27 换成工作台风格：深色遮罩、白色圆角面板、墨色选中的类型胶囊、白色圆角结果行（左上一个类型色点，颜色取 `--fa-avatar-*`），跟随动作悬停才出现；面板在 `.search-palette` 根下取 `--fa-*` 令牌 | 走 gateway `search` 模块（FTS5 五类索引） |
+| 顶栏/侧栏 | `TopBar.tsx`（Room/Office 标签）、`fa-workbench/FaSidebar.tsx`（名单一栏：网关状态、账号、连接应用） | |
 | Onboarding 闸门 | `components/onboarding/` | RuntimeConfigGate → Memory/Room Gate 五级 |
 | 高风险导入审查 | `HighRiskImportReview` | 配合 main 进程 `high-risk-import-coordinator.ts` |
 
-## Gateway 模块（apps/gateway/src/modules/，39 个，按域分组）
+## Gateway 模块（apps/gateway/src/modules/，40 个，按域分组）
 
-组合根 [create-server.ts](../apps/gateway/src/server/create-server.ts)（2328 行，55 处 register）；OpenAPI 在 `http://127.0.0.1:<port>/docs`。
+组合根 [create-server.ts](../apps/gateway/src/server/create-server.ts)（2387 行，56 处 register）；OpenAPI 在 `http://127.0.0.1:<port>/docs`。
 
 **会话与运行时**
 | 模块 | 职责 | 测试 |
@@ -55,8 +55,11 @@
 |---|---|---|
 | knowledge | 最大域（1.3 万行）：Room wiki、实体注册、四步路由瀑布、关系图（默认只显示 FA 语义边 + 手动边，共现边隐藏）、FA 关系自动抽取→两端 Room 齐备即自动投影房边（`fa-relations.ts`，队列退化为纠错队列）、写作路线导图、FA 关系 | 16 |
 | context-rooms | Room 核心：CRUD/概览投影/重复合并/纠正/本地动作 | 11 |
-| fa-archive | FA 机构档案：基金/投资/仓位确认制三表、事实五档、会议简报、机构匹配 | 7 |
+| fa-archive | FA 机构档案：基金/投资/仓位确认制三表、事实五档、会议简报、机构匹配；会后反馈确认可给跟进任务指定负责人 | 7 |
 | fa-console | FA 分析控制台只读 REST（节点注册表，不代执行） | 归入 fa 组 |
+| fa-workbench | FA 工作台数据底座：交易（十五环节 + 环节历史，一个项目只有一笔进行中）、接触记录、待确认队列（逐条 / 批量 / 自动入库可撤销）三张表；只读 REST `/v1/fa-workbench/*`：名单（带十五环节清单）、今日、项目详情、时间线、项目资料（文档 + 知识库归到项目的文件，文件清单由 knowledge 模块提供）、机构档案。写服务已备，写接口在落地第三段接入 | 3 |
+| fa-source-import | 数据迁移：设置页选一份线上库的备份（SQL 文本；二进制备份交给本机 pg_restore 转），预览、导入。项目、机构、投资人各建房间，旧模型两张表补行，按线上版触发器补自动打勾。接口 `POST /v1/fa/source-import/preview`、`/run`、`GET /last`；解析在 `modules/fa-source-import/dump.ts`，写入在 `service.ts`；流水表 `fa_source_imports`（迁移 0092）。设置页入口 `components/settings/DataMigrationSettingsSection.tsx` | gateway `tests/fa-source-import.test.ts` |
+| fa-data | FA 内容区的数据底座：照 SaaS 的表新建 20 张（项目、工作项进度、对接记录、立项评估、交割、待办、会议、项目文件、分发记录、路演小结、机构、投资人、选项、同事，加四张扩展表和一张新旧编号对照）。读写走一个接口 `/v1/fa/<资源名>`：列出、取一条、新增、修改、删除。规则写在接口里（成员、线索的立项评估检查、不接和丢失的原因、待办自动建日程、分发和排会自动打勾），每次写入记活动（来源是人工、助手或规则，可带依据）。启动时把旧模型的数据抄进新表，建本地当前用户和选项预置。界面从内容区改版的第二段起接，方案见 [fa-project-content-area-plan.zh-CN.md](design/fa-project-content-area-plan.zh-CN.md) | 5 |
 | bp-template | BP 模板静态源（13 模块/赛道 T01-T18）+ `bp_template_get` 工具 | 2 |
 
 **文档**
@@ -130,8 +133,36 @@
 | 类别 | 位置 | 说明 |
 |---|---|---|
 | 生产入口（2） | `renderer/index.html`、`renderer/permission-card.html` | electron.vite.config.ts 仅打包这两个 |
-| mock 脚手架（19） | `renderer/mock-*.html` + `src/mock-*-entry.tsx` | 注入 mock `window.nxcore` 纯浏览器验证；**计划中应迁出产品树** |
+| mock 脚手架（22） | `renderer/mock-*.html` + `src/mock-*-entry.tsx` | 注入 mock `window.nxcore` 纯浏览器验证；**计划中应迁出产品树** |
 | debug 页面（2） | `debug/agent-debug.html`、`debug/fa-console.html` | 独立 vite 配置，不参与生产打包 |
+
+## FA 工作台（renderer 功能目录 `renderer/src/fa-workbench/`）
+
+分支 FA 上，`home` 这个页面编号放的是 FA 工作台，不再是通用首页。改这里之前先看 [CODEX.md](../CODEX.md) 的 FA Workbench 节：视觉以原型 `docs/design/fa-workbench-demo.html` 为准，令牌是 `--fa-*`，类名一律 `fa-` 前缀，样式写在 `fa-workbench/styles.css`、`sidebar.css` 和 `dialogs/styles.css`。
+
+| 部分 | 位置 | 验证 |
+|---|---|---|
+| 名单一栏 | `fa-workbench/FaSidebar.tsx` + `FaSidebarNav.tsx`，样式在 `sidebar.css`。顶部三个圆按钮（收起、搜索、新建项目），总助手卡片，项目名单；底部是账号头像（开设置弹窗）和“连接应用”胶囊（开连接应用弹窗，带已连接应用的图标）。投资人一栏已隐藏，机构档案从项目页进入；录音没有入口。名单区撑满剩余高度，底栏始终贴在窗口底部。项目名单按八种状态排（在推进、暂停、已结束），已结束收在最后、默认折起来，打开已结束的项目时自动展开；行下面是状态加正在做的工作。整份名单只有一个 Tab 停靠点，上下键走，Home 和 End 到头，回车打开。收成窄栏后照 Grok Bot 折叠后的样子排：上面是总助手的方块卡片和一条分隔线，中间只有项目头像（当前项目是浅灰方块，不描边），底部从上到下是展开、新建项目、连接应用三个图标和账号头像；在窄栏里新建项目时，起名输入框在该项目头像下面 | `tests/fa-workbench-views.test.tsx`、`tests/fa-sidebar.test.tsx`、`tests/fa-styles.test.ts` |
+| 设置和连接应用弹窗 | `fa-workbench/dialogs/`：`FaDialog.tsx` 是外壳，里面的页面出错只在弹窗里提示；里层还开着抽屉或确认框时，Esc 和点外面只关里层。`FaDialogs.tsx` 持有三个弹窗（设置、连接应用、新建项目）的开关，开关的仓在 `dialogs/store.ts`，开关不放在 `App.tsx` 的状态里，开和关都不重画工作台。设置页装进弹窗时用 `lazySections`：第一次只画第一节，切到哪一节才挂载哪一节，挂过的留着。弹窗排在遮罩上面，投影只出现在底边以下。从弹窗里打开、又挂在窗口上的几层（数据源的管理抽屉、授权框）由 `dialogs/styles.css` 里的 `body:has(.fa-dlg) …` 规则抬到弹窗上面并恢复鼠标响应，清单在 `FaDialog.tsx` 的 `FA_DIALOG_PORTAL_NESTED`；弹窗开着时 ⌘K 不打开搜索面板 | `tests/fa-dialogs.test.tsx`、`tests/sources-page-connect-dialog.test.tsx`、`tests/settings-page-lazy-sections.test.tsx`、`tests/connect-filter.test.ts`、`tests/fa-styles.test.ts` |
+| 新建项目 | 名单一栏顶部的加号（没收起时在顶部，窄栏里在底部）打开“新建项目”弹窗（`dialogs/FaNewProjectDialog.tsx`，照 Grok Bot 的“创建新 Bot”）：放大的头像预览、起名（预填不重名的默认名并全选）、六个形状和六个颜色的圆点、底部取消和创建。点创建才建项目：`createProject` 按默认名建好，再 `renameProject` 改成输入的名字；选的头像记在本机（`config.ts` 的 `setFaAvatarChoice`），名单里这一行直接用它。界面生成编号，房间状态提供方同步房间记录，再经 `knowledge.upsertRoom` 到知识库登记（名单读的是这一行）。不走通用的建房间接口，那个接口把类别定成"主题"并派子 Agent 整理 | 同上 + `tests/fa-sidebar.test.tsx`（加号打开弹窗） |
+| 内容区 | `FaWorkbenchPage.tsx` 的框架 + `rail/FaRail.tsx` + `content/`：中间一栏，是主体，常驻，占剩余宽度。项目下分五块（进展、投资人、档案、资料、动态），`content/FaProjectContent.tsx` 按块画；线索没有投资人那一块。数据在整页最外层一份（`content/FaLibrary.tsx` 的 `FaLibraryProvider`），名单和内容区共用，写完就地替换。投资人块在 `InvestorsBlock.tsx` + `InvestorDetail.tsx` + `InvestorPanels.tsx` + `InvestorWeekly.tsx`。总助手的内容区在 `content/FaGeneralContent.tsx`。每块自己的状态在 `content/model.ts`（纯逻辑）。身份行的状态胶囊点了跳到要处理的那一段（外壳上的 `FA_JUMP` 事件；`rail/FaRail.tsx` 的 `RailShell` 收）。各块开关状态记在 `FaWorkbenchPage.tsx` 的一个 Map 里，换项目回来还停在原来那一块 | `tests/fa-workbench-views.test.tsx`、`tests/fa-content-model.test.ts`、`tests/fa-office-preview.test.tsx`；验证页 `renderer/mock-fa-workbench.html`（假数据在 `renderer/mock-fa-data.tsx`）；走查脚本 `.claude/fa-demo-check/real/app-workbench*.js` |
+| 资料原位预览 | `fa-workbench/preview/`：`officeOpen.ts`（把“打开文件”的请求交给内容区）、`useFaOfficePreview.ts`、`FaOfficePreview.tsx`，样式在同目录的 `preview.css`。工作台页面上，点“资料”里的 Word、Excel、PPT、PDF 不进顶栏标签，在内容区里原位预览，清单让位；docx、pptx、xlsx 可编辑，保存走现有的版本链，PDF 只读。复用 Room 页的内嵌机制（`embeddedOffice.ts`、`officeViewport.ts`）。资料清单收到页面事件 `fa:materials-changed`（detail 带 roomId，一致才重取）就重新取数。原生视图在浏览器里看不到，要在真实应用里看 | `tests/fa-office-preview.test.tsx` + 真实应用 |
+| 对话区 | `views/FaGeneralView.tsx`、`views/FaProjectView.tsx` + `brief.ts`（把数据写成 markdown）+ `thread.tsx` 的 `FaMarkdown`：右侧固定宽度的栏，只渲染 markdown，不放卡片。这一栏可以收起（见下面“页面骨架”那一行）：收起后内容区排到右边，只剩一条细边。总助手下是当天的简报，项目下是进展、待确认、投资人接触、待办。项目名和机构名是站内链接 | `tests/fa-workbench-brief.test.ts`、视图测试 |
+| 项目对话 | `fa-workbench/chat/`：`FaChat.tsx`（两个对话共用的那一块：简报在前，对话在后，输入框在最下面；用户气泡、助手 markdown、打字提示、停止、允许和拒绝、选文档、选项目）、`FaProjectChat.tsx` + `useFaProjectChat.ts`（每个项目一段独立对话，每一轮带着当前项目）、`outputs.ts`（认出生成的云文档和文件，做成站内链接），样式在同目录的 `chat.css`。会话按作用域分开存（`components/agent/agentSessionScope.ts`），网关建会话时存下项目编号。助手写完东西发页面事件 `fa:materials-changed`；打开文件走 `nxcore:office:open` | `tests/fa-workbench-chat.test.tsx`、`agentSessionScope.test.ts`；验证页 `renderer/mock-fa-chat.html` |
+| 总助手对话 | `fa-workbench/chat/FaGeneralChat.tsx` + `useFaGeneralChat.ts` + `runContext.ts`：会话归在“FA 总助手”名下、不归属项目，全局面板和项目对话都不列它。每一轮把当天的简报和全部项目的现状跟在用户原话后面带给助手（展开展示的只有原话），数据变了或隔五轮才再带一次；这段对话不写记忆。原话里只提到一个项目时不开运行，转给那个项目的对话并跳过去（`handoff.ts`），这里留一句已转给谁；助手问哪个项目或哪篇文档时列出来让用户点，点了同样转交，点过或取消过的按工具编号记着，回来不再问。 | `tests/fa-workbench-chat.test.tsx`；验证页 `renderer/mock-fa-chat.html`（导航里的“总助手”，加 `?frame=1` 只挂骨架和这段对话） |
+| 页面骨架 | `fa-workbench/FaWorkbenchFrame.tsx`：每页中间是内容区、右边是对话区。对话区的开合在 `chat/chatPanel.tsx`，记在本机；收起后那一栏让出宽度，内容区排到右边一条 34px 的细边，细边中间的按钮放回来；收起只是藏起来，会话和正在写的回复都不受影响。收起和展开按钮的焦点互相交接，展开后对话滚回最下面。机构页没有对话区，也不出这个按钮 | `tests/fa-workbench-chat.test.tsx`（框架的 3 条）；验证页 `mock-fa-chat.html?frame=1` |
+| 机构档案 | `views/FaInstitutionView.tsx`：整页，分栏表。从对话区的机构名进入 | 视图测试 |
+| 数据通道 | `shared/fa-workbench.ts` ↔ `main/gateway/fa-workbench-gateway-bridge.ts` ↔ `preload` 的 `faWorkbench`；渲染层只经 `fa-workbench/api.ts` 取数 | `tests/fa-workbench-gateway-bridge.test.ts` |
+| 内容区的数据通道 | `shared/fa-data.ts` ↔ `main/gateway/fa-data-gateway-bridge.ts` ↔ `preload` 的 `faData`。网关拦下的读写带着代码和出错的列回来（渲染层用 `faDataErrorOf` 取），不走全局的错误上报；应用还没重启时如实报“数据通道不可用”。渲染层的客户端在 `renderer/src/fa-workbench/content/FaLibrary.tsx` | `tests/fa-data-gateway-bridge.test.ts` |
+| 外壳接线 | `App.tsx`：`data-shell="fa"`；工作台页面在 mac 上不出顶栏（名单一栏顶部的按钮行是拖动区）、不出全局 Agent 面板；不再自动启动首次引导。`navigate` 把 `settings` 和 `sources` 两个页面编号拦下来，调 `openFaDialog` 开弹窗；`nxcore:office:open` 在工作台页面上先交给项目的内容区，没人接手再开顶栏标签；名单收起后留一条窄栏（`data-fa-nav`） | 类型检查 + 真实应用 |
+| 浏览器验证 | `renderer/mock-fa-workbench.html`（demo 里的虚构数据）；名单一栏和两个弹窗用 `mock-fa-shell.html` 和 `mock-settings.html?dialog=1`；项目对话用 `mock-fa-chat.html`（假的助手通道，按消息里的关键词演）；服务用 `vite.browser.config.mts`，`mock-fa-chat.html` 也能从应用自带的开发服务打开 | 逐页截图 |
+| 文案 | `i18n/locales/*/faWorkbench.json`（命名空间 `faWorkbench`） | `tests/i18n.test.ts` |
+
+第二段只读，能写的只有新建项目、起名和项目对话区里的发消息（2026-11-27 加）；总助手的对话 2026-11-27 也接上了（自己能答跨项目的事，写进某个项目的事转交给那个项目）。确认、驳回、新建任务都还没有，在第三段接入；对话区的问题按钮和引用在第四段接入。
+
+内容区按五块改版的方案是 [fa-project-content-area-plan.zh-CN.md](design/fa-project-content-area-plan.zh-CN.md)，分五段做，每段做完停下来等用户过目。第一段“底座”只动了网关和桌面端的数据通道，界面还没变。
+
+**应用身份**：这个分支打出来的应用是 Perago，不是 EverRoom。应用名的单一来源是 [package.json](../apps/desktop/package.json) 的 `productName`，包名是 `build.appId`（`ai.nxcore.perago`）。数据目录是 `~/Library/Application Support/Perago`。托管的记忆服务和知识服务用 8430、8431 两个端口（EverRoom 是 8420、8421），这样两个应用可以同时运行、各用各的数据。排障时看的数据目录和端口都是这一套，对照表在实施方案 `fa-workbench-implementation-plan.zh-CN.md` 的 16.6 节。
 
 ## 已知暗礁（改相关区域前必读）
 

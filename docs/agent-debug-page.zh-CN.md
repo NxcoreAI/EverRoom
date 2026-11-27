@@ -51,7 +51,7 @@ flowchart LR
     V -->|HTTP + Bearer| API
   end
 
-  M["~/Library/Application Support/EverRoom/runtime/gateway.json"] -.读取.-> V
+  M["~/Library/Application Support/Perago/runtime/gateway.json"] -.读取.-> V
 ```
 
 关键取舍：**只在 Gateway 的 runtime 边界埋点**。三个 runtime 创建/获取入口已经覆盖全部 Agent，业务模块无需改动：
@@ -515,7 +515,7 @@ EVERROOM_AGENT_DEBUG_MANIFEST=$PWD/../../.tmp-pnpm/e2e-data/runtime/gateway.json
 | typecheck | `cd apps/desktop && node node_modules/typescript/bin/tsc --noEmit` | 仍为既有 ThoughtsPane `10` 条基线，**0 新增** |
 | 调试页构建 | `node node_modules/vite/bin/vite.js build --config vite.agent-debug.config.mts` | exit 0，1594 modules → css 17.05 kB / js 197.27 kB |
 | 离线冒烟（合成归档） | `node scripts/agent-debug-offline-smoke.mjs` | **13/13 PASS**（archive/stale live 两态、archived 三态、参数边界、token 不泄漏、全程无 Gateway） |
-| 离线冒烟（真实归档） | `node scripts/agent-debug-offline-smoke.mjs --archive "$HOME/Library/Application Support/EverRoom/agent-debug/main"` | **13/13 PASS**（586 runs / 63 MB 真实归档） |
+| 离线冒烟（真实归档） | `node scripts/agent-debug-offline-smoke.mjs --archive "$HOME/Library/Application Support/Perago/agent-debug/main"` | **13/13 PASS**（586 runs / 63 MB 真实归档） |
 | 浏览器 e2e（合成归档） | `.tmp-inspect/agent-debug-offline-e2e/run.mjs` | **14/14 PASS**：自动选中「历史归档 · 主网关 · 只读」、stale live 显示「离线」、连接态与 title、归档概况「历史 N 条 · 只读」、run 行「历史」、时间线/工具/事件/输出回放、「本次」禁用、1280×720 无横向溢出、console error 0 |
 | 浏览器 e2e（真实归档） | `… run.mjs --archive <真实归档>` | **14/14 PASS**（300 条历史 run / 8 个 Agent，截图见下） |
 | 在线回归 | EverRoom 运行中另起 `:5411` dev server | live 来源 `available=true`、archive 来源并列、live snapshot 200（`retentionDays=7`）、live events 200、archive snapshot 200 |
