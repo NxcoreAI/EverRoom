@@ -1,5 +1,6 @@
 /**
  * 项目“进展”最上面的概览带：状态和正在做的工作、改状态的按钮、四个关键数字、负责人、创始人、赛道和计划。
+ * 进展从上到下：概览带、等你确认、项目甘特图、待办、交割合计。
  * 2026-11-28 用户说进展页“视觉中心不对、核心数据展示有问题”。原来页面一开头是等你确认的清单和一张几乎空着的状态卡，
  * 轮次、负责人这些在页面最下面的一行小字里。现在最上面是一条概览带，照原型 demo 的 overviewBand。
  * 测试环境没有 DOM，用的是 react-test-renderer。文字取自 faWorkbench.json（中文），所以断言里写的是中文。
@@ -30,7 +31,6 @@ vi.mock('../src/renderer/src/components/context-room/ContextRoomStateProvider', 
 
 import { FALLBACK_WORK_ITEMS } from '../src/renderer/src/fa-workbench/content/FaLibrary'
 import { FaProjectContent } from '../src/renderer/src/fa-workbench/content/FaProjectContent'
-import { TimelineChart } from '../src/renderer/src/fa-workbench/content/TimelineChart'
 import { FaWorkbenchProvider } from '../src/renderer/src/fa-workbench/FaWorkbenchContext'
 
 const ROOM = 'proj-xingxi'
@@ -188,8 +188,8 @@ describe('进展最上面的概览带', () => {
     // 原来最下面的汇总行没有了；下面几段的先后
     expect(byClass(renderer, 'fa-cx-summary-line')).toHaveLength(0)
     expect(after.slice(0, 2).map((node) => node.props.id)).toEqual(['fa-sec-confirm', 'fa-sec-gantt'])
-    // 时间轴在甘特图后面，最后一段是待办
-    expect(after.map((node) => node.type)).toEqual(['div', 'div', TimelineChart, 'div'])
+    // 时间轴已经去掉（甘特图改成了“节点 × 状态”矩阵），最后一段是待办
+    expect(after.map((node) => node.type)).toEqual(['div', 'div', 'div'])
     expect(after[after.length - 1]!.props.id).toBe('fa-sec-todo')
   })
 
