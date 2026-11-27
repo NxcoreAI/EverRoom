@@ -38,5 +38,6 @@
   "dispatch.title": "Send to Agent",
   "dispatch.placeholder": "Add instructions (optional)",
   "dispatch.send": "Fill into chat",
-  "dispatch.sendWithFile": "Fill into chat with file"
+  "dispatch.sendWithFile": "Fill into chat with file",
+  "dispatch.cancel": "Cancel"
 }

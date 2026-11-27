@@ -1,50 +1,67 @@
+/*
+ * 统一搜索面板：照工作台（Perago）的风格重画。
+ * 深色遮罩、白色圆角面板、黑色的选中胶囊、墨色的主按钮；
+ * 颜色一律取 --fa-* 令牌，只在 .search-palette 根下面生效。
+ */
+
 .search-palette-overlay {
   position: fixed;
   inset: 0;
   z-index: 1200;
-  background: rgba(15, 17, 21, 0.3);
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
   display: flex;
   justify-content: center;
   align-items: flex-start;
-  padding-top: 14vh;
+  padding-top: 12vh;
+  background: rgba(10, 10, 11, 0.36);
 }
 
 .search-palette {
-  width: min(640px, 92vw);
-  max-height: 70vh;
   display: flex;
+  width: min(680px, calc(100vw - 64px));
+  max-height: min(640px, calc(100vh - 160px));
   flex-direction: column;
-  background: var(--background-elevated, #fff);
-  border: 1px solid var(--border-subtle, rgba(0, 0, 0, 0.08));
-  border-radius: 16px;
-  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.22), 0 2px 8px rgba(0, 0, 0, 0.08);
   overflow: hidden;
+  border-radius: 28px;
+  background: var(--fa-well);
+  color: var(--fa-ink);
+  box-shadow: 0 24px 64px rgba(10, 10, 11, 0.24), 0 2px 8px rgba(10, 10, 11, 0.08);
+  font: 400 14px/1.6 var(--fa-font);
+  -webkit-font-smoothing: antialiased;
 }
 
+/* 搜索框：一块白色的圆角行，下面是筛选行。 */
 .search-palette-input-row {
   display: flex;
+  flex: none;
   align-items: center;
   gap: 10px;
-  padding: 0 18px;
+  margin: 16px 20px 0;
+  padding: 0 16px;
+  border-radius: 16px;
+  background: var(--fa-paper);
+  box-shadow: 0 0 0 1px var(--fa-line);
 }
 
 .search-palette-input-icon {
   flex: none;
-  color: var(--text-muted, #999);
+  color: var(--fa-ink-2);
 }
 
 .search-palette-input {
-  flex: 1;
+  width: 100%;
   min-width: 0;
-  font-size: 17px;
-  padding: 15px 0;
-  border: none;
-  border-radius: 0;
-  background: transparent;
-  color: inherit;
+  height: 46px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--fa-ink);
+  font: inherit;
+  font-size: 15.5px;
   outline: none;
+}
+
+.search-palette-input::placeholder {
+  color: var(--fa-ink-3);
 }
 
 .search-palette-input:focus-visible {
@@ -53,113 +70,213 @@
 
 .search-palette-filters {
   display: flex;
+  flex: none;
   flex-wrap: wrap;
   align-items: center;
-  gap: 2px 4px;
-  padding: 6px 12px;
-  border-top: 1px solid var(--border-subtle, rgba(0, 0, 0, 0.06));
-  border-bottom: 1px solid var(--border-subtle, rgba(0, 0, 0, 0.06));
+  justify-content: space-between;
+  gap: 8px;
+  padding: 12px 20px 8px;
 }
 
-.search-chip {
-  font-size: 12px;
-  padding: 4px 10px;
+.search-palette-types {
+  display: flex;
+  gap: 6px;
+}
+
+.search-palette-selects {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--fa-ink-2);
+}
+
+.search-palette-selects .filter-select {
+  padding: 5px 10px;
   border-radius: 999px;
-  border: none;
-  background: transparent;
-  color: var(--text-muted, #888);
+  background: var(--fa-paper);
+  box-shadow: 0 0 0 1px var(--fa-line);
+  color: var(--fa-ink-2);
+  font-size: 13px;
+}
+
+.search-palette-selects .filter-select:hover,
+.search-palette-selects .filter-select[data-state='open'] {
+  border-color: transparent;
+  background: var(--fa-well-2);
+  color: var(--fa-ink);
+}
+
+/* 下拉菜单挂在窗口上（不在面板的节点里面），所以到面板存在的时候才改它，别的页面的菜单不受影响。 */
+body:has(.search-palette) .filter-menu {
+  min-width: 148px;
+  padding: 5px;
+  border: 0;
+  border-radius: 14px;
+  background: var(--fa-paper);
+  box-shadow: 0 12px 40px rgba(10, 10, 11, 0.16), 0 0 0 1px var(--fa-line);
+  color: var(--fa-ink);
+  font: 400 13px/1.6 var(--fa-font);
+  -webkit-font-smoothing: antialiased;
+}
+
+body:has(.search-palette) .filter-menu-item {
+  padding: 7px 10px;
+  border-radius: 9px;
+}
+
+body:has(.search-palette) .filter-menu-item[data-highlighted] {
+  background: var(--fa-well-2);
+}
+
+body:has(.search-palette) .filter-menu-check {
+  color: var(--fa-ink);
+}
+
+/* 类型胶囊：默认白底，选中的是墨色。 */
+.search-chip {
+  height: 30px;
+  flex: none;
+  padding: 0 13px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--fa-paper);
+  box-shadow: 0 0 0 1px var(--fa-line);
+  color: var(--fa-ink);
+  font: inherit;
+  font-size: 13px;
+  white-space: nowrap;
   cursor: pointer;
+  transition: background var(--shell-motion-duration) var(--shell-motion-easing);
 }
 
 .search-chip:hover {
-  color: inherit;
-  background: var(--hover, rgba(0, 0, 0, 0.05));
+  background: var(--fa-well-2);
 }
 
-.search-chip-active {
-  background: var(--accent-soft, rgba(61, 111, 246, 0.14));
-  color: inherit;
+.search-chip[aria-pressed='true'] {
+  background: var(--fa-ink);
+  color: #fff;
+  box-shadow: none;
+  font-weight: 500;
 }
 
+.search-chip[aria-pressed='true']:hover {
+  background: #2b2b30;
+}
+
+/* 结果列表：一条一个白色圆角行。 */
 .search-palette-results {
   flex: 1;
+  min-height: 0;
   overflow-y: auto;
-  padding: 6px;
+  padding: 4px 20px 12px;
 }
 
 .search-palette-state {
-  padding: 32px 16px;
+  padding: 40px 16px;
+  color: var(--fa-ink-3);
+  font-size: 13.5px;
   text-align: center;
-  font-size: 13px;
-  color: var(--text-muted, #888);
 }
 
 .search-hit {
-  padding: 2px 6px;
-  border-radius: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-bottom: 6px;
+  border-radius: 18px;
+  background: var(--fa-paper);
+  box-shadow: 0 0 0 1px var(--fa-line);
+  transition: background var(--shell-motion-duration) var(--shell-motion-easing);
 }
 
 .search-hit:hover {
-  background: var(--hover, rgba(0, 0, 0, 0.04));
+  background: var(--fa-well-2);
+}
+
+.search-hit-body {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 12px 12px 10px 16px;
 }
 
 .search-hit-main {
-  display: block;
-  width: 100%;
-  text-align: left;
-  background: transparent;
-  border: none;
-  padding: 8px 8px 4px;
-  cursor: pointer;
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  padding: 0;
+  background: none;
   color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
 }
 
 .search-hit-title {
-  font-size: 13px;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin-bottom: 3px;
+  font-size: 14.5px;
   font-weight: 600;
-  margin-bottom: 2px;
+  line-height: 1.4;
+}
+
+.search-hit-dot {
+  width: 8px;
+  height: 8px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--search-tone, var(--fa-ink-3));
 }
 
 .search-hit-snippet {
-  font-size: 12px;
-  color: var(--text-secondary, #555);
-  margin-bottom: 4px;
   display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
   overflow: hidden;
+  margin-bottom: 5px;
+  color: var(--fa-ink-2);
+  font-size: 13px;
+  line-height: 1.5;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
 }
 
 .search-hit-mark {
-  background: rgba(250, 210, 100, 0.5);
-  border-radius: 2px;
-  padding: 0 1px;
+  border-radius: 3px;
+  background: rgba(232, 137, 28, 0.22);
   color: inherit;
 }
 
 .search-hit-meta {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px 10px;
-  font-size: 11px;
-  color: var(--text-muted, #999);
+  gap: 2px 10px;
+  color: var(--fa-ink-3);
+  font-size: 12px;
 }
 
 .search-hit-room {
-  color: var(--text-muted, #999);
+  color: var(--fa-ink-3);
 }
 
 .search-hit-meta-chip {
-  display: inline-block;
-  font-size: 11px;
-  color: var(--text-muted, #999);
+  align-self: flex-start;
+  margin: 0 12px 10px 33px;
   padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--fa-well-2);
+  color: var(--fa-ink-3);
+  font-size: 11.5px;
 }
 
+/* 跟随动作：只在悬停或键盘聚焦时出现，平时不占视线。 */
 .search-hit-actions {
   display: flex;
+  flex: none;
+  align-items: center;
   gap: 2px;
-  padding: 0 8px 6px;
+  padding-top: 1px;
   opacity: 0;
   transition: opacity 0.12s ease;
 }
@@ -170,103 +287,166 @@
 }
 
 .search-action {
-  font-size: 11px;
-  padding: 3px 8px;
-  border-radius: 6px;
-  border: none;
-  background: transparent;
-  color: var(--text-muted, #888);
+  height: 26px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 999px;
+  background: none;
+  color: var(--fa-ink-2);
+  font: inherit;
+  font-size: 12px;
+  white-space: nowrap;
   cursor: pointer;
 }
 
 .search-action:hover {
-  background: var(--background-elevated, #fff);
-  color: inherit;
-  box-shadow: inset 0 0 0 1px var(--border-subtle, rgba(0, 0, 0, 0.1));
+  background: var(--fa-paper);
+  color: var(--fa-ink);
 }
 
-.search-action-priority {
-  color: var(--accent, #4a7dce);
+.search-hit:hover .search-action:hover {
+  background: var(--fa-paper);
 }
 
-.search-action-ghost {
-  border-color: transparent;
+.search-action-primary {
+  background: var(--fa-ink);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 500;
 }
 
+.search-action-primary:hover {
+  background: #2b2b30;
+  color: #fff;
+}
+
+.search-action-icon {
+  display: grid;
+  width: 28px;
+  padding: 0;
+  place-items: center;
+  border-radius: 50%;
+}
+
+/* 对话上下文展开以后的那几行。 */
 .search-hit-context {
-  margin: 0 8px 10px;
-  border-left: 2px solid var(--border-subtle, rgba(0, 0, 0, 0.12));
-  padding: 4px 10px;
   display: flex;
   flex-direction: column;
   gap: 4px;
+  margin: 0 12px 10px 33px;
+  padding: 4px 10px;
+  border-left: 2px solid var(--fa-rule);
 }
 
 .search-hit-context-message {
-  font-size: 12px;
   display: flex;
   gap: 8px;
+  font-size: 12.5px;
 }
 
 .search-hit-context-role {
   flex: none;
-  color: var(--text-muted, #999);
   min-width: 30px;
+  color: var(--fa-ink-3);
 }
 
 .search-hit-context-body {
-  color: var(--text-secondary, #555);
-  white-space: pre-wrap;
   display: -webkit-box;
-  -webkit-line-clamp: 3;
-  -webkit-box-orient: vertical;
   overflow: hidden;
+  color: var(--fa-ink-2);
+  white-space: pre-wrap;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
 }
 
+/* 派发：底部一块分隔开的操作行。 */
 .search-palette-dispatch {
-  border-top: 1px solid var(--border-subtle, rgba(0, 0, 0, 0.06));
-  padding: 10px 16px;
   display: flex;
+  flex: none;
   flex-direction: column;
-  gap: 6px;
+  gap: 8px;
+  padding: 12px 20px;
+  border-top: 1px solid var(--fa-line);
+  background: var(--fa-paper);
 }
 
 .search-palette-dispatch-title {
-  font-size: 12px;
+  overflow: hidden;
+  font-size: 13px;
   font-weight: 600;
   white-space: nowrap;
-  overflow: hidden;
   text-overflow: ellipsis;
 }
 
 .search-palette-dispatch-row {
   display: flex;
-  gap: 6px;
   align-items: center;
+  gap: 8px;
+}
+
+.search-palette-dispatch-row .filter-select {
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: var(--fa-well);
+  color: var(--fa-ink);
+  font-size: 13px;
 }
 
 .search-palette-dispatch-input {
   flex: 1;
-  font-size: 12px;
-  padding: 5px 8px;
-  border-radius: 6px;
-  border: 1px solid var(--border-subtle, rgba(0, 0, 0, 0.12));
-  background: transparent;
-  color: inherit;
+  min-width: 0;
+  height: 38px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 12px;
+  background: var(--fa-well);
+  box-shadow: 0 0 0 1px var(--fa-line);
+  color: var(--fa-ink);
+  font: inherit;
+  font-size: 13.5px;
   outline: none;
 }
 
+.search-palette-dispatch-input:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 1.5px var(--fa-ink-2);
+}
+
+/* 底部一行：已收录几条、还有几条在消化。 */
 .search-palette-footer {
   display: flex;
+  min-height: 40px;
+  flex: none;
   align-items: center;
   gap: 10px;
-  min-height: 33px;
-  padding: 8px 18px;
-  border-top: 1px solid var(--border-subtle, rgba(0, 0, 0, 0.06));
-  font-size: 11px;
-  color: var(--text-muted, #999);
+  padding: 8px 20px 10px;
+  color: var(--fa-ink-3);
+  font-size: 12px;
 }
 
 .search-palette-pending {
-  color: var(--warning, #b57d1a);
+  color: var(--fa-need-ink);
+}
+
+@media (max-width: 1180px) {
+  .search-palette {
+    width: calc(100vw - 48px);
+    border-radius: 24px;
+  }
+
+  .search-palette-filters {
+    padding: 10px 16px 6px;
+  }
+
+  .search-palette-results {
+    padding: 4px 16px 10px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .search-palette *,
+  .search-palette *::before,
+  .search-palette *::after {
+    transition: none !important;
+  }
 }

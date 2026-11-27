@@ -38,5 +38,6 @@
   "dispatch.title": "交给 Agent",
   "dispatch.placeholder": "可补充要求（可选）",
   "dispatch.send": "填入对话",
-  "dispatch.sendWithFile": "填入对话并附上文件"
+  "dispatch.sendWithFile": "填入对话并附上文件",
+  "dispatch.cancel": "取消"
 }

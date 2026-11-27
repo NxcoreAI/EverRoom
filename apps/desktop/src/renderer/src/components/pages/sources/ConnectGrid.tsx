@@ -1,4 +1,5 @@
 import type { ConnectorProviderSummary } from '../../../../../shared/sources'
+import { matchesConnectFilter } from './connectFilter'
 import { SourceIcon, glyphTone, type SourceIconKind } from './SourceIcon'
 import { FALLBACK_CONNECTOR_PROVIDERS } from './useConnectorProviders'
 import { useLocale } from '@/i18n/LocaleContext'
@@ -39,11 +40,15 @@ function Grid({ items, busy }: { items: ConnectItem[]; busy: boolean }) {
 /**
  * 连接入口平铺（替代原右上角下拉菜单）。传 limit 时只渲染前 limit 项,
  * 超出且给了 onViewAll 则追加「查看全部」进二级页；不传 limit 按分组全量展示。
+ * 传 list 时改成清单：一行一个应用，右边是“连接”，按 query 和 onlyGroup 筛（“连接应用”弹窗用）。
  */
 export function ConnectGrid({
   busy,
   limit,
   onViewAll,
+  list = false,
+  query = '',
+  onlyGroup,
   onLocalFolder,
   onObsidian,
   onGitHub,
@@ -66,6 +71,12 @@ export function ConnectGrid({
   busy: boolean
   limit?: number
   onViewAll?: () => void
+  /** 清单样式：一行一个应用，右边是“连接”。 */
+  list?: boolean
+  /** 清单样式下按名称筛。 */
+  query?: string
+  /** 清单样式下只显示这一类；不给就三类都显示。 */
+  onlyGroup?: 'local' | 'cloud' | 'import'
   onLocalFolder: () => void
   onObsidian: () => void
   onGitHub: () => void
@@ -165,6 +176,24 @@ export function ConnectGrid({
     { key: 'openclaw', icon: 'openclaw', label: 'OpenClaw', group: 'import', onSelect: onOpenClaw },
     { key: 'cherry', icon: 'cherry', glyph: true, label: 'Cherry Studio', group: 'import', onSelect: onCherry },
   ]
+
+  if (list) {
+    const rows = items.filter((item) => matchesConnectFilter([item.label], item.group, { query, group: onlyGroup ?? 'all' }))
+    if (rows.length === 0) return <p className="fa-connect-empty">{t('faWorkbench:connect.noMatch')}</p>
+    return (
+      <div className="src-connect-list">
+        {rows.map((item) => (
+          <button key={item.key} type="button" className="src-connect-row" disabled={busy} onClick={item.onSelect}>
+            <span className="src-connect-tile-icon src-connect-row-icon" data-tone={item.glyph ? glyphTone(item.icon) : undefined}>
+              <SourceIcon kind={item.icon} className={item.glyph ? 'glyph' : ''} />
+            </span>
+            <span className="src-connect-row-label">{item.label}</span>
+            <span className="src-connect-go">{t('faWorkbench:connect.connect')}</span>
+          </button>
+        ))}
+      </div>
+    )
+  }
 
   if (limit !== undefined) {
     return (

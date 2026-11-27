@@ -1,5 +1,5 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Search } from 'lucide-react'
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
+import { Search, X } from 'lucide-react'
 import type { LocalAgentInstallation } from '@nxcore/agent-contract'
 import type { SearchHitDto, SearchItemType, SearchMessageContextDto, SearchPageDto } from '../../../../shared/search'
 import { useLocale } from '@/i18n/LocaleContext'
@@ -30,6 +30,14 @@ const TYPE_FILTERS: Array<{ value: TypeFilter; key: string }> = [
   { value: 'document', key: 'search:type.document' },
 ]
 
+/** 每条结果的类型色点，和侧栏项目头像的六个颜色同一套令牌。 */
+const TYPE_TONE: Partial<Record<SearchItemType, string>> = {
+  file: '--fa-avatar-slate',
+  message: '--fa-avatar-plum',
+  room: '--fa-avatar-moss',
+  document: '--fa-avatar-clay',
+}
+
 function rangeToFromTo(range: TimeRange): { from?: number; to?: number } {
   const now = Date.now()
   if (range === 'today') {
@@ -52,7 +60,7 @@ export function SearchPalette({
   onAttach,
   onDispatch,
 }: SearchPaletteProps) {
-  const { t } = useLocale()
+  const { t, locale } = useLocale()
   const [query, setQuery] = useState('')
   const [typeFilter, setTypeFilter] = useState<TypeFilter>('all')
   const [roomFilter, setRoomFilter] = useState('')
@@ -69,7 +77,6 @@ export function SearchPalette({
   const [dispatchInstruction, setDispatchInstruction] = useState('')
   const inputRef = useRef<HTMLInputElement>(null)
   const seqRef = useRef(0)
-  const resultsRef = useRef<HTMLDivElement>(null)
 
   const fetchPage = useCallback(async (currentQuery: string) => {
     const api = window.nxcore?.search
@@ -187,6 +194,7 @@ export function SearchPalette({
   const roomTitleById = useMemo(() => new Map(rooms.map((room) => [room.id, room.title])), [rooms])
   const items = page?.items ?? []
   const state = loading ? 'loading' : error ? 'error' : query.trim() && items.length === 0 ? 'empty' : 'initial'
+  const dateFormat = useMemo(() => new Intl.DateTimeFormat(locale, { year: 'numeric', month: '2-digit', day: '2-digit' }), [locale])
 
   if (!open) return null
 
@@ -208,43 +216,48 @@ export function SearchPalette({
         </div>
 
         <div className="search-palette-filters">
-          {TYPE_FILTERS.map((item) => (
-            <button
-              key={item.value}
-              type="button"
-              className={`search-chip ${typeFilter === item.value ? 'search-chip-active' : ''}`}
-              onClick={() => setTypeFilter(item.value)}
-            >{t(item.key)}</button>
-          ))}
-          <FilterSelect
-            value={roomFilter}
-            options={[{ value: '', label: t('search:filter.roomAll') }, ...rooms.map((room) => ({ value: room.id, label: room.title }))]}
-            onChange={setRoomFilter}
-            ariaLabel={t('search:filter.roomAll')}
-          />
-          <FilterSelect
-            value={timeRange}
-            options={[
-              { value: 'all', label: t('search:filter.range.all') },
-              { value: 'today', label: t('search:filter.range.today') },
-              { value: 'days7', label: t('search:filter.range.days7') },
-              { value: 'days30', label: t('search:filter.range.days30') },
-            ]}
-            onChange={setTimeRange}
-            ariaLabel={t('search:filter.range.all')}
-          />
-          <FilterSelect
-            value={timeBasis}
-            options={[
-              { value: 'occurred', label: t('search:filter.basisOccurred') },
-              { value: 'ingested', label: t('search:filter.basisIngested') },
-            ]}
-            onChange={setTimeBasis}
-            ariaLabel={t('search:filter.basisIngested')}
-          />
+          <div className="search-palette-types" role="group" aria-label={t('search:type.all')}>
+            {TYPE_FILTERS.map((item) => (
+              <button
+                key={item.value}
+                type="button"
+                className="search-chip"
+                aria-pressed={typeFilter === item.value}
+                onClick={() => setTypeFilter(item.value)}
+              >{t(item.key)}</button>
+            ))}
+          </div>
+          <div className="search-palette-selects">
+            <FilterSelect
+              value={roomFilter}
+              options={[{ value: '', label: t('search:filter.roomAll') }, ...rooms.map((room) => ({ value: room.id, label: room.title }))]}
+              onChange={setRoomFilter}
+              ariaLabel={t('search:filter.roomAll')}
+            />
+            <FilterSelect
+              value={timeRange}
+              options={[
+                { value: 'all', label: t('search:filter.range.all') },
+                { value: 'today', label: t('search:filter.range.today') },
+                { value: 'days7', label: t('search:filter.range.days7') },
+                { value: 'days30', label: t('search:filter.range.days30') },
+              ]}
+              onChange={setTimeRange}
+              ariaLabel={t('search:filter.range.all')}
+            />
+            <FilterSelect
+              value={timeBasis}
+              options={[
+                { value: 'occurred', label: t('search:filter.basisOccurred') },
+                { value: 'ingested', label: t('search:filter.basisIngested') },
+              ]}
+              onChange={setTimeBasis}
+              ariaLabel={t('search:filter.basisIngested')}
+            />
+          </div>
         </div>
 
-        <div className="search-palette-results" ref={resultsRef}>
+        <div className="search-palette-results">
           {state !== 'initial' && items.length === 0 && (
             <div className="search-palette-state">
               {state === 'loading' ? t('search:state.loading') : state === 'error' ? `${t('search:state.error')}：${error}` : t('search:state.empty')}
@@ -255,6 +268,7 @@ export function SearchPalette({
               key={hit.id}
               hit={hit}
               query={query}
+              dateFormat={dateFormat}
               roomTitleById={roomTitleById}
               prioritized={prioritized.has(hit.id)}
               context={expanded.get(hit.id)}
@@ -283,10 +297,12 @@ export function SearchPalette({
                 onChange={(event) => setDispatchInstruction(event.target.value)}
                 placeholder={t('search:dispatch.placeholder')}
               />
-              <button type="button" className="search-action" onClick={submitDispatch}>
+              <button type="button" className="search-action search-action-primary" onClick={submitDispatch}>
                 {dispatchPick.itemType === 'file' ? t('search:dispatch.sendWithFile') : t('search:dispatch.send')}
               </button>
-              <button type="button" className="search-action search-action-ghost" onClick={() => setDispatchPick(null)}>✕</button>
+              <button type="button" className="search-action search-action-icon" aria-label={t('search:dispatch.cancel')} onClick={() => setDispatchPick(null)}>
+                <X size={14} strokeWidth={1.8} aria-hidden="true" />
+              </button>
             </div>
           </div>
         )}
@@ -309,6 +325,7 @@ export function SearchPalette({
 interface SearchHitRowProps {
   hit: SearchHitDto
   query: string
+  dateFormat: Intl.DateTimeFormat
   roomTitleById: Map<string, string>
   prioritized: boolean
   context?: SearchMessageContextDto
@@ -319,9 +336,14 @@ interface SearchHitRowProps {
   onPrioritize: (hit: SearchHitDto) => void
 }
 
+/*
+ * 一条结果：类型色点、标题、两行摘要，下一行是类型、版本、所属项目和日期。
+ * 点整行打开。悬停时行的右下方才出现几个跟随动作，平时不显示。
+ */
 const SearchHitRow = memo(function SearchHitRow({
   hit,
   query,
+  dateFormat,
   roomTitleById,
   prioritized,
   context,
@@ -337,44 +359,48 @@ const SearchHitRow = memo(function SearchHitRow({
   const roomBadges = hit.roomIds.slice(0, 2)
     .map((roomId) => roomTitleById.get(roomId))
     .filter((title): title is string => Boolean(title))
+  const style = { '--search-tone': `var(${TYPE_TONE[hit.itemType]})` } as CSSProperties
 
   return (
-    <div className="search-hit">
-      <button type="button" className="search-hit-main" onClick={() => onOpen(hit)}>
-        <div className="search-hit-title">
-          <Highlighted text={hit.title} query={query} />
-        </div>
-        {hit.snippet && (
-          <div className="search-hit-snippet">
-            <Highlighted text={hit.snippet} query={query} />
+    <div className="search-hit" style={style}>
+      <div className="search-hit-body">
+        <button type="button" className="search-hit-main" onClick={() => onOpen(hit)}>
+          <div className="search-hit-title">
+            <i className="search-hit-dot" aria-hidden="true" />
+            <Highlighted text={hit.title} query={query} />
           </div>
-        )}
-        <div className="search-hit-meta">
-          <span>{t(`search:type.${hit.itemType === 'document' ? 'document' : hit.itemType}`)}</span>
-          {hit.versionLabel && <span>{hit.versionLabel}</span>}
-          {roomBadges.map((title) => <span key={title} className="search-hit-room">{title}</span>)}
-          <span>{basisLabel} {new Date(time).toLocaleDateString()}</span>
+          {hit.snippet && (
+            <div className="search-hit-snippet">
+              <Highlighted text={hit.snippet} query={query} />
+            </div>
+          )}
+          <div className="search-hit-meta">
+            <span>{t(`search:type.${hit.itemType === 'document' ? 'document' : hit.itemType}`)}</span>
+            {hit.versionLabel && <span>{hit.versionLabel}</span>}
+            {roomBadges.map((title) => <span key={title} className="search-hit-room">{title}</span>)}
+            <span>{basisLabel} {dateFormat.format(new Date(time))}</span>
+          </div>
+        </button>
+        <div className="search-hit-actions">
+          <button type="button" className="search-action" onClick={() => onOpen(hit)}>{t(`search:hit.open.${hit.itemType}`)}</button>
+          {hit.itemType === 'file' && (
+            <button type="button" className="search-action" onClick={() => onAttach(hit)}>{t('search:hit.attach')}</button>
+          )}
+          <button type="button" className="search-action" onClick={() => onDispatch(hit)}>{t('search:hit.dispatch')}</button>
+          {hit.itemType === 'message' && (
+            <button type="button" className="search-action" onClick={() => void onExpand(hit)}>
+              {context ? t('search:hit.collapse') : t('search:hit.expand')}
+            </button>
+          )}
+          {hit.status === 'meta_only' && !prioritized && (
+            <button type="button" className="search-action" onClick={() => void onPrioritize(hit)}>
+              {t('search:hit.priority')}
+            </button>
+          )}
+          {hit.status === 'meta_only' && prioritized && (
+            <span className="search-hit-meta-chip">{t('search:hit.priorityDone')}</span>
+          )}
         </div>
-      </button>
-      <div className="search-hit-actions">
-        <button type="button" className="search-action" onClick={() => onOpen(hit)}>{t(`search:hit.open.${hit.itemType}`)}</button>
-        {hit.itemType === 'file' && (
-          <button type="button" className="search-action" onClick={() => onAttach(hit)}>{t('search:hit.attach')}</button>
-        )}
-        <button type="button" className="search-action" onClick={() => onDispatch(hit)}>{t('search:hit.dispatch')}</button>
-        {hit.itemType === 'message' && (
-          <button type="button" className="search-action" onClick={() => void onExpand(hit)}>
-            {context ? t('search:hit.collapse') : t('search:hit.expand')}
-          </button>
-        )}
-        {hit.status === 'meta_only' && !prioritized && (
-          <button type="button" className="search-action search-action-priority" onClick={() => void onPrioritize(hit)}>
-            {t('search:hit.priority')}
-          </button>
-        )}
-        {hit.status === 'meta_only' && prioritized && (
-          <span className="search-hit-meta-chip">{t('search:hit.priorityDone')}</span>
-        )}
       </div>
       {hit.status === 'meta_only' && !hit.snippet && (
         <div className="search-hit-meta-chip">{t('search:hit.statusMetaOnly')}</div>
