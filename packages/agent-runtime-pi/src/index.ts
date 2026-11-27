@@ -223,6 +223,11 @@ export interface PiAgentRuntimeTool {
   promptSnippet?: string;
   promptGuidelines?: string[];
   executionMode?: "sequential" | "parallel";
+  /**
+   * 按运行显隐：返回 false 的运行里不出现这个工具，模型的工具列表里没有它。
+   * 缺省都出现。每个运行开始前判断一次。
+   */
+  when?: (input: StartRuntimeRunInput) => boolean;
   execute: (
     input: StartRuntimeRunInput,
     params: Record<string, unknown>,
@@ -1081,10 +1086,20 @@ export class PiAgentRuntime implements AgentRuntime {
   }
 
   /**
-   * 本回合实际激活的工具名单：toolsEnabled=false 全隐藏。
+   * 本回合实际激活的工具名单：toolsEnabled=false 全隐藏；带了 when 的工具按运行判断。
    */
   private activeToolNamesFor(input: StartRuntimeRunInput, toolNames: string[]): string[] {
-    return input.toolsEnabled === false ? [] : toolNames;
+    if (input.toolsEnabled === false) return [];
+    const hidden = new Set<string>();
+    for (const tool of this.integration.tools ?? []) {
+      if (!tool.when) continue;
+      try {
+        if (!tool.when(input)) hidden.add(tool.name);
+      } catch {
+        // 判断出错的工具照常给出，不因为一个工具挡住整次运行。
+      }
+    }
+    return hidden.size === 0 ? toolNames : toolNames.filter((name) => !hidden.has(name));
   }
 
   /**
