@@ -9,7 +9,7 @@ import { Check, ChevronUp, Plus } from 'lucide-react'
 import { useLocale } from '@/i18n/LocaleContext'
 import { showToast } from '@/state/toast'
 import type { FaLibraryRows } from '../FaLibrary'
-import { optionsOf, personName, useFaLibrary, useFaWrite } from '../FaLibrary'
+import { meKey, optionsOf, personKey, personName, useFaLibrary, useFaWrite } from '../FaLibrary'
 import { FA_MEETING_TYPE_OPTIONS, faDay } from '../model'
 import { FaButton, FaCxError, FaField, FaInput, FaLink, FaPill, FaSelect } from '../atoms'
 import { FaGeneralBody } from './FaGeneralBody'
@@ -97,7 +97,7 @@ interface EventFormProps {
 
 function EventForm({ event, date, types, places, rows, confirming, onCancel, onSaved, onAskDelete, onCancelDelete, onDeleted }: EventFormProps) {
   const { t } = useLocale()
-  const [draft, setDraft] = useState<FaEventDraft>(() => (event ? eventDraftOf(event) : emptyEventDraft(date, rows.profiles[0]?.id ?? null)))
+  const [draft, setDraft] = useState<FaEventDraft>(() => (event ? eventDraftOf(event) : emptyEventDraft(date, meKey(rows))))
   const [startFrom, setStartFrom] = useState(draft.start)
   const [endFrom, setEndFrom] = useState(draft.end)
   const write = useFaWrite()
@@ -186,10 +186,11 @@ function EventForm({ event, date, types, places, rows, confirming, onCancel, onS
         <span className="fa-g-cal-lab">{t('faWorkbench:g.cal.attendees')}</span>
         <span className="fa-g-cal-pills">
           {rows.profiles.map((profile) => {
-            const on = draft.attendees.includes(profile.id)
+            const key = personKey(profile)
+            const on = draft.attendees.includes(key)
             return (
-              <FaPill key={profile.id} on={on} onClick={() => { patch('attendees', on ? draft.attendees.filter((id) => id !== profile.id) : [...draft.attendees, profile.id]) }}>
-                {personName(rows, profile.id, t)}
+              <FaPill key={profile.id} on={on} onClick={() => { patch('attendees', on ? draft.attendees.filter((id) => id !== key) : [...draft.attendees, key]) }}>
+                {personName(rows, key, t)}
               </FaPill>
             )
           })}

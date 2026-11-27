@@ -770,5 +770,8 @@
   "item.setTo": "把 {item} 改为{state}",
   "item.setPlan": "定计划日",
   "item.plannedShort": "计划",
-  "item.hint": "点圆点改状态；重做和不适用要填一句原因。"
+  "item.hint": "点圆点改状态；重做和不适用要填一句原因。",
+  "prof.unknown": "未登记的同事",
+  "eval.oursAdd": "加一位参会人",
+  "eval.oursRemove": "移除 {name}"
 }

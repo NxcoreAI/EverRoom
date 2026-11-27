@@ -770,5 +770,8 @@
   "item.setTo": "Set {item} to {state}",
   "item.setPlan": "Set a planned date",
   "item.plannedShort": "Planned",
-  "item.hint": "Click a dot to change the state. Redo and not-applicable need a one-line reason."
+  "item.hint": "Click a dot to change the state. Redo and not-applicable need a one-line reason.",
+  "prof.unknown": "Unregistered colleague",
+  "eval.oursAdd": "Add an attendee",
+  "eval.oursRemove": "Remove {name}"
 }

@@ -44,8 +44,14 @@ export const minutesOf = (clock: string): number => {
 
 export const clockOfMinutes = (minutes: number): string => `${pad2(Math.floor(minutes / 60))}:${pad2(minutes % 60)}`
 
-const isMine = (deal: FaDeal, me: string | null): boolean =>
-  Boolean(me) && (list(deal.team_members).includes(me ?? '') || deal.deal_owner === me || deal.created_by === me)
+/** 当前用户的两个编号：同事表那一行的编号，和登录账号的编号。各张表里记的不一定是同一个，所以都比。 */
+const meIds = (rows: FaLibraryRows): string[] => {
+  const first = rows.profiles[0]
+  return first ? [first.id, first.user_id].filter(Boolean) : []
+}
+
+const isMine = (deal: FaDeal, me: readonly string[]): boolean =>
+  me.length > 0 && (list(deal.team_members).some((id) => me.includes(id)) || me.includes(deal.deal_owner ?? '') || me.includes(deal.created_by ?? ''))
 
 /** 已放弃、已丢失的项目不再有日程。 */
 const stillOpen = (deal: FaDeal): boolean => {
@@ -58,7 +64,7 @@ const stillOpen = (deal: FaDeal): boolean => {
  * 待办占的那一小时跟着待办走：待办没做完、而且是我的（负责人，或者挂在我参与的项目上）才列出来。
  */
 export function eventsOf(rows: FaLibraryRows): FaEventView[] {
-  const me = rows.profiles[0]?.id ?? null
+  const me = meIds(rows)
   const deals = new Map(rows.deals.map((deal) => [deal.id, deal]))
   const todoOfEvent = new Map<string, FaDealTodo>()
   for (const todo of rows.deal_todos) if (todo.calendar_event_id) todoOfEvent.set(todo.calendar_event_id, todo)
@@ -71,7 +77,7 @@ export function eventsOf(rows: FaLibraryRows): FaEventView[] {
     if (todo) {
       const owner = deal ?? deals.get(todo.deal_id) ?? null
       if (todo.completed || !owner || !stillOpen(owner)) continue
-      if (!list(todo.assignees).includes(me ?? '') && !isMine(owner, me)) continue
+      if (!list(todo.assignees).some((id) => me.includes(id)) && !isMine(owner, me)) continue
     } else if (deal && (!stillOpen(deal) || !isMine(deal, me))) continue
     const start = new Date(row.start_time)
     const end = new Date(row.end_time)

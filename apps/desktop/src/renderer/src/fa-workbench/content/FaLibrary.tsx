@@ -19,6 +19,7 @@ import {
   faDataErrorOf,
   type FaDataApi,
   type FaDataError,
+  type FaProfile,
   type FaResourceName,
   type FaRow,
 } from '../../../../shared/fa-data'
@@ -145,8 +146,12 @@ export function optionsOf(rows: FaLibraryRows | null): FaOptions {
 }
 
 /**
- * 今天记的这个人是谁：名字还没填时，本地当前用户（表里最早的那个）写“我”。
+ * 这个人是谁：名字还没填时，本地当前用户（表里最早的那个）写“我”。
  * 界面上的同事称呼都从这一处取，免得各块写法不一样。
+ *
+ * 各张表里记的人是登录账号的编号（user_id），和同事表自己那一行的编号（id）不是一个。
+ * 线上版选人的下拉存的就是登录账号的编号，导入进来的数据也都这样记，所以两种都认。
+ * 对不上的编号不原样显示：是一串编号就写“未登记的同事”，不是编号（手写的名字）就照原样写。
  */
 export function personName(
   rows: FaLibraryRows | null,
@@ -154,12 +159,21 @@ export function personName(
   t: (key: string) => string,
 ): string {
   if (!id) return ''
-  const profile = rows?.profiles.find((row) => row.id === id)
-  if (!profile) return id
+  const first = rows?.profiles[0]
+  const profile = rows?.profiles.find((row) => row.id === id || row.user_id === id)
+  if (!profile) return UUID_HEAD.test(id) ? t('faWorkbench:prof.unknown') : id
   const name = profile.chinese_name || profile.english_name
   if (name) return name
-  return profile.id === rows?.profiles[0]?.id ? t('faWorkbench:act.me') : profile.title || t('faWorkbench:prof.member')
+  return profile === first ? t('faWorkbench:act.me') : profile.title || t('faWorkbench:prof.member')
 }
+
+const UUID_HEAD = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu
+
+/** 选人时存进表里的编号：登录账号的编号，和线上版一致。 */
+export const personKey = (profile: FaProfile): string => profile.user_id || profile.id
+
+/** 本机的当前用户（同事表里最早的那个）存进表里用的编号。 */
+export const meKey = (rows: FaLibraryRows | null | undefined): string | null => (rows?.profiles[0] ? personKey(rows.profiles[0]) : null)
 
 /** 工作项的名字：签约前三项在先，客户图的十六项在后。选项表里还没有时用一份兜底的，免得整块画不出来。 */
 export const FALLBACK_WORK_ITEMS: readonly string[] = [

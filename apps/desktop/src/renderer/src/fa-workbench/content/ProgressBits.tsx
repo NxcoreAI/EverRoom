@@ -6,7 +6,7 @@ import { useState, type ReactNode } from 'react'
 import { useLocale } from '@/i18n/LocaleContext'
 import type { FaDealTodo } from '../../../../shared/fa-data'
 import type { FaListedProject } from './FaProjectList'
-import { optionsOf, personName, useFaLibrary, useFaWrite } from './FaLibrary'
+import { meKey, optionsOf, personName, useFaLibrary, useFaWrite } from './FaLibrary'
 import { faDayBucket, faMonthDayTime } from '../format'
 import { openTodos } from './model'
 import { FaDash } from '../primitives'
@@ -76,7 +76,7 @@ export function TodoSection({ project }: { project: FaListedProject }) {
   const [showDone, setShowDone] = useState(false)
   const [deleting, setDeleting] = useState<string | null>(null)
   const [form, setForm] = useState({ title: '', due: '', time: '14:00' })
-  const me = rows?.profiles[0]?.id ?? null
+  const me = meKey(rows)
   const todos = project.todos
   const open = openTodos(todos)
   const done = todos.filter((todo) => todo.completed)

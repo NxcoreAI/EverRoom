@@ -9,7 +9,7 @@ import { useLocale } from '@/i18n/LocaleContext'
 import { showToast } from '@/state/toast'
 import type { FaInvestorContact } from '../../../../shared/fa-data'
 import type { FaListedProject } from './FaProjectList'
-import { optionsOf, useFaLibrary } from './FaLibrary'
+import { meKey, optionsOf, useFaLibrary } from './FaLibrary'
 import {
   FA_FOLLOWING_AFTER_ROADSHOW,
   FA_MEETING_KINDS,
@@ -52,7 +52,7 @@ export function InvestorsBlock({
   const events = (rows?.calendar_events ?? []).filter((event) => event.deal_id === project.dealId)
   const documents = (rows?.deal_documents ?? []).filter((document) => document.deal_id === project.dealId)
   const engagements = project.tracklog
-  const me = rows?.profiles[0]?.id ?? null
+  const me = meKey(rows)
   const contactOf = (id: string | null | undefined): FaInvestorContact | undefined => contacts.find((contact) => contact.id === id)
 
   const list = useMemo(
