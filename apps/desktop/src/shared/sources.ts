@@ -1271,6 +1271,8 @@ export interface NxcoreDesktopApi {
   slides: {
     pageImagesStatus(documentId: string): Promise<import('./slides').SlidesPageImagesStatus | null>
   }
+  faWorkbench: import('./fa-workbench').FaWorkbenchApi
+  faData: import('./fa-data').FaDataApi
   contextRooms: {
     list(): Promise<ContextRoomSnapshot>
     create(input: CreateContextRoomInput): Promise<CreateContextRoomResult>
@@ -1663,7 +1665,8 @@ export interface NxcoreDesktopApi {
       | { openedWith: 'external' }
     >
     /** 统一导入：选择框 → /v1/files → /v1/ingest（逐文件结果）。roomId（Room 内上传）= 显式归属直达该 Room。 */
-    pickAndImport(options?: { pipelines?: IngestPipelines; roomId?: string }): Promise<FileImportOutcome[]>
+    /** extensions 给了时选择框只列这几类文件，也不能选文件夹（项目文件只收 PDF）。 */
+    pickAndImport(options?: { pipelines?: IngestPipelines; roomId?: string; extensions?: string[] }): Promise<FileImportOutcome[]>
     /** 仅选择：返回文件/文件夹路径，不导入（创建 Room 弹窗暂存用）。 */
     pickPaths(): Promise<string[]>
     /** 提交后的一次性导入：把暂存路径交给统一导入链路。 */

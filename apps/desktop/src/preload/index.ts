@@ -4,6 +4,14 @@ import { contextBridge, ipcRenderer, webUtils } from 'electron'
 
 import type { KnowledgeAttachInput, KnowledgeEntityStatus } from '../shared/knowledge'
 import type {
+  FaInstitutionProfileView,
+  FaMaterialItem,
+  FaProjectWorkbenchView,
+  FaSidebarView,
+  FaTimelineEntry,
+  FaTodayView,
+} from '../shared/fa-workbench'
+import type {
   AgentAccessCreateInput,
   AgentAccessExampleQueryDto,
   AgentAccessInstallOutcomeDto,
@@ -41,6 +49,7 @@ import type { SlidesPageImagesStatus } from '../shared/slides'
 import { OFFICE_PREVIEW_REQUEST_CHANNEL, OIDC_LOGIN_CANCELLED_MESSAGE, type AiRelayKeeperEventType, type AsrResult, type CloudAccountStatus, type DesktopRequestError, type NxcoreDesktopApi, type OfficePreviewRequest, type RoomAgentSelectionRewriteInput } from '../shared/sources'
 import type { BrowserExtensionMessage, BrowserExtensionStatus } from '../shared/browser-extension'
 import { isCursorCompletionAgentErrorPayload } from '../shared/cursor-completion'
+import { FA_DATA_CHANNEL_UNAVAILABLE, faDataFailureMessage, isFaDataFailure, type FaFields, type FaListQuery, type FaPage, type FaResourceName, type FaRow, type FaSaveRequest, type FaSaveResult, type FaImportPreview, type FaImportResult, type FaImportSummary } from '../shared/fa-data'
 import {
   isDesktopLocale,
   translateDesktopMessage,
@@ -206,6 +215,33 @@ async function invokeQuietly<T>(channel: string, ...args: unknown[]): Promise<T>
   } catch (error) {
     throw new Error(errorMessage(error))
   }
+}
+
+/** 待确认项的确认和驳回：失败只是这次没做成，不弹全局错误。 */
+async function invokeFaDataSilently<T>(channel: string, ...args: unknown[]): Promise<T> {
+  try {
+    const result = await ipcRenderer.invoke(channel, ...args)
+    if (isFaDataFailure(result)) throw new Error(faDataFailureMessage(result.__faDataError))
+    return result as T
+  } catch (error) {
+    throw new Error(errorMessage(error), { cause: error })
+  }
+}
+
+/**
+ * FA 数据通道：网关拦下的读写带着代码和出错的列回来，由界面在出事的地方显示，不走全局的错误上报。
+ */
+async function invokeFaData<T>(channel: string, ...args: unknown[]): Promise<T> {
+  let result: unknown
+  try {
+    result = await ipcRenderer.invoke(channel, ...args)
+  } catch (error) {
+    const message = errorMessage(error)
+    // 应用还没重启时，主进程里没有这条通道。
+    throw new Error(/No handler registered/u.test(message) ? FA_DATA_CHANNEL_UNAVAILABLE : message, { cause: error })
+  }
+  if (isFaDataFailure(result)) throw new Error(faDataFailureMessage(result.__faDataError))
+  return result as T
 }
 
 const api: NxcoreDesktopApi = {
@@ -547,6 +583,42 @@ const api: NxcoreDesktopApi = {
     /** 配图过目卡轮询：后台逐张生成期间按草稿文档拉最新会话快照。 */
     pageImagesStatus: (documentId: string) =>
       invokeQuietly<SlidesPageImagesStatus | null>('slides:page-images-status', documentId),
+  },
+  faWorkbench: {
+    sidebar: (timezone?: string) => invoke<FaSidebarView>('fa-workbench:sidebar', timezone),
+    today: (timezone?: string) => invoke<FaTodayView>('fa-workbench:today', timezone),
+    project: (roomId: string, timezone?: string) =>
+      invoke<FaProjectWorkbenchView>('fa-workbench:project', roomId, timezone),
+    timeline: (roomId: string, timezone?: string) =>
+      invoke<{ items: FaTimelineEntry[] }>('fa-workbench:timeline', roomId, timezone),
+    materials: (roomId: string) =>
+      invoke<{ items: FaMaterialItem[] }>('fa-workbench:materials', roomId),
+    institution: (roomId: string, timezone?: string) =>
+      invoke<FaInstitutionProfileView>('fa-workbench:institution', roomId, timezone),
+  },
+  faData: {
+    list: <K extends FaResourceName>(resource: K, query?: FaListQuery) =>
+      invokeFaData<FaPage<FaRow<K>>>('fa-data:list', resource, query),
+    get: <K extends FaResourceName>(resource: K, id: string) =>
+      invokeFaData<FaRow<K>>('fa-data:get', resource, id),
+    create: <K extends FaResourceName>(resource: K, fields: FaFields<K>, evidence?: unknown) =>
+      invokeFaData<FaRow<K>>('fa-data:create', resource, fields, evidence),
+    update: <K extends FaResourceName>(resource: K, id: string, fields: FaFields<K>, evidence?: unknown) =>
+      invokeFaData<FaRow<K>>('fa-data:update', resource, id, fields, evidence),
+    remove: (resource: FaResourceName, id: string) =>
+      invokeFaData<{ id: string }>('fa-data:remove', resource, id),
+    save: (requests: FaSaveRequest[]) =>
+      invokeFaData<FaSaveResult>('fa-data:save', requests),
+    confirmInbox: (itemId: string, reject?: boolean) =>
+      invokeFaDataSilently<{ id: string }>('fa-data:confirm', itemId, reject),
+    registerRoom: (input: { id: string; title: string }) =>
+      invokeFaData<{ id: string; title: string; created: number }>('fa-data:register-room', input),
+    pickImportBackup: () =>
+      invokeFaData<FaImportPreview | null>('fa-data:import-preview'),
+    runImport: (path: string) =>
+      invokeFaData<FaImportResult>('fa-data:import-run', path),
+    lastImport: () =>
+      invokeFaDataSilently<FaImportSummary | null>('fa-data:import-last'),
   },
   contextRooms: {
     list: () => invokeQuietly('context-rooms:list'),
@@ -1026,7 +1098,7 @@ const api: NxcoreDesktopApi = {
       options?: { editable?: boolean; roomId?: string },
     ) =>
       invoke('files:open-original', fileId, originalName, contentHash, options),
-    pickAndImport: (options?: { pipelines?: IngestPipelines; roomId?: string }) =>
+    pickAndImport: (options?: { pipelines?: IngestPipelines; roomId?: string; extensions?: string[] }) =>
       invoke('files:pick-and-import', options),
     /** 仅选择：返回文件/文件夹路径，不导入（创建 Room 弹窗暂存用）。 */
     pickPaths: () => invoke<string[]>('files:pick-paths'),

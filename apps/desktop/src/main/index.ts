@@ -1,8 +1,9 @@
 import { createReadStream, readFileSync } from 'node:fs'
 import { copyFile, mkdir, rm, writeFile } from 'node:fs/promises'
 import { basename, dirname, extname, join, parse, resolve } from 'node:path'
+import { createRequire } from 'node:module'
 import { pathToFileURL } from 'node:url'
-import { existsSync, accessSync, constants as fsConstants } from 'node:fs'
+import { existsSync, accessSync, constants as fsConstants, statSync } from 'node:fs'
 import { access } from 'node:fs/promises'
 import { createHash, randomUUID } from 'node:crypto'
 import { pipeline } from 'node:stream/promises'
@@ -52,7 +53,7 @@ import { MemoryGatewayBridge } from './gateway/memory-gateway-bridge'
 import { SearchGatewayBridge } from './gateway/search-gateway-bridge'
 import { KnowledgeServiceSupervisor } from './knowledge/knowledge-supervisor'
 import { knowledgeServiceLlmEnv } from './knowledge/llm-env'
-import { MemoryCoreSupervisor } from './memory/memory-core-supervisor'
+import { MEMORY_CORE_DEFAULT_BASE_URL, MemoryCoreSupervisor } from './memory/memory-core-supervisor'
 import { embeddingFieldsFromConfig, isRelaySlotUrl, memoryCoreEmbeddingEnv, memoryCoreEnvironment, relayEmbeddingDimensions, withStableRelayKey } from './memory/embedding-env'
 import type { KnowledgeAttachInput } from '../shared/knowledge'
 import type { McpServersMutation } from '../shared/mcp'
@@ -79,6 +80,9 @@ import { PerceptionGatewayBridge } from './gateway/perception-gateway-bridge'
 import { DiaryGatewayBridge } from './gateway/diary-gateway-bridge'
 import { WritingStyleGatewayBridge } from './gateway/writing-style-gateway-bridge'
 import { AgentSchedulerGatewayBridge } from './gateway/agent-scheduler-gateway-bridge'
+import { FaWorkbenchGatewayBridge, isFaWorkbenchRoomId } from './gateway/fa-workbench-gateway-bridge'
+import type { FaDataFailure, FaFields, FaListQuery, FaResourceName, FaSaveRequest, FaSaveResult } from '../shared/fa-data'
+import { FaDataGatewayBridge, FaDataRequestError, isFaDataFields, isFaDataQuery, isFaDataRecordId, isFaDataResource } from './gateway/fa-data-gateway-bridge'
 import { ConnectorGatewayBridge } from './gateway/connector-gateway-bridge'
 import { providerOfService, SaasConnectorBridge } from './gateway/saas-connector-bridge'
 import { createConnectorTombstoneStore } from './core/connector-tombstone-store'
@@ -175,7 +179,10 @@ import { MigrationCoordinator } from './migrations/coordinator'
 import { OfficePreviewRegistry, type AgentArtifactFailureReason } from './office/office-preview-registry'
 import { notifyPreviewRequested, previewRequestFromOpenResult } from './office/preview-request'
 
-const APP_NAME = 'EverRoom'
+// 应用名的单一来源是 package.json 的 productName。数据目录（appData/<应用名>）、窗口标题和
+// 下载子目录都用它。换一个名字就是一个独立的应用：包名和数据目录都和 EverRoom 分开。
+const APP_NAME = (createRequire(join(app.getAppPath(), 'package.json'))('./package.json') as { productName?: string })
+  .productName || 'EverRoom'
 
 function loadPackagedEnvironment(): void {
   if (!app.isPackaged) return
@@ -728,6 +735,31 @@ const DIARY_CHANNELS = {
   day: 'diary:day',
 } as const
 
+/** FA 工作台只读数据：名单、今日、项目详情与时间线、机构档案。 */
+const FA_WORKBENCH_CHANNELS = {
+  sidebar: 'fa-workbench:sidebar',
+  today: 'fa-workbench:today',
+  project: 'fa-workbench:project',
+  timeline: 'fa-workbench:timeline',
+  materials: 'fa-workbench:materials',
+  institution: 'fa-workbench:institution',
+} as const
+
+/** FA 内容区的数据通道：项目、工作项、对接记录等每张表一套列出、取一条、新增、修改、删除。 */
+const FA_DATA_CHANNELS = {
+  list: 'fa-data:list',
+  get: 'fa-data:get',
+  create: 'fa-data:create',
+  update: 'fa-data:update',
+  remove: 'fa-data:remove',
+  save: 'fa-data:save',
+  confirm: 'fa-data:confirm',
+  registerRoom: 'fa-data:register-room',
+  importPreview: 'fa-data:import-preview',
+  importRun: 'fa-data:import-run',
+  importLast: 'fa-data:import-last',
+} as const
+
 /** slides 配图过目卡：后台逐张生成期间的会话快照轮询。 */
 const SLIDES_CHANNELS = {
   pageImagesStatus: 'slides:page-images-status',
@@ -839,6 +871,8 @@ function installIpcRouters(): void {
     BROWSER_EXTENSION_CHANNELS,
     PERCEPTION_CHANNELS,
     DIARY_CHANNELS,
+    FA_WORKBENCH_CHANNELS,
+    FA_DATA_CHANNELS,
     AGENT_SCHEDULER_CHANNELS,
     AGENT_ACCESS_CHANNELS,
     WRITING_STYLE_CHANNELS,
@@ -924,6 +958,8 @@ let documentGatewayBridge: DocumentGatewayBridge | null = null
 let realityGatewayBridge: RealityGatewayBridge | null = null
 let perceptionGatewayBridge: PerceptionGatewayBridge | null = null
 let diaryGatewayBridge: DiaryGatewayBridge | null = null
+let faWorkbenchGatewayBridge: FaWorkbenchGatewayBridge | null = null
+let faDataGatewayBridge: FaDataGatewayBridge | null = null
 let writingStyleGatewayBridge: WritingStyleGatewayBridge | null = null
 let agentSchedulerGatewayBridge: AgentSchedulerGatewayBridge | null = null
 let agentAccessGatewayBridge: AgentAccessGatewayBridge | null = null
@@ -1185,7 +1221,7 @@ function handleProtocolUrl(url: string): void {
 function notifyLoginCallbackDropped(): void {
   const options = {
     type: 'warning' as const,
-    title: 'EverRoom 登录',
+    title: `${APP_NAME} 登录`,
     message: '浏览器授权已完成，但应用内没有正在进行的登录。',
     detail: '登录等待可能已超时或应用重启过，请回到登录页重新点击登录。',
     buttons: ['好'],
@@ -1666,7 +1702,7 @@ async function syncMemoryCoreEnvironment(snapshot: RuntimeConfigSnapshot): Promi
       const externalMemory = process.env.NXCORE_MEMORY_ENABLED?.trim() !== 'false'
         && (process.env.NXCORE_MEMORY_MANAGED?.trim() === 'false'
           || Boolean(process.env.NXCORE_MEMORY_BASE_URL?.trim()
-            && process.env.NXCORE_MEMORY_BASE_URL.trim() !== 'http://127.0.0.1:8420'))
+            && process.env.NXCORE_MEMORY_BASE_URL.trim() !== MEMORY_CORE_DEFAULT_BASE_URL))
       if (!externalMemory) await bridge?.disableMemory().catch(() => undefined)
       return
     }
@@ -1698,9 +1734,9 @@ async function syncMemoryCoreEnvironment(snapshot: RuntimeConfigSnapshot): Promi
     if (applyAiEnvironment && initialConnection.managed && nextJson !== memoryCoreAiEnvApplied) {
       const restarted = await supervisor.restart(nextEnv)
       if (!restarted?.managed) {
-        // 复用模式（外部实例或残留进程占着 8420）：env 没真正应用，不标记
+        // 复用模式（外部实例或残留进程占着端口）：env 没真正应用，不标记
         // applied——下次 sync 还会重试；提示用户有残留实例。
-        console.warn('[memory-core] instance at 8420 is not managed by this app; ai env NOT applied (stray process?)')
+        console.warn(`[memory-core] instance at ${MEMORY_CORE_DEFAULT_BASE_URL} is not managed by this app; ai env NOT applied (stray process?)`)
       } else {
         memoryCoreAiEnvApplied = nextJson
         console.info(`[memory-core] ai env ${nextEnv ? 'applied' : 'cleared'} (instance restarted)`)
@@ -1832,9 +1868,9 @@ async function syncKnowledgeServiceEnvironment(snapshot: RuntimeConfigSnapshot):
         knowledgeServiceAiEnvApplied = nextJson
         console.info(`[knowledge] ai env ${nextEnv ? 'applied' : 'cleared'} (instance restarted)`)
       } else {
-        // 复用模式（外部实例/残留进程占 8421）：env 未真正应用，不标记
+        // 复用模式（外部实例/残留进程占着端口）：env 未真正应用，不标记
         // applied，下次 sync 重试。
-        console.warn('[knowledge] instance at 8421 is not managed by this app; ai env NOT applied (stray process?)')
+        console.warn('[knowledge] instance is not managed by this app; ai env NOT applied (stray process?)')
       }
     }
   } catch (error) {
@@ -3133,7 +3169,7 @@ function registerThesisFormatHandlers(
     const outcome = await convertOfficeFileToPdf(
       storagePath,
       entry.originalName,
-      join(app.getPath('downloads'), 'EverRoom'),
+      join(app.getPath('downloads'), APP_NAME),
     )
     if ('unavailable' in outcome) return { unavailable: true as const }
     shell.showItemInFolder(outcome.pdfPath)
@@ -3270,7 +3306,7 @@ function registerFilesHandlers(
   })
   handle(
     FILES_CHANNELS.pickAndImport,
-    (_event, options?: { pipelines?: IngestPipelines; roomId?: string }) => bridge.pickAndImport(options),
+    (_event, options?: { pipelines?: IngestPipelines; roomId?: string; extensions?: string[] }) => bridge.pickAndImport(options),
   )
   handle(FILES_CHANNELS.pickPaths, () => bridge.pickImportPaths())
   handle(
@@ -3741,7 +3777,7 @@ function showScreenPermissionCard(): void {
     show: false,
     alwaysOnTop: true,
     focusable: false,
-    title: 'EverRoom',
+    title: APP_NAME,
     webPreferences: {
       preload: join(__dirname, '../preload/index.cjs'),
       contextIsolation: true,
@@ -4027,6 +4063,194 @@ function registerWritingStyleHandlers(): void {
   })
 }
 
+function registerFaWorkbenchHandlers(): void {
+  const bridge = (): FaWorkbenchGatewayBridge => {
+    if (!faWorkbenchGatewayBridge) throw new Error('FA 工作台服务尚未就绪。')
+    return faWorkbenchGatewayBridge
+  }
+  const timezoneOf = (timezone: unknown): string | undefined =>
+    typeof timezone === 'string' && timezone ? timezone : undefined
+  handleGroup(FA_WORKBENCH_CHANNELS, {
+    sidebar: (_event, timezone: unknown) => bridge().sidebar(timezoneOf(timezone)),
+    today: (_event, timezone: unknown) => bridge().today(timezoneOf(timezone)),
+    project: (_event, roomId: unknown, timezone: unknown) => {
+      if (!isFaWorkbenchRoomId(roomId)) throw new Error('FA 工作台项目编号参数无效。')
+      return bridge().project(roomId, timezoneOf(timezone))
+    },
+    timeline: (_event, roomId: unknown, timezone: unknown) => {
+      if (!isFaWorkbenchRoomId(roomId)) throw new Error('FA 工作台项目编号参数无效。')
+      return bridge().timeline(roomId, timezoneOf(timezone))
+    },
+    materials: (_event, roomId: unknown) => {
+      if (!isFaWorkbenchRoomId(roomId)) throw new Error('FA 工作台项目编号参数无效。')
+      return bridge().materials(roomId)
+    },
+    institution: (_event, roomId: unknown, timezone: unknown) => {
+      if (!isFaWorkbenchRoomId(roomId)) throw new Error('FA 工作台机构编号参数无效。')
+      return bridge().institution(roomId, timezoneOf(timezone))
+    },
+  })
+}
+
+/** 一次最多存几份文件。分发打水印一次通常只有几家。 */
+const FA_SAVE_MAX = 50
+
+/** 文件名里的路径分隔符和特殊字符换成短横线，太长的截短。不能用就返回 null。 */
+function faSafeFileName(value: unknown): string | null {
+  if (typeof value !== 'string') return null
+  const name = [...value].filter((char) => char.charCodeAt(0) > 31).join('')
+    .replace(/[\\/:*?"<>|]/g, '-').replace(/\s+/g, ' ').trim().slice(0, 180)
+  return name && name !== '.' && name !== '..' ? name : null
+}
+
+function faSaveRequests(input: unknown): FaSaveRequest[] {
+  if (!Array.isArray(input) || input.length === 0 || input.length > FA_SAVE_MAX) throw new Error('FA 数据接口的保存参数无效。')
+  return input.map((item) => {
+    const request = item as { path?: unknown; body?: unknown; name?: unknown } | null
+    const name = faSafeFileName(request?.name)
+    if (!request || typeof request.path !== 'string' || !request.path.startsWith('/v1/fa/') || !name) {
+      throw new Error('FA 数据接口的保存参数无效。')
+    }
+    return { path: request.path, body: request.body, name }
+  })
+}
+
+/** 同一个文件夹里已经有同名的文件，就在名字后面加序号，不覆盖别人的文件。 */
+function faUnusedName(folder: string, name: string): string {
+  const dot = name.lastIndexOf('.')
+  const stem = dot > 0 ? name.slice(0, dot) : name
+  const extension = dot > 0 ? name.slice(dot) : ''
+  let candidate = name
+  for (let n = 2; existsSync(join(folder, candidate)); n += 1) candidate = `${stem} ${String(n)}${extension}`
+  return candidate
+}
+
+/** 把网关生成的文件存到用户电脑上：一份弹保存框；多份先选一个文件夹，都存进去，再在访达里定位。用户取消时 saved 是空的。 */
+async function saveFaFiles(event: Electron.IpcMainInvokeEvent, input: unknown): Promise<FaSaveResult | FaDataFailure> {
+  const requests = faSaveRequests(input)
+  if (!faDataGatewayBridge) throw new Error('FA 数据服务尚未就绪。')
+  const files: Array<{ name: string; bytes: Uint8Array }> = []
+  for (const request of requests) {
+    try {
+      files.push({ name: request.name, bytes: await faDataGatewayBridge.file(request.path, { body: request.body }) })
+    } catch (error) {
+      if (error instanceof FaDataRequestError) return { __faDataError: { code: error.code, field: error.field, message: error.message } }
+      throw error
+    }
+  }
+  const owner = BrowserWindow.fromWebContents(event.sender)
+  if (!owner || owner.isDestroyed()) return { saved: [] }
+  const downloads = app.getPath('downloads')
+  if (files.length === 1) {
+    const file = files[0]!
+    const extension = file.name.toLowerCase().match(/\.(xlsx|pdf)$/u)?.[1]
+    const selection = await dialog.showSaveDialog(owner, {
+      title: desktopText('dialog.faSave.title'),
+      defaultPath: join(downloads, file.name),
+      buttonLabel: desktopText('dialog.faSave.button'),
+      ...(extension ? { filters: [{ name: desktopText(extension === 'xlsx' ? 'dialog.faSave.xlsx' : 'dialog.faSave.pdf'), extensions: [extension] }] } : {}),
+      properties: ['showOverwriteConfirmation', 'createDirectory'],
+    })
+    if (selection.canceled || !selection.filePath) return { saved: [] }
+    await writeFile(selection.filePath, file.bytes)
+    return { saved: [{ name: file.name, path: selection.filePath }] }
+  }
+  const folder = await dialog.showOpenDialog(owner, {
+    title: desktopText('dialog.faSave.folderTitle'),
+    defaultPath: downloads,
+    properties: ['openDirectory', 'createDirectory'],
+  })
+  if (folder.canceled || !folder.filePaths[0]) return { saved: [] }
+  const saved: FaSaveResult['saved'] = []
+  for (const file of files) {
+    const target = join(folder.filePaths[0], faUnusedName(folder.filePaths[0], file.name))
+    await writeFile(target, file.bytes)
+    saved.push({ name: file.name, path: target })
+  }
+  shell.showItemInFolder(saved[0]!.path)
+  return { saved }
+}
+
+/** 数据迁移选过的那一份，导入时只认这一条路径。 */
+let faImportPicked: string | null = null
+
+/** 备份文件的大小上限：线上库整份导出在几 MB 到几十 MB，超过 500 MB 的不当备份处理。 */
+const FA_IMPORT_MAX_BYTES = 500 * 1024 * 1024
+
+async function importFaBackup(event: Electron.IpcMainInvokeEvent | null, path: unknown, mode: 'preview' | 'run'): Promise<unknown> {
+  if (!faDataGatewayBridge) throw new Error('FA 数据服务尚未就绪。')
+  if (mode === 'preview') {
+    const owner = event ? BrowserWindow.fromWebContents(event.sender) : null
+    const options: Electron.OpenDialogOptions = {
+      title: desktopText('dialog.faImport.title'),
+      properties: ['openFile'],
+      filters: [{ name: desktopText('dialog.faImport.filter'), extensions: ['sql', 'backup', 'dump', 'txt'] }],
+    }
+    const picked = owner && !owner.isDestroyed() ? await dialog.showOpenDialog(owner, options) : await dialog.showOpenDialog(options)
+    if (picked.canceled || !picked.filePaths[0]) return null
+    const file = picked.filePaths[0]
+    const size = statSync(file).size
+    if (size > FA_IMPORT_MAX_BYTES) throw new Error(desktopText('dialog.faImport.tooLarge'))
+    faImportPicked = file
+    const preview = await faDataGatewayBridge.importPreview(file) as { tables: unknown; problem?: string }
+    return { ...preview, path: file, fileName: basename(file) }
+  }
+  if (typeof path !== 'string' || !faImportPicked || path !== faImportPicked) throw new Error('要先用“选择备份文件”选一份备份。')
+  const result = await faDataGatewayBridge.importRun(path) as Record<string, unknown>
+  return { path, counts: result, skipped: Array.isArray(result.skipped) ? result.skipped : [] }
+}
+
+/** FA 内容区的数据通道。网关拦下的读写带着代码和出错的列交回去，由界面在出事的地方显示。 */
+function registerFaDataHandlers(): void {
+  const call = async <T>(step: (bridge: FaDataGatewayBridge) => Promise<T>): Promise<T | FaDataFailure> => {
+    try {
+      if (!faDataGatewayBridge) throw new Error('FA 数据服务尚未就绪。')
+      return await step(faDataGatewayBridge)
+    } catch (error) {
+      if (error instanceof FaDataRequestError) return { __faDataError: { code: error.code, field: error.field, message: error.message } }
+      throw error
+    }
+  }
+  const resource = (value: unknown): FaResourceName => {
+    if (!isFaDataResource(value)) throw new Error('FA 数据接口的资源名参数无效。')
+    return value
+  }
+  const recordId = (value: unknown): string => {
+    if (!isFaDataRecordId(value)) throw new Error('FA 数据接口的记录编号参数无效。')
+    return value
+  }
+  const fields = <K extends FaResourceName>(value: unknown): FaFields<K> => {
+    if (!isFaDataFields(value)) throw new Error('FA 数据接口的字段参数无效。')
+    return value as FaFields<K>
+  }
+  const query = (value: unknown): FaListQuery => {
+    if (!isFaDataQuery(value)) throw new Error('FA 数据接口的查询参数无效。')
+    return value ?? {}
+  }
+  handleGroup(FA_DATA_CHANNELS, {
+    list: (_event, name: unknown, conditions: unknown) => call((bridge) => bridge.list(resource(name), query(conditions))),
+    get: (_event, name: unknown, id: unknown) => call((bridge) => bridge.get(resource(name), recordId(id))),
+    create: (_event, name: unknown, input: unknown, evidence: unknown) => call((bridge) => bridge.create(resource(name), fields(input), evidence)),
+    update: (_event, name: unknown, id: unknown, input: unknown, evidence: unknown) =>
+      call((bridge) => bridge.update(resource(name), recordId(id), fields(input), evidence)),
+    remove: (_event, name: unknown, id: unknown) => call((bridge) => bridge.remove(resource(name), recordId(id))),
+    save: (event, input: unknown) => saveFaFiles(event, input),
+    confirm: (_event, id: unknown, reject: unknown) => call((bridge) => bridge.confirmInbox(recordId(id), reject === true)),
+    registerRoom: (_event, input: unknown) => {
+      const value = input as { id?: unknown; title?: unknown } | null
+      if (!value || typeof value.id !== 'string' || !value.id || typeof value.title !== 'string' || !value.title) {
+        throw new Error('FA 数据接口的登记参数无效。')
+      }
+      const id = String(value.id)
+      const title = String(value.title)
+      return call((bridge) => bridge.registerRoom({ id, title }))
+    },
+    importPreview: (event, path: unknown) => importFaBackup(event, path, 'preview'),
+    importRun: (_event, path: unknown) => importFaBackup(null, path, 'run'),
+    importLast: () => call((bridge) => bridge.importLast()),
+  })
+}
+
 function registerPerceptionAndDiaryHandlers(): void {
   handle(PERCEPTION_CHANNELS.settings, () => {
     if (!perceptionGatewayBridge) throw new Error('现实感知服务尚未就绪。')
@@ -4219,7 +4443,7 @@ function createWindow(): BrowserWindow {
     minWidth: 1080,
     minHeight: 700,
     show: false,
-    title: 'Everroom',
+    title: APP_NAME,
     backgroundColor: '#f5f5f5',
     // macOS 走 hiddenInset + 系统红绿灯；Windows 隐藏整条系统标题栏，
     // 由渲染端 TopBar/引导页头部绘制 EverRoom 风格的自绘窗口按钮。
@@ -4841,6 +5065,10 @@ if (hasSingleInstanceLock) app.whenReady().then(async () => {
     writingStyleGatewayBridge = new WritingStyleGatewayBridge(gatewaySupervisor)
     registerWritingStyleHandlers()
     agentSchedulerGatewayBridge = new AgentSchedulerGatewayBridge(gatewaySupervisor)
+    faWorkbenchGatewayBridge = new FaWorkbenchGatewayBridge(gatewaySupervisor)
+    registerFaWorkbenchHandlers()
+    faDataGatewayBridge = new FaDataGatewayBridge(gatewaySupervisor)
+    registerFaDataHandlers()
     registerPerceptionAndDiaryHandlers()
     const perceptionSettings = await perceptionGatewayBridge.getSettings().catch(() => null)
     if (perceptionSettings?.captureEnabled) {
@@ -5359,6 +5587,8 @@ app.on('before-quit', (event) => {
   realityGatewayBridge = null
   perceptionGatewayBridge = null
   diaryGatewayBridge = null
+  faWorkbenchGatewayBridge = null
+  faDataGatewayBridge = null
   agentSchedulerGatewayBridge = null
   connectorGatewayBridge = null
   clipperAssetBridge = null
