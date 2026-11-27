@@ -20,10 +20,11 @@ import {
   prepareCreate,
   prepareUpdate,
   ruleInputsOf,
+  type FaChange,
   type FaRuleContext,
   type FaWriteSource,
 } from "./rules.js";
-import { columnOf, identifier, resourceOf, tableName, type FaResource } from "./resources.js";
+import { columnOf, identifier, resourceOf, tableName, type FaResource, type FaResourceName } from "./resources.js";
 import { deleteRow, insertRow, selectById, toApiRow, updateRow, type FaDb, type FaRow } from "./rows.js";
 import { escapeLike, isUuid, parseFilterValue, toDbValue, validateValue } from "./values.js";
 
@@ -31,6 +32,24 @@ const DEFAULT_PAGE_SIZE = 200;
 const MAX_PAGE_SIZE = 2000;
 const MAX_SEARCH_LENGTH = 120;
 const LIST_KEYS = new Set(["page", "pageSize", "q", "sort", "order"]);
+/** 筛选键的后缀：不早于、不晚于。只用在时间和日期列上。 */
+const RANGE_SUFFIX = /_(gte|lte)$/u;
+
+/** 一次人工或助手的写入，在事务提交前发出去。给以后的同步模块用：在这里把写入放进站箱。 */
+export interface FaWriteEvent {
+  readonly action: "create" | "update" | "delete";
+  readonly resource: FaResourceName;
+  readonly recordId: string;
+  readonly dealId: string | null;
+  readonly source: FaWriteSource;
+  readonly evidence: unknown;
+  readonly at: string;
+  /** 改以前的样子；新增时是 null。 */
+  readonly before: FaRow | null;
+  /** 改以后的样子；删除时是 null。 */
+  readonly after: FaRow | null;
+  readonly changes: readonly FaChange[];
+}
 
 export interface FaPage {
   readonly items: FaRow[];
@@ -66,10 +85,18 @@ function parseListQuery(resource: FaResource, raw: FaQuery): FaListQuery {
   const filters: FaRow = {};
   for (const [key, value] of Object.entries(raw)) {
     if (LIST_KEYS.has(key)) continue;
-    const ref = columnOf(resource, key);
-    if (!ref || !resource.filters.includes(key)) throw new FaDataError("invalid_query", `这一列不能用来筛选：${key}`, key);
+    // 列名后面可以带 _gte（不早于）或 _lte（不晚于）：deadline_lte 这样的键。
+    // 只用在能筛选或能排序的时间和日期列上；取相等的值时仍然只能用登记过的筛选列。
+    const column = key.replace(RANGE_SUFFIX, "");
+    const ranged = column !== key;
+    const ref = columnOf(resource, column);
+    const timeKind = ref?.column.kind === "timestamp" || ref?.column.kind === "date";
+    const allowed = ref !== null && (ranged
+      ? timeKind && (resource.filters.includes(column) || resource.sort.includes(column))
+      : resource.filters.includes(column));
+    if (!allowed) throw new FaDataError("invalid_query", `这一列不能用来筛选：${column}`, column);
     const parsed = parseFilterValue(ref.column.kind, first(value) ?? "");
-    if (!parsed.valid) throw new FaDataError("invalid_query", parsed.message, key);
+    if (!parsed.valid) throw new FaDataError("invalid_query", parsed.message, column);
     filters[key] = parsed.value;
   }
   const integer = (field: "page" | "pageSize", fallback: number, max: number): number => {
@@ -97,8 +124,8 @@ function parseListQuery(resource: FaResource, raw: FaQuery): FaListQuery {
   };
 }
 
-/** 按列校验一份输入，返回接口上的值。由服务填的列不收。新增时缺的可以走默认值，所以 null 只在可空列才收。 */
-function parseBody(resource: FaResource, body: unknown, mode: "create" | "update"): FaRow {
+/** 按列校验一份输入，返回接口上的值。由服务填的列不收。新增时缺的可以走默认值，所以 null 只在可空列才收。导出给别的入口在写入以前先校验，例如 fa-data-mcp 新建项目。 */
+export function validateBody(resource: FaResource, body: unknown, mode: "create" | "update"): FaRow {
   if (typeof body !== "object" || body === null || Array.isArray(body)) throw new FaDataError("invalid_value", "要送一个对象");
   const values: FaRow = {};
   for (const [key, value] of Object.entries(body)) {
@@ -117,11 +144,11 @@ function parseBody(resource: FaResource, body: unknown, mode: "create" | "update
   // 编号的格式先查，不等碰到库再报。
   if (values.id !== undefined && !isUuid(values.id)) throw new FaDataError("invalid_value", "编号要是不带前缀的 uuid", "id");
   if (mode === "create") {
-    for (const column of allColumns(resource)) {
-      if (!column.managed && column.required && values[column.name] === undefined) {
-        throw new FaDataError("invalid_value", `新增时必须给：${column.name}`, column.name);
-      }
-    }
+    // 缺的必填列一次说全，调用方不用缺一个补一次。
+    const missing = allColumns(resource)
+      .filter((column) => !column.managed && column.required && values[column.name] === undefined)
+      .map((column) => column.name);
+    if (missing.length > 0) throw new FaDataError("invalid_value", `新增时必须给：${missing.join("、")}`, missing[0]);
   } else {
     // 编号是别的记录外键指向的目标，建好以后不能改。
     if (values.id !== undefined) throw new FaDataError("invalid_value", "编号不能改", "id");
@@ -160,6 +187,8 @@ function dealIdOf(resource: FaResource, row: FaRow): string | null {
 }
 
 export class FaDataService {
+  private writeObserver: ((event: FaWriteEvent) => void) | null = null;
+
   constructor(private readonly db: GatewayDatabase, private readonly now: () => Date = () => new Date()) {}
 
   list(name: string, raw: FaQuery): FaPage {
@@ -167,7 +196,12 @@ export class FaDataService {
     const query = parseListQuery(resource, raw);
     const where: SQL[] = [];
     for (const [key, value] of Object.entries(query.filters)) {
-      where.push(sql`${identifier(key)} = ${toDbValue(columnOf(resource, key)!.column.kind, value)}`);
+      const column = key.replace(RANGE_SUFFIX, "");
+      const dbValue = toDbValue(columnOf(resource, column)!.column.kind, value);
+      const range = RANGE_SUFFIX.exec(key)?.[1];
+      if (range === "gte") where.push(sql`${identifier(column)} >= ${dbValue}`);
+      else if (range === "lte") where.push(sql`${identifier(column)} <= ${dbValue}`);
+      else where.push(sql`${identifier(column)} = ${dbValue}`);
     }
     if (query.q) {
       const pattern = `%${escapeLike(query.q)}%`;
@@ -205,7 +239,7 @@ export class FaDataService {
   create(name: string, body: unknown, context: { source?: FaWriteSource; evidence?: unknown } = {}): FaRow {
     const resource = resourceOf(name);
     if (resource.readOnly) throw new FaDataError("read_only", "这一类记录在这里只能看");
-    const values = parseBody(resource, body, "create");
+    const values = validateBody(resource, body, "create");
     const id = typeof values.id === "string" ? values.id : crypto.randomUUID();
     return this.inTransaction((db, ctx) => {
       // 新建项目本身不查成员：创建人在规则里自动进团队。其余属于项目的记录，要先确认是那个项目的成员。
@@ -225,13 +259,9 @@ export class FaDataService {
       insertRow(db, resource, row);
       afterCreate(ctx, resource, selectById(db, resource, id)!);
       const saved = selectById(db, resource, id)!;
-      logActivity(ctx, {
-        resource: resource.name,
-        recordId: id,
-        action: "create",
-        dealId: dealIdOf(resource, saved),
-        changes: changesOf(comparableFields(resource), {}, saved).filter((change) => change.after !== null),
-      });
+      const changes = changesOf(comparableFields(resource), {}, saved).filter((change) => change.after !== null);
+      logActivity(ctx, { resource: resource.name, recordId: id, action: "create", dealId: dealIdOf(resource, saved), changes });
+      this.notify(ctx, { action: "create", resource: resource.name, recordId: id, dealId: dealIdOf(resource, saved), before: null, after: saved, changes });
       return saved;
     }, context);
   }
@@ -239,7 +269,7 @@ export class FaDataService {
   update(name: string, id: string, body: unknown, context: { source?: FaWriteSource; evidence?: unknown } = {}): FaRow {
     const resource = resourceOf(name);
     if (resource.readOnly) throw new FaDataError("read_only", "这一类记录在这里只能看");
-    const patch = parseBody(resource, body, "update");
+    const patch = validateBody(resource, body, "update");
     return this.inTransaction((db, ctx) => {
       const before = selectById(db, resource, id);
       if (!before) throw new FaDataError("record_not_found", "记录不存在");
@@ -255,13 +285,9 @@ export class FaDataService {
       updateRow(db, resource, id, { ...patch, updated_at: ctx.now.toISOString(), updated_by: ctx.actor.id });
       afterUpdate(ctx, resource, before, selectById(db, resource, id)!, patch);
       const saved = selectById(db, resource, id)!;
-      logActivity(ctx, {
-        resource: resource.name,
-        recordId: id,
-        action: "update",
-        dealId: dealIdOf(resource, saved),
-        changes: changesOf(comparableFields(resource), before, saved),
-      });
+      const changes = changesOf(comparableFields(resource), before, saved);
+      logActivity(ctx, { resource: resource.name, recordId: id, action: "update", dealId: dealIdOf(resource, saved), changes });
+      this.notify(ctx, { action: "update", resource: resource.name, recordId: id, dealId: dealIdOf(resource, saved), before, after: saved, changes });
       return saved;
     }, context);
   }
@@ -276,8 +302,23 @@ export class FaDataService {
       afterRemove(ctx, resource, before);
       deleteRow(db, resource, id);
       logActivity(ctx, { resource: resource.name, recordId: id, action: "delete", dealId: dealIdOf(resource, before) });
+      this.notify(ctx, { action: "delete", resource: resource.name, recordId: id, dealId: dealIdOf(resource, before), before, after: null, changes: [] });
       return undefined;
     }, context);
+  }
+
+  /**
+   * 写入观察点：每次人工或助手的写入，在事务提交前调用一次，带上改前、改后、来源、依据。
+   * 给以后的同步模块用（在那里把写放进站箱）。规则带来的写入不走这里：它们不出这三个方法。
+   * 观察点抛错时，这次写入跟着撤回。
+   */
+  observeWrites(observer: (event: FaWriteEvent) => void): void {
+    this.writeObserver = observer;
+  }
+
+  private notify(ctx: FaRuleContext, event: Omit<FaWriteEvent, "source" | "evidence" | "at">): void {
+    if (!this.writeObserver) return;
+    this.writeObserver({ ...event, source: ctx.source, evidence: ctx.evidence, at: ctx.now.toISOString() });
   }
 
   /** 一次写入在一个事务里做完：建上下文、跑调用方的步骤。库里拦下的重复记录翻译成接口的错误。 */
