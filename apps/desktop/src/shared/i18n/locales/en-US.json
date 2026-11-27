@@ -58,7 +58,7 @@
   "error.transcript.invalidRequest": "The transcript export request is invalid.",
   "error.transcript.invalidSource": "The export request source could not be verified.",
   "surface:faDataUnavailable": "The data channel is unavailable. Restart the app.",
-  "surface:settings.dataMigrationDescription": "Import a backup of the online FA database into this computer: projects, firms, contacts, engagements, meetings and file records. Rows keep their original ids, so importing twice adds nothing.",
+  "surface:settings.dataMigrationDescription": "Import a backup of the online FA database into this computer. Importing twice adds nothing.",
   "surface:settings.dataMigrationDone": "Import complete",
   "surface:settings.dataMigrationLast": "Last: {file} ● {at}",
   "surface:settings.dataMigrationPick": "Choose a backup",

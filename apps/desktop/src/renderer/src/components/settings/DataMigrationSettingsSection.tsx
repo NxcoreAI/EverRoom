@@ -13,6 +13,7 @@ import type { FaDataApi, FaImportPreview, FaImportResult, FaImportSummary } from
 const COUNT_LABEL: Record<string, string> = {
   projects: '项目', firms: '机构', contacts: '投资人', progress: '工作项进度', tracklog: '对接记录', todos: '待办',
   events: '会议', documents: '文件', watermarkLogs: '分发记录', summaries: '路演小结', callReports: '立项评估',
+  investmentEvents: '投资事件', investmentEventRounds: '融资记录',
   closings: '交割', options: '选项', tracks: '赛道', profiles: '同事',
 }
 
