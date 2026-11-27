@@ -1,7 +1,7 @@
 /**
- * 总助手的三个标签页（投资人、日历、通讯录）、标签栏和机构页的“返回”。
+ * 总助手的四个标签页（投资人、事件、日历、通讯录）、标签栏和机构页的“返回”。
  * 前半是纯逻辑（怎么列、怎么筛、哪些日程看得到）。后半把页面画出来点一遍：搜、筛、展开、打字后点保存和按回车、
- * 联系方式的打码和点开、翻月、改一场会、删一场会、从机构页回到原来那一页。
+ * 联系方式的打码和点开、加和删一轮融资、新建和删一家公司、翻月、改一场会、删一场会、从机构页回到原来那一页。
  * 测试环境没有 DOM，用的是 react-test-renderer：找不到元素时直接报错。
  */
 import TestRenderer, { act } from 'react-test-renderer'
@@ -14,6 +14,8 @@ import type {
   FaDealTodo,
   FaInvestmentFirm,
   FaInvestorContact,
+  FaInvestmentEvent,
+  FaInvestmentEventRound,
   FaLibraryRows,
   FaProfile,
   FaResourceName,
@@ -34,7 +36,7 @@ vi.mock('../src/renderer/src/components/context-room/ContextRoomStateProvider', 
  */
 async function load() {
   vi.resetModules()
-  const [library, body, model, calendar, contacts, state, tabs, back, context, investors, calPage, views, page, roster] = await Promise.all([
+  const [library, body, model, calendar, contacts, state, tabs, back, context, investors, calPage, views, page, roster, eventsPage, eventsModel] = await Promise.all([
     import('../src/renderer/src/fa-workbench/content/FaLibrary'),
     import('../src/renderer/src/fa-workbench/content/general/FaGeneralBody'),
     import('../src/renderer/src/fa-workbench/content/general/investorsModel'),
@@ -49,16 +51,18 @@ async function load() {
     import('../src/renderer/src/fa-workbench/content/general/contactViews'),
     import('../src/renderer/src/fa-workbench/FaWorkbenchPage'),
     import('../src/renderer/src/fa-workbench/FaSidebarNav'),
+    import('../src/renderer/src/fa-workbench/content/general/EventsPage'),
+    import('../src/renderer/src/fa-workbench/content/general/eventsModel'),
   ])
   const merged = {
     ...library, ...body, ...model, ...calendar, ...state, ...tabs, ...views,
     ContactsPage: contacts.ContactsPage, teammatesOf: contacts.teammatesOf,
     FaInstitutionBack: back.FaInstitutionBack, FaWorkbenchProvider: context.FaWorkbenchProvider, useFaWorkbench: context.useFaWorkbench,
     InvestorsPage: investors.InvestorsPage, CalendarPage: calPage.CalendarPage,
-    FaWorkbenchPage: page.FaWorkbenchPage, FaSidebarNav: roster.FaSidebarNav,
+    FaWorkbenchPage: page.FaWorkbenchPage, FaSidebarNav: roster.FaSidebarNav, EventsPage: eventsPage.EventsPage, ...eventsModel,
   }
   // 整份展开的几个模块合在一起时，谁也不能盖住谁
-  const spread = [library, body, model, calendar, state, tabs, views, page, roster]
+  const spread = [library, body, model, calendar, state, tabs, views, page, roster, eventsModel]
   const names = spread.flatMap((part) => Object.keys(part))
   if (new Set(names).size !== names.length) throw new Error(`几个模块有同名的导出，合在一起会互相盖住：${names.filter((name, index) => names.indexOf(name) !== index).join('、')}`)
   return merged
@@ -246,6 +250,33 @@ const people = [
 ]
 const invRows = { profiles, investment_firms: firms, investor_contacts: people, custom_options: options, track_categories: tracks } as unknown as FaLibraryRows
 
+const company = (id: string, name: string, extra: Partial<FaInvestmentEvent> = {}): FaInvestmentEvent => ({
+  id, deal_id: null, short_name: name, company_full_name: '', primary_track: '', secondary_track: '', description: '',
+  created_by: 'p-me', created_at: at(5), updated_at: at(5), updated_by: null, ...extra,
+})
+const round = (id: string, eventId: string, extra: Partial<FaInvestmentEventRound> = {}): FaInvestmentEventRound => ({
+  id, event_id: eventId, funding_date: '', funding_round: '', investor_firms: [], investor_contacts: [], firm_ids: [], contact_ids: [],
+  funding_amount: '', valuation: '', fa_info: [], created_by: 'p-me', created_at: at(5), updated_at: at(5), updated_by: null, ...extra,
+})
+const companies = [
+  company('ev-yanshan', '砚山数据', { company_full_name: '砚山数据科技（杭州）有限公司', primary_track: '企业服务', secondary_track: 'SaaS', description: '面向零售连锁的门店经营分析平台。' }),
+  company('ev-muye', '木野食研', { primary_track: '消费' }),
+]
+const rounds = [
+  round('r-1', 'ev-yanshan', {
+    funding_date: '2026-09', funding_round: 'B轮', investor_firms: [{ id: 'firm-lanfeng', name: '澜峰资本' }], investor_contacts: [{ id: 'c-wang', name: '王珉' }],
+    firm_ids: ['firm-lanfeng'], contact_ids: ['c-wang'], funding_amount: '1.2 亿人民币', valuation: '10 亿人民币', fa_info: ['本机构'],
+  }),
+  round('r-2', 'ev-yanshan', { funding_date: '2025-03', funding_round: 'A+', funding_amount: '6,000 万人民币' }),
+  // 没填时间、轮次，机构是手填的
+  round('r-3', 'ev-yanshan', { investor_firms: [{ id: null, name: '手填的一家' }] }),
+  round('r-orphan', 'ev-gone', { funding_date: '2026-01' }),
+]
+const evRows = {
+  ...invRows, investment_events: companies, investment_event_rounds: rounds,
+  custom_options: [...options, { id: 'o10', category: 'competing_fa', label: '柏屿合创', sort_order: 0, created_at: at(400) }],
+} as unknown as FaLibraryRows
+
 const TODAY = day(0)
 const mine = dealOf('d-mine', { short_name: '星析科技' })
 const theirs = dealOf('d-theirs', { short_name: '别人的项目', created_by: 'p-zhoul', deal_owner: 'p-zhoul', team_members: ['p-zhoul'] })
@@ -264,14 +295,32 @@ const calRows = {
 
 interface Spies { create: ReturnType<typeof vi.fn>; update: ReturnType<typeof vi.fn>; remove: ReturnType<typeof vi.fn> }
 
-/** 一份假接口：数据放在内存里，写入照网关的做法返回整行，并记下调用。 */
+/** 一份假接口：数据放在内存里（抄一份，不动假数据本身），写入照网关的做法返回整行并真的记下，重取时看得到。 */
 function apiOf(rows: Partial<FaLibraryRows>): FaDataApi & Spies {
-  const of = <K extends FaResourceName>(resource: K): FaRow<K>[] => (rows[resource] ?? []) as FaRow<K>[]
-  const create = vi.fn(async <K extends FaResourceName>(resource: K, fields: object) =>
-    ({ id: `new-${String(resource)}`, created_at: at(0), updated_at: at(0), ...fields }) as unknown as FaRow<K>)
-  const update = vi.fn(async <K extends FaResourceName>(resource: K, id: string, fields: object) =>
-    ({ ...of(resource).find((row) => row.id === id), ...fields }) as unknown as FaRow<K>)
-  const remove = vi.fn(async (_resource: FaResourceName, id: string) => ({ id }))
+  const store = Object.fromEntries(Object.entries(rows).map(([resource, list]) => [resource, [...(list as unknown[])]])) as Partial<FaLibraryRows>
+  const of = <K extends FaResourceName>(resource: K): FaRow<K>[] => (store[resource] ?? []) as FaRow<K>[]
+  const create = vi.fn(async <K extends FaResourceName>(resource: K, fields: object) => {
+    const row = { id: `new-${String(resource)}`, created_at: at(0), updated_at: at(0), ...fields } as unknown as FaRow<K>
+    of(resource).unshift(row)
+    return row
+  })
+  const indexOf = <K extends FaResourceName>(resource: K, id: string): number => {
+    const index = of(resource).findIndex((item) => item.id === id)
+    if (index < 0) throw new Error('record_not_found')
+    return index
+  }
+  const update = vi.fn(async <K extends FaResourceName>(resource: K, id: string, fields: object) => {
+    const row = { ...of(resource)[indexOf(resource, id)], ...fields } as unknown as FaRow<K>
+    of(resource).splice(indexOf(resource, id), 1, row)
+    return row
+  })
+  // 删一家公司时它的融资记录跟着删，照网关的规则
+  const remove = vi.fn(async (resource: FaResourceName, id: string) => {
+    indexOf(resource, id)
+    if (resource === 'investment_events') of('investment_event_rounds').splice(0, Infinity, ...of('investment_event_rounds').filter((row) => row.event_id !== id))
+    of(resource).splice(indexOf(resource, id), 1)
+    return { id }
+  })
   return {
     list: async <K extends FaResourceName>(resource: K) => ({ items: of(resource).map((row) => ({ ...row })), total: 0, page: 1, pageSize: 2000 }),
     get: vi.fn(), create, update, remove, save: vi.fn(), confirmInbox: vi.fn(), registerRoom: vi.fn(),
@@ -322,6 +371,23 @@ describe('总助手标签页：投资人页的算法', () => {
     expect(m.filterOptions(['早期'], '早期', ['成长期', '早期'])).toEqual(['早期'])
     expect(m.filterOptions([], '并购', ['成长期', '早期'])).toEqual(['并购'])
     expect(m.topTracks(invRows)).toEqual(['企业服务', '新能源'])
+  })
+
+  it('一级赛道：父级不是表里任何一行的就是一级。线上库给一级的父级记的是“N”，不是空', async () => {
+    const m = await load()
+    expect(m.topTracks(invRows)).toEqual(['企业服务', '新能源'])
+    const legacy = {
+      ...invRows,
+      track_categories: [
+        { id: 'root-1', name: '先进制造', parent_id: 'N', sort_order: 0, created_at: at(400) },
+        { id: 'root-2', name: '消费', parent_id: 'N', sort_order: 0, created_at: at(400) },
+        { id: 'leaf-1', name: '机器人', parent_id: 'root-1', sort_order: 0, created_at: at(400) },
+        { id: 'leaf-2', name: '半导体', parent_id: 'root-1', sort_order: 0, created_at: at(400) },
+      ],
+    } as unknown as FaLibraryRows
+    expect(m.topTracks(legacy)).toEqual(['先进制造', '消费'])
+    expect(m.subTracks(legacy.track_categories, '先进制造')).toEqual(['机器人', '半导体'])
+    expect(m.subTracks(legacy.track_categories, '消费')).toEqual([])
   })
 
   it('查重提示：名字里包含已有名字的就提醒；空值不算；改自己那一条时不算重名', async () => {
@@ -848,8 +914,8 @@ describe('总助手“通讯录”页、标签栏、机构页的“返回”', (
     }
     const first = await mount(m, apiOf({}), <Probe />, true)
     const tabs = () => all(first, 'button').filter((node) => node.props.role === 'tab')
-    expect(tabs().map(textOf)).toEqual(['概览', '投资人', '日历', '通讯录'])
-    expect(tabs().map((node) => node.props['aria-selected'])).toEqual([true, false, false, false])
+    expect(tabs().map(textOf)).toEqual(['概览', '投资人', '事件', '日历', '通讯录'])
+    expect(tabs().map((node) => node.props['aria-selected'])).toEqual([true, false, false, false, false])
     expect(first.root.findByType('span').props['data-tab']).toBe('overview')
     await click(first, '日历')
     expect(first.root.findByType('span').props['data-tab']).toBe('calendar')
@@ -913,14 +979,14 @@ describe('总助手“通讯录”页、标签栏、机构页的“返回”', (
     const rosterGeneral = () => renderer.root.findAll((node) => node.type === 'button' && node.props['data-general'] === 'true')[0]
 
     // 打开总助手：概览
-    expect(railTabs().map(textOf)).toEqual(['概览', '投资人', '日历', '通讯录'])
-    expect(selected()).toEqual([true, false, false, false])
+    expect(railTabs().map(textOf)).toEqual(['概览', '投资人', '事件', '日历', '通讯录'])
+    expect(selected()).toEqual([true, false, false, false, false])
     expect(railTabs().every((node) => node.parent?.props.role === 'tablist')).toBe(true)
     expect(rowOf(renderer, 'f:firm-lanfeng')).toBeUndefined()
 
     // 切到投资人，展开澜峰资本，点“机构页”
     await clickNode(railTabs()[1], '“投资人”标签')
-    expect(selected()).toEqual([false, true, false, false])
+    expect(selected()).toEqual([false, true, false, false, false])
     await clickNode(rowOf(renderer, 'f:firm-lanfeng'), '澜峰资本这一行')
     await click(renderer, '机构页')
     await flush()
@@ -934,7 +1000,7 @@ describe('总助手“通讯录”页、标签栏、机构页的“返回”', (
 
     // 点返回：回到投资人那一页，澜峰资本还展开着
     await clickNode(back[0], '机构页的“返回”')
-    expect(selected()).toEqual([false, true, false, false])
+    expect(selected()).toEqual([false, true, false, false, false])
     expect(rowOf(renderer, 'f:firm-lanfeng')?.props['aria-expanded']).toBe(true)
     expect(textOf(byClass(renderer, 'fa-g-detail')[0]!)).toContain('王珉')
     expect(rosterGeneral().props['data-current']).toBe('true')
@@ -942,14 +1008,506 @@ describe('总助手“通讯录”页、标签栏、机构页的“返回”', (
 
     // 已经在总助手里，名单里再点一次总助手：照原型回到概览。各页自己的状态还在，切回去还展开着
     await clickNode(rosterGeneral(), '名单里的“总助手”')
-    expect(selected()).toEqual([true, false, false, false])
+    expect(selected()).toEqual([true, false, false, false, false])
     expect(rowOf(renderer, 'f:firm-lanfeng')).toBeUndefined()
-    await clickNode(railTabs()[2], '“日历”标签')
-    expect(selected()).toEqual([false, false, true, false])
+    await clickNode(railTabs()[3], '“日历”标签')
+    expect(selected()).toEqual([false, false, false, true, false])
     expect(rosterGeneral().props['data-current']).toBe('true')
     await clickNode(rosterGeneral(), '名单里的“总助手”')
-    expect(selected()).toEqual([true, false, false, false])
+    expect(selected()).toEqual([true, false, false, false, false])
     await clickNode(railTabs()[1], '“投资人”标签')
     expect(rowOf(renderer, 'f:firm-lanfeng')?.props['aria-expanded']).toBe(true)
+  })
+})
+
+describe('总助手“事件”页的算法', () => {
+  it('一家公司一条，带着它的各轮融资；融资按时间从新到旧，没填时间的在最后；找不到公司的融资不列', async () => {
+    const m = await load()
+    const list = m.companiesOf(companies, rounds)
+    expect(list.map((one) => one.key)).toEqual(['e:ev-yanshan', 'e:ev-muye'])
+    expect(list[0]!.rounds.map((one) => one.id)).toEqual(['r-1', 'r-2', 'r-3'])
+    expect(list[1]!.rounds).toEqual([])
+    // 没给数据时是空清单，不报错
+    expect(m.companiesOf()).toEqual([])
+  })
+
+  it('简称相同的就是同一家公司，合成一行：各条的融资合在一起；没写简称的各算各的', async () => {
+    const m = await load()
+    const twice = [
+      company('ev-new', '同一家', { description: '后来又录的一次' }),
+      company('ev-once', '只有一条'),
+      company('ev-old', ' 同一家 ', { company_full_name: '同一家有限公司' }),
+      company('ev-no-name', '   '),
+      company('ev-no-name-2', ''),
+    ]
+    const list = m.companiesOf(twice, [
+      round('r-new-1', 'ev-new', { funding_date: '2026-05' }),
+      round('r-old-1', 'ev-old', { funding_date: '2026-09' }),
+      round('r-old-2', 'ev-old'),
+      round('r-none', 'ev-no-name'),
+    ])
+    expect(list.map((one) => one.key)).toEqual(['e:ev-new', 'e:ev-once', 'e:ev-no-name', 'e:ev-no-name-2'])
+    // 排头的是最近建的那条，页面上显示它的内容
+    expect(list[0]!.row.id).toBe('ev-new')
+    expect(list[0]!.rows.map((row) => row.id)).toEqual(['ev-new', 'ev-old'])
+    expect(list[0]!.rounds.map((one) => one.id)).toEqual(['r-old-1', 'r-new-1', 'r-old-2'])
+    expect(list[1]!.rounds).toEqual([])
+    // 搜索看的是排头那条
+    expect(m.searchCompanies(list, '有限公司')).toEqual([])
+    expect(m.searchCompanies(list, '同一家').map((one) => one.key)).toEqual(['e:ev-new'])
+    // 同名也不能再新建
+    expect(m.sameShortName(twice, '同一家', null)?.id).toBe('ev-new')
+  })
+
+  it('搜索匹配简称、全称、一级赛道，不分大小写', async () => {
+    const m = await load()
+    const list = m.companiesOf(companies, rounds)
+    expect(m.searchCompanies(list, '').map((one) => one.row.short_name)).toEqual(['砚山数据', '木野食研'])
+    expect(m.searchCompanies(list, ' 杭州 ').map((one) => one.row.short_name)).toEqual(['砚山数据'])
+    expect(m.searchCompanies(list, '消费').map((one) => one.row.short_name)).toEqual(['木野食研'])
+    expect(m.searchCompanies(list, '没有这家')).toEqual([])
+    // 二级赛道、简介不参与搜索
+    expect(m.searchCompanies(list, 'SaaS')).toEqual([])
+    expect(m.searchCompanies(list, '零售')).toEqual([])
+  })
+
+  it('简称和已有的公司一样就不让建；改自己那一条时不算；前后空格不算', async () => {
+    const m = await load()
+    expect(m.sameShortName(companies, ' 木野食研 ', null)?.id).toBe('ev-muye')
+    expect(m.sameShortName(companies, '木野食研', 'ev-muye')).toBeNull()
+    expect(m.sameShortName(companies, '', null)).toBeNull()
+    expect(m.sameShortName(companies, '木野食研们', null)).toBeNull()
+  })
+
+  it('二级赛道跟着一级赛道来；记录里的轮次不在十六项里时也列进下拉', async () => {
+    const m = await load()
+    expect(m.subTracks(tracks, '企业服务')).toEqual(['SaaS'])
+    expect(m.subTracks(tracks, '新能源')).toEqual([])
+    expect(m.subTracks(tracks, '不存在的赛道')).toEqual([])
+    expect(m.roundOptions('')).toBe(m.FA_EVENT_ROUNDS)
+    expect(m.roundOptions('A轮')).toBe(m.FA_EVENT_ROUNDS)
+    expect(m.roundOptions('Pre-B')).toEqual([...m.FA_EVENT_ROUNDS, 'Pre-B'])
+    expect(m.FA_EVENT_ROUNDS).toHaveLength(16)
+  })
+
+  it('FA 能选的是固定三项加选项表里的竞争 FA；“无FA”和别的不能同时选', async () => {
+    const m = await load()
+    expect(m.faOptions({ competing_fa: ['柏屿合创'] })).toEqual(['无FA', '本机构', '柏屿合创', '其他FA'])
+    expect(m.faOptions(null)).toEqual(['无FA', '本机构', '其他FA'])
+    expect(m.toggleFa([], '本机构')).toEqual(['本机构'])
+    expect(m.toggleFa(['本机构'], '本机构')).toEqual([])
+    // 选了别的，“无FA”就去掉
+    expect(m.toggleFa(['无FA'], '其他FA')).toEqual(['其他FA'])
+    // 选了“无FA”，只剩它
+    expect(m.toggleFa(['本机构', '其他FA'], '无FA')).toEqual(['无FA'])
+    expect(m.toggleFa(['无FA'], '无FA')).toEqual([])
+  })
+
+  it('融资月份只认年年年年-月月；表单的字变成要存的那一行，手填的机构编号是 null', async () => {
+    const m = await load()
+    expect([m.isMonth('2026-09'), m.isMonth('2026-13'), m.isMonth('2026-9'), m.isMonth(''), m.isMonth('2026-09-01')]).toEqual([true, false, false, false, false])
+    const draft = { ...m.emptyRoundDraft(), date: ' 2026-10 ', round: 'B轮', firms: [{ id: 'firm-lanfeng', name: '澜峰资本' }, { id: null, name: '手填的一家' }], people: [{ id: 'c-wang', name: '王珉' }], amount: ' 1 亿 ', value: '', fa: ['本机构'] }
+    expect(m.roundFields(draft, 'ev-yanshan')).toEqual({
+      event_id: 'ev-yanshan', funding_date: '2026-10', funding_round: 'B轮',
+      investor_firms: [{ id: 'firm-lanfeng', name: '澜峰资本' }, { id: null, name: '手填的一家' }], investor_contacts: [{ id: 'c-wang', name: '王珉' }],
+      firm_ids: ['firm-lanfeng'], contact_ids: ['c-wang'], funding_amount: '1 亿', valuation: '', fa_info: ['本机构'],
+    })
+    expect(m.companyFields({ ...m.emptyCompanyDraft(), name: ' 砚山数据 ', full: ' 砚山数据科技 ', t1: '企业服务', t2: '', desc: ' 一句话 ' })).toEqual({
+      short_name: '砚山数据', company_full_name: '砚山数据科技', primary_track: '企业服务', secondary_track: '', description: '一句话',
+    })
+    // 从记录抄回表单
+    expect(m.roundDraftOf(rounds[0]!)).toEqual({ date: '2026-09', round: 'B轮', firms: [{ id: 'firm-lanfeng', name: '澜峰资本' }], people: [{ id: 'c-wang', name: '王珉' }], amount: '1.2 亿人民币', value: '10 亿人民币', fa: ['本机构'] })
+  })
+
+  it('标签点了去哪家机构的页面：按编号找，手填的按名字找；投资人去他所属的机构；库里没有或者没有页面时没有去处', async () => {
+    const m = await load()
+    expect(m.firmRoomOf(evRows, { id: 'firm-lanfeng', name: '随便' })).toBe('inst-lanfeng')
+    expect(m.firmRoomOf(evRows, { id: null, name: '澜峰资本' })).toBe('inst-lanfeng')
+    expect(m.firmRoomOf(evRows, { id: null, name: '手填的一家' })).toBeNull()
+    // 峰瑞远帆没有连机构页
+    expect(m.firmRoomOf(evRows, { id: 'firm-fengrui', name: '峰瑞远帆' })).toBeNull()
+    expect(m.personRoomOf(evRows, { id: 'c-wang', name: '王珉' })).toBe('inst-lanfeng')
+    expect(m.personRoomOf(evRows, { id: 'c-chen', name: '陈砚秋' })).toBeNull()
+    expect(m.personRoomOf(evRows, { id: 'c-free', name: '温荇' })).toBeNull()
+    expect(m.personRoomOf(evRows, { id: null, name: '王珉' })).toBeNull()
+  })
+})
+
+describe('总助手“事件”页', () => {
+  const FORM = 'fa-g-ev-form'
+  const rowTexts = (renderer: TestRenderer): string[] => byClass(renderer, 'fa-g-row').map((node) => textOf(node))
+  const roundTexts = (renderer: TestRenderer): string[] => byClass(renderer, 'fa-g-ev-round').map(textOf)
+  /** 确认框里的两个按钮：取消在左，删除在右。 */
+  const confirmLinks = (renderer: TestRenderer): Node[] => byClass(renderer, 'fa-cx-confirm-del')[0]!.findAll((node) => node.type === 'button')
+  const saveIn = async (renderer: TestRenderer): Promise<void> => {
+    await clickNode(inForm(renderer, FORM, 'button').find((node) => textOf(node) === '保存'), '表单里的“保存”')
+  }
+
+  it('一条都没有时有一句话', async () => {
+    const m = await load()
+    const empty = await mount(m, apiOf({ ...invRows, investment_events: [], investment_event_rounds: [] }), <m.EventsPage onOpenInstitution={vi.fn()} />)
+    expect(textOf(empty.root)).toContain('还没有投资事件')
+  })
+
+  it('一行一个公司：简称、全称、一级和二级赛道、右边几条记录；搜索边输边筛；搜不到有一句话', async () => {
+    const m = await load()
+    const renderer = await mount(m, apiOf(evRows), <m.EventsPage onOpenInstitution={vi.fn()} />)
+    expect(rowTexts(renderer)).toEqual(['砚山数据砚山数据科技（杭州）有限公司企业服务SaaS3 条记录', '木野食研消费0 条记录'])
+    await type(renderer, 0, '杭州')
+    expect(rowTexts(renderer)).toEqual(['砚山数据砚山数据科技（杭州）有限公司企业服务SaaS3 条记录'])
+    await type(renderer, 0, '没有这家')
+    expect(rowTexts(renderer)).toEqual([])
+    expect(textOf(renderer.root)).toContain('没有匹配的公司')
+  })
+
+  it('点一行展开：简介和操作在第一行，下面是各轮融资；可以同时展开两家；再点一下收起', async () => {
+    const m = await load()
+    const renderer = await mount(m, apiOf(evRows), <m.EventsPage onOpenInstitution={vi.fn()} />)
+    await clickNode(rowOf(renderer, 'e:ev-yanshan'), '砚山数据这一行')
+    expect(byClass(renderer, 'fa-g-ev-round')).toHaveLength(3)
+    expect(roundTexts(renderer)[0]).toBe('2026-09B轮编辑删除投资机构澜峰资本投资人王珉融资金额1.2 亿人民币估值10 亿人民币FA本机构'.replace('融资金额', '金额'))
+    // 没填估值的写“—”
+    expect(roundTexts(renderer)[1]).toBe('2025-03A+编辑删除投资机构—投资人—融资金额6,000 万人民币估值—FA—'.replace('融资金额', '金额'))
+    // 没填时间和轮次：时间写“—”，没有轮次标签；手填的机构只是文字
+    expect(roundTexts(renderer)[2]).toBe('—编辑删除投资机构手填的一家投资人—融资金额—估值—FA—'.replace('融资金额', '金额'))
+    expect(textOf(renderer.root)).toContain('面向零售连锁的门店经营分析平台。')
+    expect(buttonOf(renderer, '编辑')).toBeDefined()
+    expect(buttonOf(renderer, '加融资记录')).toBeDefined()
+    expect(buttonOf(renderer, '删除')).toBeDefined()
+    // 同时展开第二家：没有融资记录时有一句
+    await clickNode(rowOf(renderer, 'e:ev-muye'), '木野食研这一行')
+    expect(rowOf(renderer, 'e:ev-yanshan')?.props['aria-expanded']).toBe(true)
+    expect(rowOf(renderer, 'e:ev-muye')?.props['aria-expanded']).toBe(true)
+    expect(byClass(renderer, 'fa-g-ev-round')).toHaveLength(3)
+    expect(textOf(renderer.root)).toContain('还没有融资记录')
+    await clickNode(rowOf(renderer, 'e:ev-yanshan'), '砚山数据这一行')
+    expect(rowOf(renderer, 'e:ev-yanshan')?.props['aria-expanded']).toBe(false)
+    expect(byClass(renderer, 'fa-g-ev-round')).toHaveLength(0)
+  })
+
+  it('机构和投资人标签：库里那一家连着机构页的能点，点了记下来处再去；没有页面的不是按钮', async () => {
+    const m = await load()
+    const onOpen = vi.fn()
+    const renderer = await mount(m, apiOf(evRows), <m.EventsPage onOpenInstitution={onOpen} />)
+    await clickNode(rowOf(renderer, 'e:ev-yanshan'), '砚山数据这一行')
+    await click(renderer, '澜峰资本')
+    expect(onOpen).toHaveBeenCalledWith('inst-lanfeng')
+    expect(m.takeFaGeneralBack('inst-lanfeng')).toBe('events')
+    await click(renderer, '王珉')
+    expect(onOpen).toHaveBeenCalledTimes(2)
+    expect(m.takeFaGeneralBack('inst-lanfeng')).toBe('events')
+    // 手填的机构没有页面：不是按钮
+    expect(all(renderer, 'button').some((node) => textOf(node) === '手填的一家')).toBe(false)
+  })
+
+  it('加一轮融资：表单开在各轮最前面；机构、投资人、FA 点小标签选；输入框里回车存上，新的按时间排进去，行上的条数跟着变', async () => {
+    const m = await load()
+    const data = apiOf(evRows)
+    const renderer = await mount(m, data, <m.EventsPage onOpenInstitution={vi.fn()} />)
+    await clickNode(rowOf(renderer, 'e:ev-yanshan'), '砚山数据这一行')
+    await click(renderer, '加融资记录')
+    expect(byClass(renderer, FORM)).toHaveLength(1)
+    expect(inForm(renderer, FORM, 'input').map((node) => node.props.name)).toEqual(['funding_date', 'funding_amount', 'valuation'])
+    expect(inForm(renderer, FORM, 'select').map((node) => node.props.name)).toEqual(['funding_round'])
+    // 库里的机构和投资人各是一个小标签，FA 是四项
+    expect(all(renderer, 'button').filter((node) => node.props['aria-pressed'] === false).map(textOf)).toEqual(['峰瑞远帆', '恒曜资本', '澜峰资本', '陈砚秋', '王珉', '温荇', '无FA', '本机构', '柏屿合创', '其他FA'])
+    await click(renderer, '澜峰资本')
+    await click(renderer, '王珉')
+    await click(renderer, '无FA')
+    await click(renderer, '其他FA')
+    // 选了别的，“无FA”就掉了
+    expect(all(renderer, 'button').filter((node) => node.props['aria-pressed'] === true).map(textOf)).toEqual(['澜峰资本', '王珉', '其他FA'])
+    await typeIn(renderer, FORM, 0, '2026-10')
+    await chooseIn(renderer, FORM, 0, 'C轮')
+    await typeIn(renderer, FORM, 1, '2 亿人民币')
+    await typeIn(renderer, FORM, 2, '15 亿人民币')
+    await press(byClass(renderer, FORM)[0], 'Enter', 'INPUT', '加一轮的表单')
+    expect(byClass(renderer, FORM)).toHaveLength(0)
+    expect(byClass(renderer, 'fa-g-ev-round')).toHaveLength(4)
+    expect(roundTexts(renderer)[0]).toBe('2026-10C轮编辑删除投资机构澜峰资本投资人王珉融资金额2 亿人民币估值15 亿人民币FA其他FA'.replace('融资金额', '金额'))
+    expect(textOf(rowOf(renderer, 'e:ev-yanshan')!)).toContain('4 条记录')
+    expect(data.create).toHaveBeenCalledWith('investment_event_rounds', {
+      event_id: 'ev-yanshan', funding_date: '2026-10', funding_round: 'C轮',
+      investor_firms: [{ id: 'firm-lanfeng', name: '澜峰资本' }], investor_contacts: [{ id: 'c-wang', name: '王珉' }],
+      firm_ids: ['firm-lanfeng'], contact_ids: ['c-wang'], funding_amount: '2 亿人民币', valuation: '15 亿人民币', fa_info: ['其他FA'],
+    })
+    // 再点一下选中的小标签是取消
+    await click(renderer, '加融资记录')
+    await click(renderer, '本机构')
+    await click(renderer, '本机构')
+    expect(all(renderer, 'button').filter((node) => node.props['aria-pressed'] === true)).toHaveLength(0)
+  })
+
+  it('加一轮融资：月份写得不对不能存；网关拦下时把话显示出来，表单不收', async () => {
+    const m = await load()
+    const data = apiOf(evRows)
+    data.create.mockRejectedValueOnce(new Error('网关忙'))
+    const renderer = await mount(m, data, <m.EventsPage onOpenInstitution={vi.fn()} />)
+    await clickNode(rowOf(renderer, 'e:ev-yanshan'), '砚山数据这一行')
+    await click(renderer, '加融资记录')
+    await typeIn(renderer, FORM, 0, '2026-13')
+    await saveIn(renderer)
+    expect(textOf(renderer.root)).not.toContain('网关忙')
+    await typeIn(renderer, FORM, 0, '2026-12')
+    await saveIn(renderer)
+    expect(textOf(renderer.root)).toContain('网关忙')
+    expect(byClass(renderer, FORM)).toHaveLength(1)
+    expect(inForm(renderer, FORM, 'input')[0]?.props.value).toBe('2026-12')
+  })
+
+  it('改一轮：表单带着原来的内容；按 Esc 放弃；改完用鼠标点保存存下', async () => {
+    const m = await load()
+    const data = apiOf(evRows)
+    const renderer = await mount(m, data, <m.EventsPage onOpenInstitution={vi.fn()} />)
+    await clickNode(rowOf(renderer, 'e:ev-yanshan'), '砚山数据这一行')
+    const edit = () => all(renderer, 'button').filter((node) => textOf(node) === '编辑' && node.props['data-round'])
+    await clickNode(edit()[1], '第二轮的“编辑”')
+    expect(inForm(renderer, FORM, 'input').map((node) => node.props.value)).toEqual(['2025-03', '6,000 万人民币', ''])
+    expect(inForm(renderer, FORM, 'select')[0]?.props.value).toBe('A+')
+    await typeIn(renderer, FORM, 1, '改错了一下')
+    await press(byClass(renderer, FORM)[0], 'Escape', 'INPUT', '改一轮的表单')
+    expect(byClass(renderer, FORM)).toHaveLength(0)
+    expect(roundTexts(renderer)[1]).toContain('6,000 万人民币')
+    await clickNode(edit()[1], '第二轮的“编辑”')
+    await typeIn(renderer, FORM, 1, '6,500 万人民币')
+    await saveIn(renderer)
+    expect(byClass(renderer, FORM)).toHaveLength(0)
+    expect(roundTexts(renderer)[1]).toContain('金额6,500 万人民币')
+    expect(data.update).toHaveBeenCalledWith('investment_event_rounds', 'r-2', expect.objectContaining({ funding_amount: '6,500 万人民币', funding_round: 'A+', funding_date: '2025-03' }))
+  })
+
+  it('手填的机构和投资人在表单里也列出来：能取消，不取消就还在', async () => {
+    const m = await load()
+    const data = apiOf(evRows)
+    const renderer = await mount(m, data, <m.EventsPage onOpenInstitution={vi.fn()} />)
+    await clickNode(rowOf(renderer, 'e:ev-yanshan'), '砚山数据这一行')
+    const edit = () => all(renderer, 'button').filter((node) => textOf(node) === '编辑' && node.props['data-round'])
+    await clickNode(edit()[2], '第三轮的“编辑”')
+    expect(all(renderer, 'button').filter((node) => node.props['aria-pressed'] === true).map(textOf)).toEqual(['手填的一家'])
+    // 记录里的轮次不在十六项里时，下拉里有它、选着它
+    await chooseIn(renderer, FORM, 0, 'A+')
+    await chooseIn(renderer, FORM, 0, 'C轮')
+    await click(renderer, '手填的一家')
+    await click(renderer, '恒曜资本')
+    await saveIn(renderer)
+    expect(data.update).toHaveBeenCalledWith('investment_event_rounds', 'r-3', expect.objectContaining({ funding_round: 'C轮', investor_firms: [{ id: 'firm-hengyao', name: '恒曜资本' }], firm_ids: ['firm-hengyao'] }))
+  })
+
+  it('删一轮先问一句：取消就收回；确认才删', async () => {
+    const m = await load()
+    const data = apiOf(evRows)
+    const renderer = await mount(m, data, <m.EventsPage onOpenInstitution={vi.fn()} />)
+    await clickNode(rowOf(renderer, 'e:ev-yanshan'), '砚山数据这一行')
+    const del = () => all(renderer, 'button').filter((node) => textOf(node) === '删除' && node.props['data-round'])
+    await clickNode(del()[0], '第一轮的“删除”')
+    expect(textOf(renderer.root)).toContain('删除以后不能恢复')
+    expect(textOf(rowOf(renderer, 'e:ev-yanshan')!)).toContain('3 条记录')
+    expect(confirmLinks(renderer).map(textOf)).toEqual(['取消', '删除'])
+    await clickNode(confirmLinks(renderer)[0], '确认框里的“取消”')
+    expect(textOf(renderer.root)).not.toContain('删除以后不能恢复')
+    expect(byClass(renderer, 'fa-g-ev-round')).toHaveLength(3)
+    expect(data.remove).not.toHaveBeenCalled()
+    await clickNode(del()[0], '第一轮的“删除”')
+    await clickNode(confirmLinks(renderer)[1], '确认框里的“删除”')
+    expect(byClass(renderer, 'fa-g-ev-round')).toHaveLength(2)
+    expect(roundTexts(renderer)[0]).toContain('2025-03')
+    expect(textOf(rowOf(renderer, 'e:ev-yanshan')!)).toContain('2 条记录')
+    expect(data.remove).toHaveBeenCalledWith('investment_event_rounds', 'r-1')
+  })
+
+  it('新建公司：表单在清单最上面；简称空着、和已有的重名都不能存；存完排到最前并展开，搜索词清掉', async () => {
+    const m = await load()
+    const data = apiOf(evRows)
+    const renderer = await mount(m, data, <m.EventsPage onOpenInstitution={vi.fn()} />)
+    await type(renderer, 0, '消费')
+    expect(rowTexts(renderer)).toEqual(['木野食研消费0 条记录'])
+    await click(renderer, '新增')
+    // 表单在清单卡片里的最上面
+    expect(hasClass(byClass(renderer, 'fa-sheet')[0]!.children[0] as Node, 'fa-g-ev-newform')).toBe(true)
+    expect(inForm(renderer, FORM, 'input').map((node) => node.props.name)).toEqual(['short_name', 'company_full_name'])
+    expect(inForm(renderer, FORM, 'select').map((node) => node.props.name)).toEqual(['primary_track', 'secondary_track'])
+    await saveIn(renderer)
+    expect(textOf(renderer.root)).toContain('先写项目简称')
+    expect(inForm(renderer, FORM, 'input')[0]?.props.className).toContain('fa-cx-is-bad')
+    expect(data.create).not.toHaveBeenCalled()
+    await typeIn(renderer, FORM, 0, '木野食研')
+    await saveIn(renderer)
+    expect(data.create).not.toHaveBeenCalled()
+    expect(inForm(renderer, FORM, 'input')[0]?.props.value).toBe('木野食研')
+    await typeIn(renderer, FORM, 0, '青芜农业')
+    await typeIn(renderer, FORM, 1, '青芜农业科技（上海）有限公司')
+    // 没选一级赛道时二级不能选；选了二级再换一级，二级清掉
+    expect(inForm(renderer, FORM, 'select')[1]?.props.disabled).toBe(true)
+    await chooseIn(renderer, FORM, 0, '企业服务')
+    expect(inForm(renderer, FORM, 'select')[1]?.props.disabled).toBe(false)
+    await chooseIn(renderer, FORM, 1, 'SaaS')
+    await chooseIn(renderer, FORM, 0, '新能源')
+    expect(inForm(renderer, FORM, 'select')[1]?.props.value).toBe('')
+    await chooseIn(renderer, FORM, 0, '企业服务')
+    await chooseIn(renderer, FORM, 1, 'SaaS')
+    await saveIn(renderer)
+    expect(byClass(renderer, FORM)).toHaveLength(0)
+    expect(rowTexts(renderer)[0]).toBe('青芜农业青芜农业科技（上海）有限公司企业服务SaaS0 条记录')
+    // 新建时在搜索：搜索词清掉，两家都列出来；新的一家展开着
+    expect(rowTexts(renderer)).toHaveLength(3)
+    expect(rowOf(renderer, 'e:new-investment_events')?.props['aria-expanded']).toBe(true)
+    expect(data.create).toHaveBeenCalledWith('investment_events', { short_name: '青芜农业', company_full_name: '青芜农业科技（上海）有限公司', primary_track: '企业服务', secondary_track: 'SaaS', description: '' })
+  })
+
+  it('改公司：换赛道后用鼠标点保存；打完字用鼠标点“取消”不存；表单开着时收起这一行，表单一起收掉', async () => {
+    const m = await load()
+    const data = apiOf(evRows)
+    const renderer = await mount(m, data, <m.EventsPage onOpenInstitution={vi.fn()} />)
+    await clickNode(rowOf(renderer, 'e:ev-muye'), '木野食研这一行')
+    await click(renderer, '编辑')
+    expect(inForm(renderer, FORM, 'input').map((node) => node.props.value)).toEqual(['木野食研', ''])
+    await typeIn(renderer, FORM, 1, '木野食研（上海）食品有限公司')
+    await clickNode(inForm(renderer, FORM, 'button').find((node) => textOf(node) === '取消'), '表单里的“取消”')
+    expect(byClass(renderer, FORM)).toHaveLength(0)
+    expect(rowTexts(renderer)[1]).toBe('木野食研消费0 条记录')
+    await click(renderer, '编辑')
+    await typeIn(renderer, FORM, 1, '木野食研（上海）食品有限公司')
+    await saveIn(renderer)
+    expect(rowTexts(renderer)[1]).toBe('木野食研木野食研（上海）食品有限公司消费0 条记录')
+    expect(data.update).toHaveBeenCalledWith('investment_events', 'ev-muye', { short_name: '木野食研', company_full_name: '木野食研（上海）食品有限公司', primary_track: '消费', secondary_track: '', description: '' })
+    await click(renderer, '编辑')
+    expect(byClass(renderer, FORM)).toHaveLength(1)
+    await clickNode(rowOf(renderer, 'e:ev-muye'), '木野食研这一行')
+    expect(byClass(renderer, FORM)).toHaveLength(0)
+  })
+
+  it('表单开着时切走再切回来、搜索、点别的行：填了一半的字都在；取消以后再开是一张空表', async () => {
+    const m = await load()
+    const renderer = await mount(m, apiOf(evRows), <m.EventsPage onOpenInstitution={vi.fn()} />)
+    await click(renderer, '新增')
+    await typeIn(renderer, FORM, 1, '还没写完')
+    // 搜索
+    await type(renderer, 0, '消费')
+    expect(inForm(renderer, FORM, 'input')[1]?.props.value).toBe('还没写完')
+    // 点别的行
+    await clickNode(rowOf(renderer, 'e:ev-muye'), '木野食研这一行')
+    expect(inForm(renderer, FORM, 'input')[1]?.props.value).toBe('还没写完')
+    // 又点一次“新增”
+    await click(renderer, '新增')
+    expect(inForm(renderer, FORM, 'input')[1]?.props.value).toBe('还没写完')
+    // 切走（这一页卸载）再切回来
+    act(() => { renderer.unmount() })
+    const again = TestRenderer.create(<m.FaLibraryProvider data={apiOf(evRows)}><m.EventsPage onOpenInstitution={vi.fn()} /></m.FaLibraryProvider>)
+    renderers.push(again)
+    await flush()
+    expect(inForm(again, FORM, 'input')[1]?.props.value).toBe('还没写完')
+    await press(byClass(again, FORM)[0], 'Escape', 'INPUT', '新建公司的表单')
+    expect(byClass(again, FORM)).toHaveLength(0)
+    await click(again, '新增')
+    expect(inForm(again, FORM, 'input').map((node) => node.props.value)).toEqual(['', ''])
+  })
+
+  it('删公司先问一句，说明会一起删几条融资记录；取消不删；确认才删，这一行从清单里消失', async () => {
+    const m = await load()
+    const data = apiOf(evRows)
+    const renderer = await mount(m, data, <m.EventsPage onOpenInstitution={vi.fn()} />)
+    await clickNode(rowOf(renderer, 'e:ev-yanshan'), '砚山数据这一行')
+    const del = () => all(renderer, 'button').filter((node) => textOf(node) === '删除' && node.props['data-round'])
+    await click(renderer, '删除')
+    expect(textOf(renderer.root)).toContain('会一起删掉 3 条融资记录，删除以后不能恢复')
+    // 问着的时候，这家公司的编辑、加融资记录和删除换成了一句确认；各轮自己的操作还在
+    const companyEdit = () => all(renderer, 'button').find((node) => textOf(node) === '编辑' && !node.props['data-round'])
+    expect(companyEdit()).toBeUndefined()
+    expect(buttonOf(renderer, '加融资记录')).toBeUndefined()
+    expect(del()).toHaveLength(3)
+    expect(confirmLinks(renderer).map(textOf)).toEqual(['取消', '删除'])
+    await clickNode(confirmLinks(renderer)[0], '确认框里的“取消”')
+    expect(companyEdit()).toBeDefined()
+    expect(textOf(renderer.root)).not.toContain('删除以后不能恢复')
+    expect(data.remove).not.toHaveBeenCalled()
+    await click(renderer, '删除')
+    await clickNode(confirmLinks(renderer)[1], '确认框里的“删除”')
+    expect(rowTexts(renderer)).toEqual(['木野食研消费0 条记录'])
+    expect(data.remove).toHaveBeenCalledWith('investment_events', 'ev-yanshan')
+    await clickNode(rowOf(renderer, 'e:ev-muye'), '木野食研这一行')
+    await click(renderer, '删除')
+    // 没有融资记录时不说这一句
+    expect(textOf(renderer.root)).not.toContain('会一起删掉')
+    expect(textOf(renderer.root)).toContain('删除以后不能恢复')
+  })
+
+  it('库里的机构、投资人很多时，表单里多一个筛选框：打着字只留名字对得上的，选中的一直在；筛选框里的回车不是保存', async () => {
+    const m = await load()
+    const moreFirms = [...firms, ...Array.from({ length: 12 }, (_, index) => firm(`firm-more-${String(index)}`, `添的机构${String(index)}`))]
+    const morePeople = [...people, ...Array.from({ length: 12 }, (_, index) => person(`c-more-${String(index)}`, 'firm-lanfeng', `添的投资人${String(index)}`))]
+    const data = apiOf({ ...evRows, investment_firms: moreFirms, investor_contacts: morePeople })
+    const renderer = await mount(m, data, <m.EventsPage onOpenInstitution={vi.fn()} />)
+    await clickNode(rowOf(renderer, 'e:ev-yanshan'), '砚山数据这一行')
+    await click(renderer, '加融资记录')
+    const filters = () => inForm(renderer, FORM, 'input').filter((node) => node.props.type === 'search')
+    const chips = () => inForm(renderer, FORM, 'button').filter((node) => typeof node.props['aria-pressed'] === 'boolean').map(textOf)
+    expect(filters().map((node) => node.props['aria-label'])).toEqual(['打字筛选', '打字筛选'])
+    // 十五家机构、十五位投资人、四项 FA
+    expect(chips()).toHaveLength(34)
+    await click(renderer, '澜峰资本')
+    await act(async () => { filters()[0]!.props.onChange({ currentTarget: { value: '添的机构1' } }) })
+    // “添的机构1”对上 1、10、11；选中的澜峰资本排在最前
+    expect(chips().slice(0, 4)).toEqual(['澜峰资本', '添的机构1', '添的机构10', '添的机构11'])
+    expect(chips()).toHaveLength(4 + 15 + 4)
+    // 筛选框里的回车：拦下，不往表单上传
+    const stop = vi.fn()
+    await act(async () => { filters()[0]!.props.onKeyDown({ key: 'Enter', preventDefault: vi.fn(), stopPropagation: stop }) })
+    expect(stop).toHaveBeenCalled()
+    expect(byClass(renderer, FORM)).toHaveLength(1)
+    await click(renderer, '添的机构10')
+    await act(async () => { filters()[0]!.props.onChange({ currentTarget: { value: '' } }) })
+    expect(chips()).toHaveLength(34)
+    const pressed = () => inForm(renderer, FORM, 'button').filter((node) => node.props['aria-pressed'] === true).map(textOf)
+    expect(pressed().sort()).toEqual(['添的机构10', '澜峰资本'].sort())
+    // 库里只有几家时没有筛选框
+    const small = await mount(m, apiOf(evRows), <m.EventsPage onOpenInstitution={vi.fn()} />)
+    await clickNode(rowOf(small, 'e:ev-muye'), '木野食研这一行')
+    await click(small, '加融资记录')
+    expect(inForm(small, FORM, 'input').filter((node) => node.props.type === 'search')).toHaveLength(0)
+  })
+
+  it('同一家公司录了两条：名字后面写几条，融资合在一起；删的时候两条都删', async () => {
+    const m = await load()
+    const data = apiOf({
+      ...evRows,
+      investment_events: [...companies, company('ev-older', '砚山数据', { description: '早先录的一次', created_at: at(40) })],
+      investment_event_rounds: [...rounds, round('r-older', 'ev-older', { funding_date: '2026-08', funding_round: 'A轮' })],
+    })
+    const renderer = await mount(m, data, <m.EventsPage onOpenInstitution={vi.fn()} />)
+    expect(rowTexts(renderer)[0]).toBe('砚山数据(2条)砚山数据科技（杭州）有限公司企业服务SaaS4 条记录')
+    await clickNode(rowOf(renderer, 'e:ev-yanshan'), '砚山数据这一行')
+    expect(byClass(renderer, 'fa-g-ev-round')).toHaveLength(4)
+    expect(roundTexts(renderer)[0]).toContain('2026-09')
+    expect(roundTexts(renderer)[1]).toContain('2026-08A轮')
+    // 简介是排头那条的
+    expect(textOf(renderer.root)).toContain('面向零售连锁的门店经营分析平台。')
+    expect(textOf(renderer.root)).not.toContain('早先录的一次')
+    await click(renderer, '删除')
+    expect(textOf(renderer.root)).toContain('会一起删掉 4 条融资记录，删除以后不能恢复')
+    await clickNode(confirmLinks(renderer)[1], '确认框里的“删除”')
+    expect(rowTexts(renderer)).toEqual(['木野食研消费0 条记录'])
+    expect(data.remove).toHaveBeenCalledWith('investment_events', 'ev-yanshan')
+    expect(data.remove).toHaveBeenCalledWith('investment_events', 'ev-older')
+  })
+
+  it('竞争 FA 很多时，FA 那一行也有筛选框', async () => {
+    const m = await load()
+    const manyFa = Array.from({ length: 13 }, (_, index) => ({ id: `fa-${String(index)}`, category: 'competing_fa', label: `FA${String(index)}号`, sort_order: index, created_at: at(400) }))
+    const renderer = await mount(m, apiOf({ ...evRows, custom_options: [...options, ...manyFa] }), <m.EventsPage onOpenInstitution={vi.fn()} />)
+    await clickNode(rowOf(renderer, 'e:ev-yanshan'), '砚山数据这一行')
+    await click(renderer, '加融资记录')
+    const filters = () => inForm(renderer, FORM, 'input').filter((node) => node.props.type === 'search')
+    // 机构、投资人只有几家，没有筛选框；FA 有 16 项，有
+    expect(filters()).toHaveLength(1)
+    const faChips = () => inForm(renderer, FORM, 'button').filter((node) => node.props['aria-pressed'] !== undefined && /FA|本机构/.test(textOf(node)))
+    expect(faChips()).toHaveLength(16)
+    await click(renderer, '本机构')
+    await act(async () => { filters()[0]!.props.onChange({ currentTarget: { value: 'FA1' } }) })
+    // “FA1”对上 1 号和 10 到 12 号；选中的本机构排在最前
+    expect(faChips().map(textOf)).toEqual(['本机构', 'FA1号', 'FA10号', 'FA11号', 'FA12号'])
+    const stop = vi.fn()
+    await act(async () => { filters()[0]!.props.onKeyDown({ key: 'Enter', preventDefault: vi.fn(), stopPropagation: stop }) })
+    expect(stop).toHaveBeenCalled()
+    expect(byClass(renderer, FORM)).toHaveLength(1)
   })
 })

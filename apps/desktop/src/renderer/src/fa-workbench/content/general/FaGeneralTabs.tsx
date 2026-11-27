@@ -1,6 +1,6 @@
 /**
- * 总助手内容区的标签栏：概览、投资人、日历、通讯录。
- * 概览那一段还是原来的 FaContentArea，这里不动它；另外三页各是一个组件，都在这个目录里。
+ * 总助手内容区的标签栏：概览、投资人、事件、日历、通讯录。
+ * 概览那一段还是原来的 FaContentArea，这里不动它；另外四页各是一个组件，都在这个目录里。
  *
  * 用法：FaGeneralRail 里调 useFaGeneralTabs()，把返回的 bar 放进身份行的 tabs；
  * tab 不是概览时画 FaGeneralTabPage，是概览时照旧画 FaContentArea。
@@ -9,6 +9,7 @@ import { useEffect, useLayoutEffect, useRef, type ReactNode } from 'react'
 import { useLocale } from '@/i18n/LocaleContext'
 import { useFaWorkbench } from '../../FaWorkbenchContext'
 import { CalendarPage } from './CalendarPage'
+import { EventsPage } from './EventsPage'
 import { ContactsPage } from './ContactsPage'
 import { FA_GENERAL_TABS, enterFaGeneralView, setFaGeneralTab, useFaGeneralTab, type FaGeneralTab } from './generalState'
 import { InvestorsPage } from './InvestorsPage'
@@ -65,6 +66,7 @@ export function FaGeneralTabPage({
   onOpenInstitution: (roomId: string) => void
 }) {
   if (tab === 'investors') return <InvestorsPage onOpenInstitution={onOpenInstitution} />
+  if (tab === 'events') return <EventsPage onOpenInstitution={onOpenInstitution} />
   if (tab === 'calendar') return <CalendarPage onOpenProject={onOpenProject} />
   return <ContactsPage />
 }

@@ -53,6 +53,21 @@ COPY public.deal_todos (id, deal_id, title, description, deadline, assignees, cr
 88888888-8888-4888-8888-888888888888	${PROJECT}	发数据包	\\N	2026-02-10 18:00:00+08	{}	\\N	\\N	2026-01-10 00:00:00+08	2026-01-10 00:00:00+08	f	\\N
 \\.
 
+COPY public.investment_events (id, short_name, company_full_name, primary_track, secondary_track, description, deal_id, created_by, created_at, updated_at) FROM stdin;
+aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa	测试公司	测试公司科技有限公司	企业服务	SaaS	一句话简介	\\N	\\N	2026-01-01 00:00:00+08	2026-01-01 00:00:00+08
+\\.
+
+-- 第二条融资记录所属的公司不在备份里：要跳过。
+COPY public.investment_event_rounds (id, event_id, funding_date, funding_round, investor_firms, investor_contacts, firm_ids, contact_ids, funding_amount, valuation, created_by, created_at, updated_at, fa_info) FROM stdin;
+bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb	aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa	2026-09	B轮	[{"id": "${FIRM}", "name": "测试资本"}]	[]	{${FIRM}}	{}	1.2 亿人民币	10 亿人民币	\\N	2026-09-01 00:00:00+08	2026-09-01 00:00:00+08	{本机构}
+cccccccc-cccc-4ccc-8ccc-cccccccccccc	99999999-9999-4999-8999-999999999999	2026-08	天使轮	[]	[]	{}	{}	1,000 万人民币		\\N	2026-08-01 00:00:00+08	2026-08-01 00:00:00+08	{}
+\\.
+
+COPY public.profiles (id, user_id, chinese_name, english_name, title, joined_at, created_at, updated_at) FROM stdin;
+dddddddd-dddd-4ddd-8ddd-dddddddddddd	eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee	测试同事	\N	合伙人	2024-01-01	2026-01-01 00:00:00+08	2026-01-01 00:00:00+08
+ffffffff-ffff-4fff-8fff-ffffffffffff	12121212-1212-4212-8212-121212121212	\N	\N	\N	\N	2026-01-01 00:00:00+08	2026-01-01 00:00:00+08
+\.
+
 INSERT INTO public.custom_options (id, category, label, sort_order, created_at) VALUES
 ('99999999-9999-4999-8999-999999999999', 'meeting_type', '谦恒约见公司', 1, '2026-01-01 00:00:00+08');
 `;
@@ -80,6 +95,8 @@ describe("数据迁移：从线上库的备份导入", () => {
     const preview = await service.preview(file);
     expect(preview.problem).toBeUndefined();
     expect(preview.tables.find((table) => table.name === "deals")?.rows).toBe(1);
+    expect(preview.tables.find((table) => table.name === "investment_events")?.rows).toBe(1);
+    expect(preview.tables.find((table) => table.name === "investment_event_rounds")?.rows).toBe(2);
 
     const result = await service.run(file);
     expect(result.projects).toBe(1);
@@ -88,6 +105,14 @@ describe("数据迁移：从线上库的备份导入", () => {
     expect(result.tracklog).toBe(1);
     expect(result.documents).toBe(1);
     expect(result.watermarkLogs).toBe(1);
+    expect(result.investmentEvents).toBe(1);
+    // 第二条融资记录所属的公司不在备份里，跳过。
+    expect(result.investmentEventRounds).toBe(1);
+    expect(counts("fa_investment_events")).toBe(1);
+    expect(counts("fa_investment_event_rounds")).toBe(1);
+    const round = test.db.get(sql`select investor_firms, fa_info from fa_investment_event_rounds`) as { investor_firms: string; fa_info: string };
+    expect(JSON.parse(round.investor_firms)).toEqual([{ id: FIRM, name: "测试资本" }]);
+    expect(JSON.parse(round.fa_info)).toEqual(["本机构"]);
     expect(counts("fa_projects")).toBe(1);
     expect(counts("fa_investment_firms")).toBe(1);
     expect(counts("fa_investor_contacts")).toBe(1);
@@ -101,6 +126,20 @@ describe("数据迁移：从线上库的备份导入", () => {
     expect(rooms.map((row) => `${row.kind}:${String(row.c)}`)).toContain("项目:1");
     expect(rooms.map((row) => `${row.kind}:${String(row.c)}`)).toContain("机构:1");
   });
+
+  it("同事：账号编号照抄备份，没填姓名的也导进来；重导时已有的行跟着更新", async () => {
+    const profiles = test.db.all(sql`select id, user_id, chinese_name from fa_profiles order by id`) as Array<Record<string, string>>
+    const named = profiles.find((row) => row.id === "dddddddd-dddd-4ddd-8ddd-dddddddddddd")
+    expect(named?.user_id).toBe("eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee")
+    expect(named?.chinese_name).toBe("测试同事")
+    // 没填姓名的那位也进来了
+    expect(profiles.some((row) => row.id === "ffffffff-ffff-4fff-8fff-ffffffffffff")).toBe(true)
+    // 再导一次：不会多出人
+    const before = profiles.length
+    const again = await new FaSourceImportService(test.db, test.sqlite).run(join(dir, "hkcap.sql"))
+    expect(again.profiles).toBe(0)
+    expect((test.db.get(sql`select count(*) c from fa_profiles`) as { c: number }).c).toBe(before)
+  })
 
   it("线上版触发器的事补上了：分发了 Teaser 就打勾，待推荐变了已推荐", async () => {
     const tracklog = test.db.get(sql`select teaser_sent, teaser_sent_at, follow_status from fa_deal_tracklog where id = ${TRACK}`) as
@@ -129,9 +168,10 @@ describe("数据迁移：从线上库的备份导入", () => {
     expect(again.tracklog).toBe(0);
     expect(counts("fa_projects")).toBe(1);
     expect(counts("fa_deal_tracklog")).toBe(1);
-    const last = service.lastImport();
-    expect(last?.fileName).toBe("hkcap.sql");
-    expect(last?.result.projects).toBe(1);
+    // 流水里有一次导进了 1 个项目（后面的重导是 0 行）。
+    const flows = test.db.all(sql`select result from fa_source_imports`) as Array<{ result: string }>
+    expect(flows.some((row) => (JSON.parse(row.result) as { projects: number }).projects === 1)).toBe(true);
+    expect(service.lastImport()?.fileName).toBe("hkcap.sql");
   });
 
   it("不是备份的文件：如实报错，不写数据", async () => {

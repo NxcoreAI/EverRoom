@@ -1,5 +1,5 @@
 /**
- * 验证页用的假数据接口：内容区的十七种资源放在内存里，和网关接口同形。
+ * 验证页用的假数据接口：内容区的十九种资源放在内存里，和网关接口同形。
  * 数据照原型 demo 的虚构项目；写入只改内存，刷新就还原。只在浏览器验证页里用，不进真实应用。
  */
 import type {
@@ -19,6 +19,8 @@ import type {
   FaFields,
   FaInvestmentFirm,
   FaInvestorContact,
+  FaInvestmentEvent,
+  FaInvestmentEventRound,
   FaListQuery,
   FaPage,
   FaProfile,
@@ -69,6 +71,7 @@ const presets: Array<[string, readonly string[]]> = [
   ['investment_stage', ['早期', '成长期', '中后期', '并购']],
   ['team_role', ['PO', 'PM', 'PA', 'Sponsor']],
   ['investor_type', ['新股东', '老股东']],
+  ['competing_fa', ['柏屿合创']],
   ['location_type', ['线上', '线下']],
   ['work_item', workItems],
 ]
@@ -233,6 +236,54 @@ const contacts: FaInvestorContact[] = [
   latest_meeting_notes: '', education_background: '', work_experience: '', investment_preference: '',
   created_by: 'p-lizp', created_at: at(300), updated_at: at(30), updated_by: 'p-lizp',
 }))
+
+/** 投资事件库：市场上别的公司融了哪一轮。十家都是虚构的，机构和投资人用上面七家、七位。新的排在前面。 */
+const investmentEvents: FaInvestmentEvent[] = [
+  ['ie-yanshan', '砚山数据', '砚山数据科技（杭州）有限公司', '企业服务', 'SaaS', '面向零售连锁的门店经营分析平台，付费门店 1.2 万家。'],
+  ['ie-muye', '木野食研', '木野食研（上海）食品有限公司', '消费', '食品饮料', '主打低糖烘焙，直营加加盟共 86 家门店。'],
+  ['ie-jingheng', '精衡传感', '精衡传感技术（苏州）有限公司', '先进制造', '半导体', '车规级压力传感器，已进两家整车厂的一级供应商名单。'],
+  ['ie-lanwan', '岚湾咖啡', '岚湾咖啡（深圳）有限公司', '消费', '连锁', '社区店模型，单店月均营收 18 万。'],
+  ['ie-lanshi', '澜石能源', '澜石能源科技有限公司', '新能源', '储能', '工商业储能一体化柜，自有产线年产能 2GWh。'],
+  ['ie-qingyu', '青屿医疗', '青屿医疗器械（宁波）有限公司', '医疗健康', '器械', '一次性内窥镜耗材，已拿二类证。'],
+  ['ie-weixi', '未晞智能', '未晞智能科技（北京）有限公司', '产业 AI', '视觉', '工业表面缺陷检测，按产线收费。'],
+  ['ie-beiqiao', '北桥工业软件', '北桥工业软件有限公司', '先进制造', '工业软件', '面向汽车零部件厂的排产和质量管理软件。'],
+  ['ie-chengchuan', '澄川调味', '澄川调味食品有限公司', '消费', '食品饮料', '复合调味料，给连锁餐饮做定制供应。'],
+  ['ie-jushi', '矩石机器人', '矩石机器人（上海）有限公司', '先进制造', '机器人', '仓储分拣机器人，单仓已跑通 120 台协同。'],
+].map(([id, name, full, t1, t2, desc], index) => ({
+  id: id as string, deal_id: null, short_name: name as string, company_full_name: full as string,
+  primary_track: t1 as string, secondary_track: t2 as string, description: desc as string,
+  created_by: 'p-lizp', created_at: at(30 + index), updated_at: at(5), updated_by: 'p-lizp',
+}))
+
+type Who = [id: string, name: string]
+const round = (n: number, event: string, date: string, name: string, firms: Who[], people: Who[], amount: string, value: string, fa: string[]): FaInvestmentEventRound => ({
+  id: `ie-round-${String(n)}`, event_id: event, funding_date: date, funding_round: name,
+  investor_firms: firms.map(([id, firm]) => ({ id, name: firm })), investor_contacts: people.map(([id, person]) => ({ id, name: person })),
+  firm_ids: firms.map(([id]) => id), contact_ids: people.map(([id]) => id),
+  funding_amount: amount, valuation: value, fa_info: fa,
+  created_by: 'p-lizp', created_at: at(n), updated_at: at(n), updated_by: 'p-lizp',
+})
+const eventRounds: FaInvestmentEventRound[] = [
+  round(1, 'ie-yanshan', '2026-09', 'B轮', [['firm-lanfeng', '澜峰资本']], [['contacts-wang', '王珉']], '1.2 亿人民币', '10 亿人民币', ['本机构']),
+  round(2, 'ie-yanshan', '2025-03', 'A+', [['firm-qingkui', '青楝资本']], [['contacts-gu', '顾言']], '6,000 万人民币', '4.5 亿人民币', ['无FA']),
+  round(3, 'ie-yanshan', '2024-02', 'A轮', [['firm-fengrui', '峰瑞远帆']], [['contacts-chen', '陈砚秋']], '3,000 万人民币', '1.8 亿人民币', []),
+  round(4, 'ie-muye', '2026-11', 'Pre-A', [['firm-hengyao', '恒曜资本']], [['contacts-zhou', '周叙']], '3,000 万人民币', '1.6 亿人民币', ['本机构']),
+  round(5, 'ie-muye', '2026-06', '天使轮', [['firm-qilin', '启林创投']], [['contacts-lin', '林一舟']], '1,500 万人民币', '8,000 万人民币', ['无FA']),
+  round(6, 'ie-jingheng', '2025-10', 'A轮', [['firm-hengyue', '衡岳资本']], [['contacts-han', '韩沁']], '8,000 万人民币', '5 亿人民币', ['柏屿合创']),
+  round(7, 'ie-lanwan', '2026-04', 'A轮', [['firm-qilin', '启林创投'], ['firm-hengyao', '恒曜资本']], [['contacts-lin', '林一舟'], ['contacts-zhou', '周叙']], '5,000 万人民币', '3 亿人民币', ['无FA']),
+  round(8, 'ie-lanwan', '2025-01', '天使轮', [['firm-qilin', '启林创投']], [['contacts-lin', '林一舟']], '1,000 万人民币', '', []),
+  round(9, 'ie-lanshi', '2026-10', 'B轮', [['firm-hengyue', '衡岳资本'], ['firm-yifeng', '屹峰投资']], [['contacts-han', '韩沁'], ['contacts-sun', '孙牧']], '2 亿人民币', '15 亿人民币', ['本机构']),
+  round(10, 'ie-lanshi', '2025-06', 'A轮', [['firm-yifeng', '屹峰投资']], [['contacts-sun', '孙牧']], '7,000 万人民币', '6 亿人民币', ['无FA']),
+  round(11, 'ie-qingyu', '2026-02', 'Pre-A', [['firm-lanfeng', '澜峰资本']], [['contacts-wang', '王珉']], '4,000 万人民币', '2.2 亿人民币', ['无FA']),
+  round(12, 'ie-weixi', '2026-08', 'A轮', [['firm-fengrui', '峰瑞远帆'], ['firm-lanfeng', '澜峰资本']], [['contacts-chen', '陈砚秋'], ['contacts-wang', '王珉']], '9,000 万人民币', '6 亿人民币', ['本机构']),
+  round(13, 'ie-weixi', '2024-12', 'Pre-A', [['firm-qingkui', '青楝资本']], [['contacts-gu', '顾言']], '3,000 万人民币', '1.5 亿人民币', []),
+  round(14, 'ie-weixi', '2024-03', '天使轮', [['firm-qilin', '启林创投']], [['contacts-lin', '林一舟']], '800 万人民币', '4,000 万人民币', ['无FA']),
+  round(15, 'ie-beiqiao', '2025-12', 'A轮', [['firm-qingkui', '青楝资本']], [['contacts-gu', '顾言']], '5,000 万人民币', '3.5 亿人民币', ['柏屿合创']),
+  round(16, 'ie-chengchuan', '2026-05', '战略融资', [['firm-hengyao', '恒曜资本']], [['contacts-zhou', '周叙']], '1 亿人民币', '12 亿人民币', ['无FA']),
+  round(17, 'ie-chengchuan', '2025-04', 'A轮', [['firm-qilin', '启林创投']], [['contacts-lin', '林一舟']], '4,000 万人民币', '2.8 亿人民币', ['无FA']),
+  round(18, 'ie-jushi', '2026-09', 'Pre-A', [['firm-fengrui', '峰瑞远帆']], [['contacts-chen', '陈砚秋']], '6,000 万人民币', '3.6 亿人民币', ['本机构']),
+  round(19, 'ie-jushi', '2025-05', '天使轮', [['firm-hengyue', '衡岳资本']], [['contacts-han', '韩沁']], '1,200 万人民币', '8,000 万人民币', ['无FA']),
+]
 
 const tick = (value: boolean | null): boolean | null => value
 const tracklog = (dealId: string, firmId: string, status: string, extra: Partial<FaDealTracklog> = {}): FaDealTracklog => ({
@@ -438,7 +489,8 @@ const activity: FaActivityEntry[] = [
 const store: { [K in FaResourceName]: FaRow<K>[] } = {
   deals, deal_progress: progress, deal_tracklog: tracklogs, deal_call_reports: callReports, deal_closings: closings,
   deal_todos: todos, calendar_events: events, deal_documents: documents, watermark_logs: watermarkLogs,
-  deal_roadshow_summaries: summaries, investment_firms: firms, investor_contacts: contacts, custom_options: customOptions,
+  deal_roadshow_summaries: summaries, investment_firms: firms, investor_contacts: contacts, investment_events: investmentEvents,
+  investment_event_rounds: eventRounds, custom_options: customOptions,
   track_categories: trackCategories, profiles, deal_state_changes: stateChanges, activity_log: activity,
 }
 
@@ -473,6 +525,8 @@ export function mockFaData(): FaDataApi {
       return row
     },
     remove: async (resource: FaResourceName, id: string): Promise<{ id: string }> => {
+      // 删一家公司，它的融资记录跟着删（照网关的规则）
+      if (resource === 'investment_events') store.investment_event_rounds = store.investment_event_rounds.filter((row) => row.event_id !== id)
       const list = store[resource] as FaRow<FaResourceName>[]
       const at = list.findIndex((item) => item.id === id)
       if (at >= 0) list.splice(at, 1)

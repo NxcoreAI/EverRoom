@@ -14,7 +14,7 @@ import { basename } from "node:path";
 import { sql } from "drizzle-orm";
 import type { GatewayDatabase } from "../../infrastructure/database/client.js";
 import { ensureFaPresets } from "../fa-data/options.js";
-import { insertRow, type FaDb } from "../fa-data/rows.js";
+import { insertRow, updateRow, type FaDb } from "../fa-data/rows.js";
 import { resourceOf } from "../fa-data/resources.js";
 import { readBackup, type DumpTable } from "./dump.js";
 
@@ -31,6 +31,8 @@ const IMPORT_ORDER = [
   "deal_roadshow_summaries",
   "investment_firms",
   "investor_contacts",
+  "investment_events",
+  "investment_event_rounds",
   "custom_options",
   "track_categories",
   "profiles",
@@ -69,6 +71,8 @@ export interface ImportResult {
   closings: number
   options: number
   tracks: number
+  investmentEvents: number
+  investmentEventRounds: number
   profiles: number
   /** 跳过的行和原因。 */
   skipped: string[]
@@ -102,7 +106,9 @@ const TABLE_OF: Record<ImportName, string> = {
   deals: "fa_projects", deal_progress: "fa_deal_progress", deal_call_reports: "fa_deal_call_reports",
   deal_closings: "fa_deal_closings", deal_todos: "fa_deal_todos", calendar_events: "fa_calendar_events",
   deal_documents: "fa_deal_documents", watermark_logs: "fa_watermark_logs", deal_roadshow_summaries: "fa_deal_roadshow_summaries",
-  investment_firms: "fa_investment_firms", investor_contacts: "fa_investor_contacts", custom_options: "fa_custom_options",
+  investment_firms: "fa_investment_firms", investor_contacts: "fa_investor_contacts",
+  investment_events: "fa_investment_events", investment_event_rounds: "fa_investment_event_rounds",
+  custom_options: "fa_custom_options",
   track_categories: "fa_track_categories", profiles: "fa_profiles",
 }
 
@@ -188,7 +194,7 @@ export class FaSourceImportService {
     const dumped = new Set(tables.keys())
     const result: ImportResult = {
       projects: 0, firms: 0, contacts: 0, progress: 0, tracklog: 0, todos: 0, events: 0, documents: 0,
-      watermarkLogs: 0, summaries: 0, callReports: 0, closings: 0, options: 0, tracks: 0, profiles: 0, skipped: [],
+      watermarkLogs: 0, summaries: 0, callReports: 0, closings: 0, investmentEvents: 0, investmentEventRounds: 0, options: 0, tracks: 0, profiles: 0, skipped: [],
     }
     const now = this.now()
     const iso = now.toISOString()
@@ -224,13 +230,26 @@ export class FaSourceImportService {
         const get = rowGetter(table)
         for (const row of table.rows) {
           const id = asText(get(row, "id"))
-          if (!id || db.get(sql`select id from fa_profiles where id = ${id}`)) continue
+          if (!id) continue
+          // 线上版各处引用的是登录账号的编号（user_id），不是人员表这一行的编号。
+          const userId = asText(get(row, "user_id")) || id
           const chinese = asTrim(get(row, "chinese_name"))
           const english = asTrim(get(row, "english_name"))
-          if (!chinese && !english) continue
+          const title = asTrim(get(row, "title"))
+          const existing = db.get(sql`select * from fa_profiles where id = ${id}`) as
+            | { user_id: string; chinese_name: string; english_name: string; title: string }
+            | undefined
+          if (existing) {
+            // 已经在库里的：补上账号编号、姓名和职级。上次导进来时 user_id 记成了人员表编号，重导一次才修得好。
+            if (existing.user_id === userId && existing.chinese_name === chinese && existing.english_name === english && existing.title === title) continue
+            updateRow(runner, resourceOf("profiles"), id, { user_id: userId, chinese_name: chinese, english_name: english, title, updated_at: iso })
+            result.profiles += 1
+            continue
+          }
+          // 没填姓名的也导：别处的记录引用了这个人时，界面上会显示职级或“成员”，不会露编号。
           insertRow(runner, resourceOf("profiles"), {
-            id, user_id: id, chinese_name: chinese, english_name: english, title: asTrim(get(row, "title")),
-            joined_at: asDay(get(row, "joined_at")), created_at: iso, updated_at: iso,
+            id, user_id: userId, chinese_name: chinese, english_name: english, title,
+            joined_at: asDay(get(row, "joined_at")), created_at: asDate(get(row, "created_at")) ?? iso, updated_at: iso,
           })
           result.profiles += 1
         }
@@ -494,6 +513,36 @@ export class FaSourceImportService {
         }
       })
 
+      // 9b. 投资事件：公司一行，融资记录按公司挂。
+      result.investmentEvents = this.copyRows(db, runner, "investment_events", tables, result.skipped, (row, get) => ({
+        id: asText(get(row, "id")), short_name: asTrim(get(row, "short_name")), company_full_name: asTrim(get(row, "company_full_name")),
+        primary_track: asTrim(get(row, "primary_track")), secondary_track: asTrim(get(row, "secondary_track")),
+        description: asTrim(get(row, "description")), deal_id: asText(get(row, "deal_id")),
+        created_by: asText(get(row, "created_by")) ?? actor, created_at: asDate(get(row, "created_at")) ?? iso,
+        updated_at: asDate(get(row, "updated_at")) ?? iso, updated_by: actor,
+      }))
+      result.investmentEventRounds = this.copyRows(db, runner, "investment_event_rounds", tables, result.skipped, (row, get) => {
+        const eventId = asText(get(row, "event_id"))
+        // 所属公司在备份里没有：页面永远看不见这条记录，不导。
+        if (!eventId || !db.get(sql`select 1 from fa_investment_events where id = ${eventId}`)) return null
+        const refs = (value: unknown): Array<{ id: string | null; name: string }> => {
+          const list = Array.isArray(value) ? value : (asJson(value) as unknown[] | null) ?? []
+          return list.map((item) => {
+            const entry = item as { id?: unknown; name?: unknown }
+            return { id: entry.id === undefined || entry.id === null ? null : String(entry.id), name: String(entry.name ?? "") }
+          })
+        }
+        return {
+          id: asText(get(row, "id")), event_id: eventId, funding_date: asTrim(get(row, "funding_date")),
+          funding_round: asTrim(get(row, "funding_round")), investor_firms: refs(get(row, "investor_firms")),
+          investor_contacts: refs(get(row, "investor_contacts")), firm_ids: asList(get(row, "firm_ids")),
+          contact_ids: asList(get(row, "contact_ids")), funding_amount: asTrim(get(row, "funding_amount")),
+          valuation: asTrim(get(row, "valuation")), fa_info: asList(get(row, "fa_info")),
+          created_by: asText(get(row, "created_by")) ?? actor, created_at: asDate(get(row, "created_at")) ?? iso,
+          updated_at: asDate(get(row, "updated_at")) ?? iso, updated_by: actor,
+        }
+      })
+
       // 10. 旧模型的对接记录：旧侧栏、对话区、机构页按它读。
       for (const [id, entry] of tracklogSent) {
         if (db.get(sql`select id from fa_engagements where id = ${id}`)) continue
@@ -564,10 +613,10 @@ export class FaSourceImportService {
     return id
   }
 
-  /** 本地当前用户：表里最早的那一个；一个都没有就建一个。 */
+  /** 本地当前用户：记的是这个人的登录账号编号（各处引用的是它）；一个都没有就建一个。 */
   private localUserId(db: GatewayDatabase, runner: FaDb, iso: string): string {
-    const existing = db.get(sql`select id from fa_profiles order by created_at, id limit 1`) as { id: string } | undefined
-    if (existing) return existing.id
+    const existing = db.get(sql`select id, user_id from fa_profiles order by created_at, id limit 1`) as { id: string; user_id: string } | undefined
+    if (existing) return existing.user_id
     const id = crypto.randomUUID()
     insertRow(runner, resourceOf("profiles"), { id, user_id: id, created_at: iso, updated_at: iso })
     return id

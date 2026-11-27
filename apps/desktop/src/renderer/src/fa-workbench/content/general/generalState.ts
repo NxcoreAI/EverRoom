@@ -4,12 +4,12 @@
  */
 import { createStore, useStore } from './store'
 
-/** 应用里不做“事件”：投资事件库的两张表本地还没有建，等表建好再接。 */
-export type FaGeneralTab = 'overview' | 'investors' | 'calendar' | 'contacts'
+export type FaGeneralTab = 'overview' | 'investors' | 'events' | 'calendar' | 'contacts'
 
 export const FA_GENERAL_TABS: ReadonlyArray<{ readonly id: FaGeneralTab; readonly label: string }> = [
   { id: 'overview', label: 'faWorkbench:g.tab.overview' },
   { id: 'investors', label: 'faWorkbench:g.tab.investors' },
+  { id: 'events', label: 'faWorkbench:g.tab.events' },
   { id: 'calendar', label: 'faWorkbench:g.tab.calendar' },
   { id: 'contacts', label: 'faWorkbench:g.tab.contacts' },
 ]

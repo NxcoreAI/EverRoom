@@ -2702,6 +2702,44 @@ export const faInvestorContacts = sqliteTable(
   (table) => [index("fa_investor_contacts_firm_idx").on(table.firmId)],
 );
 
+/** 投资事件库：市场上别的公司融了哪一轮，一家公司一条。deal_id 是从已交割的项目复制来时记的项目，界面上不显示。 */
+export const faInvestmentEvents = sqliteTable("fa_investment_events", {
+  id: text("id").primaryKey(),
+  dealId: text("deal_id"),
+  shortName: text("short_name").notNull(),
+  companyFullName: text("company_full_name").notNull().default(""),
+  primaryTrack: text("primary_track").notNull().default(""),
+  secondaryTrack: text("secondary_track").notNull().default(""),
+  description: text("description").notNull().default(""),
+  createdBy: text("created_by"),
+  createdAt: faAt("created_at").notNull().$defaultFn(() => new Date()),
+  updatedAt: faAt("updated_at").notNull().$defaultFn(() => new Date()),
+  updatedBy: text("updated_by"),
+});
+
+/** 一轮融资记录。投资机构、投资人各存名字和库里那一家（那位）的编号，库里没有的编号是 null。 */
+export const faInvestmentEventRounds = sqliteTable(
+  "fa_investment_event_rounds",
+  {
+    id: text("id").primaryKey(),
+    eventId: text("event_id").notNull(),
+    fundingDate: text("funding_date").notNull().default(""),
+    fundingRound: text("funding_round").notNull().default(""),
+    investorFirms: faObject<Array<{ id: string | null; name: string }>>("investor_firms").notNull().default([]),
+    investorContacts: faObject<Array<{ id: string | null; name: string }>>("investor_contacts").notNull().default([]),
+    firmIds: faStrings("firm_ids"),
+    contactIds: faStrings("contact_ids"),
+    fundingAmount: text("funding_amount").notNull().default(""),
+    valuation: text("valuation").notNull().default(""),
+    createdBy: text("created_by"),
+    createdAt: faAt("created_at").notNull().$defaultFn(() => new Date()),
+    updatedAt: faAt("updated_at").notNull().$defaultFn(() => new Date()),
+    updatedBy: text("updated_by"),
+    faInfo: faStrings("fa_info"),
+  },
+  (table) => [index("fa_investment_event_rounds_event_idx").on(table.eventId)],
+);
+
 /** 选项表：状态、跟进状态、会议类型、原因清单、轮次、机构性质、投资阶段。客户端只读。 */
 export const faCustomOptions = sqliteTable("fa_custom_options", {
   id: text("id").primaryKey(),

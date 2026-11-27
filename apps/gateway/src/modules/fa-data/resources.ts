@@ -22,6 +22,8 @@ import {
   faExtDealProgress,
   faExtDealStateChanges,
   faExtDealTracklog,
+  faInvestmentEventRounds,
+  faInvestmentEvents,
   faInvestmentFirms,
   faInvestorContacts,
   faProfiles,
@@ -44,6 +46,8 @@ export const FA_RESOURCE_NAMES = [
   "deal_roadshow_summaries",
   "investment_firms",
   "investor_contacts",
+  "investment_events",
+  "investment_event_rounds",
   "custom_options",
   "track_categories",
   "profiles",
@@ -57,7 +61,7 @@ export type FaColumnKind = "text" | "boolean" | "integer" | "number" | "timestam
 
 /** 存 JSON 的列里，这些存的是字符串数组。表定义里的类型在运行时读不到，所以按名字登记。 */
 const STRING_ARRAY_COLUMNS = new Set([
-  "track", "team_members", "internal_attendees", "attendees", "assignees", "contact_ids", "preferred_tracks",
+  "track", "team_members", "internal_attendees", "attendees", "assignees", "contact_ids", "firm_ids", "preferred_tracks",
   "fund_type", "investment_stages", "reasons",
 ]);
 
@@ -274,6 +278,22 @@ export const FA_RESOURCES: Readonly<Record<FaResourceName, FaResource>> = {
     search: ["name", "english_name", "title"],
     sort: ["created_at", "updated_at", "name"],
     defaultSort: ["name", "asc"],
+    logged: true,
+  }),
+  investment_events: define("investment_events", {
+    table: faInvestmentEvents,
+    filters: ["id", "deal_id"],
+    search: ["short_name", "company_full_name", "description"],
+    sort: ["created_at", "updated_at", "short_name"],
+    defaultSort: ["created_at", "desc"],
+    logged: true,
+  }),
+  investment_event_rounds: define("investment_event_rounds", {
+    table: faInvestmentEventRounds,
+    filters: ["id", "event_id"],
+    search: ["funding_round", "funding_amount", "valuation"],
+    sort: ["created_at", "updated_at"],
+    defaultSort: ["created_at", "asc"],
     logged: true,
   }),
   custom_options: define("custom_options", {

@@ -1,7 +1,7 @@
 /**
  * 内容区的数据底座：一份取数的客户端，一份全量的数据，一个写入的小钩子。
  *
- * 数据都在本机，量很小，所以一次把十七种资源全取回来放在内存里，各块自己按项目筛。
+ * 数据都在本机，量很小，所以一次把十九种资源全取回来放在内存里，各块自己按项目筛。
  * 底座挂在工作台的最外层：名单、内容区、对话区用同一份数据，一处改了处处跟着变。
  * 写入以后用接口返回的那一行就地替换；会带动别的表的写入（改状态、排会、分发）再整体重取一次。
  */
@@ -36,7 +36,8 @@ export function desktopFaDataClient(): FaDataApi {
 
 const LIBRARY_RESOURCES: readonly FaResourceName[] = [
   'deals', 'deal_progress', 'deal_tracklog', 'deal_call_reports', 'deal_closings', 'deal_todos', 'calendar_events',
-  'deal_documents', 'watermark_logs', 'deal_roadshow_summaries', 'investment_firms', 'investor_contacts', 'custom_options',
+  'deal_documents', 'watermark_logs', 'deal_roadshow_summaries', 'investment_firms', 'investor_contacts', 'investment_events',
+  'investment_event_rounds', 'custom_options',
   'track_categories', 'profiles', 'deal_state_changes', 'activity_log',
 ]
 /** 活动记录只取最近这么多条。 */

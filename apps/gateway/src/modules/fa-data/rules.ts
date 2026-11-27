@@ -516,8 +516,18 @@ export function prepareCreate(ctx: FaRuleContext, resource: FaResource, values: 
       // 会议日期默认是当天（线上版 C4）。
       if (!values.meeting_date) values.meeting_date = localDay(ctx.now);
       break;
+    case "investment_event_rounds":
+      assertEventExists(ctx, values.event_id);
+      break;
     default:
       break;
+  }
+}
+
+/** 融资记录必须挂在一家公司上，不然界面上永远看不到它。 */
+function assertEventExists(ctx: FaRuleContext, eventId: unknown): void {
+  if (typeof eventId !== "string" || !selectById(ctx.db, resourceOf("investment_events"), eventId)) {
+    throw new FaDataError("invalid_value", "这家公司的事件不在了", "event_id");
   }
 }
 
@@ -591,6 +601,9 @@ export function prepareUpdate(ctx: FaRuleContext, resource: FaResource, before: 
       if (patch.completed === true) patch.completed_at = before.completed_at ?? at(ctx.now);
       if (patch.completed === false) patch.completed_at = null;
       break;
+    case "investment_event_rounds":
+      if (patch.event_id !== undefined) assertEventExists(ctx, patch.event_id);
+      break;
     default:
       break;
   }
@@ -629,6 +642,15 @@ export function afterUpdate(ctx: FaRuleContext, resource: FaResource, before: Fa
 
 /** 删以后要连带删的。 */
 export function afterRemove(ctx: FaRuleContext, resource: FaResource, before: FaRow): void {
+  if (resource.name === "investment_events") {
+    // 删一家公司，它的融资记录跟着删。
+    const rounds = resourceOf("investment_event_rounds");
+    for (const round of selectAllWhere(ctx.db, rounds, sql`event_id = ${String(before.id)}`)) {
+      deleteRow(ctx.db, rounds, String(round.id));
+      logActivity(ruleContext(ctx), { resource: rounds.name, recordId: String(round.id), action: "delete", dealId: null });
+    }
+    return;
+  }
   if (resource.name === "deal_todos") {
     // 待办的日程记着项目编号，项目还在时不会随项目删；这里单独删它自动建的那一条。
     if (before.calendar_event_id) {

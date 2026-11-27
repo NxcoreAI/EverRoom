@@ -20,6 +20,8 @@ export type FaResourceName =
   | 'deal_roadshow_summaries'
   | 'investment_firms'
   | 'investor_contacts'
+  | 'investment_events'
+  | 'investment_event_rounds'
   | 'custom_options'
   | 'track_categories'
   | 'profiles'
@@ -331,6 +333,48 @@ export interface FaTrackCategory {
   created_at: string
 }
 
+/** 投资事件库里的一家公司：市场上别的公司融了哪一轮。deal_id 是从已交割的项目复制来时记的项目，界面上不显示。 */
+export interface FaInvestmentEvent {
+  id: string
+  deal_id: string | null
+  short_name: string
+  company_full_name: string
+  /** 一级、二级赛道的名字。 */
+  primary_track: string
+  secondary_track: string
+  description: string
+  created_by: string | null
+  created_at: string
+  updated_at: string
+  updated_by: string | null
+}
+
+/** 融资记录里的一家机构或一位投资人：名字，加上库里那一家（那位）的编号；库里没有的是 null。 */
+export interface FaInvestorRef {
+  id: string | null
+  name: string
+}
+
+/** 一轮融资记录：时间、轮次、投资机构、投资人、金额、估值、FA。 */
+export interface FaInvestmentEventRound {
+  id: string
+  event_id: string
+  /** 融资月份，YYYY-MM；没填的是空串。 */
+  funding_date: string
+  funding_round: string
+  investor_firms: FaInvestorRef[]
+  investor_contacts: FaInvestorRef[]
+  firm_ids: string[]
+  contact_ids: string[]
+  funding_amount: string
+  valuation: string
+  fa_info: string[]
+  created_by: string | null
+  created_at: string
+  updated_at: string
+  updated_by: string | null
+}
+
 /** 同事。 */
 export interface FaProfile {
   id: string
@@ -381,6 +425,8 @@ export interface FaRows {
   deal_roadshow_summaries: FaDealRoadshowSummary
   investment_firms: FaInvestmentFirm
   investor_contacts: FaInvestorContact
+  investment_events: FaInvestmentEvent
+  investment_event_rounds: FaInvestmentEventRound
   custom_options: FaCustomOption
   track_categories: FaTrackCategory
   profiles: FaProfile
