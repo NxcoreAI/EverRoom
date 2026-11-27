@@ -621,3 +621,21 @@ SaaS 上扩展表叫 fa_ext.deal_progress_ext、fa_ext.deal_tracklog_ext、fa_ex
 2. 本机没有能读的工具时，应用按 Homebrew 和 Postgres.app 里的 18 → 17 → 16 顺序找 pg_restore，先用 `-l` 试读，能读的那个才拿来转换；都读不了时如实报“客户端版本比备份旧，装一个和线上库同版本的再试”。不自己解二进制。
 3. 2026-11-27 晚上本机装上了 PostgreSQL 18.7（Homebrew `postgresql@18`）。用它转换、再走应用里的导入代码，你这份备份完整导入：66 个项目、733 家机构、505 个投资人、1437 条对接记录、397 场会、44 份文件、213 条分发记录。备份里另外 53 张表（线上库的账号、存储等）本地没有对应，预览里合并成一行说明，不导。
 4. 之前写“备份坏了、要重新导出”是错的：当时本机只有 PG17 的工具。备份本身是好的，不用重新导。
+
+**构建失败与 electron-vite 的本地补丁（2026-11-27）**
+
+1. 现象：`pnpm dev` 和 `electron-vite build` 都在主进程打包的最后一步报 `index.js:19186: Unterminated string literal`，位置正好落在内联的 `const chineseMessages = {` 里。
+2. 原因：electron-vite 4.0 的 `vite:esm-shim` 插件在 `renderChunk` 里找“最后一条 import 语句”，用的是它自己的正则。它会把中文词条里的一串文字误认成 `import … from …`，然后把 CommonJS 兼容代码插到那条假 import 的结尾。这条假 import 恰好落在 `"surface:settings.dataMigrationDescription"` 的字符串里，插入以后字符串被截成两半。换行、转义、改短文案都不影响，所以之前怎么改都复现。
+3. 处理：改了 `node_modules` 里 electron-vite 的这一段（`dist/chunks/lib-DI8hz120.js`），只对文件开头那段真正的 import 找插入点；原文件备份成同目录的 `.orig`。**重装依赖或升级 electron-vite 后补丁会丢，构建会再次报这个错**，到时照 `.orig` 里的原逻辑重新打一遍，或者升级到修了这个问题的版本。
+4. 真数据导入（2026-11-27 晚，应用关闭时做的）：先用 `sqlite3 ".backup"` 留了一份库的备份在 `~/Library/Application Support/Perago/backups/gateway-before-data-import-20261127.sqlite`，再用导入服务把你那份备份直接导进真实库。结果：项目 69 个（原有 3 个加备份里 66 个）、机构 733、投资人 505、对接记录 1437、会议 397、待办 17、文件 44、分发记录 213、路演小结 4；旧模型的两张表也各补了 66 和 1437 行，旧侧栏能读到全部项目。导入流水表 `fa_source_imports` 记了一条。
+
+**设置页迁移入口空白与投资事件导入（2026-11-27 晚）**
+
+1. 迁移页空白、菜单名是一串 `surface:settings.dataMigrationTitle`：新文案加错了地方，加到了主进程那份 `shared/i18n/locales/surface.json`，界面读的是 `renderer/src/i18n/locales/*/surface.json`。已经补进渲染层那两份（zh-CN、en-US），按原有顺序插入，没动别的键。
+2. 首页的“投资事件”没有数据：导入服务原来只认 14 张表，不含 `investment_events` 和 `investment_event_rounds`。现在两张表也导了：公司 3 行、融资记录 3 行，已经在真实库上补导。备份里这两张表分别是 3 行和 3 行。
+3. 这两张表是本日另一个会话按 SaaS 的列新建的（迁移 0093），导入服务跟着它的列定义写。
+
+**投资事件导入的两处修正（2026-11-27 深夜）**
+
+1. 备份里 `investor_firms`、`investor_contacts` 存的是 JSON 字符串，不是数组。导入原来只认数组，导进去变成空数组，事件页的机构名和投资人都看不到。现在两种形态都认，真实库已重导。
+2. 融资记录所属的公司在备份里不存在时跳过，不导成页面上永远看不见的记录。
