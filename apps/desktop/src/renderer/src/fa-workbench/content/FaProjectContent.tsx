@@ -1,6 +1,6 @@
 /**
  * 项目的内容区：按选中的那一块画。顶部（头像、名称、状态、五块的切换）在外面的 FaProjectRail。
- * 摆法照原型 demo：进展 = 等你确认、状态块、项目甘特图、时间轴、汇总行、待办、交割合计；
+ * 摆法照原型 demo：进展 = 等你确认、状态块、项目甘特图、汇总行、待办、交割合计；
  * 投资人 = 七个数字、机构清单、分发、按周的安排；档案 = 分组的字段、立项评估、交割；资料 = 文档和文件、项目文件；动态 = 时间线加记录。
  */
 import { useEffect } from 'react'
@@ -13,7 +13,6 @@ import type { FaCallReportLike } from './review'
 import { InboxConfirmSection } from './ConfirmBlock'
 import { StatusBlock } from './StatusBlock'
 import { GanttSection } from './GanttSection'
-import { TimelineChart } from './TimelineChart'
 import { ClosingTotalLine, SummaryLine, TodoSection } from './ProgressBits'
 import { InvestorsBlock } from './InvestorsBlock'
 import { ProfileBlock } from './ProfileBlock'
@@ -126,7 +125,6 @@ export function FaProjectContent({
             </div></div>
           </section>
           <div id="fa-sec-gantt" tabIndex={-1}><GanttSection project={project} /></div>
-          <TimelineChart project={project} />
           <SummaryLine project={project} />
           <div id="fa-sec-todo" tabIndex={-1}><TodoSection project={project} /></div>
           {project.life === 'won' ? <ClosingTotalLine project={project} onOpenProfile={() => { onOpenBlock('profile') }} /> : null}

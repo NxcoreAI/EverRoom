@@ -1,6 +1,8 @@
 /**
- * 项目甘特图：一行一项工作，五种状态、启动和结束日期、计划完成日。
- * 签约前三项在执行中以后收成一行放在最上面；已交割另加“复盘”。点开一行能改状态和计划完成日。
+ * 项目甘特图：节点 × 状态的点选表。
+ * 一行一个工作节点：名字下面是超期天数和备注，右边是计划完成日，再右边五个状态圆点，当前状态是实心。
+ * 点别的圆点直接改状态；改成重做或不适用要先填一句原因，填在行下面。点计划日能原地改日期。
+ * 签约前三项收成一行放在最上面，点开逐项列出。已交割多一项“复盘”，确认后算完成。
  */
 import { useState } from 'react'
 import { useLocale } from '@/i18n/LocaleContext'
@@ -11,75 +13,46 @@ import {
   FA_ITEM_STATE_LABEL,
   FA_ITEM_STATE_MARK,
   faDay,
-  faDaysBetween,
   faShortDay,
-  itemState,
   progressOf,
   REVIEW_ITEM,
   type FaItemState,
 } from './model'
-import { FaActs, FaButton, FaCxError, FaInput, FaLink, FaReasons, FaSection } from './atoms'
+import { PICK_ORDER, lateOf, needsPlan, stateOf, tallyOf } from './gantt-status'
+import { FaButton, FaCxError, FaInput, FaSection } from './atoms'
 
-const ITEMS_ORDER: readonly FaItemState[] = ['done', 'doing', 'redo', 'todo', 'na']
-
-/** 几项工作的合计：已完成几项、进行中几项…… */
-function tallyOf(phases: readonly string[], progress: readonly FaDealProgress[], labels: (state: FaItemState) => string): string {
-  return ITEMS_ORDER
-    .map((state) => ({ state, count: phases.filter((phase) => itemState(progressOf(progress, phase)) === state).length }))
-    .filter((entry) => entry.count > 0)
-    .map((entry) => `${labels(entry.state)} ${String(entry.count)}`)
-    .join(' · ')
-}
-
-/** 一项工作的行：状态点、名称、日期、状态。进行中和重做中的带计划完成日，过了日子算超期。 */
-function ItemRow({ phase, row, state, late, onOpen }: {
+interface NodeRow {
   phase: string
-  row: FaDealProgress | undefined
+  label: string
   state: FaItemState
+  row: FaDealProgress | undefined
   late: number
-  onOpen: () => void
-}) {
-  const { t } = useLocale()
-  const sub: string[] = []
-  if ((state === 'doing' || state === 'redo') && row?.planned_date) sub.push(t('faWorkbench:item.plan', { date: faShortDay(row.planned_date) }))
-  if (row?.redo_reason) sub.push(row.redo_reason)
-  if (row?.not_applicable_reason) sub.push(row.not_applicable_reason)
-  const start = faShortDay(row?.started_at ?? null)
-  const date = state === 'todo' || state === 'na' ? '—'
-    : state === 'doing' || state === 'redo' ? (start ? t('faWorkbench:item.since', { date: start }) : '—')
-    : `${start} → ${faShortDay(row?.ended_at ?? null)}`
-  return (
-    <button type="button" className={`fa-cx-srow fa-cx-is-${FA_ITEM_STATE_MARK[state]}${late > 0 ? ' fa-cx-is-late' : ''}`} onClick={onOpen} aria-expanded="false" aria-label={phase}>
-      <span className="fa-cx-smark" aria-hidden="true" />
-      <span className="fa-cx-sbody">
-        <span className="fa-cx-sname">{phase}</span>
-        {sub.length ? <span className="fa-cx-s-sub">{sub.join(' · ')}</span> : null}
-      </span>
-      <span className="fa-cx-sright">
-        <span className="fa-cx-sdate">{date}</span>
-        <span className="fa-cx-sstate">
-          {t(FA_ITEM_STATE_LABEL[state])}
-          {late > 0 ? ` · ${t('faWorkbench:item.late', { n: late })}` : ''}
-        </span>
-      </span>
-    </button>
-  )
+  isReview: boolean
 }
 
-type Mode = 'none' | 'redo' | 'na'
-
-/** 点开一项以后能做的事：记启动、记完成、改回未开始、重做（填原因）、不适用（填原因）、改计划完成日。 */
-function ItemEditor({ project, phase, row, onDone }: { project: FaListedProject; phase: string; row: FaDealProgress | undefined; onDone: () => void }) {
+export function GanttSection({ project }: { project: FaListedProject }) {
   const { t } = useLocale()
   const { reload } = useFaLibrary()
   const write = useFaWrite()
-  const [planned, setPlanned] = useState(row?.planned_date ?? '')
+  const [openPre, setOpenPre] = useState(false)
+  const [asking, setAsking] = useState<{ phase: string; mode: 'redo' | 'na' } | null>(null)
+  const [planEditing, setPlanEditing] = useState<string | null>(null)
   const [reason, setReason] = useState('')
-  const [mode, setMode] = useState<Mode>('none')
+  const plan = project.plan
+  const progress = project.progress
   const today = faDay(new Date())
-  const state = itemState(row)
+  const canEdit = project.life !== 'lose' && project.life !== 'pass'
+  const all = [...(plan.folded ? plan.pre : []), ...plan.items, ...(plan.review ? [REVIEW_ITEM] : [])]
+  const tally = t('faWorkbench:item.count', { n: all.length, tally: tallyOf(all, progress, (state) => t(FA_ITEM_STATE_LABEL[state])) })
 
-  const save = async (fields: Record<string, unknown>) => {
+  const rowOf = (phase: string, isReview: boolean): NodeRow => {
+    const row = progressOf(progress, phase)
+    const state = stateOf(row, isReview)
+    return { phase, label: isReview ? t('faWorkbench:item.review') : phase, state, row, late: lateOf(state, row, today), isReview }
+  }
+
+  /** 写改动的统一入口：写成功就刷新整个工作台。 */
+  const save = async (phase: string, row: FaDealProgress | undefined, fields: Record<string, unknown>) => {
     const ok = await write.run(async (data, rowsApi) => {
       const saved = row
         ? await data.update('deal_progress', row.id, fields)
@@ -87,147 +60,184 @@ function ItemEditor({ project, phase, row, onDone }: { project: FaListedProject;
       rowsApi.apply('deal_progress', saved)
     })
     if (ok) {
+      setAsking(null)
+      setPlanEditing(null)
+      setReason('')
       reload()
-      onDone()
     }
   }
 
-  return (
-    <div className="fa-cx-item-editor">
-      <FaActs>
-        {state === 'todo' || state === 'na' ? <FaButton size="sm" onClick={() => { void save({ started: true, not_applicable: false, not_applicable_reason: null }) }}>{t('faWorkbench:item.markStart')}</FaButton> : null}
-        {state !== 'done' && state !== 'na' ? <FaButton size="sm" variant="primary" onClick={() => { void save({ ended: true }) }}>{t('faWorkbench:item.markDone')}</FaButton> : null}
-        {state === 'doing' || state === 'redo' ? <FaLink onClick={() => { setMode('redo') }}>{t('faWorkbench:item.redo')}</FaLink> : null}
-        {state !== 'na' ? <FaLink onClick={() => { setMode('na') }}>{t('faWorkbench:item.markNa')}</FaLink> : null}
-        {(state !== 'todo' || row) ? (
-          <FaLink onClick={() => { void save({ started: false, started_at: null, ended: false, ended_at: null, not_applicable: false, not_applicable_reason: null, redo_at: null, redo_reason: null }) }}>
-            {t('faWorkbench:item.undo')}
-          </FaLink>
-        ) : null}
-      </FaActs>
-      {mode !== 'none' ? (
-        <FaReasons label={mode === 'redo' ? t('faWorkbench:item.redoReason') : t('faWorkbench:item.naReason')}>
+  const clearRedo = { redo_at: null, redo_reason: null }
+
+  /** 点一个状态圆点：重做和不适用要先填原因，别的当场改。 */
+  const pick = (node: NodeRow, next: FaItemState) => {
+    if (!canEdit || node.isReview || next === node.state) return
+    if (next === 'redo' || next === 'na') {
+      setAsking({ phase: node.phase, mode: next })
+      setReason('')
+      return
+    }
+    const fields: Record<string, unknown> =
+      next === 'done' ? { started: true, ended: true, not_applicable: false, not_applicable_reason: null, ...clearRedo }
+        : next === 'doing' ? { started: true, ended: false, ended_at: null, not_applicable: false, not_applicable_reason: null, ...clearRedo }
+          : { started: false, started_at: null, ended: false, ended_at: null, not_applicable: false, not_applicable_reason: null, ...clearRedo }
+    void save(node.phase, node.row, fields)
+  }
+
+  const submitReason = (node: NodeRow) => {
+    const note = reason.trim()
+    if (!note || asking?.phase !== node.phase) return
+    void save(node.phase, node.row, asking.mode === 'redo'
+      ? { started: true, redo_at: today, redo_reason: note, ended: false, ended_at: null }
+      : { not_applicable: true, not_applicable_reason: note })
+  }
+
+  /** 确认复盘：把“复盘”这一项记完成。 */
+  const confirmReview = async () => {
+    const row = progressOf(progress, REVIEW_ITEM)
+    if (!row) return
+    const ok = await write.run(async (data, rowsApi) => {
+      const saved = await data.update('deal_progress', row.id, { ended: true })
+      rowsApi.apply('deal_progress', saved)
+    })
+    if (ok) reload()
+  }
+
+  /** 行下面那条：填原因，或者改计划完成日。两样不会同时开。 */
+  const underRow = (node: NodeRow) => {
+    if (asking?.phase === node.phase) {
+      return (
+        <div className="fa-gantt-more" key={`${node.phase}:why`}>
+          <span>{t(asking.mode === 'redo' ? 'faWorkbench:item.redoReason' : 'faWorkbench:item.naReason')}</span>
           <FaInput
-            aria-label={mode === 'redo' ? t('faWorkbench:item.redoReason') : t('faWorkbench:item.naReason')}
+            aria-label={t(asking.mode === 'redo' ? 'faWorkbench:item.redoReason' : 'faWorkbench:item.naReason')}
             value={reason}
             onChange={(event) => { setReason(event.currentTarget.value) }}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter') submitReason(node)
+              if (event.key === 'Escape') { setAsking(null); setReason('') }
+            }}
+          />
+          <FaButton size="sm" variant="primary" disabled={!reason.trim() || write.busy} onClick={() => { submitReason(node) }}>
+            {t('faWorkbench:content.save')}
+          </FaButton>
+          <button type="button" className="fa-gantt-quiet" onClick={() => { setAsking(null); setReason('') }}>{t('faWorkbench:content.cancel')}</button>
+        </div>
+      )
+    }
+    if (planEditing === node.phase) {
+      return (
+        <div className="fa-gantt-more" key={`${node.phase}:plan`}>
+          <span>{t('faWorkbench:item.planned')}</span>
+          <FaInput
+            type="date"
+            aria-label={`${node.label} · ${t('faWorkbench:item.planned')}`}
+            defaultValue={node.row?.planned_date ?? ''}
+            autoFocus
+            onKeyDown={(event) => {
+              if (event.key === 'Escape') setPlanEditing(null)
+              if (event.key === 'Enter') void save(node.phase, node.row, { planned_date: event.currentTarget.value || null })
+            }}
           />
           <FaButton
             size="sm"
-            variant="primary"
-            disabled={!reason.trim() || write.busy}
-            onClick={() => {
-              void save(mode === 'redo'
-                ? { started: true, redo_at: today, redo_reason: reason.trim(), ended: false, ended_at: null }
-                : { not_applicable: true, not_applicable_reason: reason.trim() })
+            disabled={write.busy}
+            onClick={(event) => {
+              const input = event.currentTarget.parentElement?.querySelector('input')
+              void save(node.phase, node.row, { planned_date: input?.value || null })
             }}
           >
             {t('faWorkbench:content.save')}
           </FaButton>
-          <FaLink onClick={() => { setMode('none'); setReason('') }}>{t('faWorkbench:content.cancel')}</FaLink>
-        </FaReasons>
-      ) : null}
-      <FaReasons label={t('faWorkbench:item.planned')}>
-        <FaInput type="date" aria-label={t('faWorkbench:item.planned')} value={planned} onChange={(event) => { setPlanned(event.currentTarget.value) }} />
-        <FaButton size="sm" disabled={planned === (row?.planned_date ?? '') || write.busy} onClick={() => { void save({ planned_date: planned || null }) }}>
-          {t('faWorkbench:content.save')}
-        </FaButton>
-      </FaReasons>
-      {write.error ? <FaCxError>{write.error.message}</FaCxError> : null}
-    </div>
-  )
-}
-
-export function GanttSection({ project }: { project: FaListedProject }) {
-  const { t } = useLocale()
-  const { reload } = useFaLibrary()
-  const write = useFaWrite()
-  const [openPhase, setOpenPhase] = useState<string | null>(null)
-  const [preOpen, setPreOpen] = useState(false)
-  const plan = project.plan
-  const progress = project.progress
-  const today = faDay(new Date())
-  const all = [...(plan.folded ? plan.pre : []), ...plan.items, ...(plan.review ? [REVIEW_ITEM] : [])]
-  const tally = t('faWorkbench:item.count', { n: all.length, tally: tallyOf(all, progress, (state) => t(FA_ITEM_STATE_LABEL[state])) })
-
-  const lateOf = (phase: string, state: FaItemState): number => {
-    const planned = progressOf(progress, phase)?.planned_date
-    return (state === 'doing' || state === 'redo') && planned ? faDaysBetween(planned, today) : 0
+          <button type="button" className="fa-gantt-quiet" onClick={() => { setPlanEditing(null) }}>{t('faWorkbench:content.cancel')}</button>
+        </div>
+      )
+    }
+    return null
   }
-  const row = (phase: string) => {
-    const isReview = phase === REVIEW_ITEM
-    const state: FaItemState = isReview
-      ? (progressOf(progress, REVIEW_ITEM)?.ended ? 'done' : progressOf(progress, REVIEW_ITEM) ? 'doing' : 'todo')
-      : itemState(progressOf(progress, phase))
-    const open = openPhase === phase
+
+  /** 一行节点：名字和小字、计划日、五个状态圆点。 */
+  const row = (node: NodeRow) => {
+    const sub: string[] = []
+    if (node.late > 0) sub.push(t('faWorkbench:item.late', { n: node.late }))
+    if (node.row?.redo_reason) sub.push(node.row.redo_reason)
+    if (node.row?.not_applicable_reason) sub.push(node.row.not_applicable_reason)
+    const planned = node.row?.planned_date
+    const canPlan = canEdit && !node.isReview && needsPlan(node.state)
     return (
-      <div key={phase}>
-        <ItemRow
-          phase={isReview ? t('faWorkbench:item.review') : phase}
-          row={progressOf(progress, phase)}
-          state={state}
-          late={lateOf(phase, state)}
-          onOpen={() => { setOpenPhase(open ? null : phase) }}
-        />
-        {open ? (
-          isReview
-            ? (state === 'doing' ? (
-              <div className="fa-cx-item-editor">
-                <FaActs>
-                  <FaButton size="sm" variant="primary" onClick={() => { void confirmReview() }}>{t('faWorkbench:status.confirmReview')}</FaButton>
-                </FaActs>
-              </div>
-            ) : null)
-            : <ItemEditor project={project} phase={phase} row={progressOf(progress, phase)} onDone={() => { setOpenPhase(null) }} />
-        ) : null}
+      <div className="fa-gantt-block" key={node.phase}>
+        <div className="fa-gantt-row" data-phase={node.phase}>
+          <span className="fa-gantt-nm">
+            <span className="fa-gantt-t">{node.label}</span>
+            {sub.length ? <span className={`fa-gantt-sub${node.late > 0 ? ' fa-gantt-is-late' : ''}`}>{sub.join(' · ')}</span> : null}
+          </span>
+          {canPlan ? (
+            <button type="button" className={`fa-gantt-plan${node.late > 0 ? ' fa-gantt-is-late' : ''}`} onClick={() => { setPlanEditing(node.phase); setAsking(null) }}>
+              {planned ? faShortDay(planned) : t('faWorkbench:item.setPlan')}
+            </button>
+          ) : (
+            <span className="fa-gantt-plan fa-gantt-plan-static">{planned ? faShortDay(planned) : '—'}</span>
+          )}
+          {PICK_ORDER.map((state) => (
+            <span className={`fa-gantt-pick fa-cx-is-${FA_ITEM_STATE_MARK[state]}`} key={state}>
+              <button
+                type="button"
+                aria-pressed={node.state === state}
+                aria-label={t('faWorkbench:item.setTo', { item: node.label, state: t(FA_ITEM_STATE_LABEL[state]) })}
+                title={t(FA_ITEM_STATE_LABEL[state])}
+                disabled={!canEdit || node.isReview || write.busy}
+                onClick={() => { pick(node, state) }}
+              ><i /></button>
+            </span>
+          ))}
+        </div>
+        {underRow(node)}
       </div>
     )
   }
 
-  const confirmReview = async () => {
-    const item = progressOf(progress, REVIEW_ITEM)
-    if (!item) return
-    const ok = await write.run(async (data, rowsApi) => {
-      const saved = await data.update('deal_progress', item.id, { ended: true })
-      rowsApi.apply('deal_progress', saved)
-    })
-    if (ok) {
-      reload()
-      setOpenPhase(null)
-    }
-  }
-
-  const listed = plan.folded ? plan.items : plan.pre
+  const body = plan.folded ? plan.items : plan.pre
+  const reviewRow = plan.review ? rowOf(REVIEW_ITEM, true) : null
   return (
     <FaSection title={t('faWorkbench:item.title')} trailing={<span className="fa-cx-item-meta">{tally}</span>}>
-      <div className="fa-sheet">
-        <div className="fa-cx-item">
-          <div className="fa-cx-srow fa-cx-is-head" aria-hidden="true">
-            <span />
-            <span className="fa-cx-sbody">{t('faWorkbench:item.workItem')}</span>
-            <span className="fa-cx-sright"><span className="fa-cx-sdate">{t('faWorkbench:item.startEnd')}</span><span className="fa-cx-sstate">{t('faWorkbench:item.state')}</span></span>
-          </div>
-          <div className="fa-cx-steps">
-            {plan.folded && plan.pre.length ? (
-              preOpen ? (
-                <>
-                  <div className="fa-cx-sgroup">{t('faWorkbench:item.preSigningGroup')}</div>
-                  {plan.pre.map(row)}
-                  <button type="button" className="fa-cx-link fa-cx-steps-more" onClick={() => { setPreOpen(false) }}>{t('faWorkbench:item.foldPre')}</button>
-                </>
-              ) : (
-                <button type="button" className="fa-cx-sgroup fa-cx-is-fold" aria-expanded="false" onClick={() => { setPreOpen(true) }}>
-                  {t('faWorkbench:item.preSigningGroup')}
-                  <span>{tallyOf(plan.pre, progress, (state) => t(FA_ITEM_STATE_LABEL[state]))}</span>
-                </button>
-              )
-            ) : null}
-            {plan.folded ? <div className="fa-cx-sgroup fa-cx-is-now">{project.status}</div> : null}
-            {listed.map(row)}
-            {plan.review ? row(REVIEW_ITEM) : null}
-          </div>
-          {write.error ? <FaCxError>{write.error.message}</FaCxError> : null}
+      <div className="fa-gantt" data-can-edit={canEdit}>
+        <div className="fa-gantt-head" aria-hidden="true">
+          <span>{t('faWorkbench:item.workItem')}</span>
+          <span className="fa-gantt-head-plan">{t('faWorkbench:item.plannedShort')}</span>
+          {PICK_ORDER.map((state) => (
+            <span className="fa-gantt-head-pick" key={state}>{t(FA_ITEM_STATE_LABEL[state])}</span>
+          ))}
         </div>
+        {plan.folded && plan.pre.length ? (
+          openPre ? (
+            <>
+              <div className="fa-gantt-group">{t('faWorkbench:item.preSigningGroup')}</div>
+              {plan.pre.map((phase) => row(rowOf(phase, false)))}
+              <button type="button" className="fa-gantt-fold" onClick={() => { setOpenPre(false) }}>
+                <span aria-hidden="true">▾</span>{t('faWorkbench:item.foldPre')}
+              </button>
+            </>
+          ) : (
+            <button type="button" className="fa-gantt-fold" aria-expanded="false" onClick={() => { setOpenPre(true) }}>
+              <span aria-hidden="true">▸</span>{t('faWorkbench:item.preSigning')}
+              <span className="fa-gantt-fold-n">{tallyOf(plan.pre, progress, (state) => t(FA_ITEM_STATE_LABEL[state]))}</span>
+            </button>
+          )
+        ) : null}
+        {body.map((phase) => row(rowOf(phase, false)))}
+        {reviewRow ? (
+          <>
+            {row(reviewRow)}
+            {reviewRow.state !== 'done' && reviewRow.row ? (
+              <div className="fa-gantt-more">
+                <FaButton size="sm" variant="primary" disabled={write.busy} onClick={() => { void confirmReview() }}>
+                  {t('faWorkbench:status.confirmReview')}
+                </FaButton>
+              </div>
+            ) : null}
+          </>
+        ) : null}
+        {write.error ? <FaCxError>{write.error.message}</FaCxError> : null}
       </div>
     </FaSection>
   )

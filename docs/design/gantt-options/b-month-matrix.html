@@ -1,0 +1,287 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>方案 B · 月份矩阵</title>
+<link rel="stylesheet" href="shared.css">
+<style>
+  /* 行是状态，列是月份。每个格子收集“那个月进入那种状态”的节点。点节点在下面看详情。 */
+  .bm { --m: minmax(120px, 1fr); }
+
+  .bm-head {
+    display: grid;
+    grid-template-columns: 120px repeat(var(--cols), var(--m));
+    border-bottom: 1px solid var(--line);
+    padding: 10px 14px 8px 16px;
+    color: var(--ink-3); font: 500 11.5px/1.4 var(--mono); letter-spacing: .03em;
+    gap: 0 8px;
+  }
+  .bm-head .mcol { position: relative; }
+  .bm-head .mcol.is-now { color: var(--ink); font-weight: 600; }
+  .bm-head .mcol .nowbar { position: absolute; left: -4px; right: -4px; bottom: -9px; height: 2px; background: var(--ink); border-radius: 2px; }
+
+  .bm-row {
+    display: grid;
+    grid-template-columns: 120px repeat(var(--cols), var(--m));
+    gap: 0 8px;
+    padding: 8px 14px;
+    border-bottom: 1px solid var(--line);
+    align-items: start;
+  }
+  .bm-row:last-child { border-bottom: 0; }
+  .bm-state { display: flex; align-items: center; gap: 7px; padding-top: 5px; color: var(--ink-2); font-size: 12.5px; }
+  .bm-state .n { color: var(--ink-3); font: 400 11px/1.4 var(--mono); }
+  .bm-cell { min-height: 34px; display: flex; flex-wrap: wrap; align-content: flex-start; gap: 5px; padding: 3px; border-radius: 8px; }
+  .bm-cell.is-now { background: rgba(10, 10, 11, .025); }
+
+  /* 节点小条 */
+  .node {
+    display: inline-flex; align-items: center; gap: 5px;
+    max-width: 100%; height: 24px; padding: 0 8px;
+    border: 1px solid var(--line); border-radius: 6px;
+    background: var(--paper); color: var(--ink);
+    font-size: 12px; cursor: pointer; white-space: nowrap;
+    overflow: hidden; text-overflow: ellipsis;
+    transition: border-color var(--motion), background var(--motion);
+  }
+  .node:hover { border-color: var(--ink-3); }
+  .node.is-selected { border-color: var(--ink); box-shadow: 0 0 0 1px var(--ink); }
+  .node .dot { width: 7px; height: 7px; }
+  .node.is-late { color: var(--alert-ink); border-color: rgba(229, 72, 77, .35); }
+  .node.is-todo { border-style: dashed; color: var(--ink-2); }
+  .node.is-empty { display: none; }
+
+  /* 详情面板 */
+  .bm-detail {
+    position: sticky; bottom: 0; z-index: 5;
+    border-top: 1px solid var(--rule);
+    padding: 12px 18px 14px;
+    display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px 20px;
+    background: var(--paper);
+    box-shadow: 0 -8px 24px rgba(10, 10, 11, .08);
+  }
+  .bm-detail .d-title { display: flex; align-items: baseline; gap: 8px; font-size: 13.5px; font-weight: 600; }
+  .bm-detail .d-title .st { font: 500 11.5px/1.5 var(--mono); font-weight: 500; }
+  .bm-detail .d-facts { color: var(--ink-2); font-size: 12.5px; display: flex; flex-wrap: wrap; gap: 4px 16px; margin-top: 4px; }
+  .bm-detail .d-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; justify-self: end; align-self: center; }
+  .bm-detail .d-acts .link { font-size: 12.5px; }
+  .bm-detail .d-acts input[type="date"] { height: 28px; padding: 0 8px; border: 1px solid var(--rule); border-radius: 7px; font: inherit; font-size: 12.5px; background: var(--paper); }
+  .bm-detail .d-why { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; font-size: 12.5px; }
+  .bm-detail .d-why input { flex: 1; max-width: 420px; height: 28px; padding: 0 8px; border: 1px solid var(--rule); border-radius: 7px; font: inherit; font-size: 12.5px; }
+
+  .bm-tip { color: var(--ink-3); font-size: 12px; margin: 2px 0 0; }
+  .bm-wrap { overflow-x: auto; }
+</style>
+</head>
+<body>
+<div id="app"></div>
+
+<script src="shared.js"></script>
+<script>
+  let selected = null;      // 选中的节点名
+  let mode = 'none';        // none | redo | na
+
+  const STATE_ROWS = ['doing', 'redo', 'todo', 'done', 'na'];
+  const STATE_ORDER = { doing: 0, redo: 1, todo: 2, done: 3, na: 4 };
+
+  /** 进入某个月份矩阵的月份：从最早日期所在月到本月，至少六个月。 */
+  function months() {
+    const dates = ALL_ITEMS.flatMap((item) => [item.startKey, item.endKey, item.planKey]).filter(Boolean).sort();
+    let [y, m] = dates[0].slice(0, 7).split('-').map(Number);
+    const [ty, tm] = TODAY_KEY.slice(0, 7).split('-').map(Number);
+    let lastY = Math.max(y, ty);
+    let lastM = lastY === ty ? tm : 12;
+    const out = [];
+    for (;;) {
+      const key = `${String(y)}-${String(m).padStart(2, '0')}`;
+      out.push(key);
+      if (y === lastY && m === lastM) break;
+      m += 1;
+      if (m > 12) { m = 1; y += 1; }
+    }
+    while (out.length < 6) {
+      const first = out[0].split('-').map(Number);
+      m = first[1] - 1; y = first[0];
+      if (m < 1) { m = 12; y -= 1; }
+      out.unshift(`${String(y)}-${String(m).padStart(2, '0')}`);
+    }
+    return out;
+  }
+
+  /** 节点“进入当前状态”的月份：已完成看结束月，进行中和重做看启动月，未开始看计划月，不适用看当前月。 */
+  function stateMonth(item) {
+    if (item.state === 'done') return (item.endKey ?? item.startKey ?? TODAY_KEY).slice(0, 7);
+    if (item.state === 'doing' || item.state === 'redo') return (item.startKey ?? TODAY_KEY).slice(0, 7);
+    if (item.state === 'todo') return (item.planKey ?? TODAY_KEY).slice(0, 7);
+    return TODAY_KEY.slice(0, 7);
+  }
+
+  function cellsOf(month, state) {
+    return ALL_ITEMS.filter((item) => item.state === state && stateMonth(item) === month)
+      .sort((a, b) => a.offset - b.offset);
+  }
+
+  function render() {
+    const cols = months();
+    const nowMonth = TODAY_KEY.slice(0, 7);
+    const total = `${String(ALL_ITEMS.length)} 项 · ${tally(ALL_ITEMS)}`;
+    const lateCount = ALL_ITEMS.filter((item) => lateDays(item) > 0).length;
+
+    const head = `<div class="bm-head" style="--cols:${String(cols.length)}">
+      <span>状态 / 月份</span>
+      ${cols.map((month) => `<span class="mcol ${month === nowMonth ? 'is-now' : ''}">${monthLabel(month)}${month === nowMonth ? '<i class="nowbar"></i>' : ''}</span>`).join('')}
+    </div>`;
+
+    const rows = STATE_ROWS.map((state) => {
+      const count = ALL_ITEMS.filter((item) => item.state === state).length;
+      const cells = cols.map((month) => {
+        const list = cellsOf(month, state);
+        return `<div class="bm-cell ${month === nowMonth ? 'is-now' : ''}" data-cell="${month}:${state}">
+          ${list.map((item) => nodeHtml(item)).join('')}
+        </div>`;
+      }).join('');
+      return `<div class="bm-row" style="--cols:${String(cols.length)}">
+        <div class="bm-state"><span class="dot is-${STATES[state].mark}"></span>${STATES[state].label}<span class="n">${String(count)} 项</span></div>
+        ${cells}
+      </div>`;
+    }).join('');
+
+    const preNote = `<p class="bm-tip">签约前三项已完成，画在“已完成 · ${monthLabel(stateMonth(PRE[0]))}”的格子里；其他节点按进入该状态的月份画。</p>`;
+
+    mountDemo(`
+      <header class="demo-head">
+        <p class="demo-kicker">方案 B</p>
+        <h1>月份矩阵</h1>
+        <p>横轴是月份，纵轴是五种状态。每个格子收集“那个月进入那种状态”的节点。顺着一条横线看，就知道某个月推进了多少；竖着看，就知道哪个月卡住了。</p>
+        <ol>
+          <li>点格子里的任意节点，下方出现详情：日期、超期天数、改动按钮。</li>
+          <li>在详情里直接改状态或计划完成日，矩阵会重新落位。</li>
+          <li>褐色竖条和浅底是本月。</li>
+        </ol>
+      </header>
+
+      <section class="sec bm">
+        <div class="sec-head">
+          <h2 class="sec-title">项目甘特图<span class="sec-count">${total}</span></h2>
+          <div class="sec-tools">
+            <span class="hint">${lateCount ? `<span class="late">${String(lateCount)} 项超期</span>` : '没有超期'}</span>
+          </div>
+        </div>
+        <div class="sheet">
+          <div class="bm-wrap">${head}${rows}</div>
+          ${preNote}
+          ${selected ? detailHtml(ALL_ITEMS.find((item) => item.name === selected)) : ''}
+        </div>
+      </section>
+
+      <p class="demo-note">点了格子里的节点再点别处不会自动收起；选另一个节点会替换当前详情。<kbd>Esc</kbd> 收起详情。</p>
+    `);
+
+    bind();
+  }
+
+  function nodeHtml(item) {
+    const late = lateDays(item);
+    const cls = ['node', stateClass(item.state), late > 0 ? 'is-late' : '', item.state === 'todo' ? 'is-todo' : '', selected === item.name ? 'is-selected' : ''].join(' ');
+    return `<button class="${cls}" type="button" data-node="${esc(item.name)}" title="${esc(item.name)}${late > 0 ? ` · 超期 ${String(late)} 天` : ''}">
+      <span class="dot ${stateClass(item.state)}"></span>${esc(item.name)}${late > 0 ? ` · ${String(late)} 天` : ''}
+    </button>`;
+  }
+
+  function detailHtml(item) {
+    if (!item) return '';
+    const late = lateDays(item);
+    const facts = [];
+    if (item.startKey) facts.push(`启动 ${shortDay(item.startKey)}`);
+    if (item.planKey) facts.push(`计划 ${shortDay(item.planKey)}`);
+    if (item.endKey) facts.push(`结束 ${shortDay(item.endKey)}`);
+    if (late > 0) facts.push(`超期 ${String(late)} 天`);
+    if (item.note) facts.push(item.note);
+
+    const acts = [];
+    if (item.state === 'todo' || item.state === 'na') acts.push('<button class="btn btn-sm" data-act="start">记启动</button>');
+    if (item.state !== 'done' && item.state !== 'na') acts.push('<button class="btn btn-sm btn-primary" data-act="done">记完成</button>');
+    if (item.state === 'doing' || item.state === 'redo') acts.push('<button class="link" data-act="ask-redo">重做</button>');
+    if (item.state !== 'na') acts.push('<button class="link" data-act="ask-na">不适用</button>');
+    acts.push('<button class="link" data-act="undo">改回未开始</button>');
+    acts.push('<input type="date" class="plan-input" aria-label="计划完成日" value="' + (item.planKey ?? '') + '">');
+    acts.push('<button class="btn btn-sm" data-act="save-plan">存计划日</button>');
+
+    const why = mode === 'none' ? '' : `<div class="d-why">
+      <span style="color:var(--ink-2)">${mode === 'redo' ? '为什么重做' : '为什么不适用'}</span>
+      <input type="text" class="why-input" placeholder="${mode === 'redo' ? '例如：估值口径调整' : '例如：双方约定不做宣传'}">
+      <button class="btn btn-sm btn-primary" data-act="save-why" disabled>保存</button>
+      <button class="link" data-act="cancel-mode">取消</button>
+    </div>`;
+
+    return `<div class="bm-detail" data-detail="${esc(item.name)}">
+      <div>
+        <div class="d-title">${esc(item.name)}<span class="st state-${STATES[item.state].mark}">${STATES[item.state].label}</span></div>
+        <div class="d-facts">${facts.map((fact) => `<span>${esc(fact)}</span>`).join('') || '<span>还没有日期</span>'}</div>
+      </div>
+      <div class="d-acts">${acts.join('')}<button class="link" data-act="close">收起</button></div>
+      ${why}
+    </div>`;
+  }
+
+  /* ---------------- 交互 ---------------- */
+
+  function bind() {
+    for (const node of document.querySelectorAll('[data-node]')) {
+      node.addEventListener('click', () => {
+        selected = selected === node.dataset.node ? null : node.dataset.node;
+        mode = 'none';
+        render();
+      });
+    }
+
+    const detail = document.querySelector('.bm-detail');
+    if (detail) {
+      const item = ALL_ITEMS.find((entry) => entry.name === detail.dataset.detail);
+      detail.addEventListener('click', (event) => {
+        const button = event.target.closest('[data-act]');
+        if (!button) return;
+        const act = button.dataset.act;
+        if (act === 'start') { item.state = 'doing'; item.startKey = TODAY_KEY }
+        else if (act === 'done') { item.state = 'done'; item.endKey = TODAY_KEY; if (!item.startKey) item.startKey = TODAY_KEY }
+        else if (act === 'undo') { item.state = 'todo'; item.startKey = null; item.endKey = null; item.planKey = null }
+        else if (act === 'ask-redo') { mode = 'redo'; render(); detail.querySelector('.why-input')?.focus(); return }
+        else if (act === 'ask-na') { mode = 'na'; render(); detail.querySelector('.why-input')?.focus(); return }
+        else if (act === 'cancel-mode') { mode = 'none'; render(); return }
+        else if (act === 'close') { selected = null; mode = 'none'; render(); return }
+        else if (act === 'save-plan') { item.planKey = detail.querySelector('.plan-input').value || null }
+        else if (act === 'save-why') {
+          const reason = detail.querySelector('.why-input').value.trim();
+          if (!reason) return;
+          if (mode === 'redo') { item.state = 'redo'; item.note = reason }
+          else { item.state = 'na'; item.note = reason }
+        }
+        mode = 'none';
+        render();
+      });
+      const whyInput = detail.querySelector('.why-input');
+      if (whyInput) {
+        const save = detail.querySelector('[data-act="save-why"]');
+        whyInput.addEventListener('input', () => { save.disabled = !whyInput.value.trim() });
+        whyInput.addEventListener('keydown', (event) => {
+          if (event.key === 'Enter' && whyInput.value.trim()) save.click();
+          if (event.key === 'Escape') { mode = 'none'; render() }
+        });
+        whyInput.focus();
+      }
+    }
+  }
+
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && selected && !document.querySelector('.why-input')) {
+      selected = null;
+      mode = 'none';
+      render();
+    }
+  });
+
+  render();
+</script>
+</body>
+</html>

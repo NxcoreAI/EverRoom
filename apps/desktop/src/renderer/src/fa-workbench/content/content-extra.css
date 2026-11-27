@@ -141,11 +141,6 @@
   color: var(--fa-ink-3);
 }
 
-/* 时间轴上“今天”的竖线：标签写在伪元素里，从 data-label 取 */
-.fa-cx-tl-now::after {
-  content: attr(data-label);
-}
-
 /* 形态行：身份行里的状态能点，打开要处理的那一段 */
 .fa-cx-st-jump {
   padding: 0;

@@ -36,27 +36,6 @@
 .fa-cx-pstatus { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; }
 .fa-cx-pstatus b { font-size: 14.5px; font-weight: 600; }
 .fa-cx-pstatus span { color: var(--fa-ink-2); font-size: 13px; }
-.fa-cx-srow { display: grid; grid-template-columns: 16px minmax(9em, 1fr) minmax(min-content, max-content); column-gap: 10px; align-items: start; padding: 5px 0; font-size: 13.5px; line-height: 1.5; }
-.fa-cx-smark { display: block; width: 10px; height: 10px; margin-top: 5px; border-radius: 50%; }
-.fa-cx-srow.fa-cx-is-d .fa-cx-smark { background: var(--fa-ink); }
-.fa-cx-srow.fa-cx-is-g .fa-cx-smark { background: conic-gradient(var(--fa-live-ink) 0 50%, #fff 50% 100%); box-shadow: inset 0 0 0 1.5px var(--fa-live-ink); }
-.fa-cx-srow.fa-cx-is-r .fa-cx-smark { box-shadow: inset 0 0 0 2px var(--fa-need); }
-.fa-cx-srow.fa-cx-is-t .fa-cx-smark { box-shadow: inset 0 0 0 1.5px #c9c9d0; }
-.fa-cx-srow.fa-cx-is-n .fa-cx-smark { height: 2px; margin-top: 9px; border-radius: 2px; background: #b8b8c0; }
-.fa-cx-sbody { display: block; min-width: 0; }
-.fa-cx-s-sub { display: block; color: var(--fa-ink-2); font-size: 12.5px; line-height: 1.45; }
-.fa-cx-sright { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 2px 8px; }
-.fa-cx-sdate { min-width: 100px; color: var(--fa-ink-2); font: 400 12px/1.8 var(--fa-mono); text-align: right; white-space: nowrap; }
-.fa-cx-sstate { color: var(--fa-ink-2); font-size: 12.5px; font-weight: 500; white-space: nowrap; }
-.fa-cx-srow.fa-cx-is-g .fa-cx-sstate { color: var(--fa-live-ink); }
-.fa-cx-srow.fa-cx-is-r .fa-cx-sstate { color: var(--fa-need-ink); }
-.fa-cx-srow.fa-cx-is-t .fa-cx-sstate, .fa-cx-srow.fa-cx-is-n .fa-cx-sstate { color: var(--fa-ink-3); }
-.fa-cx-srow.fa-cx-is-late .fa-cx-sstate { color: var(--fa-alert-ink); }
-.fa-cx-sright .fa-cx-cite { margin-left: 0; }
-.fa-cx-sgroup { margin: 10px 0 2px 26px; color: var(--fa-ink-3); font: 500 11.5px/1.5 var(--fa-mono); letter-spacing: .03em; }
-.fa-cx-sgroup.fa-cx-is-now { color: var(--fa-ink-2); }
-.fa-cx-sgroup.fa-cx-is-fold { display: flex; align-items: baseline; justify-content: space-between; width: calc(100% - 26px); margin: 2px 0 0 26px; padding: 0; border: 0; background: none; cursor: pointer; text-align: left; }
-.fa-cx-sgroup.fa-cx-is-fold:hover { color: var(--fa-ink); }
 .fa-cx-life-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; }
 .fa-cx-life-name { font-size: 14.5px; font-weight: 600; }
 .fa-cx-life-name.fa-cx-is-active { color: var(--fa-live-ink); }
@@ -195,21 +174,6 @@ button.fa-cx-tick.fa-cx-is-on:hover { box-shadow: inset 0 0 0 1px var(--fa-ink-3
 .fa-cx-srow.fa-cx-is-head { padding: 0 0 4px; color: var(--fa-ink-3); font: 500 11.5px/1.5 var(--fa-mono); letter-spacing: .03em; }
 .fa-cx-shead-cite { display: inline-block; width: 56px; }
 .fa-cx-sright .fa-cx-shead-cite { justify-self: end; }
-/* 时间轴：一项一条横条。竖线是月份和今天，菱形是计划完成日 */
-.fa-cx-tl-chart { --fa-cx-at: calc(168px + (100% - 186px) * var(--fa-cx-x)); position: relative; padding: 30px 18px 12px; }
-.fa-cx-tl-now { position: absolute; top: 22px; bottom: 8px; left: var(--fa-cx-at); border-left: 1px solid var(--fa-ink-2); }
-.fa-cx-tl-now::after { content: "今天"; position: absolute; top: -19px; left: -13px; width: max-content; color: var(--fa-ink-2); font: 500 11.5px/1.4 var(--fa-mono); }
-.fa-cx-tl-axis { position: absolute; top: 7px; right: 18px; left: 168px; height: 16px; color: var(--fa-ink-3); font: 500 11.5px/1.4 var(--fa-mono); }
-.fa-cx-tl-axis span { position: absolute; top: 0; left: calc(100% * var(--fa-cx-x)); white-space: nowrap; }
-.fa-cx-tl-row { display: grid; grid-template-columns: 150px minmax(0, 1fr); align-items: center; min-height: 28px; border-radius: 8px; }
-.fa-cx-tl-row:hover { background: var(--fa-well-2); }
-.fa-cx-tl-name { padding-right: 12px; overflow: hidden; color: var(--fa-ink-2); font-size: 12.5px; text-overflow: ellipsis; white-space: nowrap; }
-.fa-cx-tl-track { position: relative; height: 28px; }
-.fa-cx-tl-bar { position: absolute; top: 9px; height: 10px; min-width: 3px; border-radius: 999px; background: var(--fa-ink); }
-.fa-cx-tl-bar.fa-cx-is-g { background: var(--fa-live); }
-.fa-cx-tl-bar.fa-cx-is-r { background: var(--fa-need); }
-.fa-cx-tl-plan { position: absolute; top: 13px; width: 0; height: 0; margin-left: -5px; border: 5px solid transparent; border-top-color: var(--fa-ink); }
-.fa-cx-tl-plan.fa-cx-is-late { border-top-color: var(--fa-alert); }
 /* 汇总行 */
 .fa-cx-summary-line { display: flex; flex-wrap: wrap; gap: 8px 20px; padding: 12px 4px 2px; font-size: 13.5px; }
 .fa-cx-sum { display: inline-flex; align-items: baseline; gap: 6px; max-width: 100%; }
@@ -331,3 +295,109 @@ span.fa-cx-wm { cursor: default; }
 }
 .fa-cx-grow.fa-cx-is-open { background: var(--fa-well-2); }
 .fa-cx-gdetail .fa-cx-acts { justify-content: flex-start; }
+
+/* ===== 项目甘特图：节点 × 状态的点选表 =====
+   一行一个工作节点，右边五个状态圆点。照 demo 的示例页（docs/design/gantt-options/c-status-pick.html）。
+   列宽用变量：名字一列吃掉剩余宽度，计划日和五个圆点各自固定。 */
+.fa-gantt {
+  --fa-gantt-plan: 72px;
+  --fa-gantt-pick: 44px;
+  --fa-gantt-gap: 4px;
+  --fa-gantt-pad: 14px;
+  container-type: inline-size;
+  overflow: hidden;
+  border-radius: var(--fa-radius);
+  background: var(--fa-paper);
+  box-shadow: inset 0 0 0 1px var(--fa-line);
+}
+.fa-gantt-head, .fa-gantt-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--fa-gantt-plan) repeat(5, var(--fa-gantt-pick));
+  align-items: center;
+  gap: 0 var(--fa-gantt-gap);
+  padding: 0 var(--fa-gantt-pad);
+}
+.fa-gantt-head {
+  padding-top: 12px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--fa-line);
+  color: var(--fa-ink-3);
+  font: 500 11px/1.4 var(--fa-mono);
+  letter-spacing: 0;
+  white-space: nowrap;
+}
+.fa-gantt-head-plan { padding-right: 14px; }
+.fa-gantt-head-pick { color: var(--fa-ink-2); font: 500 11px/1.4 var(--fa-font); text-align: center; white-space: nowrap; }
+.fa-gantt-block + .fa-gantt-block { box-shadow: inset 0 1px 0 var(--fa-line); }
+.fa-gantt-row { min-height: 50px; }
+.fa-gantt-block:hover > .fa-gantt-row { background: var(--fa-well); }
+.fa-gantt-nm { display: flex; min-width: 0; flex-direction: column; gap: 1px; }
+.fa-gantt-t { overflow: hidden; font-size: 14px; line-height: 1.4; text-overflow: ellipsis; white-space: nowrap; }
+.fa-gantt-sub { overflow: hidden; color: var(--fa-ink-3); font-size: 11.5px; line-height: 1.35; text-overflow: ellipsis; white-space: nowrap; }
+.fa-gantt-sub.fa-gantt-is-late { color: var(--fa-alert-ink); }
+/* 计划日：能改的时候是一个没底的按钮，悬停变浅底 */
+.fa-gantt-plan { padding: 2px 6px; border: 0; border-radius: 6px; background: none; color: var(--fa-ink-3); font: 400 12.5px/1.4 var(--fa-mono); text-align: left; white-space: nowrap; }
+button.fa-gantt-plan { justify-self: start; cursor: pointer; }
+button.fa-gantt-plan:hover { background: var(--fa-well-2); color: var(--fa-ink); }
+.fa-gantt-plan.fa-gantt-is-late { color: var(--fa-alert-ink); }
+.fa-gantt-plan-static { cursor: default; }
+
+/* 五个圆点：当前状态实心，别的空心。按钮 30 像素见方，好点。 */
+.fa-gantt-pick { display: flex; justify-content: center; }
+.fa-gantt-pick button {
+  display: grid;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  place-items: center;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  cursor: pointer;
+}
+.fa-gantt-pick button:disabled { cursor: default; }
+.fa-gantt-pick button i { display: block; width: 11px; height: 11px; border: 1.5px solid #d0d0d6; border-radius: 50%; background: var(--fa-paper); transition: transform 160ms var(--fa-cx-motion), border-color 160ms var(--fa-cx-motion); }
+.fa-gantt-pick button:not(:disabled):hover i { transform: scale(1.25); border-color: #9a9aa2; }
+.fa-gantt-pick button:focus-visible { outline: 2px solid var(--fa-live); outline-offset: 0; }
+.fa-gantt-pick button[aria-pressed="true"] i { width: 13px; height: 13px; border: 0; }
+.fa-gantt-pick.fa-cx-is-d button[aria-pressed="true"] i { background: var(--fa-ink); }
+.fa-gantt-pick.fa-cx-is-g button[aria-pressed="true"] i { background: var(--fa-live); }
+.fa-gantt-pick.fa-cx-is-r button[aria-pressed="true"] i { background: var(--fa-need); }
+.fa-gantt-pick.fa-cx-is-t button[aria-pressed="true"] i { background: #9a9aa2; }
+.fa-gantt-pick.fa-cx-is-n button[aria-pressed="true"] i { width: 13px; height: 2px; border-radius: 2px; background: var(--fa-ink-3); }
+
+/* 行下面那条：填原因或改计划日。和示例页一样是浅底的一整条。 */
+.fa-gantt-more { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px var(--fa-gantt-pad) 12px; background: var(--fa-well); color: var(--fa-ink-2); font-size: 13px; }
+.fa-gantt-more > span { white-space: nowrap; }
+.fa-gantt-more .fa-cx-inp { flex: 1 1 120px; min-width: 0; max-width: 340px; height: 30px; border-radius: 999px; }
+.fa-gantt-quiet { padding: 6px 8px; border: 0; border-radius: 999px; background: none; color: var(--fa-ink-3); font: 500 12.5px/1 var(--fa-font); cursor: pointer; }
+.fa-gantt-quiet:hover { background: var(--fa-line); color: var(--fa-ink); }
+
+/* 签约前三项：一行小字，点了展开 */
+.fa-gantt-fold {
+  display: flex;
+  width: 100%;
+  min-height: 38px;
+  align-items: center;
+  gap: 6px;
+  padding: 0 var(--fa-gantt-pad);
+  border: 0;
+  background: none;
+  color: var(--fa-ink-2);
+  font: 400 13px/1.4 var(--fa-font);
+  text-align: left;
+  cursor: pointer;
+}
+.fa-gantt-fold:hover { background: var(--fa-well); }
+.fa-gantt-fold-n { color: var(--fa-ink-3); font: 400 11.5px/1.4 var(--fa-mono); }
+.fa-gantt-group { padding: 10px var(--fa-gantt-pad) 2px; border-top: 1px solid var(--fa-line); color: var(--fa-ink-3); font: 500 11.5px/1.4 var(--fa-mono); letter-spacing: .03em; }
+/* 内容区很窄时（侧栏展开、窗口小），收掉计划日那一列，五个圆点也缩一点，保证名字看得全。 */
+@container (max-width: 560px) {
+  .fa-gantt { --fa-gantt-pick: 34px; --fa-gantt-pad: 12px; }
+  .fa-gantt-head, .fa-gantt-row { grid-template-columns: minmax(0, 1fr) repeat(5, var(--fa-gantt-pick)); }
+  .fa-gantt-head-plan, .fa-gantt-row > .fa-gantt-plan { display: none; }
+  .fa-gantt-head-pick { font-size: 10px; }
+}
+@media (max-width: 1180px) {
+  .fa-gantt { --fa-gantt-plan: 68px; --fa-gantt-pick: 44px; --fa-gantt-pad: 14px; }
+}

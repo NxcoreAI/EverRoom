@@ -1,0 +1,112 @@
+/*
+ * 甘特图示例的公共样式。值取自应用里的 design tokens（styles/tokens.css）。
+ * 四个示例共用，颜色和字号一致，便于只比交互。
+ */
+:root {
+  --paper: #ffffff;
+  --well: #f6f6f7;
+  --well-2: #ececef;
+  --ink: #0a0a0b;
+  --ink-2: #5c5c64;
+  --ink-3: #767680;
+  --line: #ececef;
+  --rule: #e4e4e8;
+  --live: #7c6cf0;
+  --live-ink: #5b4bd9;
+  --need: #e8891c;
+  --need-ink: #a35d00;
+  --alert: #e5484d;
+  --alert-ink: #cf3a40;
+  --good-ink: #15804b;
+  --focus: 1120px;
+  --mono: ui-monospace, "SF Mono", Menlo, monospace;
+  --font: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", sans-serif;
+  --motion: 240ms cubic-bezier(.22, 1, .36, 1);
+}
+
+* { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  background: var(--paper);
+  color: var(--ink);
+  font: 400 13.5px/1.55 -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+body { padding: 28px 32px 80px; }
+
+/* 页头：示例编号、标题、操作说明 */
+.demo-head { max-width: var(--focus); margin: 0 auto 22px; }
+.demo-kicker { margin: 0 0 4px; color: var(--ink-3); font: 500 11.5px/1.4 var(--mono); letter-spacing: .04em; }
+.demo-head h1 { margin: 0 0 8px; font-size: 20px; font-weight: 600; line-height: 1.3; }
+.demo-head p { margin: 0; color: var(--ink-2); font-size: 13px; max-width: 640px; }
+.demo-head ol { margin: 10px 0 0; padding: 0 0 0 1.2em; color: var(--ink-2); font-size: 12.5px; }
+.demo-head li { margin: 2px 0; }
+
+/* 区块：标题行右侧放合计和控件 */
+.sec { max-width: var(--focus); margin: 0 auto; }
+.sec-head { display: flex; align-items: baseline; gap: 8px; margin: 0 0 10px; }
+.sec-title { margin: 0; font-size: 13px; font-weight: 600; letter-spacing: .02em; }
+.sec-count { margin-left: 6px; color: var(--ink-3); font: 400 11.5px/1.4 var(--mono); font-weight: 400; }
+.sec-tools { display: flex; align-items: center; gap: 10px; margin-left: auto; }
+
+.sheet { border: 1px solid var(--line); border-radius: 12px; background: var(--paper); }
+
+/* 按钮、链接 */
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  height: 28px; padding: 0 11px; border: 1px solid var(--rule); border-radius: 8px;
+  background: var(--paper); color: var(--ink); font-size: 12.5px; font-weight: 500; cursor: pointer;
+  transition: background var(--motion), border-color var(--motion);
+}
+.btn:hover { background: var(--well); }
+.btn:active { background: var(--well-2); }
+.btn:focus-visible { outline: 2px solid var(--live); outline-offset: 2px; }
+.btn[disabled] { color: var(--ink-3); cursor: default; background: var(--paper); }
+.btn-ghost { border-color: transparent; color: var(--ink-2); }
+.btn-ghost:hover { color: var(--ink); background: var(--well); }
+.btn-sm { height: 24px; padding: 0 9px; font-size: 12px; }
+.btn-primary { background: var(--ink); border-color: var(--ink); color: #fff; }
+.btn-primary:hover { background: #232326; }
+.link { padding: 0; border: 0; background: none; color: var(--ink); font-size: 12.5px; font-weight: 500; cursor: pointer; text-decoration: underline; text-decoration-color: var(--ink-3); text-underline-offset: 3px; }
+.link:hover { text-decoration-color: var(--ink); }
+.link-danger { color: var(--alert-ink); }
+
+/* 键盘：所有能点的都显焦点框 */
+:focus-visible { outline: 2px solid var(--live); outline-offset: 2px; border-radius: 6px; }
+
+/* 状态点：与列表一致。已完成为实心黑，进行中为紫色半环，重做为橙环，未开始为灰空，不适用为灰横杠 */
+.dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; flex: none; }
+.is-d .dot, .dot.is-d { background: var(--ink); }
+.is-g .dot, .dot.is-g { background: conic-gradient(var(--live) 0 50%, #fff 50% 100%); box-shadow: inset 0 0 0 1.5px var(--live); }
+.is-r .dot, .dot.is-r { box-shadow: inset 0 0 0 2px var(--need); }
+.is-t .dot, .dot.is-t { box-shadow: inset 0 0 0 1.5px #c9c9d0; }
+.is-n .dot, .dot.is-n { height: 2px; border-radius: 2px; background: #b8b8c0; }
+
+/* 状态文字颜色 */
+.state-d { color: var(--ink); }
+.state-g { color: var(--live-ink); }
+.state-r { color: var(--need-ink); }
+.state-t, .state-n { color: var(--ink-3); }
+.late { color: var(--alert-ink); }
+
+/* 横条颜色：呼应上面五种状态 */
+.bar-d { background: var(--ink); }
+.bar-g { background: var(--live); }
+.bar-r { background: var(--need); }
+
+/* 分段按钮组：给视图切换用 */
+.seg { display: inline-flex; border: 1px solid var(--rule); border-radius: 8px; overflow: hidden; }
+.seg button { height: 26px; padding: 0 10px; border: 0; border-left: 1px solid var(--rule); background: var(--paper); color: var(--ink-2); font-size: 12px; cursor: pointer; }
+.seg button:first-child { border-left: 0; }
+.seg button:hover { color: var(--ink); background: var(--well); }
+.seg button[aria-pressed="true"] { background: var(--ink); color: #fff; }
+
+.mono { font-family: var(--mono); }
+.hint { color: var(--ink-3); font-size: 12px; }
+.empty { padding: 22px 18px; color: var(--ink-3); font-size: 13px; }
+
+/* 右下角的说明浮层：提示键盘和鼠标能做什么（示例专用，真实界面不放） */
+.demo-note { max-width: var(--focus); margin: 18px auto 0; color: var(--ink-3); font-size: 12px; }
+.demo-note kbd { padding: 1px 5px; border: 1px solid var(--line); border-radius: 4px; background: var(--well); font: 500 11px/1.4 var(--mono); color: var(--ink-2); }
