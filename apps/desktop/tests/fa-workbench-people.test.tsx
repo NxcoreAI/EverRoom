@@ -16,7 +16,7 @@ vi.mock('../src/renderer/src/components/context-room/ContextRoomStateProvider', 
 
 import { useLocale } from '../src/renderer/src/i18n/LocaleContext'
 import { FaWorkbenchProvider } from '../src/renderer/src/fa-workbench/FaWorkbenchContext'
-import { meKey, optionsOf, personKey, personName } from '../src/renderer/src/fa-workbench/content/FaLibrary'
+import { isPerson, meKey, optionsOf, personKey, personName } from '../src/renderer/src/fa-workbench/content/FaLibrary'
 import { listProjects } from '../src/renderer/src/fa-workbench/content/FaProjectList'
 import { ProfileBlock } from '../src/renderer/src/fa-workbench/content/ProfileBlock'
 import { eventsOf } from '../src/renderer/src/fa-workbench/content/general/calendarModel'
@@ -147,6 +147,9 @@ describe('认人：两种编号都认，认不出不显示编号', () => {
     const rows = { profiles } as unknown as FaLibraryRows
     expect(namesOf(rows, ['user-2', 'prof-2', UUID, UUID.toUpperCase(), '王铭转介', '', null])).toEqual(['周岚', '周岚', '未登记的同事', '未登记的同事', '王铭转介', '', ''])
     expect(namesOf(null, [UUID])).toEqual(['未登记的同事'])
+    // 线上库没填的人记成一位字符 N（真实库里 34 个项目的负责人是这样）：当成没填
+    expect(namesOf(rows, ['N'])).toEqual([''])
+    expect([isPerson('N'), isPerson(''), isPerson(null), isPerson(undefined), isPerson('user-2'), isPerson(UUID)]).toEqual([false, false, false, false, true, true])
   })
 
   it('没填姓名的同事：本机的当前用户写“我”，别人写职级；选人时存的是登录账号的编号', () => {
@@ -188,6 +191,18 @@ describe('日历：判断“是不是我的项目”时，两种编号都比', (
 })
 
 describe('档案：负责人、内部来源、团队、通话报告的参会人', () => {
+  it('负责人是线上库的占位 N（真实库里 34 个项目是这样）：当成没填，下拉框是“—”，页面上不出现 N；选一个人就存上', async () => {
+    const rows = rowsOf([deal('d-1', { deal_owner: 'N', internal_source: 'N', team_members: ['user-1'] })])
+    const { renderer, api } = await mountProfile(rows, 'd-1')
+    const select = (label: string) => renderer.root.findAll((node) => node.type === 'select').find((node) => node.props['aria-label'] === label)!
+    expect(select('负责人').props.value).toBe('')
+    expect(select('内部是谁带来的').props.value).toBe('')
+    expect(select('负责人').findAll((node) => node.type === 'option').some((node) => node.props.value === 'N')).toBe(false)
+    expect(textOf(renderer.root)).not.toMatch(/(?<![A-Za-z])N(?![A-Za-z])/u)
+    await choose(renderer, '负责人', 'user-3')
+    expect(api.update.mock.calls[0]?.slice(1, 3)).toEqual(['d-1', { deal_owner: 'user-3' }])
+  })
+
   it('页面上写的是名字；下拉框里存的是登录账号的编号；负责人不在名单里时也照“未登记的同事”列出来', async () => {
     const rows = rowsOf([deal('d-1'), deal('d-2', { deal_owner: UUID, internal_source: null, team_members: ['user-3'] })])
     const { renderer } = await mountProfile(rows, 'd-2')

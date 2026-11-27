@@ -145,6 +145,12 @@ export function optionsOf(rows: FaLibraryRows | null): FaOptions {
   return out
 }
 
+/** 线上库里“没填”的人记成一位字符 N：既不是编号，也不是名字。导入进来的项目里有不少负责人是这样。 */
+export const BLANK_PERSON = 'N'
+
+/** 这一项记的是不是一个人：空的、占位的 N 都不算。 */
+export const isPerson = (id: string | null | undefined): id is string => Boolean(id) && id !== BLANK_PERSON
+
 /**
  * 这个人是谁：名字还没填时，本地当前用户（表里最早的那个）写“我”。
  * 界面上的同事称呼都从这一处取，免得各块写法不一样。
@@ -158,16 +164,16 @@ export function personName(
   id: string | null | undefined,
   t: (key: string) => string,
 ): string {
-  if (!id) return ''
+  if (!isPerson(id)) return ''
   const first = rows?.profiles[0]
   const profile = rows?.profiles.find((row) => row.id === id || row.user_id === id)
-  if (!profile) return UUID_HEAD.test(id) ? t('faWorkbench:prof.unknown') : id
+  if (!profile) return UUID.test(id) ? t('faWorkbench:prof.unknown') : id
   const name = profile.chinese_name || profile.english_name
   if (name) return name
   return profile === first ? t('faWorkbench:act.me') : profile.title || t('faWorkbench:prof.member')
 }
 
-const UUID_HEAD = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu
 
 /** 选人时存进表里的编号：登录账号的编号，和线上版一致。 */
 export const personKey = (profile: FaProfile): string => profile.user_id || profile.id

@@ -7,7 +7,7 @@ import { useLocale } from '@/i18n/LocaleContext'
 import type { FaDealCallReport, FaDealClosing, FaProfile } from '../../../../shared/fa-data'
 import type { FaListedProject } from './FaProjectList'
 import type { FaLibraryRows } from './FaLibrary'
-import { optionsOf, personKey, personName, useFaLibrary, useFaWrite } from './FaLibrary'
+import { isPerson, optionsOf, personKey, personName, useFaLibrary, useFaWrite } from './FaLibrary'
 import { faMoney } from '../format'
 import { useFaWorkbench } from '../FaWorkbenchContext'
 import { FaFace } from '../avatar'
@@ -115,6 +115,10 @@ export function ProfileBlock({ project }: { project: FaListedProject }) {
   const options = optionsOf(rows)
   const nameOf = (id: string | null | undefined): string => personName(rows, id, t) || '—'
   const externalSources = ['投资人', '创始人', '其他']
+  // 负责人、内部来源、团队：线上库没填的人记成一位字符 N，在这里当作没填
+  const source = isPerson(deal.internal_source) ? deal.internal_source : ''
+  const owner = isPerson(deal.deal_owner) ? deal.deal_owner : ''
+  const team = deal.team_members.filter(isPerson)
 
   const saveDeal = (fields: Record<string, unknown>) => write.run(async (data, rowsApi) => {
     const saved = await data.update('deals', deal.id, fields as never)
@@ -162,7 +166,7 @@ export function ProfileBlock({ project }: { project: FaListedProject }) {
       <FaSection title={t('faWorkbench:prof.source')}>
         <div className="fa-sheet fa-cx-fgroup">
           <FaFieldRow name={t('faWorkbench:prof.internal')}>
-            <PeopleSelect rows={rows} value={deal.internal_source ?? ''} label={t('faWorkbench:prof.internal')} exclude={[]} onPick={(id) => { void saveDeal({ internal_source: id }) }} onClear={() => { void saveDeal({ internal_source: null }) }} />
+            <PeopleSelect rows={rows} value={source} label={t('faWorkbench:prof.internal')} exclude={[]} onPick={(id) => { void saveDeal({ internal_source: id }) }} onClear={() => { void saveDeal({ internal_source: null }) }} />
           </FaFieldRow>
           <FaFieldRow name={t('faWorkbench:prof.external')}>
             <FaInline
@@ -208,12 +212,12 @@ export function ProfileBlock({ project }: { project: FaListedProject }) {
         </div>
       </FaSection>
 
-      <FaSection title={t('faWorkbench:prof.team')} count={1 + deal.team_members.length}>
+      <FaSection title={t('faWorkbench:prof.team')} count={(owner ? 1 : 0) + team.length}>
         <div className="fa-sheet fa-cx-fgroup">
           <FaFieldRow name={t('faWorkbench:prof.owner')}>
-            <PeopleSelect rows={rows} value={deal.deal_owner ?? ''} label={t('faWorkbench:prof.owner')} exclude={[]} onPick={(id) => { void saveDeal({ deal_owner: id }) }} onClear={() => { void saveDeal({ deal_owner: null }) }} />
+            <PeopleSelect rows={rows} value={owner} label={t('faWorkbench:prof.owner')} exclude={[]} onPick={(id) => { void saveDeal({ deal_owner: id }) }} onClear={() => { void saveDeal({ deal_owner: null }) }} />
           </FaFieldRow>
-          {deal.team_members.map((member) => (
+          {team.map((member) => (
             <FaFieldRow key={member} name={deal.team_member_roles[member] ?? t('faWorkbench:prof.member')}>
               <span className="fa-cx-ed-fb">
                 <span className="fa-cx-ef-text">{personName(rows, member, t)}</span>
@@ -224,7 +228,7 @@ export function ProfileBlock({ project }: { project: FaListedProject }) {
             </FaFieldRow>
           ))}
           {(() => {
-            const taken = [deal.deal_owner ?? '', ...deal.team_members]
+            const taken = [owner, ...team]
             const open = (rows?.profiles ?? []).filter((profile: FaProfile) => !taken.includes(personKey(profile)))
             return open.length ? (
               <FaFieldRow name={t('faWorkbench:prof.addMember')}>
@@ -233,7 +237,7 @@ export function ProfileBlock({ project }: { project: FaListedProject }) {
                   value=""
                   label={t('faWorkbench:prof.addMember')}
                   exclude={taken}
-                  onPick={(id) => { void saveDeal({ team_members: [...deal.team_members, id], team_member_roles: { ...deal.team_member_roles, [id]: t('faWorkbench:prof.member') } }) }}
+                  onPick={(id) => { void saveDeal({ team_members: [...team, id], team_member_roles: { ...deal.team_member_roles, [id]: t('faWorkbench:prof.member') } }) }}
                 />
               </FaFieldRow>
             ) : null
