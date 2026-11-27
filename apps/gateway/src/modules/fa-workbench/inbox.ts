@@ -22,6 +22,7 @@ import { dateInTimezone } from "../diary/utils.js";
 import { FaFeedbackService, writeConfirmedFact, type FaFeedbackDraftInput } from "../fa-archive/feedback.js";
 import { ensureFaLocalData } from "../fa-data/backfill.js";
 import { FaDataError } from "../fa-data/errors.js";
+import type { FaWriteSource } from "../fa-data/rules.js";
 import { FaDataService, type FaWriteContext } from "../fa-data/service.js";
 import { FaEngagementService, type FaEngagementFields } from "./engagements.js";
 import {
@@ -271,9 +272,10 @@ export class FaInboxService {
     return this.get(item.id)!;
   }
 
-  confirm(id: string, confirmedBy: string, edits: FaFeedbackConfirmEdits = {}): FaInboxRow {
+  /** source 是谁替用户点的确认：界面上是人，默认 human；助手转达用户的确认时传 agent。 */
+  confirm(id: string, confirmedBy: string, edits: FaFeedbackConfirmEdits = {}, source: FaWriteSource = "human"): FaInboxRow {
     const item = this.requirePending(id);
-    if (item.kind === "feedback") return this.confirmFeedback(item, confirmedBy, edits);
+    if (item.kind === "feedback") return this.confirmFeedback(item, confirmedBy, edits, source);
     if (item.kind === "signal") return this.confirmSignal(item, confirmedBy);
     throw new FaWorkbenchError(`inbox_kind_unconfirmable:${item.kind}`);
   }
@@ -309,7 +311,7 @@ export class FaInboxService {
     }
   }
 
-  private confirmFeedback(item: FaInboxRow, confirmedBy: string, edits: FaFeedbackConfirmEdits): FaInboxRow {
+  private confirmFeedback(item: FaInboxRow, confirmedBy: string, edits: FaFeedbackConfirmEdits, source: FaWriteSource): FaInboxRow {
     const payload = feedbackPayloadOf(item);
     const draft = this.feedback.get(payload.feedbackId);
     if (draft.status === "dismissed") {
@@ -323,7 +325,7 @@ export class FaInboxService {
     const engagementFields = edits.engagement !== undefined ? edits.engagement : payload.engagement;
     const task = edits.task !== undefined ? edits.task : payload.task;
     // 写新表时的来源和依据。
-    const context: FaWriteContext = { source: "human", evidence: { kind: "feedback", itemId: item.id, draftId: draft.id } };
+    const context: FaWriteContext = { source, evidence: { kind: "feedback", itemId: item.id, draftId: draft.id } };
     const fresh: FaConfirmNewTables = { tracklogId: null, todoId: null, skipped: [] };
     const { lastContactAt, personRoomId, ...rest } = engagementFields ?? {};
     const contactRoomId = personRoomId !== undefined ? personRoomId : draft.personRoomId ?? null;

@@ -1,7 +1,8 @@
 import { existsSync } from "node:fs";
-import { randomUUID } from "node:crypto";
+import { readFile as readFileFromDisk, stat as statOnDisk } from "node:fs/promises";
+import { createHash, randomUUID } from "node:crypto";
 import { Readable } from "node:stream";
-import { dirname, join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import Fastify, { LogController } from "fastify";
 import type { FastifyError } from "fastify";
@@ -152,11 +153,17 @@ import { knowledgeRoutes } from "../modules/knowledge/routes.js";
 import { faArchiveRoutes } from "../modules/fa-archive/routes.js";
 import { faConsoleRoutes } from "../modules/fa-console/routes.js";
 import { ensureFaLocalData } from "../modules/fa-data/backfill.js";
+import { FaDataMcpHost } from "../modules/fa-data-mcp/host.js";
+import { faDataMcpRoutes } from "../modules/fa-data-mcp/mcp-routes.js";
+import { createFaDataPiTools } from "../modules/fa-data-mcp/pi-tools.js";
+import { FaDataService } from "../modules/fa-data/service.js";
 import { FaDataError } from "../modules/fa-data/errors.js";
 import { faDataRoutes } from "../modules/fa-data/routes.js";
 import { faSourceImportRoutes } from "../modules/fa-source-import/routes.js";
+import { FaSourceImportService } from "../modules/fa-source-import/service.js";
 import { tracklogExportRoutes } from "../modules/fa-data/tracklog-export-routes.js";
 import { watermarkRoutes } from "../modules/fa-data/watermark-routes.js";
+import { FaInboxService } from "../modules/fa-workbench/inbox.js";
 import { faWorkbenchRoutes } from "../modules/fa-workbench/routes.js";
 import { KnowledgeService } from "../modules/knowledge/service.js";
 import { KnowledgePreferences } from "../modules/knowledge/preferences.js";
@@ -1217,6 +1224,53 @@ export async function createServer(config: GatewayConfig, overrides: ServerOverr
   screenMemoryService.initialize();
   const filesServiceRef: { current: FilesService | null } = { current: null };
   const documentUnderstandingRef: { current: DocumentUnderstandingService | null } = { current: null };
+  // FA 数据 MCP：助手读写 FA 数据的入口。工具都走 FaDataService，和界面改的是同一份数据、守同一套规则。
+  // 文件库晚于这里创建，调用时才取。
+  const filesServiceNow = (): FilesService => {
+    const service = filesServiceRef.current;
+    if (!service) throw new Error("files_service_unavailable");
+    return service;
+  };
+  const readFaFile = async (fileId: string): Promise<Buffer> => {
+    const service = filesServiceNow();
+    const content = service.isCatalogEntry(fileId)
+      ? await service.catalogContentOf(fileId)
+      : await service.contentOf(fileId);
+    if (!content) throw new FaDataError("record_not_found", "文件不存在");
+    return content.buffer;
+  };
+  const faDataMcpHost = new FaDataMcpHost({
+    db,
+    service: new FaDataService(db),
+    now: () => new Date(),
+    rooms: {
+      upsertRoom: (input) => knowledgeService.upsertRoom(input),
+      saveRoom: (room) => contextRoomService.saveSnapshot({ rooms: [room], deletedRooms: [] }),
+      renameRoom: (roomId, title) => contextRoomService.renameRoom(roomId, title),
+    },
+    files: {
+      readFile: readFaFile,
+      importPdf: async ({ path, roomId }) => {
+        // 和界面手动上传是同一条路：同一个路径重复登记，命中文件库里的同一条。
+        const [info, buffer] = await Promise.all([statOnDisk(path), readFileFromDisk(path)]);
+        const originalName = basename(path);
+        const imported = await filesServiceNow().importFile({
+          sourceKind: "manual-upload",
+          sourceKey: `manual:path:${createHash("sha256").update(path).digest("hex").slice(0, 40)}`,
+          originalName,
+          relativePath: originalName,
+          buffer,
+          mime: "application/pdf",
+          sourceModifiedAt: info.mtime,
+          roomId: roomId ?? undefined,
+        });
+        return { fileId: imported.fileEntryId };
+      },
+    },
+    exportsDir: join(config.dataDir, "fa-exports"),
+    backup: new FaSourceImportService(db, sqlite),
+    inbox: new FaInboxService(db),
+  });
   const primaryIntegrations: AgentRuntimeIntegrationOptions = {
     externalCalls,
     tools: [
@@ -1361,6 +1415,7 @@ export async function createServer(config: GatewayConfig, overrides: ServerOverr
          })
         : []),
       ...createNotificationPiTools(notificationMcpHost),
+      ...createFaDataPiTools(faDataMcpHost),
       ...createLocalAgentDispatchTools({
         registry: localAgentRuntimeRegistry,
         store: localAgentDispatchStore,
@@ -1822,6 +1877,7 @@ export async function createServer(config: GatewayConfig, overrides: ServerOverr
     // 先把自己仍在 running 的 run 归档为 interrupted，再等待写盘队列排空。
     await agentDebugStore.dispose();
     await notificationMcpHost.close();
+    await faDataMcpHost.close();
     sqlite.close();
     await gatewayLogger.close();
   });
@@ -1910,6 +1966,8 @@ export async function createServer(config: GatewayConfig, overrides: ServerOverr
   await app.register(agentAccessRoutes(agentAccessService, agentAccessMcpHost, channelMcpBaseUrl));
   await app.register(agentAccessMcpRoutes(agentAccessMcpHost));
   await app.register(notificationMcpRoutes(notificationMcpHost));
+  // FA 数据 MCP 端点：走全局网关令牌，不另开口子。
+  await app.register(faDataMcpRoutes(faDataMcpHost));
   // 版本概览 worker：保存（document.changed）后异步判定重要性。重要变更
   // （标题变更/小节增删/变更块 ≥3/首版）直接生成 AI 概览；不重要变更先把
   // 本地规则摘要落库占位，等历史面板打开时懒加载升级为 AI 概览。
@@ -2394,15 +2452,7 @@ export async function createServer(config: GatewayConfig, overrides: ServerOverr
   await app.register(faSourceImportRoutes(db, { sqlite }));
   // 导出机构清单、打水印：写死的路径排在通用的 /v1/fa/:resource/:id 后面也能匹配，但插件必须一起登记。
   await app.register(tracklogExportRoutes(db));
-  await app.register(watermarkRoutes(db, {
-    readFile: async (fileId) => {
-      const content = filesService.isCatalogEntry(fileId)
-        ? await filesService.catalogContentOf(fileId)
-        : await filesService.contentOf(fileId);
-      if (!content) throw new FaDataError("record_not_found", "文件不存在");
-      return content.buffer;
-    },
-  }));
+  await app.register(watermarkRoutes(db, { readFile: readFaFile }));
   await app.register(faArchiveRoutes(db, knowledgeService.faRelationStore));
   // FA 全阶段分析控制台：节点注册表 + 模板纯读 + Room/事实流。只读网关本地
   // 表（rooms/room_entity_facts）与 bp-template 配置库，不依赖外部 knowledge

@@ -21,6 +21,9 @@ capabilities:
   - subagent.catalog
   - subagent.dispatch
   - notification.send
+  # FA 工作台的数据：工具只在 FA 的两种对话里出现（按运行显隐），别的页面不加载。
+  - fa-data.read
+  - fa-data.write
 
 tools:
   - memory_search
@@ -86,3 +89,23 @@ tools:
   - send_notification
   - room_analysis
   - document_export
+  - fa_guide
+  - fa_schema
+  - fa_list
+  - fa_get
+  - fa_inbox_list
+  - fa_create
+  - fa_update
+  - fa_delete
+  - fa_batch
+  - fa_project_create
+  - fa_transition_deal
+  - fa_set_work_item
+  - fa_set_disclosure
+  - fa_record_feedback
+  - fa_inbox_decide
+  - fa_document_add
+  - fa_distribute
+  - fa_export_tracklog
+  - fa_import_preview
+  - fa_import_run

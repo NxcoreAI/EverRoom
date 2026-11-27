@@ -984,6 +984,23 @@ export class ContextRoomService {
     return true;
   }
 
+  /**
+   * 只改标题：房间状态里的名字和 data 里记的名字一起改。位置、生命周期都不动。
+   * 给网关侧改名用（界面改名走快照）。返回有没有改到。
+   */
+  renameRoom(roomId: string, title: string): boolean {
+    const trimmed = title.trim();
+    if (!trimmed) return false;
+    const row = this.db.select().from(contextRooms).where(eq(contextRooms.id, roomId)).get();
+    if (!row || row.deletedAt !== null || row.lifecycle !== "active") return false;
+    const data = { ...row.data } as Record<string, unknown>;
+    data.title = trimmed;
+    if (data.cloudDoc && typeof data.cloudDoc === "object") data.cloudDoc = { ...(data.cloudDoc as Record<string, unknown>), title: trimmed };
+    this.db.update(contextRooms).set({ title: trimmed, data, updatedAt: new Date() }).where(eq(contextRooms.id, roomId)).run();
+    this.duplicateService?.requestRebuild();
+    return true;
+  }
+
   saveSnapshot(input: SaveContextRoomSnapshotInput): ContextRoomSnapshot {
     const active = input.rooms.map(canonicalItem);
     const deleted = input.deletedRooms.map(canonicalItem);
