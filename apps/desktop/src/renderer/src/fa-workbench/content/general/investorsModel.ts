@@ -134,9 +134,12 @@ export function filterOptions(present: Iterable<string>, current: string, prefer
   return orderedValues([...seen, current], preferred).filter((value) => value === current || seen.has(value))
 }
 
-/** 一级赛道，照选项表的先后。 */
-export const topTracks = (rows: FaLibraryRows): string[] =>
-  [...rows.track_categories].filter((track) => !track.parent_id).sort((a, b) => a.sort_order - b.sort_order).map((track) => track.name)
+/** 一级赛道，照表的先后。父级不是表里任何一行的就是一级：线上库给一级的父级记的是“N”，不是空。 */
+export const topTracks = (rows: FaLibraryRows): string[] => {
+  const tracks = rows.track_categories
+  const ids = new Set(tracks.map((track) => track.id))
+  return tracks.filter((track) => !track.parent_id || !ids.has(track.parent_id)).sort((a, b) => a.sort_order - b.sort_order).map((track) => track.name)
+}
 
 /** 新建时的查重提示：名字里包含已有名字的、英文名里包含已有英文名的，只提醒，不拦保存。最多列五个。改自己那一条时不算重名。 */
 export function duplicateNames(

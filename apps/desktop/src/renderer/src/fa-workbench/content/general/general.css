@@ -1,6 +1,6 @@
 /*
- * 总助手三个标签页（投资人、日历、通讯录）的样式，还有机构页顶上的“返回”。
- * 搬自原型 demo 里对应的三段（.claude/fa-demo-src/g-inv.css、g-cal.css、g-contacts.css，和 five.css 末尾那一段共用的骨架），
+ * 总助手四个标签页（投资人、事件、日历、通讯录）的样式，还有机构页顶上的“返回”。
+ * 搬自原型 demo 里对应的四段（.claude/fa-demo-src/g-inv.css、g-events.css、g-cal.css、g-contacts.css，和 five.css 末尾那一段共用的骨架），
  * 类名前面加了 fa-g-，变量名换成应用里的 --fa-*。按钮、输入框、表单这些原件照旧用 content.css 里的（fa-cx-*）。
  * 这一份在样式表里排在 content.css 以前（它从 FaRail 那一支引进来），所以盖住原件的规则都多带一级（.fa-g-xxx .fa-cx-yyy）。
  * 改这里的规则以前先看 demo：界面以原型为准，demo 改了这里要跟着改。
@@ -95,8 +95,8 @@ button.fa-g-row, button.fa-g-cal-proj { font: inherit; color: inherit; }
   .fa-g-inv-pick > span:first-child { color: var(--fa-ink-2); font-size: 12.5px; line-height: 27px; }
   .fa-g-inv-chips { display: flex; flex-wrap: wrap; gap: 6px; }
   /* 表单是白底，没选的小标签用浅底才看得见 */
-  .fa-g-inv-form .fa-cx-pill { background: var(--fa-well-2); }
-  .fa-g-inv-form .fa-cx-pill[aria-pressed="true"] { background: var(--fa-ink); color: #fff; }
+  .fa-g-inv-form .fa-cx-pill, .fa-g-ev-form .fa-cx-pill { background: var(--fa-well-2); }
+  .fa-g-inv-form .fa-cx-pill[aria-pressed="true"], .fa-g-ev-form .fa-cx-pill[aria-pressed="true"] { background: var(--fa-ink); color: #fff; }
   .fa-g-inv-err { color: var(--fa-alert-ink); font-size: 12.5px; line-height: 1.5; }
   .fa-g-inv-dup { margin: 0; color: var(--fa-alert-ink); font-size: 12.5px; line-height: 1.5; }
   .fa-g-inv-dup:empty { display: none; }
@@ -225,3 +225,43 @@ button.fa-g-row, button.fa-g-cal-proj { font: inherit; color: inherit; }
 .fa-g-contacts-me { color: var(--fa-ink-3); font: 500 11.5px/1.4 var(--fa-mono); }
 /* 右边顶着排，行高和上下留白和左边一样，从卡片顶上同一个高度起排，姓名和入职日期才对得齐 */
 .fa-g-contacts-row .fa-g-row-side { flex-direction: column; flex-wrap: nowrap; justify-content: flex-start; align-items: flex-end; align-self: start; gap: 3px; padding: 11px 18px 11px 0; }
+/* ---------- 事件：一行一个公司，点开列出各轮融资 ---------- */
+/* 工具行离顶边远一点，理由同投资人页 */
+.fa-g-ev-tool { margin-top: 10px; }
+/* 展开块的第一行：左边是简介，右边是这家公司的操作。窄了操作换到下一行，靠右 */
+.fa-g-ev-top { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
+.fa-g-ev-desc { flex: 1 1 200px; min-width: 0; color: var(--fa-ink-2); font-size: 13px; line-height: 1.6; overflow-wrap: anywhere; white-space: pre-line; }
+.fa-g-ev-acts { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-left: auto; }
+.fa-g-ev-acts:empty { display: none; }
+/* 各轮融资：一轮一块，块和块之间一条细线 */
+.fa-g-ev-rounds { display: flex; flex-direction: column; gap: 12px; }
+.fa-g-ev-rounds > .fa-g-ev-round + .fa-g-ev-round, .fa-g-ev-rounds > .fa-cx-gform + .fa-g-ev-round { padding-top: 12px; border-top: 1px solid var(--fa-rule); }
+.fa-g-ev-round-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-height: 22px; }
+/* 时间占固定的宽度：没有时间的那一轮，轮次标签也和别的轮对齐 */
+.fa-g-ev-time { min-width: 50px; color: var(--fa-ink-3); font: 400 12px/1.6 var(--fa-mono); }
+.fa-g-tag.fa-g-ev-round-tag { background: var(--fa-paper); color: var(--fa-ink); font-weight: 500; }
+/* 字段名一列，内容一列 */
+.fa-g-ev-row { display: grid; grid-template-columns: 60px minmax(0, 1fr); gap: 0 10px; align-items: baseline; margin-top: 2px; font-size: 13.5px; line-height: 1.6; }
+.fa-g-ev-round-head + .fa-g-ev-row { margin-top: 8px; }
+.fa-g-ev-k { color: var(--fa-ink-2); font-size: 12.5px; }
+.fa-g-ev-v { min-width: 0; overflow-wrap: anywhere; }
+.fa-g-ev-v.fa-g-ev-tags { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+/* 金额、估值、FA 都短，排在一行里，放不下再换行 */
+.fa-g-ev-nums { display: flex; flex-wrap: wrap; gap: 2px 18px; margin-top: 2px; font-size: 13.5px; line-height: 1.6; }
+.fa-g-ev-num { display: inline-flex; align-items: baseline; gap: 0 6px; min-width: 0; max-width: 100%; }
+.fa-g-ev-num .fa-g-ev-k { flex: none; }
+/* 能点的机构和人名：主色描边 */
+.fa-g-ev-detail button.fa-g-tag.fa-g-is-firm { background: none; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--fa-live) 45%, transparent); color: var(--fa-live-ink); }
+.fa-g-ev-detail button.fa-g-tag.fa-g-is-firm:hover { background: var(--fa-paper); color: var(--fa-ink); }
+.fa-g-ev-detail button.fa-g-tag:focus-visible { border-radius: 8px; }
+/* 删除确认的那一句：灰色小字。句子和后面的“取消”之间留一点空 */
+.fa-g-ev-acts .fa-cx-confirm-del { color: var(--fa-ink-2); font-size: 12.5px; }
+.fa-g-ev-acts .fa-cx-confirm-del > .fa-cx-link:first-of-type, .fa-g-cal-form .fa-cx-confirm-del > .fa-cx-link:first-of-type { margin-left: 8px; }
+/* 表单的四个格子排成两行两列，窄的时候一列 */
+.fa-g-ev-form .fa-cx-tf-grid { grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); }
+/* 新建公司的表单在清单的最上面 */
+.fa-g-ev-newform { padding: 8px; }
+/* 同一家公司在事件库里录了两条时，名字后面写几条（线上版也这样写） */
+.fa-g-ev-merged { margin-left: 6px; color: var(--fa-ink-3); font-size: 12px; font-weight: 400; }
+/* 可选项很多时（事件页的机构、投资人、FA），小标签前面的筛选框：和标签一样高、一样圆 */
+.fa-g-inv-chips .fa-cx-inp.fa-g-pick-filter { flex: 0 1 132px; width: 132px; max-width: 100%; height: 27px; padding: 0 11px; border-radius: 999px; font-size: 12px; }

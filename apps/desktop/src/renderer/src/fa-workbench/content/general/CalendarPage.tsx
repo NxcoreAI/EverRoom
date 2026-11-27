@@ -39,6 +39,7 @@ import {
   type FaTodoDraft,
 } from './calendarModel'
 import { createStore, useStore } from './store'
+import { formKeys, nextFrame } from './formBits'
 import { useFocusSignal } from './useFocusSignal'
 
 /** 选项表里“地点”的两个值。 */
@@ -75,27 +76,7 @@ const PROBLEM_KEYS: Readonly<Record<FaEventProblem, string>> = {
   order: 'faWorkbench:g.cal.needOrder',
 }
 
-/** 等页面画完再滚、再放焦点。没有这一步的环境（测试）里就地做。 */
-const nextFrame = (step: () => void): void => {
-  if (typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') window.requestAnimationFrame(step)
-  else step()
-}
-
 const kindOf = (event: FaEventView): 'online' | 'offline' => (event.place === ONLINE ? 'online' : 'offline')
-
-/** 表单里输入框上的回车和 Esc：单行输入框里回车保存，Esc 取消。 */
-function formKeys(onSave: () => void, onCancel: () => void) {
-  return (event: KeyboardEvent<HTMLDivElement>): void => {
-    if (event.nativeEvent.isComposing) return
-    if (event.key === 'Escape') {
-      event.preventDefault()
-      onCancel()
-    } else if (event.key === 'Enter' && (event.target as HTMLElement).tagName === 'INPUT') {
-      event.preventDefault()
-      onSave()
-    }
-  }
-}
 
 interface EventFormProps {
   /** 改的那一场；新建是 null。新建的没有删除。 */

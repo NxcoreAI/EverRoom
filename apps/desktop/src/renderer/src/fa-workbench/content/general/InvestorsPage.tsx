@@ -7,7 +7,7 @@
  * - 删除。线上版只给管理员。本地拿不到角色，所以不放这个入口。
  * - 每人每天最多看 3 个投资人的联系方式。判上限要角色，查看记录在 SaaS。现在只打码、点了才显示，看了谁记在本机。
  */
-import { Fragment, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { Fragment, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { ChevronRight, Plus } from 'lucide-react'
 import { useLocale } from '@/i18n/LocaleContext'
 import { showToast } from '@/state/toast'
@@ -34,7 +34,6 @@ import {
   firmsOf,
   hasContact,
   maskContact,
-  orderedValues,
   peopleOf,
   personDraftOf,
   personFields,
@@ -47,6 +46,7 @@ import {
   type FaPersonView,
 } from './investorsModel'
 import { createStore, useStore } from './store'
+import { ChipPick, GTags, formKeys, nextFrame, stickActs } from './formBits'
 
 interface FaInvState {
   list: FaInvList
@@ -76,37 +76,11 @@ const invStore = createStore<FaInvState>({
   shown: [],
 })
 
-const toggleIn = (list: readonly string[], item: string): string[] => (list.includes(item) ? list.filter((one) => one !== item) : [...list, item])
 const hasFilter = (filter: FaInvFilter): boolean => Boolean(filter.kind || filter.stage || filter.track)
-
-/** 等页面画完再滚、再放焦点。没有这一步的环境（测试）里就地做。 */
-const nextFrame = (step: () => void): void => {
-  if (typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') window.requestAnimationFrame(step)
-  else step()
-}
-
-function GTag({ line = false, children }: { line?: boolean; children: ReactNode }) {
-  return <span className={line ? 'fa-g-tag fa-g-is-line' : 'fa-g-tag'}>{children}</span>
-}
-
-function GTags({ values, line = false }: { values: readonly string[]; line?: boolean }) {
-  return <>{values.map((value) => <GTag key={value} line={line}>{value}</GTag>)}</>
-}
 
 /** 详细信息里的一行：名目在左，内容在右。 */
 function KvRow({ name, long = false, children }: { name: ReactNode; long?: boolean; children: ReactNode }) {
   return <div className={`fa-g-inv-kv${long ? ' fa-g-is-long' : ''}`}><span>{name}</span><div>{children}</div></div>
-}
-
-/** 表单长过一屏时，“取消”“保存”停在内容区的底边。有的浏览器把内容区的下留白也算进去，量出差多少就往下挪多少。 */
-function stickActs(body: HTMLElement | null): void {
-  const form = body?.querySelector<HTMLElement>('.fa-g-inv-form')
-  if (!body || !form) return
-  const bar = form.querySelector<HTMLElement>('.fa-g-inv-form-acts')
-  const port = body.getBoundingClientRect()
-  if (form.getBoundingClientRect().bottom - port.bottom <= 0) return
-  const gap = port.bottom - (bar?.getBoundingClientRect().bottom ?? port.bottom)
-  if (bar && gap > 1) bar.style.bottom = `${-gap}px`
 }
 
 function contactPairs(person: FaPersonView, t: (key: string) => string): Array<[string, string]> {
@@ -228,35 +202,6 @@ function PersonDetail({ person, shown, onEdit, onShow, onGotoFirm, onOpenInstitu
         {person.work ? <KvRow name={t('faWorkbench:g.inv.person.work')} long>{person.work}</KvRow> : null}
         {person.preference ? <KvRow name={t('faWorkbench:g.inv.person.preference')} long>{person.preference}</KvRow> : null}
       </div>
-    </div>
-  )
-}
-
-/** 表单里输入框上的回车和 Esc：单行输入框里回车保存，Esc 取消。多行输入框里回车换行。 */
-function formKeys(onSave: () => void, onCancel: () => void) {
-  return (event: KeyboardEvent<HTMLDivElement>): void => {
-    if (event.nativeEvent.isComposing) return
-    if (event.key === 'Escape') {
-      event.preventDefault()
-      onCancel()
-    } else if (event.key === 'Enter' && (event.target as HTMLElement).tagName === 'INPUT') {
-      event.preventDefault()
-      onSave()
-    }
-  }
-}
-
-function ChipPick({ label, options, value, onChange }: { label: ReactNode; options: readonly string[]; value: readonly string[]; onChange: (next: string[]) => void }) {
-  // 记录里有、选项里没有的取值也画出来，不然存的时候看不出它还在
-  const all = orderedValues([...value, ...options], options)
-  return (
-    <div className="fa-g-inv-pick">
-      <span>{label}</span>
-      <span className="fa-g-inv-chips">
-        {all.map((option) => (
-          <FaPill key={option} on={value.includes(option)} onClick={() => { onChange(toggleIn(value, option)) }}>{option}</FaPill>
-        ))}
-      </span>
     </div>
   )
 }
@@ -504,7 +449,7 @@ function InvestorsList({ rows, onOpenInstitution }: { rows: FaLibraryRows; onOpe
     : { kind: people.flatMap((person) => person.firm?.kinds ?? []), stage: people.flatMap((person) => person.stages), track: people.flatMap((person) => person.tracks) }
   const pick = (next: Partial<FaInvFilter>): void => { invStore.set((current) => ({ flt: { ...current.flt, [list]: { ...current.flt[list], ...next } } })) }
 
-  useLayoutEffect(() => { stickActs(bodyOf()) })
+  useLayoutEffect(() => { stickActs(bodyOf(), '.fa-g-inv-form') })
 
   /** 重画以后把焦点放到某个元素上，并把它滚到看得见的地方。 */
   const focusIn = (selector: string): void => {
