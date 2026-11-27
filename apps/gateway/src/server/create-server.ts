@@ -151,6 +151,13 @@ import { loadPolicyOverrides, loadProjectDefaults } from "../modules/ingest/poli
 import { knowledgeRoutes } from "../modules/knowledge/routes.js";
 import { faArchiveRoutes } from "../modules/fa-archive/routes.js";
 import { faConsoleRoutes } from "../modules/fa-console/routes.js";
+import { ensureFaLocalData } from "../modules/fa-data/backfill.js";
+import { FaDataError } from "../modules/fa-data/errors.js";
+import { faDataRoutes } from "../modules/fa-data/routes.js";
+import { faSourceImportRoutes } from "../modules/fa-source-import/routes.js";
+import { tracklogExportRoutes } from "../modules/fa-data/tracklog-export-routes.js";
+import { watermarkRoutes } from "../modules/fa-data/watermark-routes.js";
+import { faWorkbenchRoutes } from "../modules/fa-workbench/routes.js";
 import { KnowledgeService } from "../modules/knowledge/service.js";
 import { KnowledgePreferences } from "../modules/knowledge/preferences.js";
 import { KnowledgeLlm } from "../modules/knowledge/llm.js";
@@ -2373,11 +2380,39 @@ export async function createServer(config: GatewayConfig, overrides: ServerOverr
   // 与控制台一样放开 knowledge 门控——独立 `pnpm dev` 网关也能跑 FA 全链。
   // faRelationStore 语义关系队列随 knowledgeService 常驻构建（fa-relations
   // 也只写本地表，router 关闭时队列空转、无害）。
+  // FA 内容区：先把旧模型的数据抄到新表（只补缺的，重复执行无变化），再挂读写接口。
+  // 接口读写网关本地表（fa_projects / fa_deal_* 等），不依赖外部服务，不做门控。
+  // 抄数据出错不挡启动：接口照常挂上，写入口会报“本地当前用户还没有建好”。
+  try {
+    const copied = ensureFaLocalData(db);
+    if (Object.values(copied).some((count) => count > 0)) app.log.info({ faData: copied }, "fa content area backfilled");
+  } catch (error) {
+    app.log.error({ err: error }, "fa content area backfill failed");
+  }
+  await app.register(faDataRoutes(db));
+  // 数据迁移：从线上 FA 库的备份导入。写的是同一份库，事务用数据库连接本身。
+  await app.register(faSourceImportRoutes(db, { sqlite }));
+  // 导出机构清单、打水印：写死的路径排在通用的 /v1/fa/:resource/:id 后面也能匹配，但插件必须一起登记。
+  await app.register(tracklogExportRoutes(db));
+  await app.register(watermarkRoutes(db, {
+    readFile: async (fileId) => {
+      const content = filesService.isCatalogEntry(fileId)
+        ? await filesService.catalogContentOf(fileId)
+        : await filesService.contentOf(fileId);
+      if (!content) throw new FaDataError("record_not_found", "文件不存在");
+      return content.buffer;
+    },
+  }));
   await app.register(faArchiveRoutes(db, knowledgeService.faRelationStore));
   // FA 全阶段分析控制台：节点注册表 + 模板纯读 + Room/事实流。只读网关本地
   // 表（rooms/room_entity_facts）与 bp-template 配置库，不依赖外部 knowledge
   // 服务，因此不做 knowledge 门控——独立 `pnpm dev` 网关也能用控制台。
   await app.register(faConsoleRoutes(db));
+  // FA 工作台：侧栏名单、今日、项目详情、时间线、资料、机构档案。只有只读接口。
+  // 资料清单里的文件取自 knowledge 模块的本地表，不依赖外部 knowledge 服务，不做门控。
+  await app.register(faWorkbenchRoutes(db, {
+    listRoomFiles: (roomId) => knowledgeService.listRoomFiles(roomId),
+  }));
 
   return app;
 }

@@ -60,6 +60,42 @@ export class FaFeedbackError extends Error {
 const factFingerprint = (content: string) =>
   createHash("sha256").update(content.trim()).digest("hex").slice(0, 20);
 
+/**
+ * 负责人确认后的事实写入（反馈回写与 FA 工作台的信号确认共用）。内容去空白后
+ * 为空则不写；同一 Room 里相同内容指纹的事实行已存在时不重复写。
+ * 返回写入的内容，没有写返回 null。
+ */
+export function writeConfirmedFact(
+  db: GatewayDatabase,
+  input: {
+    roomId: string;
+    content: string;
+    sourceKind: typeof roomEntityFacts.$inferInsert.sourceKind;
+    sourceId: string;
+    evidenceGroupKey: string;
+    at?: Date;
+  },
+): string | null {
+  const content = input.content.trim();
+  if (!content) return null;
+  const at = input.at ?? new Date();
+  db.insert(roomEntityFacts).values({
+    id: randomUUID(),
+    roomId: input.roomId,
+    factId: factFingerprint(content),
+    content: content.slice(0, 300),
+    type: "属性",
+    grade: "fact",
+    sourceKind: input.sourceKind,
+    sourceId: input.sourceId,
+    sourceVersion: 1,
+    evidenceGroupKey: input.evidenceGroupKey,
+    createdAt: at,
+    updatedAt: at,
+  }).onConflictDoNothing().run();
+  return content;
+}
+
 const now = () => new Date();
 
 export class FaFeedbackService {
@@ -130,6 +166,7 @@ export class FaFeedbackService {
       reopenConditions?: string;
       followUpTitle?: string;
       followUpDueAt?: string;
+      followUpAssignee?: string;
     };
     /** 部分确认：只回写指定路（project/person/institution）；缺省全部。 */
     applyScopes?: Array<"project" | "person" | "institution">;
@@ -148,23 +185,15 @@ export class FaFeedbackService {
     const writtenFacts: string[] = [];
     const ts = now();
     const writeFact = (roomId: string, content: string) => {
-      const trimmed = content.trim();
-      if (!trimmed) return;
-      this.db.insert(roomEntityFacts).values({
-        id: randomUUID(),
+      const written = writeConfirmedFact(this.db, {
         roomId,
-        factId: factFingerprint(trimmed),
-        content: trimmed.slice(0, 300),
-        type: "属性",
-        grade: "fact", // 负责人确认后的反馈 = 事实
+        content,
         sourceKind: "reality-event",
         sourceId: id,
-        sourceVersion: 1,
         evidenceGroupKey: `fa-feedback:${id}`,
-        createdAt: ts,
-        updatedAt: ts,
-      }).onConflictDoNothing().run();
-      writtenFacts.push(trimmed.slice(0, 60));
+        at: ts,
+      });
+      if (written) writtenFacts.push(written.slice(0, 60));
     };
 
     // 项目侧：反馈结论 + 更新 + 重启条件挂项目 Room
@@ -204,6 +233,7 @@ export class FaFeedbackService {
           priority: row.disposition === "strong_interest" ? "high" : "normal",
           dueAt: Number.isFinite(dueAt.getTime()) ? dueAt : null,
           createdBy: "agent",
+          ...(edits.followUpAssignee ? { assignee: edits.followUpAssignee.slice(0, 120) } : {}),
           createdAt: ts,
           updatedAt: ts,
         }).onConflictDoNothing().run();

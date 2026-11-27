@@ -1,3 +1,4 @@
+import { sql } from "drizzle-orm";
 import {
   index,
   integer,
@@ -534,6 +535,8 @@ export const roomLocalActions = sqliteTable(
     endAt: integer("end_at", { mode: "timestamp_ms" }),
     allDay: integer("all_day", { mode: "boolean" }),
     location: text("location"),
+    /** 负责人（FA 工作台的任务负责人，可空：本人或创始人团队的人）。 */
+    assignee: text("assignee"),
     completedAt: integer("completed_at", { mode: "timestamp_ms" }),
     createdBy: text("created_by", { enum: ["agent", "user"] }).notNull(),
     createdViaRunId: text("created_via_run_id"),
@@ -2226,6 +2229,579 @@ export const faMeetingFeedbacks = sqliteTable(
     index("fa_meeting_feedbacks_institution_idx").on(table.institutionRoomId),
     index("fa_meeting_feedbacks_source_idx").on(table.sourceKind, table.sourceId),
   ],
+);
+
+/**
+ * FA 交易（fa-workbench）：一个项目的一次融资（股权融资 / 老股转让 / 并购），
+ * 承载融资条款、当前环节（1–15）与计划。一个项目同时只有一笔进行中的交易，
+ * 由部分唯一索引保证；stepHistory 记录每次环节变化，供项目时间线展示。
+ */
+
+/** 数据迁移的流水：哪一次从哪个备份导了什么。设置页里用来显示上次导的是哪一份。 */
+export const faSourceImports = sqliteTable("fa_source_imports", {
+  id: text("id").primaryKey(),
+  fileName: text("file_name").notNull(),
+  fileSize: integer("file_size").notNull(),
+  /** 这次导了哪几张表，用 JSON 存。 */
+  tables: text("tables", { mode: "json" }).$type<string[]>().notNull(),
+  /** 各表导了几行。 */
+  result: text("result", { mode: "json" }).$type<Record<string, number>>().notNull(),
+  createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull().$defaultFn(() => new Date()),
+});
+
+export const faDeals = sqliteTable(
+  "fa_deals",
+  {
+    id: text("id").primaryKey(),
+    projectRoomId: text("project_room_id").notNull(),
+    dealType: text("deal_type", { enum: ["equity", "secondary", "ma"] }).notNull().default("equity"),
+    round: text("round"),
+    askAmount: real("ask_amount"),
+    askCurrency: text("ask_currency"),
+    valuation: real("valuation"),
+    valuationCurrency: text("valuation_currency"),
+    targetCloseAt: integer("target_close_at", { mode: "timestamp_ms" }),
+    currentStep: integer("current_step").notNull().default(1),
+    stepEnteredAt: integer("step_entered_at", { mode: "timestamp_ms" }).notNull().$defaultFn(() => new Date()),
+    stepHistory: text("step_history", { mode: "json" }).$type<Array<{ step: number; enteredAt: number }>>().notNull(),
+    plan: text("plan"),
+    status: text("status", { enum: ["active", "closed", "archived"] }).notNull().default("active"),
+    createdAt: integer("created_at", { mode: "timestamp_ms" })
+      .notNull()
+      .$defaultFn(() => new Date()),
+    updatedAt: integer("updated_at", { mode: "timestamp_ms" })
+      .notNull()
+      .$defaultFn(() => new Date()),
+    deletedAt: integer("deleted_at", { mode: "timestamp_ms" }),
+  },
+  (table) => [
+    index("fa_deals_project_idx").on(table.projectRoomId, table.status),
+    index("fa_deals_status_idx").on(table.status, table.currentStep),
+    uniqueIndex("fa_deals_active_project_idx")
+      .on(table.projectRoomId)
+      .where(sql`${table.status} = 'active'`),
+  ],
+);
+
+/**
+ * FA 接触记录：一个项目里与一个投资人的往来快照——谈到哪一步、态度、下一步、
+ * 还欠对方什么。一个项目对一家机构只有一条记录。"出局"用 status 标记。
+ */
+export const faEngagements = sqliteTable(
+  "fa_engagements",
+  {
+    id: text("id").primaryKey(),
+    dealId: text("deal_id"),
+    projectRoomId: text("project_room_id").notNull(),
+    institutionRoomId: text("institution_room_id").notNull(),
+    personRoomId: text("person_room_id"),
+    step: text("step"),
+    disposition: text("disposition", {
+      enum: ["strong_interest", "interest", "watch", "pass", "pending", "unknown", "none"],
+    }).notNull().default("none"),
+    reasons: text("reasons", { mode: "json" }).$type<string[]>(),
+    lastContactAt: integer("last_contact_at", { mode: "timestamp_ms" }),
+    nextAction: text("next_action"),
+    nextDueAt: integer("next_due_at", { mode: "timestamp_ms" }),
+    owed: text("owed"),
+    reopenCondition: text("reopen_condition"),
+    note: text("note"),
+    status: text("status", { enum: ["active", "out"] }).notNull().default("active"),
+    createdAt: integer("created_at", { mode: "timestamp_ms" })
+      .notNull()
+      .$defaultFn(() => new Date()),
+    updatedAt: integer("updated_at", { mode: "timestamp_ms" })
+      .notNull()
+      .$defaultFn(() => new Date()),
+    deletedAt: integer("deleted_at", { mode: "timestamp_ms" }),
+  },
+  (table) => [
+    index("fa_engagements_project_idx").on(table.projectRoomId, table.status),
+    index("fa_engagements_institution_idx").on(table.institutionRoomId, table.status),
+    uniqueIndex("fa_engagements_project_institution_idx").on(table.projectRoomId, table.institutionRoomId),
+  ],
+);
+
+/**
+ * FA 待确认队列：分级确认制的落点。tier = single / batch 停在 pending 等人确认；
+ * tier = auto 直接生效（applied），可在"已自动入库"里撤销。payload 存类别专属的
+ * 待确认内容，writes 存确认时实际写入了什么。
+ */
+export const faInboxItems = sqliteTable(
+  "fa_inbox_items",
+  {
+    id: text("id").primaryKey(),
+    kind: text("kind", { enum: ["feedback", "signal", "minutes", "task", "fact"] }).notNull(),
+    tier: text("tier", { enum: ["single", "batch", "auto"] }).notNull(),
+    status: text("status", { enum: ["pending", "confirmed", "rejected", "applied", "undone"] })
+      .notNull()
+      .default("pending"),
+    title: text("title").notNull(),
+    meta: text("meta"),
+    occurredAt: integer("occurred_at", { mode: "timestamp_ms" }).notNull(),
+    projectRoomId: text("project_room_id").notNull(),
+    dealId: text("deal_id"),
+    institutionRoomId: text("institution_room_id"),
+    personRoomId: text("person_room_id"),
+    sourceRef: text("source_ref"),
+    payload: text("payload", { mode: "json" }).$type<Record<string, unknown> | null>(),
+    writes: text("writes", { mode: "json" }).$type<Record<string, unknown> | null>(),
+    resolvedBy: text("resolved_by"),
+    resolvedAt: integer("resolved_at", { mode: "timestamp_ms" }),
+    createdAt: integer("created_at", { mode: "timestamp_ms" })
+      .notNull()
+      .$defaultFn(() => new Date()),
+    updatedAt: integer("updated_at", { mode: "timestamp_ms" })
+      .notNull()
+      .$defaultFn(() => new Date()),
+    deletedAt: integer("deleted_at", { mode: "timestamp_ms" }),
+  },
+  (table) => [
+    index("fa_inbox_items_status_idx").on(table.status, table.tier, table.occurredAt),
+    index("fa_inbox_items_project_idx").on(table.projectRoomId, table.status),
+    index("fa_inbox_items_institution_idx").on(table.institutionRoomId),
+  ],
+);
+
+/* ── FA 内容区：确认事实的表 ──
+   照 SaaS 的 fa 模式逐列镜像：列名、含义、可空、默认值都跟着它，同步时一行对一行，不用翻译。
+   来源是 SaaS 仓库 apps/api/src/fa/fa-columns.ts 和 apps/api/src/database/migration.ts。
+   和 SaaS 不同的四处，记在 docs/design/fa-project-content-area-plan.zh-CN.md 的对照表里：
+   1. 项目表叫 fa_projects，因为 fa_deals 这个名字被旧模型占着；接口上的资源名仍是 deals。
+   2. 多一列 room_id：我们的项目、机构、人物都是房间。
+   3. 多一列 updated_by：SaaS 只有一部分表有，这里每张都有。
+   4. 状态的默认值是 Leads，不是线上版旧的“拟接触”。
+   时间戳存毫秒，日期存 YYYY-MM-DD，数组和小对象存 JSON 文本。 */
+const faAt = (name: string) => integer(name, { mode: "timestamp_ms" });
+const faDay = (name: string) => text(name);
+/** 字符串数组，存 JSON 文本；本地一律非空，默认空数组。 */
+const faStrings = (name: string) => text(name, { mode: "json" }).$type<string[]>().notNull().default([]);
+const faObject = <T>(name: string) => text(name, { mode: "json" }).$type<T>();
+
+/** 项目（SaaS 的 deals）。一个项目一行，room_id 连到项目的房间。 */
+export const faProjects = sqliteTable(
+  "fa_projects",
+  {
+    id: text("id").primaryKey(),
+    roomId: text("room_id").notNull(),
+    shortName: text("short_name").notNull(),
+    projectCode: text("project_code"),
+    companyFullName: text("company_full_name"),
+    track: faStrings("track"),
+    fundingRound: text("funding_round"),
+    fundingAmount: text("funding_amount"),
+    status: text("status").notNull().default("Leads"),
+    highlights: text("highlights"),
+    founder: text("founder"),
+    founderContact: text("founder_contact"),
+    createdBy: text("created_by"),
+    createdAt: faAt("created_at").notNull().$defaultFn(() => new Date()),
+    updatedAt: faAt("updated_at").notNull().$defaultFn(() => new Date()),
+    dealOwner: text("deal_owner"),
+    internalSource: text("internal_source"),
+    externalSourceType: text("external_source_type").notNull().default(""),
+    externalSourceContactId: text("external_source_contact_id"),
+    externalSourceText: text("external_source_text").notNull().default(""),
+    teamMembers: faStrings("team_members"),
+    logoUrl: text("logo_url").notNull().default(""),
+    faSigningDate: faDay("fa_signing_date"),
+    faExpiryDate: faDay("fa_expiry_date"),
+    isExclusive: integer("is_exclusive", { mode: "boolean" }),
+    faFeeRate: text("fa_fee_rate").notNull().default(""),
+    estimatedFundingMin: integer("estimated_funding_min"),
+    estimatedFundingMax: integer("estimated_funding_max"),
+    companyAddress: text("company_address").notNull().default(""),
+    teamMemberRoles: faObject<Record<string, string>>("team_member_roles").notNull().default({}),
+    founderTeamBackground: text("founder_team_background").notNull().default(""),
+    fundingHistory: text("funding_history").notNull().default(""),
+    businessDetails: text("business_details").notNull().default(""),
+    launchDate: faDay("launch_date"),
+    priority: text("priority").notNull().default("中"),
+    tracklogSortConfig: faObject<unknown>("tracklog_sort_config"),
+    loseReason: text("lose_reason").notNull().default(""),
+    investmentLogic: text("investment_logic"),
+    rejectionReason: text("rejection_reason"),
+    updatedBy: text("updated_by"),
+  },
+  (table) => [uniqueIndex("fa_projects_room_idx").on(table.roomId), index("fa_projects_status_idx").on(table.status)],
+);
+
+/** 每项工作的进度：启动、结束、不适用三个勾和日期。一项一行。我们加的日期和原因在 fa_ext_deal_progress。 */
+export const faDealProgress = sqliteTable(
+  "fa_deal_progress",
+  {
+    id: text("id").primaryKey(),
+    dealId: text("deal_id").notNull(),
+    phase: text("phase").notNull(),
+    started: integer("started", { mode: "boolean" }).notNull().default(false),
+    startedAt: faDay("started_at"),
+    ended: integer("ended", { mode: "boolean" }).notNull().default(false),
+    endedAt: faDay("ended_at"),
+    notApplicable: integer("not_applicable", { mode: "boolean" }).notNull().default(false),
+    createdBy: text("created_by"),
+    createdAt: faAt("created_at").notNull().$defaultFn(() => new Date()),
+    updatedAt: faAt("updated_at").notNull().$defaultFn(() => new Date()),
+    updatedBy: text("updated_by"),
+  },
+  (table) => [uniqueIndex("fa_deal_progress_deal_phase_idx").on(table.dealId, table.phase)],
+);
+
+/** 对接记录：一个项目乘一家机构，最多一行。九种跟进状态、十一个带日期的勾、反馈。我们加的态度等在 fa_ext_deal_tracklog。 */
+export const faDealTracklog = sqliteTable(
+  "fa_deal_tracklog",
+  {
+    id: text("id").primaryKey(),
+    dealId: text("deal_id").notNull(),
+    firmId: text("firm_id").notNull(),
+    contactId: text("contact_id"),
+    priority: text("priority").default("中"),
+    followStatus: text("follow_status").notNull().default("待推荐"),
+    investorFeedback: text("investor_feedback").default(""),
+    feedbackUpdatedAt: faAt("feedback_updated_at"),
+    feedbackUpdatedBy: text("feedback_updated_by"),
+    teaserSent: integer("teaser_sent", { mode: "boolean" }).default(false),
+    teaserSentAt: faAt("teaser_sent_at"),
+    bpSent: integer("bp_sent", { mode: "boolean" }).default(false),
+    bpSentAt: faAt("bp_sent_at"),
+    dpSent: integer("dp_sent", { mode: "boolean" }).default(false),
+    dpSentAt: faAt("dp_sent_at"),
+    fmSent: integer("fm_sent", { mode: "boolean" }).default(false),
+    fmSentAt: faAt("fm_sent_at"),
+    ddMaterialsSent: integer("dd_materials_sent", { mode: "boolean" }).default(false),
+    ddMaterialsSentAt: faAt("dd_materials_sent_at"),
+    tsSent: integer("ts_sent", { mode: "boolean" }).default(false),
+    tsSentAt: faAt("ts_sent_at"),
+    spaShaSent: integer("spa_sha_sent", { mode: "boolean" }).default(false),
+    spaShaSentAt: faAt("spa_sha_sent_at"),
+    createdBy: text("created_by"),
+    createdAt: faAt("created_at").notNull().$defaultFn(() => new Date()),
+    updatedAt: faAt("updated_at").notNull().$defaultFn(() => new Date()),
+    contactIds: faStrings("contact_ids"),
+    investorFeedbacks: faObject<unknown[]>("investor_feedbacks").notNull().default([]),
+    paymentSent: integer("payment_sent", { mode: "boolean" }).default(false),
+    paymentSentAt: faAt("payment_sent_at"),
+    tsIssued: integer("ts_issued", { mode: "boolean" }).default(false),
+    tsIssuedAt: faAt("ts_issued_at"),
+    tsSigned: integer("ts_signed", { mode: "boolean" }).default(false),
+    tsSignedAt: faAt("ts_signed_at"),
+    spaShaIssued: integer("spa_sha_issued", { mode: "boolean" }).default(false),
+    spaShaIssuedAt: faAt("spa_sha_issued_at"),
+    spaShaSigned: integer("spa_sha_signed", { mode: "boolean" }).default(false),
+    spaShaSignedAt: faAt("spa_sha_signed_at"),
+    ndaSent: integer("nda_sent", { mode: "boolean" }).default(false),
+    ndaSentAt: faAt("nda_sent_at"),
+    updatedBy: text("updated_by"),
+  },
+  (table) => [
+    uniqueIndex("fa_deal_tracklog_deal_firm_idx").on(table.dealId, table.firmId),
+    index("fa_deal_tracklog_firm_idx").on(table.firmId),
+  ],
+);
+
+/** 立项评估（SaaS 叫通话报告）。一个项目一份。 */
+export const faDealCallReports = sqliteTable(
+  "fa_deal_call_reports",
+  {
+    id: text("id").primaryKey(),
+    dealId: text("deal_id").notNull(),
+    meetingDate: faDay("meeting_date").notNull(),
+    clientAttendees: text("client_attendees").notNull().default(""),
+    internalAttendees: faStrings("internal_attendees"),
+    expectedFundingCurrency: text("expected_funding_currency").notNull().default("CNY"),
+    expectedFundingAmount: real("expected_funding_amount"),
+    expectedValuationCurrency: text("expected_valuation_currency").notNull().default("CNY"),
+    expectedValuationAmount: real("expected_valuation_amount"),
+    competingFa: text("competing_fa").notNull().default(""),
+    scoreIndustry: real("score_industry"),
+    scoreTeam: real("score_team"),
+    scoreCompetitiveness: real("score_competitiveness"),
+    scoreFinancials: real("score_financials"),
+    scoreValuation: real("score_valuation"),
+    scoreIndustryNa: integer("score_industry_na", { mode: "boolean" }).notNull().default(false),
+    scoreTeamNa: integer("score_team_na", { mode: "boolean" }).notNull().default(false),
+    scoreCompetitivenessNa: integer("score_competitiveness_na", { mode: "boolean" }).notNull().default(false),
+    scoreFinancialsNa: integer("score_financials_na", { mode: "boolean" }).notNull().default(false),
+    scoreValuationNa: integer("score_valuation_na", { mode: "boolean" }).notNull().default(false),
+    meetingNotes: text("meeting_notes").notNull().default(""),
+    teamBackground: text("team_background").notNull().default(""),
+    businessDetails: text("business_details").notNull().default(""),
+    fundingHistoryExpectation: text("funding_history_expectation").notNull().default(""),
+    otherNotes: text("other_notes").notNull().default(""),
+    coreShareholders: faObject<unknown[]>("core_shareholders").notNull().default([]),
+    createdBy: text("created_by"),
+    createdAt: faAt("created_at").notNull().$defaultFn(() => new Date()),
+    updatedAt: faAt("updated_at").notNull().$defaultFn(() => new Date()),
+    updatedBy: text("updated_by"),
+  },
+  (table) => [uniqueIndex("fa_deal_call_reports_deal_idx").on(table.dealId)],
+);
+
+/** 交割：一行一家投资机构。顾问费不存，读的时候按“投资额 × 费率 ÷ 100”算。 */
+export const faDealClosings = sqliteTable(
+  "fa_deal_closings",
+  {
+    id: text("id").primaryKey(),
+    dealId: text("deal_id").notNull(),
+    firmId: text("firm_id").notNull(),
+    investorType: text("investor_type").notNull().default("新股东"),
+    investmentAmount: integer("investment_amount").notNull().default(0),
+    chargeableAmount: integer("chargeable_amount").notNull().default(0),
+    feeRate: real("fee_rate").notNull().default(0),
+    createdBy: text("created_by"),
+    createdAt: faAt("created_at").notNull().$defaultFn(() => new Date()),
+    updatedAt: faAt("updated_at").notNull().$defaultFn(() => new Date()),
+    updatedBy: text("updated_by"),
+  },
+  (table) => [index("fa_deal_closings_deal_idx").on(table.dealId)],
+);
+
+/** 项目文件：Pitch Deck、Teaser、BP、其他。file_url 连到本地文件库。 */
+export const faDealDocuments = sqliteTable(
+  "fa_deal_documents",
+  {
+    id: text("id").primaryKey(),
+    dealId: text("deal_id").notNull(),
+    docType: text("doc_type").notNull().default("other"),
+    fileName: text("file_name").notNull(),
+    fileUrl: text("file_url").notNull(),
+    uploadedBy: text("uploaded_by"),
+    createdAt: faAt("created_at").notNull().$defaultFn(() => new Date()),
+  },
+  (table) => [index("fa_deal_documents_deal_idx").on(table.dealId)],
+);
+
+/** 分发记录：一份打了水印的文件发给了谁。 */
+export const faWatermarkLogs = sqliteTable(
+  "fa_watermark_logs",
+  {
+    id: text("id").primaryKey(),
+    documentId: text("document_id").notNull(),
+    watermarkText: text("watermark_text").notNull(),
+    recipientType: text("recipient_type").notNull().default("other"),
+    firmId: text("firm_id"),
+    contactId: text("contact_id"),
+    distributedBy: text("distributed_by"),
+    createdAt: faAt("created_at").notNull().$defaultFn(() => new Date()),
+  },
+  (table) => [index("fa_watermark_logs_document_idx").on(table.documentId)],
+);
+
+/** 路演小结：一周一条。 */
+export const faDealRoadshowSummaries = sqliteTable(
+  "fa_deal_roadshow_summaries",
+  {
+    id: text("id").primaryKey(),
+    dealId: text("deal_id").notNull(),
+    weekStart: faDay("week_start").notNull(),
+    summary: text("summary").notNull().default(""),
+    createdBy: text("created_by"),
+    createdAt: faAt("created_at").notNull().$defaultFn(() => new Date()),
+    updatedAt: faAt("updated_at").notNull().$defaultFn(() => new Date()),
+    updatedBy: text("updated_by"),
+  },
+  (table) => [index("fa_deal_roadshow_summaries_deal_idx").on(table.dealId)],
+);
+
+/** 项目待办。新建时自动建一条日程，编号记在 calendar_event_id。 */
+export const faDealTodos = sqliteTable(
+  "fa_deal_todos",
+  {
+    id: text("id").primaryKey(),
+    dealId: text("deal_id").notNull(),
+    title: text("title").notNull(),
+    description: text("description").notNull().default(""),
+    deadline: faAt("deadline").notNull(),
+    assignees: faStrings("assignees"),
+    createdBy: text("created_by"),
+    calendarEventId: text("calendar_event_id"),
+    createdAt: faAt("created_at").notNull().$defaultFn(() => new Date()),
+    updatedAt: faAt("updated_at").notNull().$defaultFn(() => new Date()),
+    completed: integer("completed", { mode: "boolean" }).notNull().default(false),
+    completedAt: faAt("completed_at"),
+    updatedBy: text("updated_by"),
+  },
+  (table) => [index("fa_deal_todos_deal_idx").on(table.dealId)],
+);
+
+/** FA 的会议：路演、管理层访谈、本机构会议等。不用助手记日程的那张表。 */
+export const faCalendarEvents = sqliteTable(
+  "fa_calendar_events",
+  {
+    id: text("id").primaryKey(),
+    dealId: text("deal_id"),
+    isCustom: integer("is_custom", { mode: "boolean" }).notNull().default(false),
+    customMeetingName: text("custom_meeting_name").default(""),
+    meetingType: text("meeting_type").notNull(),
+    meetingName: text("meeting_name").notNull(),
+    startTime: faAt("start_time").notNull(),
+    endTime: faAt("end_time").notNull(),
+    locationType: text("location_type").notNull().default("线下"),
+    locationAddress: text("location_address").default(""),
+    attendees: faStrings("attendees"),
+    createdBy: text("created_by"),
+    createdAt: faAt("created_at").notNull().$defaultFn(() => new Date()),
+    updatedAt: faAt("updated_at").notNull().$defaultFn(() => new Date()),
+    firmId: text("firm_id"),
+    contactId: text("contact_id"),
+    notes: text("notes").notNull().default(""),
+    updatedBy: text("updated_by"),
+  },
+  (table) => [
+    index("fa_calendar_events_deal_idx").on(table.dealId),
+    index("fa_calendar_events_start_idx").on(table.startTime),
+  ],
+);
+
+/** 投资机构。room_id 连到机构的房间。 */
+export const faInvestmentFirms = sqliteTable(
+  "fa_investment_firms",
+  {
+    id: text("id").primaryKey(),
+    roomId: text("room_id"),
+    orgName: text("org_name").notNull(),
+    orgEnglishName: text("org_english_name").notNull().default(""),
+    preferredTracks: faStrings("preferred_tracks"),
+    orgDescription: text("org_description").notNull().default(""),
+    icMechanism: text("ic_mechanism").notNull().default(""),
+    fundType: faStrings("fund_type"),
+    investmentStages: faStrings("investment_stages"),
+    latestMeetingNotes: text("latest_meeting_notes").notNull().default(""),
+    createdBy: text("created_by"),
+    createdAt: faAt("created_at").notNull().$defaultFn(() => new Date()),
+    updatedAt: faAt("updated_at").notNull().$defaultFn(() => new Date()),
+    updatedBy: text("updated_by"),
+  },
+  (table) => [uniqueIndex("fa_investment_firms_room_idx").on(table.roomId)],
+);
+
+/** 投资人（机构的联系人）。room_id 连到人物的房间。联系方式默认打码，点开才能看本机存的全文；每天最多看 3 人的限制等登录接上再做。 */
+export const faInvestorContacts = sqliteTable(
+  "fa_investor_contacts",
+  {
+    id: text("id").primaryKey(),
+    roomId: text("room_id"),
+    firmId: text("firm_id"),
+    name: text("name").notNull(),
+    englishName: text("english_name").notNull().default(""),
+    preferredTracks: faStrings("preferred_tracks"),
+    investmentStages: faStrings("investment_stages"),
+    email: text("email").notNull().default(""),
+    wechat: text("wechat").notNull().default(""),
+    phone: text("phone").notNull().default(""),
+    title: text("title").notNull().default(""),
+    pastInvestments: text("past_investments").notNull().default(""),
+    latestMeetingNotes: text("latest_meeting_notes").notNull().default(""),
+    educationBackground: text("education_background").notNull().default(""),
+    workExperience: text("work_experience").notNull().default(""),
+    investmentPreference: text("investment_preference").notNull().default(""),
+    createdBy: text("created_by"),
+    createdAt: faAt("created_at").notNull().$defaultFn(() => new Date()),
+    updatedAt: faAt("updated_at").notNull().$defaultFn(() => new Date()),
+    updatedBy: text("updated_by"),
+  },
+  (table) => [index("fa_investor_contacts_firm_idx").on(table.firmId)],
+);
+
+/** 选项表：状态、跟进状态、会议类型、原因清单、轮次、机构性质、投资阶段。客户端只读。 */
+export const faCustomOptions = sqliteTable("fa_custom_options", {
+  id: text("id").primaryKey(),
+  category: text("category").notNull(),
+  label: text("label").notNull(),
+  sortOrder: integer("sort_order").notNull().default(0),
+  createdAt: faAt("created_at").notNull().$defaultFn(() => new Date()),
+});
+
+/** 赛道：两级的树。这一期是空的，等 SaaS 的数据。 */
+export const faTrackCategories = sqliteTable("fa_track_categories", {
+  id: text("id").primaryKey(),
+  name: text("name").notNull(),
+  parentId: text("parent_id"),
+  sortOrder: integer("sort_order").notNull().default(0),
+  createdAt: faAt("created_at").notNull().$defaultFn(() => new Date()),
+});
+
+/** 同事。现在只有本地当前用户一行，登录接上以后换成 SaaS 的同事。 */
+export const faProfiles = sqliteTable("fa_profiles", {
+  id: text("id").primaryKey(),
+  userId: text("user_id").notNull(),
+  chineseName: text("chinese_name").notNull().default(""),
+  englishName: text("english_name").notNull().default(""),
+  title: text("title").notNull().default(""),
+  joinedAt: faDay("joined_at"),
+  createdAt: faAt("created_at").notNull().$defaultFn(() => new Date()),
+  updatedAt: faAt("updated_at").notNull().$defaultFn(() => new Date()),
+});
+
+/* ── FA 内容区：扩展表 ──
+   我们加的字段单独放，用镜像表的编号做外键。接口上和镜像表当成同一个资源。 */
+
+/** 每项工作我们加的日期和原因。 */
+export const faExtDealProgress = sqliteTable("fa_ext_deal_progress", {
+  recordId: text("record_id").primaryKey(),
+  plannedDate: faDay("planned_date"),
+  redoAt: faDay("redo_at"),
+  redoReason: text("redo_reason"),
+  notApplicableReason: text("not_applicable_reason"),
+});
+
+/** 对接记录我们加的态度、原因、下一步。 */
+export const faExtDealTracklog = sqliteTable("fa_ext_deal_tracklog", {
+  recordId: text("record_id").primaryKey(),
+  disposition: text("disposition"),
+  reasons: faStrings("reasons"),
+  nextAction: text("next_action"),
+  nextDueAt: faAt("next_due_at"),
+  owed: text("owed"),
+  reopenCondition: text("reopen_condition"),
+  note: text("note"),
+  /** 接触阶段，例如“电话初筛”“二次会议”。 */
+  step: text("step"),
+  lastContactAt: faDay("last_contact_at"),
+});
+
+/** 项目的状态变更：从哪种到哪种、原因、谁定的。 */
+export const faExtDealStateChanges = sqliteTable(
+  "fa_ext_deal_state_changes",
+  {
+    id: text("id").primaryKey(),
+    dealId: text("deal_id").notNull(),
+    fromStatus: text("from_status"),
+    toStatus: text("to_status").notNull(),
+    reason: text("reason").notNull().default(""),
+    actorId: text("actor_id"),
+    createdAt: faAt("created_at").notNull().$defaultFn(() => new Date()),
+  },
+  (table) => [index("fa_ext_deal_state_changes_deal_idx").on(table.dealId)],
+);
+
+/** 活动记录：谁、何时、人工还是助手还是规则、改了什么、依据是哪一段。项目里的“动态”读它。 */
+export const faExtActivityLog = sqliteTable(
+  "fa_ext_activity_log",
+  {
+    id: text("id").primaryKey(),
+    actorId: text("actor_id"),
+    source: text("source", { enum: ["human", "agent", "rule"] }).notNull(),
+    resource: text("resource").notNull(),
+    recordId: text("record_id").notNull(),
+    action: text("action", { enum: ["create", "update", "delete"] }).notNull(),
+    dealId: text("deal_id"),
+    changes: faObject<Array<{ field: string; before: unknown; after: unknown }>>("changes"),
+    evidence: faObject<unknown>("evidence"),
+    createdAt: faAt("created_at").notNull().$defaultFn(() => new Date()),
+  },
+  (table) => [index("fa_ext_activity_log_deal_idx").on(table.dealId, table.createdAt)],
+);
+
+/** 旧编号到新编号的对照。抄数据时写，旧的待确认项里还记着旧的接触记录编号。 */
+export const faExtIdMap = sqliteTable(
+  "fa_ext_id_map",
+  {
+    id: text("id").primaryKey(),
+    kind: text("kind").notNull(),
+    oldId: text("old_id").notNull(),
+    newId: text("new_id").notNull(),
+  },
+  (table) => [uniqueIndex("fa_ext_id_map_old_idx").on(table.kind, table.oldId)],
 );
 
 /**

@@ -609,6 +609,36 @@
       "when": 1794030003000,
       "tag": "0087_fa_relations",
       "breakpoints": true
+    },
+    {
+      "idx": 90,
+      "when": 1794030004000,
+      "tag": "0088_fa_workbench",
+      "breakpoints": true
+    },
+    {
+      "idx": 91,
+      "when": 1794030005000,
+      "tag": "0089_fa_content_area",
+      "breakpoints": true
+    },
+    {
+      "idx": 92,
+      "when": 1794030006000,
+      "tag": "0090_fa_tracklog_ext_fields",
+      "breakpoints": true
+    },
+    {
+      "idx": 93,
+      "when": 1794030007000,
+      "tag": "0091_fa_drop_unassigned_role",
+      "breakpoints": true
+    },
+    {
+      "idx": 94,
+      "when": 1794030008000,
+      "tag": "0092_fa_source_import",
+      "breakpoints": true
     }
   ]
 }

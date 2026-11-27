@@ -1,0 +1,144 @@
+/**
+ * 数据迁移：读备份、导进来、再导一次不多。用一份手写的小备份，照 Supabase 面板导出的样子。
+ */
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { sql } from "drizzle-orm";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { FaSourceImportService } from "../src/modules/fa-source-import/service.js";
+import { createFaWorkbenchDb, type FaTestDb } from "./fa-workbench-testkit.js";
+
+const PROJECT = "11111111-1111-4111-8111-111111111111";
+const FIRM = "22222222-2222-4222-8222-222222222222";
+const CONTACT = "33333333-3333-4333-8333-333333333333";
+const TRACK = "44444444-4444-4444-8444-444444444444";
+const DOC = "55555555-5555-4555-8555-555555555555";
+
+const SQL = `
+--
+-- PostgreSQL database dump
+--
+SET statement_timeout = 0;
+
+COPY public.deals (id, short_name, project_code, company_full_name, track, funding_round, funding_amount, status, highlights, founder, founder_contact, created_by, created_at, updated_at, deal_owner, internal_source, external_source_type, external_source_contact_id, external_source_text, team_members, logo_url, fa_signing_date, fa_expiry_date, is_exclusive, fa_fee_rate, estimated_funding_min, estimated_funding_max, company_address, team_member_roles, founder_team_background, funding_history, business_details, launch_date, priority, tracklog_sort_config, lose_reason, investment_logic, rejection_reason) FROM stdin;
+${PROJECT}	测试项目	FA-1	测试有限公司	{企业服务}	B轮	2 亿	执行中	一句话简介	某创始人	\\N	\\N	2026-01-01 00:00:00+08	2026-06-01 00:00:00+08	\\N	\\N	投资人	\\N			\\N	\\N	\\N	t	2%	100000000	200000000			{}\\N	\\N	中	\\N	\\N	\\N
+\\.
+
+COPY public.investment_firms (id, org_name, org_english_name, preferred_tracks, org_description, ic_mechanism, created_by, created_at, updated_at, fund_type, investment_stages, updated_by, latest_meeting_notes) FROM stdin;
+${FIRM}	测试资本	Test Capital	{企业服务}	\\N	\\N	\\N	2026-01-01 00:00:00+08	2026-01-01 00:00:00+08	{人民币}	{成长期}	\\N	近况
+\\.
+
+COPY public.investor_contacts (id, firm_id, name, english_name, preferred_tracks, email, wechat, phone, title, past_investments, latest_meeting_notes, created_by, created_at, updated_at, updated_by, investment_stages, education_background, work_experience, investment_preference) FROM stdin;
+${CONTACT}	${FIRM}	某投资人	\\N	\\N	\\N	\\N	\\N	合伙人	\\N	\\N	\\N	2026-01-01 00:00:00+08	2026-01-01 00:00:00+08	\\N	\\N	\\N	\\N	\\N
+\\.
+
+COPY public.deal_tracklog (id, deal_id, firm_id, contact_id, priority, follow_status, investor_feedback, feedback_updated_at, feedback_updated_by, teaser_sent, teaser_sent_at, bp_sent, bp_sent_at, dp_sent, dp_sent_at, fm_sent, fm_sent_at, dd_materials_sent, dd_materials_sent_at, ts_sent, ts_sent_at, spa_sha_sent, spa_sha_sent_at, created_by, created_at, updated_at, contact_ids, investor_feedbacks, payment_sent, payment_sent_at, ts_issued, ts_issued_at, ts_signed, ts_signed_at, spa_sha_issued, spa_sha_issued_at, spa_sha_signed, spa_sha_signed_at, nda_sent, nda_sent_at) FROM stdin;
+${TRACK}	${PROJECT}	${FIRM}	${CONTACT}	高	待推荐	\\N	\\N	\\N	f	\\N	f	\\N	f	\\N	f	\\N	f	\\N	f	\\N	f	\\N	\\N	2026-01-01 00:00:00+08	2026-02-01 00:00:00+08	{${CONTACT}}	[{"date": "2026-01-20", "text": "聊过一次"}]	f	\\N	f	\\N	f	\\N	f	\\N	f	\\N	f	\\N	f	\\N
+\\.
+
+COPY public.deal_documents (id, deal_id, doc_type, file_name, file_url, uploaded_by, created_at) FROM stdin;
+${DOC}	${PROJECT}	teaser	项目Teaser.pdf	${PROJECT}/teaser/1.pdf	\\N	2026-01-05 00:00:00+08
+\\.
+
+COPY public.watermark_logs (id, document_id, watermark_text, recipient_type, firm_id, contact_id, distributed_by, created_at) FROM stdin;
+66666666-6666-4666-8666-666666666666	${DOC}	仅供测试资本参考	firm	${FIRM}	${CONTACT}	\\N	2026-01-06 00:00:00+08
+\\.
+
+COPY public.deal_progress (id, deal_id, phase, started, started_at, ended, ended_at, not_applicable, created_at, updated_at) FROM stdin;
+77777777-7777-4777-8777-777777777777	${PROJECT}	谦恒管理层访谈	t	2026-01-10	\\N	\\N	f	2026-01-10 00:00:00+08	2026-01-10 00:00:00+08
+\\.
+
+COPY public.deal_todos (id, deal_id, title, description, deadline, assignees, created_by, calendar_event_id, created_at, updated_at, completed, completed_at) FROM stdin;
+88888888-8888-4888-8888-888888888888	${PROJECT}	发数据包	\\N	2026-02-10 18:00:00+08	{}	\\N	\\N	2026-01-10 00:00:00+08	2026-01-10 00:00:00+08	f	\\N
+\\.
+
+INSERT INTO public.custom_options (id, category, label, sort_order, created_at) VALUES
+('99999999-9999-4999-8999-999999999999', 'meeting_type', '谦恒约见公司', 1, '2026-01-01 00:00:00+08');
+`;
+
+let test: FaTestDb;
+let dir: string;
+
+beforeAll(() => {
+  test = createFaWorkbenchDb();
+  dir = mkdtempSync(join(tmpdir(), "fa-import-test-"));
+});
+
+afterAll(() => {
+  test.cleanup();
+});
+
+const counts = (table: string): number => (test.db.get(sql`select count(*) c from ${sql.identifier(table)}`) as { c: number }).c;
+
+describe("数据迁移：从线上库的备份导入", () => {
+  it("先看预览，再导入：项目、机构、投资人、对接记录、文件、分发记录都进来了", async () => {
+    const file = join(dir, "hkcap.sql");
+    writeFileSync(file, SQL);
+    const service = new FaSourceImportService(test.db, test.sqlite, () => new Date("2026-11-27T03:00:00Z"));
+
+    const preview = await service.preview(file);
+    expect(preview.problem).toBeUndefined();
+    expect(preview.tables.find((table) => table.name === "deals")?.rows).toBe(1);
+
+    const result = await service.run(file);
+    expect(result.projects).toBe(1);
+    expect(result.firms).toBe(1);
+    expect(result.contacts).toBe(1);
+    expect(result.tracklog).toBe(1);
+    expect(result.documents).toBe(1);
+    expect(result.watermarkLogs).toBe(1);
+    expect(counts("fa_projects")).toBe(1);
+    expect(counts("fa_investment_firms")).toBe(1);
+    expect(counts("fa_investor_contacts")).toBe(1);
+
+    // 旧模型的两张表也补了：旧侧栏、对话区和机构页照常能读。
+    expect(counts("fa_deals")).toBe(1);
+    expect(counts("fa_engagements")).toBe(1);
+
+    // 房间：项目、机构、人物各一个。
+    const rooms = test.db.all(sql`select kind, count(*) c from rooms group by kind order by kind`) as Array<{ kind: string; c: number }>;
+    expect(rooms.map((row) => `${row.kind}:${String(row.c)}`)).toContain("项目:1");
+    expect(rooms.map((row) => `${row.kind}:${String(row.c)}`)).toContain("机构:1");
+  });
+
+  it("线上版触发器的事补上了：分发了 Teaser 就打勾，待推荐变了已推荐", async () => {
+    const tracklog = test.db.get(sql`select teaser_sent, teaser_sent_at, follow_status from fa_deal_tracklog where id = ${TRACK}`) as
+      | { teaser_sent: number; teaser_sent_at: number | null; follow_status: string }
+      | undefined;
+    expect(tracklog?.teaser_sent).toBe(1);
+    expect(tracklog?.teaser_sent_at).not.toBeNull();
+    expect(tracklog?.follow_status).toBe("已推荐");
+  });
+
+  it("选项合进来了，带客户机构名的值换成了中性的叫法", async () => {
+    // 本地有自己的预置（五种中性的叫法）；线上库多出来的标签照收，带客户机构名的那两个值不进选项表。
+    const options = test.db.all(sql`select label from fa_custom_options where category = 'meeting_type' order by sort_order`) as Array<{ label: string }>;
+    expect(options.map((row) => row.label)).toContain("投资人约见公司");
+    const mapped = test.db.all(sql`select meeting_type from fa_calendar_events`) as Array<{ meeting_type: string }>;
+    expect(mapped.every((row) => !row.meeting_type.startsWith("谦恒"))).toBe(true);
+    const phase = test.db.get(sql`select phase from fa_deal_progress where deal_id = ${PROJECT}`) as { phase: string };
+    expect(phase.phase).toBe("管理层访谈");
+  });
+
+  it("再导一次不多写；上一次导入也查得到", async () => {
+    const file = join(dir, "hkcap.sql");
+    const service = new FaSourceImportService(test.db, test.sqlite, () => new Date("2026-11-27T03:00:00Z"));
+    const again = await service.run(file);
+    expect(again.projects).toBe(0);
+    expect(again.tracklog).toBe(0);
+    expect(counts("fa_projects")).toBe(1);
+    expect(counts("fa_deal_tracklog")).toBe(1);
+    const last = service.lastImport();
+    expect(last?.fileName).toBe("hkcap.sql");
+    expect(last?.result.projects).toBe(1);
+  });
+
+  it("不是备份的文件：如实报错，不写数据", async () => {
+    const file = join(dir, "random.sql");
+    writeFileSync(file, "SELECT 1;\n");
+    const service = new FaSourceImportService(test.db, test.sqlite);
+    const preview = await service.preview(file);
+    expect(preview.problem).toBeTruthy();
+  });
+});

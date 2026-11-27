@@ -1,0 +1,134 @@
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { sql } from "drizzle-orm";
+import { faExtIdMap, faPositions } from "../src/infrastructure/database/schema.js";
+import { ensureFaLocalData } from "../src/modules/fa-data/backfill.js";
+import { FaDealService } from "../src/modules/fa-workbench/deals.js";
+import { FaEngagementService } from "../src/modules/fa-workbench/engagements.js";
+import { FaDataService } from "../src/modules/fa-data/service.js";
+import { FA_PRESETS } from "../src/modules/fa-data/options.js";
+import type { FaRow } from "../src/modules/fa-data/rows.js";
+import { createFaWorkbenchDb, seedRoom, type FaTestDb } from "./fa-workbench-testkit.js";
+
+/** 2026-11-27 11:00，Asia/Shanghai。 */
+const NOW = new Date("2026-11-27T03:00:00Z");
+const DAY = 86_400_000;
+
+const localDay = (date: Date): string => {
+  const pad = (value: number): string => String(value).padStart(2, "0");
+  return `${String(date.getFullYear())}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+};
+
+function setup(): FaTestDb {
+  const test = createFaWorkbenchDb();
+  seedRoom(test.db, "proj-old", "星析科技", "项目", { daysAgo: 40 });
+  seedRoom(test.db, "proj-new", "新项目", "项目");
+  seedRoom(test.db, "inst-lanfeng", "澜峰资本", "机构");
+  seedRoom(test.db, "inst-yifeng", "屹峰投资", "机构");
+  seedRoom(test.db, "person-wang", "王珉", "人物");
+  // 旧模型：一个走到环节十一的项目，两条接触记录，一条任职。
+  const deals = new FaDealService(test.db, () => NOW);
+  deals.moveToStep(deals.ensureForProject("proj-old").id, 11, new Date(NOW.getTime() - 38 * DAY));
+  new FaEngagementService(test.db).upsert({
+    projectRoomId: "proj-old", institutionRoomId: "inst-lanfeng", personRoomId: "person-wang",
+    step: "二次会议", disposition: "interest", nextAction: "发数据室清单", owed: "数据室清单",
+  });
+  new FaEngagementService(test.db).upsert({
+    projectRoomId: "proj-old", institutionRoomId: "inst-yifeng", disposition: "pass", reasons: ["valuation_high"], status: "out",
+  });
+  test.db.insert(faPositions).values({ id: "pos-1", personRoomId: "person-wang", institutionRoomId: "inst-lanfeng", title: "合伙人" }).run();
+  return test;
+}
+
+const count = (test: FaTestDb, table: string): number =>
+  (test.db.get(sql`select count(*) as n from ${sql.raw(table)}`) as { n: number }).n;
+
+describe("FA 内容区：把旧模型的数据抄到新表", () => {
+  let test: FaTestDb;
+  let service: FaDataService;
+
+  beforeAll(() => {
+    test = setup();
+    service = new FaDataService(test.db, () => NOW);
+  });
+
+  afterAll(() => {
+    test.cleanup();
+  });
+
+  it("第一次抄过去：项目、工作项、机构、投资人、对接记录各建了多少行", () => {
+    expect(ensureFaLocalData(test.db, NOW)).toEqual({ projects: 2, progress: 14, firms: 2, contacts: 1, tracklog: 2 });
+  });
+
+  it("项目：一个项目的房间一行；状态和工作项按旧模型的当前环节换算；没有旧交易的新项目停在线索", () => {
+    const actor = String((test.db.get(sql`select id from fa_profiles`) as { id: string }).id);
+    const old = service.list("deals", { room_id: "proj-old" }).items[0]!;
+    expect(old).toMatchObject({ short_name: "星析科技", status: "执行中", team_members: [actor], deal_owner: actor, created_by: actor });
+
+    const fresh = service.list("deals", { room_id: "proj-new" }).items[0]!;
+    expect(fresh).toMatchObject({ short_name: "新项目", status: "Leads" });
+    // 没有旧交易的项目按环节一算：第一项工作在进行中。
+    expect(service.list("deal_progress", { deal_id: String(fresh.id) }).items).toMatchObject([{ phase: "项目获取与登记", started: true }]);
+  });
+
+  it("工作项：环节十一。签约前三项和它前面的十二项记已完成，正式路演记进行中并带进入环节的日期，后面的不建行", () => {
+    const dealId = String(service.list("deals", { room_id: "proj-old" }).items[0]!.id);
+    const rows = service.list("deal_progress", { deal_id: dealId, pageSize: 2000 }).items;
+    const byPhase = new Map(rows.map((row) => [String(row.phase), row]));
+
+    expect(rows).toHaveLength(13);
+    expect(byPhase.get("正式路演")).toMatchObject({ started: true, started_at: localDay(new Date(NOW.getTime() - 38 * DAY)), ended: false, ended_at: null });
+    for (const phase of ["项目获取与登记", "正式启动", "管理层访谈", "财务模型", "投资人预沟通"]) {
+      expect(byPhase.get(phase), phase).toMatchObject({ ended: true, started: false });
+    }
+    // 没建的行：TS、三方尽调、SPA/SHA、投资人打款、PR、交割收款。
+    for (const phase of ["TS", "三方尽调", "SPA/SHA", "投资人打款", "PR", "交割收款"]) expect(byPhase.has(phase), phase).toBe(false);
+  });
+
+  it("对接记录：旧的接触记录一行对一行。出局的记 Pass，其余记待推荐；态度、原因、下一步、欠对方进扩展表", () => {
+    const dealId = String(service.list("deals", { room_id: "proj-old" }).items[0]!.id);
+    const rows = service.list("deal_tracklog", { deal_id: dealId }).items;
+    expect(rows).toHaveLength(2);
+
+    const active = rows.find((row) => row.next_action === "发数据室清单")!;
+    expect(active).toMatchObject({
+      follow_status: "待推荐", priority: "中", disposition: "interest", owed: "数据室清单", step: "二次会议", teaser_sent: false,
+    });
+    const gone = rows.find((row) => row.follow_status === "Pass")!;
+    expect(gone).toMatchObject({ disposition: "pass", reasons: ["valuation_high"], next_action: null });
+  });
+
+  it("机构跟着机构的房间建，名字取房间的名字；投资人跟着人物房间建，职级和机构取第一条任职", () => {
+    const firms = service.list("investment_firms", {}).items;
+    expect(firms.map((row) => [row.room_id, row.org_name]).sort()).toEqual([["inst-lanfeng", "澜峰资本"], ["inst-yifeng", "屹峰投资"]]);
+    const contact = service.list("investor_contacts", {}).items[0]!;
+    expect(contact).toMatchObject({ room_id: "person-wang", name: "王珉", title: "合伙人" });
+    expect(contact.firm_id).toBe(firms.find((row) => row.room_id === "inst-lanfeng")!.id);
+  });
+
+  it("旧编号到新编号的对照记下来：旧的交易和旧的接触记录各一条", () => {
+    const maps = test.db.select().from(faExtIdMap).all() as FaRow[];
+    expect(maps.map((row) => row.kind).sort()).toEqual(["deal", "engagement", "engagement"]);
+    for (const row of maps) {
+      const table = row.kind === "deal" ? "fa_projects" : "fa_deal_tracklog";
+      expect(test.db.get(sql`select 1 from ${sql.raw(table)} where id = ${String(row.newId)}`)).toBeDefined();
+    }
+  });
+
+  it("再抄一遍什么都不变：不重复建行，旧表一列没动", () => {
+    const tables = ["fa_profiles", "fa_custom_options", "fa_projects", "fa_deal_progress", "fa_deal_tracklog", "fa_investment_firms", "fa_investor_contacts", "fa_ext_id_map", "fa_deals", "fa_engagements", "fa_positions"];
+    const before = Object.fromEntries(tables.map((table) => [table, count(test, table)]));
+    expect(ensureFaLocalData(test.db, new Date(NOW.getTime() + 60_000))).toEqual({ projects: 0, progress: 0, firms: 0, contacts: 0, tracklog: 0 });
+    for (const table of tables) expect(count(test, table), table).toBe(before[table]);
+  });
+
+  it("空库只建本地当前用户和选项表的预置", () => {
+    const empty = createFaWorkbenchDb();
+    try {
+      expect(ensureFaLocalData(empty.db, NOW)).toEqual({ projects: 0, progress: 0, firms: 0, contacts: 0, tracklog: 0 });
+      expect(count(empty, "fa_profiles")).toBe(1);
+      expect(count(empty, "fa_custom_options")).toBe(FA_PRESETS.reduce((sum, [, labels]) => sum + labels.length, 0));
+    } finally {
+      empty.cleanup();
+    }
+  });
+});
