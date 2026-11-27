@@ -1,5 +1,6 @@
 {
   "name": "@nxcore/desktop",
+  "productName": "Perago",
   "version": "0.1.9",
   "private": true,
   "type": "module",
@@ -102,8 +103,8 @@
     "vitest": "^4.1.10"
   },
   "build": {
-    "appId": "ai.nxcore.everroom",
-    "productName": "EverRoom",
+    "appId": "ai.nxcore.perago",
+    "productName": "Perago",
     "protocols": [
       {
         "name": "EverRoom sign-in callback",
@@ -258,10 +259,10 @@
       "entitlementsInherit": "build/entitlements.mac.inherit.plist",
       "artifactName": "${productName}-${version}-${arch}.${ext}",
       "extendInfo": {
-        "NSMicrophoneUsageDescription": "EverRoom needs microphone access to record and transcribe your voice.",
-        "NSAudioCaptureUsageDescription": "EverRoom needs system audio access to record and transcribe audio playing on this Mac.",
-        "NSDocumentsFolderUsageDescription": "EverRoom needs access to selected folders to recognize supported documents in the file app.",
-        "NSDesktopFolderUsageDescription": "EverRoom needs access to selected folders to recognize supported documents in the file app."
+        "NSMicrophoneUsageDescription": "Perago needs microphone access to record and transcribe your voice.",
+        "NSAudioCaptureUsageDescription": "Perago needs system audio access to record and transcribe audio playing on this Mac.",
+        "NSDocumentsFolderUsageDescription": "Perago needs access to selected folders to recognize supported documents in the file app.",
+        "NSDesktopFolderUsageDescription": "Perago needs access to selected folders to recognize supported documents in the file app."
       },
       "target": [
         "dmg",

@@ -130,8 +130,8 @@ jobs:
       - name: Audit package contents
         shell: bash
         run: |
-          app_path="$(find release -type d -name EverRoom.app -print -quit)"
-          test -n "$app_path" || { echo "EverRoom.app was not produced" >&2; exit 1; }
+          app_path="$(find release -type d -name Perago.app -print -quit)"
+          test -n "$app_path" || { echo "Perago.app was not produced" >&2; exit 1; }
           resources="$app_path/Contents/Resources"
           forbidden='(^|/)(\.env($|\.)|(__tests__|tests?)(/|$)|[^/]*(\.test|\.spec)\.[^/]+$|(test|spec)\.[^/]+$)|\.map$'
 
@@ -161,12 +161,12 @@ jobs:
       - name: Verify artifacts
         shell: bash
         run: |
-          app_path="$(find release -type d -name EverRoom.app -print -quit)"
+          app_path="$(find release -type d -name Perago.app -print -quit)"
           dmgs=(release/*.dmg)
           zips=(release/*.zip)
           test "${#dmgs[@]}" -eq 1 && test -f "${dmgs[0]}" || { echo "Expected one DMG" >&2; exit 1; }
           test "${#zips[@]}" -eq 1 && test -f "${zips[0]}" || { echo "Expected one ZIP" >&2; exit 1; }
-          test "$(lipo -archs "$app_path/Contents/MacOS/EverRoom")" = "arm64"
+          test "$(lipo -archs "$app_path/Contents/MacOS/Perago")" = "arm64"
           hdiutil verify "${dmgs[0]}"
           unzip -t "${zips[0]}"
 
@@ -319,11 +319,11 @@ jobs:
           version="$FULL_VERSION"
           tag="fa-v$version"
           expected=(
-            "release-assets/EverRoom-$version-arm64.dmg"
-            "release-assets/EverRoom-$version-arm64.zip"
-            "release-assets/EverRoom-$version-arm64.zip.blockmap"
-            "release-assets/EverRoom-$version-windows-x64.exe"
-            "release-assets/EverRoom-$version-windows-x64.exe.blockmap"
+            "release-assets/Perago-$version-arm64.dmg"
+            "release-assets/Perago-$version-arm64.zip"
+            "release-assets/Perago-$version-arm64.zip.blockmap"
+            "release-assets/Perago-$version-windows-x64.exe"
+            "release-assets/Perago-$version-windows-x64.exe.blockmap"
           )
           files=(release-assets/*)
           test "${#files[@]}" -eq "${#expected[@]}" || {
@@ -334,7 +334,7 @@ jobs:
             test -f "$asset" || { echo "Missing release asset: $asset" >&2; exit 1; }
           done
           notes="FA 试点构建（不签名）。macOS 首次启动需在 Finder 中右键打开以放行 Gatekeeper；Windows 可能触发 SmartScreen 提示。"
-          notes="$notes"$'\n'"注意：FA 构建与正式版共用安装标识，安装会覆盖本机正式版 EverRoom；应用内自动更新已禁用，更新请从 Releases 页手动下载，退出试点请重装正式版。"
+          notes="$notes"$'\n'"注意：FA 构建有独立的安装标识和数据目录，可以和正式版 EverRoom 装在同一台电脑上，数据互不影响。应用内自动更新已禁用，更新请从 Releases 页手动下载。"
           gh release create "$tag" "${expected[@]}" \
             --target "$GITHUB_SHA" \
             --prerelease \
