@@ -129,7 +129,7 @@ export function TodoSection({ project }: { project: FaListedProject }) {
       ? ` · ${t('faWorkbench:todo.overdue', { n: Math.floor((now.getTime() - due.getTime()) / 86_400_000) })}`
       : dueToday ? ` · ${t('faWorkbench:todo.dueToday')}` : ''
     return (
-      <div key={todo.id} className={`fa-cx-trow2${late ? ' fa-cx-is-late' : ''}${todo.completed ? ' fa-cx-is-done' : ''}`}>
+      <div key={todo.id} className={`fa-cx-trow2${late ? ' fa-cx-is-late' : ''}${todo.completed ? ' fa-cx-is-done' : ''}`} data-fa-todo={todo.id}>
         <button
           type="button"
           className={`fa-cx-tck${todo.completed ? ' fa-cx-is-on' : ''}`}

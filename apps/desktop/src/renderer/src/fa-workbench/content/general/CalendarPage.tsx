@@ -41,6 +41,7 @@ import {
 import { createStore, useStore } from './store'
 import { formKeys, nextFrame } from './formBits'
 import { useFocusSignal } from './useFocusSignal'
+import { onFaReveal } from '../../search/reveal'
 
 /** 选项表里“地点”的两个值。 */
 const ONLINE = '线上'
@@ -517,3 +518,10 @@ function CalendarBody({ rows, onOpenProject }: { rows: FaLibraryRows; onOpenProj
 export function CalendarPage({ onOpenProject }: { onOpenProject: (roomId: string) => void }) {
   return <FaGeneralBody>{(rows) => <CalendarBody rows={rows} onOpenProject={onOpenProject} />}</FaGeneralBody>
 }
+
+// 搜索结果点了某一场：月历翻到那个月、选中那一天，开着表单的收掉。
+onFaReveal('meeting', (request) => {
+  const date = request.hint?.date
+  if (!date) return
+  calStore.set({ view: monthOf(date), sel: date, form: '', del: '', day: faDay(new Date()) })
+})

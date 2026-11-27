@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useLocale } from '@/i18n/LocaleContext'
 import { FaWorkbenchFrame } from './FaWorkbenchFrame'
 import { useFaProject, useFaToday, useFaWorkbench } from './FaWorkbenchContext'
+import { clearFaBlockRequest, faBlockOf, faRememberBlock, useFaBlockRequest } from './content/blockRequest'
 import type { FaContentBlock } from './content/FaProjectContent'
 import { FaGeneralRail, FaProjectRail } from './rail/FaRail'
 import { FaGeneralView } from './views/FaGeneralView'
@@ -54,10 +55,14 @@ function ProjectWorkbench({
   const { sidebar, openProject, confirmInbox } = useFaWorkbench()
   const { data: today } = useFaToday()
   const { data: project, error, timeline } = useFaProject(roomId)
-  const [block, setBlock] = useState<FaContentBlock>(() => MEMORY.get(roomId))
+  const requested = useFaBlockRequest()
+  const [ownBlock, setOwnBlock] = useState<FaContentBlock>(() => faBlockOf(roomId))
+  // 别的地方（搜索）要把这个项目打开到某一块时它说了算；在这个项目里换一块，就不再听它的。
+  const block = requested?.roomId === roomId ? requested.block : ownBlock
   const change = (next: FaContentBlock): void => {
-    MEMORY.set(roomId, next)
-    setBlock(next)
+    faRememberBlock(roomId, next)
+    if (requested?.roomId === roomId) clearFaBlockRequest()
+    setOwnBlock(next)
   }
   const listed = sidebar?.projects.find((item) => item.projectRoomId === roomId) ?? null
   return (
@@ -91,17 +96,6 @@ function ProjectWorkbench({
     </FaWorkbenchFrame>
   )
 }
-
-/** 每个项目记着自己上次看的那一块；头一回打开是“进展”。 */
-export function blockMemory() {
-  const memory = new Map<string, FaContentBlock>()
-  return {
-    get: (roomId: string): FaContentBlock => memory.get(roomId) ?? 'progress',
-    set: (roomId: string, block: FaContentBlock): void => { memory.set(roomId, block) },
-  }
-}
-
-const MEMORY = blockMemory()
 
 /** FA 工作台的主区：总助手、某个项目或某家机构。 */
 export function FaWorkbenchPage({ onOpenDocument }: { onOpenDocument: OpenDocument }) {

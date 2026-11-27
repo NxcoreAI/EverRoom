@@ -280,7 +280,7 @@ function EvalSection({ project, options }: { project: FaListedProject; options: 
   }
 
   return (
-    <FaSection title={t('faWorkbench:eval.title')} count={scored.length ? percent : undefined}>
+    <FaSection className="fa-srch-at-eval" title={t('faWorkbench:eval.title')} count={scored.length ? percent : undefined}>
       {!report ? (
         <div className="fa-sheet">
           <FaItem>
@@ -429,7 +429,7 @@ function ClosingSection({ project }: { project: FaListedProject }) {
   }
 
   return (
-    <FaSection title={t('faWorkbench:closing.title')} count={closings.length}>
+    <FaSection className="fa-srch-at-closing" title={t('faWorkbench:closing.title')} count={closings.length}>
       <div className="fa-sheet fa-cx-closing">
         <div className="fa-cx-g fa-cx-head fa-cx-cl" aria-hidden="true">
           <span>{t('faWorkbench:closing.investor')}</span><span>{t('faWorkbench:closing.type')}</span><span>{t('faWorkbench:closing.amount')}</span>

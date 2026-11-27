@@ -40,7 +40,7 @@ function ContactsList({ rows }: { rows: FaLibraryRows }) {
               const who = profile.chinese_name || profile.english_name || '—'
               const sub = [profile.title, profile.english_name].filter(Boolean).join(' · ')
               return (
-                <div key={profile.id} className="fa-g-row fa-g-contacts-row">
+                <div key={profile.id} className="fa-g-row fa-g-contacts-row" data-fa-profile={profile.id}>
                   <span className="fa-g-contacts-open">
                     <FaGram name={who} />
                     <span className="fa-g-contacts-text">

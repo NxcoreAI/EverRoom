@@ -2,7 +2,7 @@
  * 资料块：现在的文档和文件清单照旧；下面多一类“项目文件”，分四种，只收 PDF，分发只认 PDF。
  * 项目文件可以上传、打开、改名、删除、改类别，每份能看分发记录。文档清单还是原来的那一套。
  */
-import { useState } from 'react'
+import { useCallback, useState } from 'react'
 import { FileText } from 'lucide-react'
 import { useLocale } from '@/i18n/LocaleContext'
 import type { FaDealDocument } from '../../../../shared/fa-data'
@@ -11,6 +11,8 @@ import { useFaLibrary, useFaWrite } from './FaLibrary'
 import type { FaMaterialFilter } from '../config'
 import { faMonthDay } from '../format'
 import { FaMaterialsList } from '../rail/FaMaterialsList'
+import { useFaReveal } from '../search/reveal'
+import type { FaSearchReveal } from '../search/types'
 import {
   FaButton,
   FaConfirm,
@@ -43,6 +45,9 @@ export function MaterialsBlock({
   const [recordsFor, setRecordsFor] = useState<string | null>(null)
   const [deleting, setDeleting] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
+  // 从搜索点过来某一条分发记录：这份文件的分发记录展开。
+  const reveal = useCallback((request: FaSearchReveal) => { setKind('all'); setRecordsFor(request.id) }, [])
+  useFaReveal('deal-doc', reveal)
   const docs = project.dealId ? (rows?.deal_documents ?? []).filter((row) => row.deal_id === project.dealId) : []
   const shown = docs.filter((doc) => kind === 'all' || doc.doc_type === kind)
   const hasProject = project.dealId !== ''
@@ -109,7 +114,7 @@ export function MaterialsBlock({
             const contactOf = (id: string | null) => rows?.investor_contacts.find((contact) => contact.id === id)?.name ?? null
             const showRecords = recordsFor === doc.id
             return (
-              <div key={doc.id} className="fa-cx-pfrow">
+              <div key={doc.id} className="fa-cx-pfrow" data-fa-doc={doc.id}>
                 <span className="fa-cx-ico" aria-hidden="true"><FileText size={16} strokeWidth={1.8} /></span>
                 <span className="fa-cx-pf-main">
                   <span className="fa-cx-pf-name">

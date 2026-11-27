@@ -17,6 +17,7 @@ import { FaDash } from '../../primitives'
 import { FaButton, FaCxError, FaField, FaInput, FaLink, FaPill, FaSelect, FaTextarea } from '../atoms'
 import { recordContactView } from './contactViews'
 import { useFocusSignal } from './useFocusSignal'
+import { onFaReveal } from '../../search/reveal'
 import { FaGeneralBody } from './FaGeneralBody'
 import { setFaGeneralBack } from './generalState'
 import {
@@ -672,3 +673,12 @@ function InvestorsList({ rows, onOpenInstitution }: { rows: FaLibraryRows; onOpe
 export function InvestorsPage({ onOpenInstitution }: { onOpenInstitution: (roomId: string) => void }) {
   return <FaGeneralBody>{(rows) => <InvestorsList rows={rows} onOpenInstitution={onOpenInstitution} />}</FaGeneralBody>
 }
+
+// 搜索结果点了某一家机构或某一位投资人：换到那一页清单，清掉搜索和筛选，把那一行展开。
+onFaReveal('investor', (request) => {
+  const list = request.id.startsWith('p:') ? 'people' : 'firms'
+  invStore.set((current) => ({
+    list, open: request.id, adding: false, editing: '', prefill: '',
+    q: { ...current.q, [list]: '' }, flt: { ...current.flt, [list]: EMPTY_INV_FILTER },
+  }))
+})

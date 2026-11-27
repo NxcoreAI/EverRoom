@@ -103,12 +103,13 @@ export function FaMaterialsList({
             )
             const key = `${item.id}-${String(index)}`
             return item.kind === 'web'
-              ? <div key={key} className="fa-rowitem-static">{inner}</div>
+              ? <div key={key} className="fa-rowitem-static" data-fa-material={item.id}>{inner}</div>
               : (
                 <button
                   key={key}
                   type="button"
                   className="fa-rowitem"
+                  data-fa-material={item.id}
                   onClick={() => { openMaterial(item, roomId, onOpenDocument) }}
                 >
                   {inner}

@@ -22,6 +22,7 @@ import type {
 import type { FaDataApi } from '../../../shared/fa-data'
 import { desktopFaWorkbenchClient, type FaWorkbenchClient } from './api'
 import { desktopFaDataClient, FaLibraryProvider, notifyFaLibraryChanged, useFaLibrary } from './content/FaLibrary'
+import { touchFaRecent } from './search/recent'
 import { faErrorText } from './format'
 
 export type FaView =
@@ -146,8 +147,9 @@ function FaWorkbenchStateProvider({ client, children }: { client: FaWorkbenchCli
   }, [client, nonce])
 
   const openGeneral = useCallback(() => { setView({ kind: 'general' }) }, [])
-  const openProject = useCallback((roomId: string) => { setView({ kind: 'project', roomId }) }, [])
-  const openInstitution = useCallback((roomId: string) => { setView({ kind: 'institution', roomId }) }, [])
+  // 打开过项目、进过机构页记一笔：搜索面板没有输入时，最上面列“最近打开”。
+  const openProject = useCallback((roomId: string) => { touchFaRecent(`project:${roomId}`); setView({ kind: 'project', roomId }) }, [])
+  const openInstitution = useCallback((roomId: string) => { touchFaRecent(`institution:${roomId}`); setView({ kind: 'institution', roomId }) }, [])
 
   // 新建项目照挂载本地目录的做法：界面生成编号、类别定为"项目"，房间状态提供方把它同步到
   // 后端；再到知识库登记一行，工作台的项目名单读的是知识库这一行。

@@ -5,10 +5,8 @@ import type { MemoryAtomicItemDto } from '../../shared/memory'
 import { type OfficePreviewTab } from '../../shared/sources'
 
 import { AgentPanel } from '@/components/AgentPanel'
-import { SearchPalette } from '@/components/search/SearchPalette'
-import { slugifyAgentToken } from '@/components/agent/agentMentions'
+import { SearchPalette } from '@/fa-workbench/search/FaSearchPalette'
 import type { SearchHitDto } from '../../shared/search'
-import type { LocalAgentInstallation } from '@nxcore/agent-contract'
 import {
   isAgentPageId,
   resolveAgentSessionLinkRoute,
@@ -914,9 +912,7 @@ export function App() {
     navigate('files')
   }
 
-  // ---- 统一搜索面板动作 ----
-  const searchRooms = availableContextRooms.map((room) => ({ id: room.id, title: room.title }))
-
+  // ---- 搜索面板动作 ----
   const openSearchRoom = (roomId: string, title: string) => {
     window.dispatchEvent(new CustomEvent('nxcore:room:open', { detail: { id: roomId, title } }))
   }
@@ -933,26 +929,6 @@ export function App() {
       pageId: page,
       roomId: hit.roomIds[0] ?? null,
       sessionId: hit.sessionId ?? hit.refId,
-    })
-  }
-
-  const attachSearchHit = (hit: SearchHitDto) => {
-    setAgentOpen(true)
-    setAgentPrefillRequest({
-      key: `search-attach-${Date.now()}`,
-      text: `请参考《${hit.title}》处理。`,
-      attachment: hit.itemType === 'file' ? { fileId: hit.refId, fileName: hit.title } : null,
-    })
-  }
-
-  const dispatchSearchHit = (hit: SearchHitDto, agent: LocalAgentInstallation | null, instruction: string) => {
-    setAgentOpen(true)
-    const lead = agent ? `@${slugifyAgentToken(agent.displayName)} ` : ''
-    const extra = instruction.trim() ? `\n${instruction.trim()}` : ''
-    setAgentPrefillRequest({
-      key: `search-dispatch-${Date.now()}`,
-      text: `${lead}请处理这份材料：《${hit.title}》${extra}`,
-      attachment: hit.itemType === 'file' ? { fileId: hit.refId, fileName: hit.title } : null,
     })
   }
 
@@ -1209,12 +1185,10 @@ export function App() {
       <SearchPalette
         open={searchOpen}
         onClose={() => setSearchOpen(false)}
-        rooms={searchRooms}
-        onOpenFile={(fileId) => { openAgentMentionFile(fileId) }}
-        onOpenRoom={openSearchRoom}
+        onNavigate={navigate}
+        onOpenDocument={openDocumentTarget}
         onOpenSession={openSearchSession}
-        onAttach={attachSearchHit}
-        onDispatch={dispatchSearchHit}
+        onOpenFile={openAgentMentionFile}
       />
       <HighRiskImportReview />
       <AppToast />

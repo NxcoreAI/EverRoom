@@ -12,10 +12,10 @@ export function FaThread({ label, children }: { label: string; children: ReactNo
   )
 }
 
-/** 一条消息：左边是头像，右边是正文。 */
-export function FaMessage({ avatar, children }: { avatar: ReactNode; children: ReactNode }) {
+/** 一条消息：左边是头像，右边是正文。messageId 是它在会话里的编号，从搜索跳过来时要靠它找到这一条。 */
+export function FaMessage({ avatar, messageId, children }: { avatar: ReactNode; messageId?: string; children: ReactNode }) {
   return (
-    <div className="fa-msg">
+    <div className="fa-msg" data-fa-msg={messageId}>
       {avatar}
       <div className="fa-msg-body">{children}</div>
     </div>

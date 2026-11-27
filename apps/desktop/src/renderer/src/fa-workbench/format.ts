@@ -14,11 +14,22 @@ function validDate(iso: string | null | undefined): Date | null {
   return Number.isNaN(date.getTime()) ? null : date
 }
 
+// 日期格式器造一次很慢（一次几十微秒），清单里一行要造两三次。同一种写法只造一次，以后拿来用。
+const formatters = new Map<string, Intl.DateTimeFormat>()
+function formatter(key: string, make: () => Intl.DateTimeFormat): Intl.DateTimeFormat {
+  let found = formatters.get(key)
+  if (!found) {
+    found = make()
+    formatters.set(key, found)
+  }
+  return found
+}
+
 /** 时刻：10:00。 */
 export function faClock(iso: string | null | undefined, locale: AppLocale): string {
   const date = validDate(iso)
   if (!date) return ''
-  return new Intl.DateTimeFormat(locale, { hour: '2-digit', minute: '2-digit', hour12: false }).format(date)
+  return formatter(`clock|${locale}`, () => new Intl.DateTimeFormat(locale, { hour: '2-digit', minute: '2-digit', hour12: false })).format(date)
 }
 
 /** 一天内的时段：10:00–10:45。 */
@@ -35,11 +46,12 @@ function localDayKey(date: Date): string {
 export function faMonthDay(iso: string | null | undefined, now = new Date()): string {
   const date = validDate(iso)
   if (!date) return ''
-  const parts = new Intl.DateTimeFormat('en-US', {
-    ...(date.getFullYear() === now.getFullYear() ? {} : { year: 'numeric' as const }),
+  const withYear = date.getFullYear() !== now.getFullYear()
+  const parts = formatter(withYear ? 'monthDay|year' : 'monthDay', () => new Intl.DateTimeFormat('en-US', {
+    ...(withYear ? { year: 'numeric' as const } : {}),
     month: '2-digit',
     day: '2-digit',
-  }).formatToParts(date)
+  })).formatToParts(date)
   const pick = (type: Intl.DateTimeFormatPartTypes) => parts.find((part) => part.type === type)?.value ?? ''
   return [pick('year'), pick('month'), pick('day')].filter(Boolean).join('-')
 }

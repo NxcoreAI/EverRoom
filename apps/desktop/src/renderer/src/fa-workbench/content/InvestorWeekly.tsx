@@ -98,7 +98,7 @@ function WeeklySection({
   )
 
   return (
-    <FaSection sub title={title}>
+    <FaSection sub className="fa-srch-at-weekly" title={title}>
       <div className="fa-cx-week-nav">
         <FaButton size="sm" variant="ghost" aria-label={t('faWorkbench:inv.prevWeek')} onClick={() => { setOffset(offset - 1) }}>{t('faWorkbench:inv.prevWeek')}</FaButton>
         <b>{faShortDay(from)} – {faShortDay(days[6]!)}</b>

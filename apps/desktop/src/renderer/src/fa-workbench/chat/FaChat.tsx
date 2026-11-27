@@ -375,7 +375,7 @@ export function FaChat({
               const silentEnd = runEnds.last.get(message.runId) === message.id && !runEnds.answered.has(message.runId)
               return (
                 <Fragment key={key}>
-                  {body.trim() ? <div className="fa-msg-user"><div className="fa-bubble">{body}</div></div> : null}
+                  {body.trim() ? <div className="fa-msg-user" data-fa-msg={message.id}><div className="fa-bubble">{body}</div></div> : null}
                   {silentEnd && note ? (
                     <FaMessage avatar={avatar(false)}>
                       <p className="fa-chat-note">{note}</p>
@@ -387,7 +387,7 @@ export function FaChat({
             const live = message.runId === activeRunId
             const outputs = outputsFor(message.runId)
             return (
-              <FaMessage key={key} avatar={avatar(live)}>
+              <FaMessage key={key} avatar={avatar(live)} messageId={message.id}>
                 {message.content.trim()
                   ? <FaMarkdown markdown={message.content} onLink={onLink} />
                   : live ? <FaTyping /> : null}

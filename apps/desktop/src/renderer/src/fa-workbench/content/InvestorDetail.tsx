@@ -69,6 +69,7 @@ function InvestorRow({
     <div>
       <div
         className="fa-cx-g fa-cx-inv2 fa-cx-invrow" role="button" tabIndex={0}
+        data-fa-tracklog={row.id}
         aria-expanded={open} onClick={onToggle} onKeyDown={onKeyDown}
       >
         <span>

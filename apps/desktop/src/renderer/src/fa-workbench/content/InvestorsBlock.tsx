@@ -4,7 +4,7 @@
  *
  * 勾和日期、跟进状态的前进、分发以后的自动打勾，都由网关的规则做；这里只管发请求和重取。
  */
-import { useMemo, useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import { useLocale } from '@/i18n/LocaleContext'
 import { showToast } from '@/state/toast'
 import type { FaInvestorContact } from '../../../../shared/fa-data'
@@ -25,6 +25,8 @@ import { dayOf, firmNameOf } from './investor-shared'
 import { InvestorRow } from './InvestorDetail'
 import { AddPanel, DistributePanel, DistributionLog, ImportPanel } from './InvestorPanels'
 import { WeeklySection } from './InvestorWeekly'
+import { useFaReveal } from '../search/reveal'
+import type { FaSearchReveal } from '../search/types'
 
 export function InvestorsBlock({
   project,
@@ -40,6 +42,9 @@ export function InvestorsBlock({
   const [filter, setFilter] = useState('all')
   const [openId, setOpenId] = useState<string | null>(null)
   const [panel, setPanel] = useState<'' | 'add' | 'import' | 'dist'>('')
+  // 从搜索点过来某一条对接记录：筛选和面板收掉，把那一行展开。
+  const reveal = useCallback((request: FaSearchReveal) => { setFilter('all'); setPanel(''); setOpenId(request.id) }, [])
+  useFaReveal('tracklog', reveal)
 
   const options = optionsOf(rows)
   const firms = rows?.investment_firms ?? []

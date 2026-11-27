@@ -42,6 +42,7 @@ import { setFaGeneralBack } from './generalState'
 import { filterOptions, firmsOf, peopleOf, topTracks } from './investorsModel'
 import { createStore, useStore } from './store'
 import { useFocusSignal } from './useFocusSignal'
+import { onFaReveal } from '../../search/reveal'
 
 /** 开着的表单：新建公司、改公司、给某一家加一轮、改某一轮。 */
 type FaEventForm = { kind: 'new' } | { kind: 'company'; id: string } | { kind: 'round'; company: string; round: string | null }
@@ -629,3 +630,8 @@ function EventsList({ rows, onOpenInstitution }: { rows: FaLibraryRows; onOpenIn
 export function EventsPage({ onOpenInstitution }: { onOpenInstitution: (roomId: string) => void }) {
   return <FaGeneralBody>{(rows) => <EventsList rows={rows} onOpenInstitution={onOpenInstitution} />}</FaGeneralBody>
 }
+
+// 搜索结果点了某一家公司：清掉这一页的搜索词，把那一行展开。
+onFaReveal('event', (request) => {
+  evStore.set((current) => ({ q: '', open: current.open.includes(request.id) ? current.open : [...current.open, request.id] }))
+})

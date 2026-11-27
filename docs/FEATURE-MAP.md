@@ -30,7 +30,7 @@
 | 层 | 位置 | 说明 |
 |---|---|---|
 | Agent 对话面板 | `components/agent/`（约 30 文件）+ `AgentPanel.tsx` | 右侧常驻：聊天、@点名、执行时间线、slides 进度卡 |
-| ⌘K 搜索 | `components/search/`。名单顶部搜索按钮打开的面板 2026-11-27 换成工作台风格：深色遮罩、白色圆角面板、墨色选中的类型胶囊、白色圆角结果行（左上一个类型色点，颜色取 `--fa-avatar-*`），跟随动作悬停才出现；面板在 `.search-palette` 根下取 `--fa-*` 令牌 | 走 gateway `search` 模块（FTS5 五类索引） |
+| ⌘K 搜索 | `fa-workbench/search/`（`FaSearchPalette.tsx` 是面板，其余是检索层）。名单顶部的搜索按钮和 ⌘K 打开。找的是工作台里展示的全部数据，分八类：项目、投资人、事件、日程、通讯录、待办、资料、对话；选“全部”时按类分组、每类列前四条，右侧“查看全部”进那一类。结构化数据在渲染层从数据底座的行建索引、当场匹配（`index*.ts` 建记录，`match.ts` 打分，`query.ts` 分组和没输入时的建议）；文件、文档、对话的内容走网关 `search` 模块的全文检索，由 `content.ts` 转成记录并进“资料”“对话”。没有输入时列最近打开、即将开始的日程、快到期的待办。点了结果由 `navigate.ts` 带到那一处（项目开到哪一块、总助手切到哪一页、文件在哪里打开），`reveal.ts` 把落到的那一行滚到眼前并高亮。联系方式是隐藏字段：搜得到，不显示。样式在 `search/search.css`；`components/search/` 只剩高亮分段和面板文案的登记 | `tests/fa-search.test.ts`、`tests/fa-search-palette.test.tsx`、`components/search/search-highlight.test.ts`；浏览器验证页 `mock-search.html` |
 | 顶栏/侧栏 | `TopBar.tsx`（Room/Office 标签）、`fa-workbench/FaSidebar.tsx`（名单一栏：网关状态、账号、连接应用） | |
 | Onboarding 闸门 | `components/onboarding/` | RuntimeConfigGate → Memory/Room Gate 五级 |
 | 高风险导入审查 | `HighRiskImportReview` | 配合 main 进程 `high-risk-import-coordinator.ts` |
@@ -103,7 +103,7 @@
 **基础**
 | 模块 | 职责 | 测试 |
 |---|---|---|
-| search | FTS5 全局搜索五类索引 + 中文分词 + 回填 | 模块内嵌 |
+| search | FTS5 全局搜索五类索引 + 中文分词 + 回填。搜索面板只用其中文件、文档、消息三类 | 模块内嵌 |
 | memory | MemoryCore 客户端封装、Room 记忆归因/清退 | 6 |
 | notifications | send_notification 工具（iOS/macOS） | 1 |
 | external-calls | 外部调用预算（3 服务 × 3 scope × 日/月） | 1 |
