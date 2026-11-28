@@ -953,5 +953,16 @@
   "decide.reject": "这次不定",
   "decide.basis": "口径",
   "decide.needChoice": "先选一处，或者自己填一个值。",
-  "decide.noConflict": "请确认这个数。"
+  "decide.noConflict": "请确认这个数。",
+  "matx.decidedCount": "关键数据已定 {decided} / {n}",
+  "matx.allTitle": "资料整理",
+  "matx.allCounts": "{files} 份资料 · 未决冲突 {conflicts} 处 · 缺口 {gaps} 个",
+  "matx.marks.conflicts": "冲突 {n}",
+  "matx.marks.gaps": "缺口 {n}",
+  "matx.marks.evidences": "数据 {n}",
+  "matx.marks.ranAt": "{date} 整理",
+  "matx.goHandle": "去处理",
+  "matx.openBlock": "看整理结果",
+  "webx.retrieved": "{date} 查",
+  "confirm.selectOne": "选择：{title}"
 }

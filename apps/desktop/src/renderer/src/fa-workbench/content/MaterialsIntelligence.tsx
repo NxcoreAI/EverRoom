@@ -62,7 +62,20 @@ export function MaterialsIntelligence({ roomId, onOpenDocument }: {
   onOpenDocument: (target: { roomId: string; documentId: string }) => void
 }) {
   const { t } = useLocale()
-  const { data, error, loading, run, markGap, polling } = useFaMaterialsData(roomId)
+  const loaded = useFaMaterialsData(roomId)
+  // 接口回来缺字段的一份（老版本的网关、半路出错）当没整理过：这一块照“还没整理过”画，不让整页崩掉。
+  const whole = loaded.data
+  const data = whole && typeof whole.state === 'string' && whole.state !== 'never'
+    ? {
+      ...whole,
+      items: whole.items ?? [],
+      conflicts: whole.conflicts ?? [],
+      gaps: whole.gaps ?? [],
+      web: whole.web ?? [],
+      counts: whole.counts ?? { files: 0, evidences: 0, conflicts: 0, decisions: 0, gaps: 0, web: 0 },
+    }
+    : whole
+  const { error, loading, run, markGap, polling } = loaded
   const [busy, setBusy] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
   const [onlyDecided, setOnlyDecided] = useState(false)
@@ -97,15 +110,19 @@ export function MaterialsIntelligence({ roomId, onOpenDocument }: {
   }
 
   const openConflicts = data.conflicts.filter((conflict) => conflict.status === 'open')
+  // 一次整理可能一条都没定：逐条数的“定了几个”比 data.counts.decisions（表里决策的条数）更对得上关键数据那一段。
+  const decidedItems = data.items.filter((item) => item.decided).length
+  const totalItems = data.items.length
   return (
     <>
       <FaSection title={t('faWorkbench:matx.title')} count={data.counts.evidences}>
         <p className="fa-cx-item-meta">
           {t('faWorkbench:matx.counts', {
             files: data.counts.files,
-            conflicts: data.conflicts.filter((conflict) => conflict.status === 'open').length,
+            conflicts: openConflicts.length,
             gaps: data.gaps.length,
           })}
+          {` · ${t('faWorkbench:matx.decidedCount', { decided: decidedItems, n: totalItems })}`}
           {polling ? ` · ${t('faWorkbench:matx.running')}` : ''}
           {data.lastRun?.status === 'failed' ? ` · ${t('faWorkbench:matx.failed', { message: data.lastRun.error ?? '' })}` : ''}
         </p>
@@ -143,7 +160,12 @@ export function MaterialsIntelligence({ roomId, onOpenDocument }: {
                   <div className="fa-cx-pf-recs">
                     {item.sources.map((source) => (
                       <div key={source.evidenceId} className="fa-cx-ed-fb">
-                        <FaLink onClick={() => { onOpenDocument({ roomId, documentId: source.fileId }) }}>{sourceText(source)}</FaLink>
+                        <span>
+                          {source.value !== null || source.text !== null
+                            ? `${item.kind === 'money' ? faMoneyText(source.value, source.currency) : faMaterialValue(source.value, source.text, source.unit, source.currency, source.approx)} · `
+                            : ''}
+                          <FaLink onClick={() => { onOpenDocument({ roomId, documentId: source.fileId }) }}>{sourceText(source)}</FaLink>
+                        </span>
                         <FaCxSub>{source.quote}</FaCxSub>
                       </div>
                     ))}
@@ -190,12 +212,12 @@ export function MaterialsIntelligence({ roomId, onOpenDocument }: {
                   <span className="fa-cx-c-sub">
                     {check.internalValue ? `${t('faWorkbench:webx.internal')} ${check.internalValue}` : ''}
                     {check.webValue ? ` · ${t('faWorkbench:webx.web')} ${check.webValue}` : ''}
+                    {check.retrievedAt ? ` · ${t('faWorkbench:webx.retrieved', { date: check.retrievedAt.slice(0, 10) })}` : ''}
                   </span>
                 </span>
                 <span className="fa-cx-pf-acts">
                   {check.url ? <FaLink onClick={() => { window.open(check.url!, '_blank') }}>{check.siteName ?? check.title ?? check.url}</FaLink> : null}
                 </span>
-                <FaCxSub>{check.retrievedAt.slice(0, 10)}</FaCxSub>
               </div>
             ))}
           </div>

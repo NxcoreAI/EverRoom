@@ -953,5 +953,16 @@
   "decide.reject": "Skip for now",
   "decide.basis": "Basis",
   "decide.needChoice": "Pick one side or enter a value.",
-  "decide.noConflict": "Confirm this figure."
+  "decide.noConflict": "Confirm this figure.",
+  "matx.decidedCount": "Decided {decided} / {n} key figures",
+  "matx.allTitle": "Material checks",
+  "matx.allCounts": "{files} files · {conflicts} open conflicts · {gaps} gaps",
+  "matx.marks.conflicts": "{n} conflicts",
+  "matx.marks.gaps": "{n} gaps",
+  "matx.marks.evidences": "{n} figures",
+  "matx.marks.ranAt": "checked {date}",
+  "matx.goHandle": "Handle",
+  "matx.openBlock": "See results",
+  "webx.retrieved": "checked {date}",
+  "confirm.selectOne": "Select: {title}"
 }

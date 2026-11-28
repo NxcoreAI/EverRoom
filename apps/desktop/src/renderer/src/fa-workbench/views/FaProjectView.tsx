@@ -45,6 +45,7 @@ export function FaProjectView({
       notes={notes}
       onRemoveNote={onRemoveNote}
       onOpenDocument={onOpenDocument}
+      onOpenInstitution={onOpenInstitution}
       brief={(
         <>
           {projectError ? <p className="fa-error">{t('faWorkbench:loadFailed', { message: projectError })}</p> : null}

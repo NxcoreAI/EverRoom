@@ -128,6 +128,7 @@ export function FaChat({
   onRemoveNote,
   onHandOff,
   onOpenProject,
+  onOpenInstitution,
   asides,
 }: {
   title: string
@@ -148,6 +149,8 @@ export function FaChat({
   /** 总助手用：把一句话交给某个项目的对话，由那边接着做。 */
   onHandOff?: (target: { roomId: string; prompt: string; activeDocument?: AgentActiveDocumentContext }) => void
   onOpenProject?: (roomId: string) => void
+  /** 对话里出现的机构名（总助手和项目的投资人那一段）：打开机构页。 */
+  onOpenInstitution?: (roomId: string) => void
   /** 插在对话里的旁白（总助手的转交记录），按时间和消息排在一起。 */
   asides?: FaChatAside[]
 }) {
@@ -300,9 +303,16 @@ export function FaChat({
 
   const onLink = (href: string) => {
     const target = faLinkTarget(href)
-    if (target?.kind === 'project') {
-      onOpenProject?.(target.roomId)
-      return
+    if (target) {
+      // 项目名、机构名：交给外壳打开。总助手那边也要（对话里的项目名、投资人那一块的机构名）。
+      if (onOpenProject && target.kind === 'project') {
+        onOpenProject(target.roomId)
+        return
+      }
+      if (onOpenInstitution && target.kind === 'institution') {
+        onOpenInstitution(target.roomId)
+        return
+      }
     }
     const output = parseOutputHref(href)
     if (!output) return

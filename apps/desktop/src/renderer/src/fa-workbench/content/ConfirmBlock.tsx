@@ -9,7 +9,7 @@ import { useLocale } from '@/i18n/LocaleContext'
 import type { FaEngagementDisposition, FaInboxItemView } from '../../../../shared/fa-workbench'
 import { FA_DISPOSITION_LABEL, FA_INBOX_KIND_LABEL } from '../config'
 import { faMonthDayTime } from '../format'
-import { faInboxItemDomId, FA_INBOX_OPEN_EVENT, inboxDetailOf } from './inbox-details'
+import { faInboxItemDomId, FA_INBOX_OPEN_EVENT, inboxDetailOf, takeRequestedInboxOpen } from './inbox-details'
 import { FaActs, FaButton, FaCxError, FaItem, FaSection } from './atoms'
 
 interface ConfirmState {
@@ -58,7 +58,8 @@ export function InboxConfirmSection({
   const single = items.filter((item) => item.tier === 'single')
   const batch = items.filter((item) => item.tier === 'batch')
   // 展开的是哪一条：用户点过的那一条；没点过、或者那一条已经处理掉了，就是剩下的第一条；'' 表示全收起。
-  const [picked, setPicked] = useState<string | '' | null>(null)
+  // 别的页点了“去处理”（requestInboxOpen）再切过来时，开头就展开那一条。
+  const [picked, setPicked] = useState<string | '' | null>(() => takeRequestedInboxOpen())
   const first = single[0]?.id ?? batch[0]?.id ?? null
   const openId = picked === '' ? null : picked !== null && items.some((item) => item.id === picked) ? picked : first
   const [selected, setSelected] = useState<Set<string>>(() => new Set())
@@ -78,6 +79,14 @@ export function InboxConfirmSection({
     window.addEventListener(FA_INBOX_OPEN_EVENT, open)
     return () => { window.removeEventListener(FA_INBOX_OPEN_EVENT, open) }
   }, [])
+
+  // 从别处“去处理”切过来时记下的那一条：展开着，还要滚到眼前。挂上来以后做一次。
+  const jumpedOnce = useRef(false)
+  useEffect(() => {
+    if (jumpedOnce.current || !picked || !items.some((item) => item.id === picked)) return
+    jumpedOnce.current = true
+    window.dispatchEvent(new CustomEvent('FA_JUMP', { detail: { target: `#${faInboxItemDomId(picked)}`, block: 'progress' } }))
+  }, [items, picked])
 
   if (items.length === 0) return null
 
@@ -145,7 +154,7 @@ export function InboxConfirmSection({
                 type="checkbox"
                 className="fa-cx-chk"
                 checked={selected.has(item.id)}
-                aria-label={t('faWorkbench:confirm.selectAll')}
+                aria-label={t('faWorkbench:confirm.selectOne', { title: item.title })}
                 onChange={() => { toggle(item.id) }}
               />
             ) : null}

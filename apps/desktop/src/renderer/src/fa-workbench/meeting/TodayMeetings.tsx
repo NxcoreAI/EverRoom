@@ -28,7 +28,7 @@ export function TodayMeetings({
   const meetingApi = useFaMeeting()
   const loadStatus = useCallback(() => meetingApi.status(), [meetingApi])
   const { data: status } = useFaResource<FaMeetingStatus>('fa-meeting-status', loadStatus)
-  const paused = status?.providers.find((provider) => provider.provider === 'feishu')?.pausedUntil ?? null
+  const paused = status?.providers?.find((provider) => provider.provider === 'feishu')?.pausedUntil ?? null
 
   return (
     <FaSection title={t('faWorkbench:general.meetings', { n: meetings.length })}>

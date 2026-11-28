@@ -42,6 +42,7 @@ function GeneralWorkbench({
           todayError={todayError}
           onOpenProject={onOpenProject}
           onOpenDocument={onOpenDocument}
+          onOpenInstitution={openInstitution}
         />
       ) : sidebarError ? (
         <div className="fa-col"><p className="fa-error">{t('faWorkbench:loadFailed', { message: sidebarError })}</p></div>
