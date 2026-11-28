@@ -95,6 +95,9 @@ for script in prepare-open-connector prepare-oo-cli prepare-lark-cli prepare-ntn
 done
 pnpm --filter @nxcore/desktop exec node scripts/generate-packaged-env.mjs
 
+import_certificate_if_given
+trap cleanup_certificate EXIT
+
 echo "打包..."
 rm -rf release
 # 本机缓存里已有对应版本的 Electron 运行时就直接用，避免每次重新下载。
@@ -114,9 +117,39 @@ pnpm --filter @nxcore/desktop exec electron-builder --mac dmg zip --arm64 --publ
 
 echo
 # ── 签名与公证 ──
-# 需要：本机钥匙串里有打包用的 Developer ID Application 证书；公证用苹果账号的 API 密钥。
-# 环境变量：CSC_IDENTITY（证书名）、NOTARY_KEY（.p8 路径）、NOTARY_KEY_ID、NOTARY_ISSUER。
-# 缺任何一项就跳过，产物保持未签名。
+# 环境变量：
+#   CSC_CERT_P12 / CSC_CERT_PASSWORD  证书文件与密码；给了就导入临时钥匙串，用完删掉
+#   CSC_IDENTITY                      证书名；不给我就从本机钥匙串里找 Developer ID
+#   NOTARY_KEY / NOTARY_KEY_ID / NOTARY_ISSUER  公证凭据；不全就只签名不公证
+# 什么都给不出就出未签名包。
+import_certificate_if_given() {
+  if [[ -z "${CSC_CERT_P12:-}" ]]; then return 0; fi
+  [[ -f "$CSC_CERT_P12" ]] || { echo "找不到证书文件：$CSC_CERT_P12" >&2; exit 1; }
+  [[ -n "${CSC_CERT_PASSWORD:-}" ]] || { echo "证书文件需要 CSC_CERT_PASSWORD。" >&2; exit 1; }
+  SIGNING_KEYCHAIN="$(mktemp -d)/signing.keychain-db"
+  security create-keychain -p perago "$SIGNING_KEYCHAIN"
+  security set-keychain-settings -lut 21600 "$SIGNING_KEYCHAIN"
+  security unlock-keychain -p perago "$SIGNING_KEYCHAIN"
+  security import "$CSC_CERT_P12" -k "$SIGNING_KEYCHAIN" -P "$CSC_CERT_PASSWORD" \
+    -T /usr/bin/codesign -T /usr/bin/security >/dev/null
+  security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k perago "$SIGNING_KEYCHAIN" >/dev/null 2>&1
+  # 临时钥匙串放在最前面，签名时优先用它
+  security list-keychains -d user -s "$SIGNING_KEYCHAIN" $(security list-keychains -d user | tr -d '"' | tr '\n' ' ') 2>/dev/null
+  export CSC_IDENTITY="${CSC_IDENTITY:-$(security find-identity -v -p codesigning "$SIGNING_KEYCHAIN" | \
+    sed -nE 's/^ *[0-9]+\) [0-9A-F]+ "(Developer ID Application: [^"]+)"$/\1/p' | head -1)}"
+  export CSC_KEYCHAIN="$SIGNING_KEYCHAIN"
+}
+
+cleanup_certificate() {
+  if [[ -n "${SIGNING_KEYCHAIN:-}" ]]; then
+    local original
+    original="$(security list-keychains -d user | tr -d '"' | tr '\n' ' ' | sed "s|$SIGNING_KEYCHAIN||")"
+    security list-keychains -d user -s $original 2>/dev/null
+    security delete-keychain "$SIGNING_KEYCHAIN" 2>/dev/null
+    rm -rf "$(dirname "$SIGNING_KEYCHAIN")"
+  fi
+}
+
 notarize_if_configured() {
   local app_path
   app_path="$(ls -d release/mac-arm64/*.app 2>/dev/null | head -1)"
@@ -130,12 +163,13 @@ notarize_if_configured() {
   fi
   if [[ -z "${NOTARY_KEY:-}" || -z "${NOTARY_KEY_ID:-}" || -z "${NOTARY_ISSUER:-}" ]]; then
     echo "签名完成，但跳过公证：NOTARY_KEY / NOTARY_KEY_ID / NOTARY_ISSUER 不全。"
-    codesign --force --deep --options runtime --timestamp --sign "$CSC_IDENTITY" "$app_path"
+    codesign --force --deep --options runtime --timestamp ${CSC_KEYCHAIN:+--keychain "$CSC_KEYCHAIN"} --sign "$CSC_IDENTITY" "$app_path"
     return 0
   fi
 
   echo "签名 $app_path"
   codesign --force --deep --options runtime --timestamp \
+    ${CSC_KEYCHAIN:+--keychain "$CSC_KEYCHAIN"} \
     --entitlements apps/desktop/build/entitlements.mac.release.plist \
     --sign "$CSC_IDENTITY" "$app_path"
   codesign --verify --deep --strict --verbose=2 "$app_path"
