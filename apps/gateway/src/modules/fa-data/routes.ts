@@ -14,6 +14,7 @@ import { actorOf } from "./actor.js";
 import type { FaDb } from "./rows.js";
 import { FaDataError, faDataHttpStatus } from "./errors.js";
 import { FaDataService, type FaQuery, type FaWriteContext } from "./service.js";
+import { collectAccountData } from "./account-export.js";
 import { ensureFaLocalData } from "./backfill.js";
 
 export interface FaDataRouteOptions {
@@ -65,6 +66,10 @@ function sendError(reply: FastifyReply, error: unknown): void {
 export function faDataRoutes(db: GatewayDatabase, options: FaDataRouteOptions = {}): FastifyPluginAsyncTypebox {
   const service = options.service ?? new FaDataService(db, options.now, options.retireRoom ? { retireRoom: options.retireRoom } : {});
   return async function routes(app) {
+    // 账号数据导出：本机 FA 的业务行打包成 JSON，设置页点“删除账号数据”以前先给用户一份。
+    app.get("/v1/fa/account-export", { schema: { tags: Tag, response: { 200: Envelope } } }, async () => {
+      return { data: collectAccountData(db as unknown as Parameters<typeof collectAccountData>[0]) };
+    });
     // 写死的路径排在通用的 /v1/fa/:resource 前面也能匹配。
     app.get("/v1/fa/actor", { schema: { tags: Tag, response: { 200: Envelope } } }, async () => {
       const actor = service.actor();

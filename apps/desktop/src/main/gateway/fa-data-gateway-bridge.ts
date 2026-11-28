@@ -161,6 +161,11 @@ export class FaDataGatewayBridge {
     }, true, true)
   }
 
+  /** 本机 FA 的全部业务行，账号数据导出用。 */
+  accountExport(): Promise<unknown> {
+    return this.request<unknown>('/v1/fa/account-export')
+  }
+
   /** 新增不做自动重试：连接断了时分不清网关写没写进去，重试可能多出一条。改和删重复执行结果不变，可以重试。 */
   private async write<T>(resource: FaResourceName, method: 'POST' | 'PATCH' | 'DELETE', id?: string, fields?: unknown, evidence?: unknown): Promise<T> {
     const path = `/v1/fa/${resource}${id ? `/${encodeURIComponent(id)}` : ''}`

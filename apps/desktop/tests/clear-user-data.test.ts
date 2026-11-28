@@ -96,3 +96,33 @@ describe('data wipe: 登录态备份/还原', () => {
     expect(result.wiped).toBe(false)
   })
 })
+
+// ---- 3. 一键删除连账号数据一起删 ----
+describe('data wipe: 删除账号数据', () => {
+  it('removeAccountData 时不备份登录态，删除后也不还原', async () => {
+    const createdDirs: string[] = []
+    const copied: Array<[string, string]> = []
+    const fs = {
+      rm: vi.fn().mockResolvedValue(undefined),
+      mkdir: vi.fn(async (dir: string) => { createdDirs.push(dir) }),
+      copyFile: vi.fn(async (from: string, to: string) => { copied.push([from, to]) }),
+      existsSync: () => true,
+    }
+    const { wipePreservingLogin } = await import('../src/main/clear-user-data')
+    const result = await wipePreservingLogin({
+      dataDirectory: '/data/EverRoom',
+      pid: 9,
+      removeAccountData: true,
+      join: (...parts: string[]) => parts.join('/'),
+      dirname: (p: string) => p.split('/').slice(0, -1).join('/'),
+      fs,
+      sleep: async () => {},
+    })
+    // 没有建备份目录，没有拷贝登录文件，也就没有还原。
+    expect(createdDirs).not.toContain('/data/.everroom-login-backup-9')
+    // 只可能有一次对备份目录本身的清理（force），不会有登录文件的拷贝。
+    expect(copied.filter(([, to]) => to.includes('credentials') || to.includes('keyring'))).toEqual([])
+    expect(result.preservedFiles).toEqual([])
+    expect(result.wiped).toBe(true)
+  })
+})

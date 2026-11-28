@@ -40,6 +40,8 @@ export async function rmWithRetry(
 export interface WipeOptions {
   dataDirectory: string
   pid: number
+  /** 一键删除的调用方传 true：连登录态一起删，不备份、不还原，重启后要重新登录。 */
+  removeAccountData?: boolean
   join?: typeof join
   dirname?: typeof dirname
   fs?: Partial<WipeFilesystem>
@@ -63,7 +65,7 @@ const DEFAULT_FS: WipeFilesystem = {
 }
 
 /**
- * 「删除本机全部数据（保留登录态）」的核心编排：
+ * 「删除本机全部数据」的核心编排：
  *
  * 1. 把登录态文件（refresh token 与设备密钥）备份到数据目录的父目录下
  *    （同盘、必然存在可写；Windows 的 %TEMP% 可能被组策略清理，放那里
@@ -77,6 +79,7 @@ const DEFAULT_FS: WipeFilesystem = {
  */
 export async function wipePreservingLogin(options: WipeOptions): Promise<WipeResult> {
   const { dataDirectory, pid } = options
+  const removeAccountData = options.removeAccountData === true
   const joinImpl = options.join ?? join
   const dirnameImpl = options.dirname ?? dirname
   const fs = { ...DEFAULT_FS, ...options.fs }
@@ -84,17 +87,20 @@ export async function wipePreservingLogin(options: WipeOptions): Promise<WipeRes
   const backupDir = joinImpl(dirnameImpl(dataDirectory), `.everroom-login-backup-${pid}`)
   await fs.rm(backupDir, { recursive: true, force: true }).catch(() => undefined)
 
+  // 连账号一起删：跳过登录态备份，整目录删除以后什么都不还原。
   let loginPreserved = false
-  try {
-    await fs.mkdir(backupDir, { recursive: true })
-    // 逐文件吞错：未登录时这些文件本来就不存在（ENOENT 属预期），
-    // 其余登录文件照常备份，不因单个缺失中断。
-    for (const file of LOGIN_FILES) {
-      await fs.copyFile(joinImpl(dataDirectory, file), joinImpl(backupDir, file)).catch(() => undefined)
+  if (!removeAccountData) {
+    try {
+      await fs.mkdir(backupDir, { recursive: true })
+      // 逐文件吞错：未登录时这些文件本来就不存在（ENOENT 属预期），
+      // 其余登录文件照常备份，不因单个缺失中断。
+      for (const file of LOGIN_FILES) {
+        await fs.copyFile(joinImpl(dataDirectory, file), joinImpl(backupDir, file)).catch(() => undefined)
+      }
+      loginPreserved = true
+    } catch (error) {
+      console.error('Failed to back up EverRoom login state before wipe', error)
     }
-    loginPreserved = true
-  } catch (error) {
-    console.error('Failed to back up EverRoom login state before wipe', error)
   }
 
   let wiped = true

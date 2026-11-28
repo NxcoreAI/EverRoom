@@ -243,3 +243,16 @@ describe("FA 内容区接口：本地当前用户（/v1/fa/actor）", () => {
     expect(body(written)).toMatchObject({ error: "resource_not_found" });
   });
 });
+
+describe("FA 账号数据导出", () => {
+  it("导出本机业务行：带格式标记和每张表的行数", async () => {
+    seedRoom(test.db, "proj-export", "导出测试", "项目");
+    await app.inject({ method: "POST", url: "/v1/fa/deals", payload: { room_id: "proj-export", short_name: "导出测试" } });
+    const response = await app.inject({ method: "GET", url: "/v1/fa/account-export" });
+    expect(response.statusCode).toBe(200);
+    const exported = data(response) as { format: string; counts: Record<string, number>; tables: Record<string, unknown[]> };
+    expect(exported.format).toBe("perago-account-data");
+    expect(exported.counts.projects).toBeGreaterThanOrEqual(1);
+    expect(Array.isArray(exported.tables.projects)).toBe(true);
+  });
+});

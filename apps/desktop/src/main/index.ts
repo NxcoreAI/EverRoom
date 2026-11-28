@@ -5808,7 +5808,7 @@ app.on('before-quit', (event) => {
 app.on('will-quit', (event) => {
   if (!clearUserDataOnQuit) return
   event.preventDefault()
-  void wipePreservingLogin({ dataDirectory: resolvedDataDirectory, pid: process.pid })
+  void wipePreservingLogin({ dataDirectory: resolvedDataDirectory, pid: process.pid, removeAccountData: true })
     .catch((error) => {
       console.error('EverRoom data wipe failed unexpectedly', error)
       return { wiped: false, preservedFiles: [] as string[] }
