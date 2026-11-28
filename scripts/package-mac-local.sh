@@ -113,5 +113,48 @@ pnpm --filter @nxcore/desktop exec electron-builder --mac dmg zip --arm64 --publ
   --config.mac.artifactName="\${productName}-${version}-\${arch}.\${ext}"
 
 echo
+# ── 签名与公证 ──
+# 需要：本机钥匙串里有打包用的 Developer ID Application 证书；公证用苹果账号的 API 密钥。
+# 环境变量：CSC_IDENTITY（证书名）、NOTARY_KEY（.p8 路径）、NOTARY_KEY_ID、NOTARY_ISSUER。
+# 缺任何一项就跳过，产物保持未签名。
+notarize_if_configured() {
+  local app_path
+  app_path="$(ls -d release/mac-arm64/*.app 2>/dev/null | head -1)"
+  if [[ -z "$app_path" ]]; then
+    echo "跳过签名公证：没有找到 app。"
+    return 0
+  fi
+  if [[ -z "${CSC_IDENTITY:-}" ]]; then
+    echo "跳过签名公证：没有可用的 Developer ID 证书。"
+    return 0
+  fi
+  if [[ -z "${NOTARY_KEY:-}" || -z "${NOTARY_KEY_ID:-}" || -z "${NOTARY_ISSUER:-}" ]]; then
+    echo "签名完成，但跳过公证：NOTARY_KEY / NOTARY_KEY_ID / NOTARY_ISSUER 不全。"
+    codesign --force --deep --options runtime --timestamp --sign "$CSC_IDENTITY" "$app_path"
+    return 0
+  fi
+
+  echo "签名 $app_path"
+  codesign --force --deep --options runtime --timestamp \
+    --entitlements apps/desktop/build/entitlements.mac.release.plist \
+    --sign "$CSC_IDENTITY" "$app_path"
+  codesign --verify --deep --strict --verbose=2 "$app_path"
+
+  local zip_path="release/notarize-${product}-${version}.zip"
+  ditto -c -k --keepParent "$app_path" "$zip_path"
+  echo "提交公证..."
+  xcrun notarytool submit "$zip_path" \
+    --key "$NOTARY_KEY" --key-id "$NOTARY_KEY_ID" --issuer "$NOTARY_ISSUER" --wait
+  xcrun stapler staple "$app_path"
+  rm -f "$zip_path"
+
+  # 重新打成带公证票据的 dmg / zip
+  rm -f release/*.dmg release/*.zip
+  pnpm --filter @nxcore/desktop exec electron-builder --mac dmg zip --arm64 --publish never \
+    --prepackaged "$app_path"
+}
+
+notarize_if_configured
+
 echo "产物："
 ls -lh release/*.dmg release/*.zip 2>/dev/null || true
