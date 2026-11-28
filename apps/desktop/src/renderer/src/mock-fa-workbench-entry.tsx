@@ -463,7 +463,7 @@ window.nxcore = withSettingsMocks((window.nxcore ?? {}) as Record<string, unknow
 // 资料整理：验证页给假数据，走和真实应用同一套组件。
 Object.assign(window.nxcore as unknown as Record<string, unknown>, {
   faMaterials: {
-    summary: async (roomId: string) => mockFaMaterials(roomId),
+    summary: async (roomId: string) => (params.get('bare') === '1' ? { roomId, state: 'ready', lastRun: null, counts: { files: 0, evidences: 0, conflicts: 0, decisions: 0, gaps: 0, web: 0 } } : mockFaMaterials(roomId)),
     run: async () => ({ runId: 'mrun-mock' }),
     evidence: async () => { throw new Error('mock: 原文只在真实应用里打开') },
     markGap: async () => ({ ok: true as const }),
