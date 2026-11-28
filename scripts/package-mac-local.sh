@@ -97,7 +97,19 @@ pnpm --filter @nxcore/desktop exec node scripts/generate-packaged-env.mjs
 
 echo "打包..."
 rm -rf release
+# 本机缓存里已有对应版本的 Electron 运行时就直接用，避免每次重新下载。
+electron_version="$(node -p "require('./apps/desktop/node_modules/electron/package.json').version")"
+electron_dist=""
+for candidate in "$HOME"/Library/Caches/electron/*/electron-v"$electron_version"-darwin-arm64.zip; do
+  if [[ -f "$candidate" ]]; then electron_dist="$candidate"; fi
+done
+extra_args=()
+if [[ -n "$electron_dist" ]]; then
+  echo "Electron 运行时: $electron_dist"
+  extra_args+=(--config.electronDist="$electron_dist")
+fi
 pnpm --filter @nxcore/desktop exec electron-builder --mac dmg zip --arm64 --publish never \
+  "${extra_args[@]}" \
   --config.mac.artifactName="\${productName}-${version}-\${arch}.\${ext}"
 
 echo
