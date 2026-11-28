@@ -29,23 +29,26 @@ describe('collectImportCandidates', () => {
     await writeFile(join(directory, 'root.md'), '# root')
     await writeFile(join(directory, 'nested', 'notes.txt'), 'notes')
     await writeFile(join(directory, 'nested', 'report.pdf'), 'pdf')
-    await writeFile(join(directory, 'nested', 'ignored.json'), '{}')
+    await writeFile(join(directory, 'nested', 'export.json'), '{"a":1}')
+    await writeFile(join(directory, 'nested', 'ignored.mp4'), 'video')
     await writeFile(join(directory, '.hidden', 'secret.md'), 'secret')
 
+    // 系统导出的 JSON 也算资料（2026-11 起收）；音频、视频不收。
     await expect(collectImportCandidates([directory])).resolves.toEqual([
       { filePath: join(directory, 'nested', 'notes.txt'), filename: 'nested/notes.txt' },
+      { filePath: join(directory, 'nested', 'export.json'), filename: 'nested/export.json' },
       { filePath: join(directory, 'nested', 'report.pdf'), filename: 'nested/report.pdf' },
       { filePath: join(directory, 'root.md'), filename: 'root.md' },
-    ])
+    ].sort((left, right) => left.filename.localeCompare(right.filename)))
   })
 
-  it('drops a directly selected JSON file before upload', async () => {
-    const directory = await mkdtemp(join(tmpdir(), 'everroom-import-json-'))
+  it('drops a directly selected unsupported file before upload', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'everroom-import-unsupported-'))
     temporaryDirectories.push(directory)
-    const jsonPath = join(directory, 'package.json')
-    await writeFile(jsonPath, '{}')
+    const videoPath = join(directory, 'clip.mp4')
+    await writeFile(videoPath, 'video')
 
-    await expect(collectImportCandidates([jsonPath])).resolves.toEqual([])
+    await expect(collectImportCandidates([videoPath])).resolves.toEqual([])
   })
 
   it('ignores dependency and build directories during a one-time directory scan', async () => {

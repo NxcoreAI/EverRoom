@@ -63,13 +63,14 @@
 | fa-data | FA 内容区的数据底座：照 SaaS 的表新建 20 张（项目、工作项进度、对接记录、立项评估、交割、待办、会议、项目文件、分发记录、路演小结、机构、投资人、选项、同事，加四张扩展表和一张新旧编号对照）。读写走一个接口 `/v1/fa/<资源名>`：列出、取一条、新增、修改、删除。规则写在接口里（成员；导过备份的本地库，本地当前用户是超级管理员；线索的立项评估检查、不接和丢失的原因、待办自动建日程、分发和排会自动打勾），每次写入记活动（来源是人工、助手或规则，可带依据）。启动时把旧模型的数据抄进新表，建本地当前用户和选项预置，给界面的房间表里缺行的项目补一行（缺着时在项目里发一句话会被拒）。界面从内容区改版的第二段起接，方案见 [fa-project-content-area-plan.zh-CN.md](design/fa-project-content-area-plan.zh-CN.md) | 6 |
 | fa-meeting | 会议前后自动化：从腾讯会议（随包 tmeet 命令行）和飞书会议（lark-cli，`vc` 和 `minutes` 两组命令）只读地收录制和转写。对上日历里的会后（`calendar_events`，按时间 ±60 分钟、参会人、标题打分；单候选有证据自动对，多候选领先 2 分才自动对），转写和平台纪要写进项目的 Room 文档，助手（agents/fa-meeting）整理成草稿进“等你确认”（`fa_inbox_items` 的 `minutes`，经 `fa-workbench/inbox-handler.ts` 的扩展点）；会前 24 小时内出简报，要点由助手写。确认一次写日程、对接记录、待办和勾，来源记助手，一个事务；驳回什么都不写。同一场会只出一份草稿（重复录制、重启补跑都不重复）。两张表 `fa_meeting_records`、`fa_meeting_briefs`（迁移 0094）。接口 `/v1/fa-meeting/*`。飞书搜会议、搜妙记按企业算月度额度，用完记“停到什么时候”，下一个 1 号恢复 | gateway `tests/fa-meeting-*`（6 个）|
 | fa-data-mcp | FA 数据的 MCP 服务：助手读写 FA 数据的唯一入口，20 个工具（读 5 个、写 9 个、文件类 5 个，另含新建项目、改状态、记工作项、打勾、记反馈 5 个专门工具）。写入全部走 `fa-data` 的 `FaDataService`，权限、规则、动态和界面一致。提示词分四层加载：常驻的只有工具定义（约 3200 个 token），操作指南（10 篇）用 `fa_guide` 按主题读，字段说明（19 类）用 `fa_schema` 按需读，全文字段用 `fa_get`。两个入口：应用里的助手在进程里调（`pi-tools.ts`，只在页面标签以 `FA ` 开头的对话里出现），本机 MCP 客户端走 `POST /v1/mcp/fa`（网关令牌）。守三样界面上没有的保护：范围（项目对话只动当前项目、总助手不改项目档案）、并发（`expected_updated_at`）、删除确认。给云端同步留的接缝：`FaDataService.observeWrites` 写入观察点、结果里的 `sync` 标记。方案见 [fa-data-mcp-plan.zh-CN.md](design/fa-data-mcp-plan.zh-CN.md) | gateway `tests/fa-data-mcp-*`（7 个）|
+| fa-materials | 资料整理：读各种格式的文件，逐句逐格找数（约 90 个数据项：融资、公司、财务、客户、市场、团队、条款），每个数带期间、单位、实际/预测、原话和原文位置；找七类冲突（值/口径/单位/正文对表格/图对文字/期间/算术）；冲突和该有而没有的数进“等你确认”（`fact` 种，经 `fa-workbench/inbox-handler.ts` 的扩展点），确认后写定论和 `room_entity_facts`（带 `numeric.verifiedBy`，“已核事实”只出确认过的）。给主助手两个工具：`fa_materials_check`（写材料前取核实结果）、`fa_materials_organize`（发起整理）。六张表 `fa_material_*`（迁移 0097）。接口 `/v1/fa-materials/projects/:roomId/*`；桌面通道 `fa-materials` | gateway `tests/fa-materials.test.ts` |
 | bp-template | BP 模板静态源（13 模块/赛道 T01-T18）+ `bp_template_get` 工具 | 2 |
 
 **文档**
 | 模块 | 职责 | 测试 |
 |---|---|---|
 | documents | 文档域核心（7100+ 行）：CRUD/版本/Yjs 协作/capabilities 插件（patch/重写/office 桥/审阅/配图）/导入导出；**外部导入**（`import/`）三通道：飞书 lark-cli / Notion OpenConnector / 腾讯会议 tmeet CLI（`tmeet-provider.ts`：一场云录制 → 纪要+待办+参会人+转写 一篇 Room 文档）；**office_create 生成前跑确定性自检**（`capabilities/office-quality.ts`：算术/时效/内部批注/身份证/空占位符/表格/标题，结果随 qualityFindings 回 Agent，只检查不拦截） | 39 + `document-import-*`（含 tmeet 17）+ `office-quality` |
-| document-understanding | PDF/OOXML → CanonicalDocumentArtifact 缓存 | 1 |
+| document-understanding | PDF/OOXML → CanonicalDocumentArtifact 缓存。各种格式按结构读（`readers/`）：PDF 文字层恢复表格和位置、扫描页和图片走本机 Vision 识图；docx/xlsx/pptx（含旧版经 LibreOffice 转换）读段落、表格、图表、批注、备注；html/eml/msg/文本/Markdown/CSV/JSON/XML/压缩包各有读取器（Outlook msg 的 GBK 正文按代码页解、只有富文本的正文自己解析 RTF）。依赖登记在 [docs/standards/document-parsing.md](standards/document-parsing.md) | `tests/document-understanding*`（2 个） |
 | thesis-format | 论文模板解析与装订（子代理 parse/bind） | 5 |
 | writing-style | 写作风格：确定性信号 → LLM 洞察（失败保旧） | 5 |
 

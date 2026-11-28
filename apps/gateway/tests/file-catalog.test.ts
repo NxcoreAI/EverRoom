@@ -122,15 +122,17 @@ describe("unified file catalog", () => {
     expect(extensions).toContain(".ppt");
     expect(extensions).toContain(".pptm");
     expect(extensions).toContain(".pdf");
-    expect(extensions).not.toContain(".odt");
-    expect(extensions).not.toContain(".json");
+    // 旧版格式（odt）能经 LibreOffice 转换后读；系统导出的 JSON 也算资料（2026-11 起收）。
+    expect(extensions).toContain(".odt");
+    expect(extensions).toContain(".json");
     await expect(test.service.importFile({
-      sourceKind: "manual-upload", sourceKey: "manual:odt", originalName: "unsupported.odt", buffer: Buffer.from("odt"),
+      sourceKind: "manual-upload", sourceKey: "manual:mp4", originalName: "unsupported.mp4", buffer: Buffer.from("mp4"),
     })).rejects.toThrow("不支持的文件格式");
+    // JSON 现在能进文件库（统一导入路径会解析它）。
     await expect(test.service.importFile({
-      sourceKind: "manual-upload", sourceKey: "manual:json", originalName: "ignored.json", buffer: Buffer.from("{}"),
-    })).rejects.toThrow("JSON 文件不会进入文件库");
-    expect(test.sqlite.prepare("SELECT COUNT(*) count FROM file_entries").get()).toMatchObject({ count: 0 });
+      sourceKind: "manual-upload", sourceKey: "manual:json", originalName: "ok.json", buffer: Buffer.from("{}"),
+    })).resolves.toBeTruthy();
+    expect(test.sqlite.prepare("SELECT COUNT(*) count FROM file_entries").get()).toMatchObject({ count: 1 });
     test.sqlite.close();
   });
 
