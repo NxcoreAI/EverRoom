@@ -150,6 +150,43 @@ cleanup_certificate() {
   fi
 }
 
+# 逐层签名：--deep 覆盖不到嵌套很深的 .node/.dylib，公证会逐个报未签名或无时间戳。
+# 顺序必须由内到外：先独立二进制，再 .framework 和 helper .app，最后外层主程序。
+sign_bundle() {
+  local app="$1"
+  local inherit_ent="apps/desktop/build/entitlements.mac.inherit.plist"
+  local main_ent="apps/desktop/build/entitlements.mac.release.plist"
+  local kc_args=()
+  if [[ -n "${CSC_KEYCHAIN:-}" ]]; then kc_args=(--keychain "$CSC_KEYCHAIN"); fi
+
+  # 1. 所有 Mach-O 独立文件，深的先签
+  find "$app" -type f \( -perm -u+x -o -name '*.node' -o -name '*.dylib' -o -name '*.so' \) \
+    | while IFS= read -r f; do file -b "$f" 2>/dev/null | grep -q 'Mach-O' && echo "$f"; done \
+    | grep -v '/Contents/MacOS/' \
+    | awk -F/ '{print NF"\t"$0}' | sort -rn | cut -f2- \
+    | while IFS= read -r f; do
+        codesign --force --options runtime --timestamp \
+          --entitlements "$inherit_ent" "${kc_args[@]}" --sign "$CSC_IDENTITY" "$f" || exit 1
+      done
+
+  # 2. framework 与 helper app，深的先签
+  find "$app/Contents/Frameworks" \( -name '*.framework' -o -name '*.app' \) 2>/dev/null \
+    | awk -F/ '{print NF"\t"$0}' | sort -rn | cut -f2- \
+    | while IFS= read -r b; do
+        if [[ "$b" == *.app ]]; then
+          codesign --force --options runtime --timestamp --entitlements "$inherit_ent" \
+            "${kc_args[@]}" --sign "$CSC_IDENTITY" "$b" || exit 1
+        else
+          codesign --force --options runtime --timestamp \
+            "${kc_args[@]}" --sign "$CSC_IDENTITY" "$b" || exit 1
+        fi
+      done
+
+  # 3. 外层主程序
+  codesign --force --options runtime --timestamp --entitlements "$main_ent" \
+    "${kc_args[@]}" --sign "$CSC_IDENTITY" "$app"
+}
+
 notarize_if_configured() {
   local app_path
   app_path="$(ls -d release/mac-arm64/*.app 2>/dev/null | head -1)"
@@ -168,10 +205,7 @@ notarize_if_configured() {
   fi
 
   echo "签名 $app_path"
-  codesign --force --deep --options runtime --timestamp \
-    ${CSC_KEYCHAIN:+--keychain "$CSC_KEYCHAIN"} \
-    --entitlements apps/desktop/build/entitlements.mac.release.plist \
-    --sign "$CSC_IDENTITY" "$app_path"
+  sign_bundle "$app_path"
   codesign --verify --deep --strict --verbose=2 "$app_path"
 
   local zip_path="release/notarize-${product}-${version}.zip"
