@@ -6,6 +6,7 @@
  * 抄的规则（方案第 6 节，对照表由架构会话起草）：
  * - 项目：每个项目的房间一行。状态和工作项按旧模型的当前环节换算，见 work-items.ts。
  * - 对接记录：旧的接触记录一行对一行。标了出局的跟进状态记 Pass，其余记“待推荐”；态度、原因、下一步进扩展表。
+ *   导入备份时照着对接记录在旧模型里建的接触记录，新表里已经有了同编号的那一行：不再抄，只把对照记上。
  * - 机构：每个机构的房间一行。投资人：每个人物房间一行，职级和所属机构取第一条任职。
  * 这张对照表只用于本机的旧数据。线上版的旧数据自带三个勾和日期，同步过来时照抄，不用推。
  */
@@ -144,6 +145,14 @@ export function ensureFaLocalData(db: GatewayDatabase, now: Date = new Date(), r
       const dealId = projectOfRoom(engagement.projectRoomId);
       const firmId = firmOfRoom(engagement.institutionRoomId);
       if (!dealId || !firmId) continue;
+      // 新表里已经有这个项目、这家机构的对接记录（导入进来的，旧模型那一行多半和它同编号）：一个项目一家机构只有一行，不再抄，只把对照记上。
+      const existing = runner.get(
+        sql`select id from fa_deal_tracklog where id = ${engagement.id} or (deal_id = ${dealId} and firm_id = ${firmId})`,
+      ) as { id: string } | undefined;
+      if (existing) {
+        mapId(runner, "engagement", engagement.id, existing.id);
+        continue;
+      }
       const id = crypto.randomUUID();
       insertRow(runner, resourceOf("deal_tracklog"), {
         id,

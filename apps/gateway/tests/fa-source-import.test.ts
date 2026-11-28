@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { ensureFaLocalData } from "../src/modules/fa-data/backfill.js";
 import { FaSourceImportService } from "../src/modules/fa-source-import/service.js";
 import { createFaWorkbenchDb, type FaTestDb } from "./fa-workbench-testkit.js";
 
@@ -66,7 +67,7 @@ cccccccc-cccc-4ccc-8ccc-cccccccccccc	99999999-9999-4999-8999-999999999999	2026-0
 COPY public.profiles (id, user_id, chinese_name, english_name, title, joined_at, created_at, updated_at) FROM stdin;
 dddddddd-dddd-4ddd-8ddd-dddddddddddd	eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee	测试同事	\N	合伙人	2024-01-01	2026-01-01 00:00:00+08	2026-01-01 00:00:00+08
 ffffffff-ffff-4fff-8fff-ffffffffffff	12121212-1212-4212-8212-121212121212	\N	\N	\N	\N	2026-01-01 00:00:00+08	2026-01-01 00:00:00+08
-\.
+\\.
 
 INSERT INTO public.custom_options (id, category, label, sort_order, created_at) VALUES
 ('99999999-9999-4999-8999-999999999999', 'meeting_type', '谦恒约见公司', 1, '2026-01-01 00:00:00+08');
@@ -139,6 +140,15 @@ describe("数据迁移：从线上库的备份导入", () => {
     const again = await new FaSourceImportService(test.db, test.sqlite).run(join(dir, "hkcap.sql"))
     expect(again.profiles).toBe(0)
     expect((test.db.get(sql`select count(*) c from fa_profiles`) as { c: number }).c).toBe(before)
+  })
+
+  it("导入以后再启动：补数据不报错；旧模型里那行接触记录照着对接记录建的，不再抄一份，只把对照记上", () => {
+    expect(() => ensureFaLocalData(test.db, new Date("2026-11-28T03:00:00Z"))).not.toThrow()
+    expect(counts("fa_deal_tracklog")).toBe(1)
+    expect(test.db.all(sql`select old_id, new_id from fa_ext_id_map where kind = 'engagement'`)).toEqual([{ old_id: TRACK, new_id: TRACK }])
+    // 再启动一次也不变。
+    expect(ensureFaLocalData(test.db, new Date("2026-11-28T03:00:01Z"))).toEqual({ projects: 0, progress: 0, firms: 0, contacts: 0, tracklog: 0 })
+    expect(counts("fa_ext_id_map")).toBe(1)
   })
 
   it("线上版触发器的事补上了：分发了 Teaser 就打勾，待推荐变了已推荐", async () => {

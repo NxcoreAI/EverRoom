@@ -121,6 +121,36 @@ describe("FA 内容区：把旧模型的数据抄到新表", () => {
     for (const table of tables) expect(count(test, table), table).toBe(before[table]);
   });
 
+  it("新表里已经有同一个项目、同一家机构的对接记录（导入进来的，编号不一样）：不再抄，只把对照记上；补数据不报错", () => {
+    const imported = createFaWorkbenchDb();
+    try {
+      ensureFaLocalData(imported.db, NOW);
+      seedRoom(imported.db, "proj-imported", "导进来的项目", "项目", { daysAgo: 40 });
+      seedRoom(imported.db, "inst-lanfeng", "澜峰资本", "机构");
+      seedRoom(imported.db, "inst-yifeng", "屹峰投资", "机构");
+      // 导入留下的：新表里已经有了项目、机构和一条对接记录，编号是线上库的。
+      const service = new FaDataService(imported.db, () => NOW);
+      const deal = service.create("deals", { id: "11111111-1111-4111-8111-111111111111", room_id: "proj-imported", short_name: "导进来的项目" });
+      const lanfeng = service.create("investment_firms", { id: "22222222-2222-4222-8222-222222222222", room_id: "inst-lanfeng", org_name: "澜峰资本" });
+      service.create("deal_tracklog", { id: "33333333-3333-4333-8333-333333333333", deal_id: String(deal.id), firm_id: String(lanfeng.id), follow_status: "已推荐" });
+      // 导入以后，旧模型里又有了这两家的接触记录。
+      const engagements = new FaEngagementService(imported.db);
+      engagements.upsert({ projectRoomId: "proj-imported", institutionRoomId: "inst-lanfeng", step: "二次会议", disposition: "interest", nextAction: "发数据室清单" });
+      engagements.upsert({ projectRoomId: "proj-imported", institutionRoomId: "inst-yifeng", disposition: "interest" });
+      const lanfengEngagement = String((imported.db.get(sql`select id from fa_engagements where institution_room_id = 'inst-lanfeng'`) as { id: string }).id);
+
+      // 一个项目一家机构只有一行：再往新表里抄就撞约束，整笔补数据都会撤回。
+      expect(ensureFaLocalData(imported.db, NOW)).toEqual({ projects: 0, progress: 0, firms: 1, contacts: 0, tracklog: 1 });
+      const rows = service.list("deal_tracklog", { deal_id: String(deal.id) }).items;
+      expect(rows).toHaveLength(2);
+      expect(rows.find((row) => row.firm_id === lanfeng.id)).toMatchObject({ id: "33333333-3333-4333-8333-333333333333", follow_status: "已推荐", next_action: null });
+      const mapped = imported.db.all(sql`select old_id, new_id from fa_ext_id_map where kind = 'engagement' and old_id = ${lanfengEngagement}`) as Array<{ old_id: string; new_id: string }>;
+      expect(mapped).toEqual([{ old_id: lanfengEngagement, new_id: "33333333-3333-4333-8333-333333333333" }]);
+    } finally {
+      imported.cleanup();
+    }
+  });
+
   it("空库只建本地当前用户和选项表的预置", () => {
     const empty = createFaWorkbenchDb();
     try {
