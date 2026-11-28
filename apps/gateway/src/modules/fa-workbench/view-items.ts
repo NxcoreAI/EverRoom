@@ -6,6 +6,7 @@ import type { GatewayDatabase } from "../../infrastructure/database/client.js";
 import { faEngagements, faMeetingFeedbacks } from "../../infrastructure/database/schema.js";
 import type { FaEngagementDisposition, FaEngagementRow } from "./engagements.js";
 import {
+  asRecord,
   asString,
   engagementFieldsOf,
   feedbackPayloadOf,
@@ -79,6 +80,8 @@ export interface FaInboxItemView {
   /** 这个项目对这家机构的接触记录当前状态。 */
   engagement: FaEngagementView | null;
   writes: Record<string, unknown> | null;
+  /** 别的模块登记的条目种类：专属内容原样给界面，形状由那个模块定。原来就有的两种是 null。 */
+  detail: Record<string, unknown> | null;
 }
 
 const NO_PROPOSAL: FaInboxProposal = { lead: null, scheduleActionId: null, engagement: null, task: null };
@@ -221,6 +224,7 @@ export function inboxItemViews(db: GatewayDatabase, items: FaInboxRow[]): FaInbo
       personName: titleOf(rooms, item.personRoomId),
       engagement,
       writes: item.writes,
+      detail: item.kind === "feedback" || item.kind === "signal" ? null : asRecord(item.payload),
     };
     if (item.kind === "feedback") {
       const feedbackId = asString(item.payload?.feedbackId);

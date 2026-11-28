@@ -74,6 +74,10 @@ export function writeConfirmedFact(
     sourceId: string;
     evidenceGroupKey: string;
     at?: Date;
+    /** 数值元数据的其余字段（单位、期间、币种），以及“谁确认的”。资料整理的定论用。 */
+    numeric?: NonNullable<typeof roomEntityFacts.$inferInsert.numeric>;
+    /** 确认人。给了就记进 numeric.verifiedBy，“已核事实”按它认。 */
+    verifiedBy?: string;
   },
 ): string | null {
   const content = input.content.trim();
@@ -90,6 +94,9 @@ export function writeConfirmedFact(
     sourceId: input.sourceId,
     sourceVersion: 1,
     evidenceGroupKey: input.evidenceGroupKey,
+    ...(input.numeric || input.verifiedBy
+      ? { numeric: { ...(input.numeric ?? {}), ...(input.verifiedBy ? { verifiedBy: input.verifiedBy } : {}) } }
+      : {}),
     createdAt: at,
     updatedAt: at,
   }).onConflictDoNothing().run();

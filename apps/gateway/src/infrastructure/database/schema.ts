@@ -4189,3 +4189,6 @@ export const agentAccessEvents = sqliteTable(
   },
   (table) => [index("agent_access_events_recent_idx").on(table.connectionId, table.createdAt)],
 );
+
+// FA 资料整理的表单独放在一个文件里，这里整份转出去。
+export * from "./schema-fa-materials.js";

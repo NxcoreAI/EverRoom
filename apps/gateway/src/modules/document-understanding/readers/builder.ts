@@ -226,10 +226,16 @@ export class ReaderBuilder {
       if (entry.after < 0 || entry.after >= this.items.length) ordered.push(entry.item);
     }
     const blocks = ordered.flatMap((item) => (item.kind === "block" ? [item.block] : []));
-    blocks.forEach((block, index) => {
-      block.readingOrder = index + 1;
-      block.id = `block-${String(index + 1)}`;
-    });
+    let seen = 0;
+    for (const item of ordered) {
+      if (item.kind === "block") {
+        seen += 1;
+        item.block.readingOrder = seen;
+        item.block.id = `block-${String(seen)}`;
+      } else if (item.kind === "table") {
+        item.table.precedesBlock = seen + 1;
+      }
+    }
     const lines: string[] = [];
     for (const item of ordered) {
       if (item.kind === "block" && item.silent) continue;

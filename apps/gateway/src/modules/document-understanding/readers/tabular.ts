@@ -91,12 +91,79 @@ export function reconstructTables(lines: PositionedLine[]): ReconstructedTable[]
     let end = index;
     while (end + 1 < lines.length && isCandidate(lines[end + 1]!)) end += 1;
     if (end - index + 1 >= MIN_TABLE_LINES) {
-      const table = buildTable(lines, index, end);
+      let table = buildTable(lines, index, end);
+      // 上下紧挨着的行要是被识别连成了一块（整行一块，或者几格连成一块），也并进表里，再认一次列。
+      for (;;) {
+        const before = table && index > 0 && jammedInto(lines[index - 1]!, table) ? index - 1 : -1;
+        const after = table && end + 1 < lines.length && jammedInto(lines[end + 1]!, table) ? end + 1 : -1;
+        if (before < 0 && after < 0) break;
+        const wider = buildTable(lines, before >= 0 ? before : index, after >= 0 ? after : end);
+        if (!wider) break;
+        table = wider;
+        if (before >= 0) index = before;
+        if (after >= 0) end = after;
+      }
       if (table) tables.push(table);
     }
     index = end + 1;
   }
   return tables;
+}
+
+/** 这一行是不是表里的一行被识别连成了一块：横向和表重合，紧挨着表，格数比列少，拆得开。 */
+function jammedInto(line: PositionedLine, table: ReconstructedTable): boolean {
+  const [left, top, right, bottom] = table.bbox;
+  const lineLeft = Math.min(...line.cells.map((cell) => cell.x0));
+  const lineRight = Math.max(...line.cells.map((cell) => cell.x1));
+  const overlap = Math.min(right, lineRight) - Math.max(left, lineLeft);
+  if (overlap < 0.5 * (right - left)) return false;
+  const height = Math.max(line.y1 - line.y0, 1);
+  const gap = line.y0 > bottom ? line.y0 - bottom : top - line.y1;
+  if (gap > 1.8 * height) return false;
+  return line.cells.length < table.columnCount && line.cells.every((cell) => cell.text.length <= MAX_JAMMED_CELL_TEXT)
+    && line.cells.some((cell) => (splitCellText(cell.text)?.length ?? 0) >= 2 || cell.text.length <= 12);
+}
+
+/** 连成一块的格里最多几个字。再长的是正文，不是表。 */
+const MAX_JAMMED_CELL_TEXT = 60;
+
+const NUMBER_RUN = /(?<![A-Za-z0-9.,%])\d[\d,]*(?:\.\d+)?\s*(?:年\s*\d{1,2}\s*月(?:\s*\d{1,2}\s*日)?|年|月|日|%|％|万亿元?|万元?|亿元?|家|个|人|倍|次|单|项|Q[1-4])?/gu;
+const UNIT_TAIL = /^(?:万美元|亿美元|万港元|万元人民币|万元?|亿元?|人民币|美元|港元|家|个|人|倍)$/u;
+const isNumberPart = (part: string): boolean => /^\d/u.test(part);
+
+/**
+ * 一格里挤了几格的内容时，按内容拆开。识别常把挨着的几格连成一块：
+ * “营业收入（万元）6,210.0 9,870.0 12,345.6”“2023年2024年2025年”“毛利率 58.3%”。
+ * 带句读的是正文，不拆。拆不出数字的也不拆。
+ */
+export function splitCellText(text: string): string[] | null {
+  if (/[，。；：！？]/u.test(text)) return null;
+  const parts: string[] = [];
+  let last = 0;
+  for (const match of text.matchAll(NUMBER_RUN)) {
+    const start = match.index!;
+    const label = text.slice(last, start).replace(/^\s+|\s+$/gu, "");
+    if (label) {
+      // 紧跟在数字后面的短词是它的单位（“5 万 美元”），并到数字里。
+      if (parts.length > 0 && UNIT_TAIL.test(label) && isNumberPart(parts.at(-1)!)) parts[parts.length - 1] = `${parts.at(-1)!}${label}`;
+      else parts.push(label);
+    }
+    parts.push(match[0].replace(/\s+/gu, " ").trim());
+    last = start + match[0].length;
+  }
+  const tail = text.slice(last).trim();
+  if (tail) {
+    if (parts.length > 0 && UNIT_TAIL.test(tail) && isNumberPart(parts.at(-1)!)) parts[parts.length - 1] = `${parts.at(-1)!}${tail}`;
+    else parts.push(tail);
+  }
+  return parts.length >= 2 && parts.some(isNumberPart) ? parts : null;
+}
+
+/** 字的宽度估个比例：汉字一格，字母数字半格多一点。拆开的几格按它分原来的位置。 */
+function textWeight(text: string): number {
+  let weight = 0;
+  for (const char of text) weight += /[\u2e80-\uffff]/u.test(char) ? 1 : char === " " ? 0.3 : 0.56;
+  return Math.max(weight, 0.5);
 }
 
 function isCandidate(line: PositionedLine): boolean {
@@ -122,21 +189,39 @@ function buildTable(lines: PositionedLine[], start: number, end: number): Recons
   const cells: CanonicalDocumentTableCell[] = [];
   const filled = new Map<string, number>();
   let [left, top, right, bottom] = [Infinity, Infinity, -Infinity, -Infinity];
+  const columnAt = (x: number): number => boundaries.filter(([a, b]) => (a + b) / 2 < x).length;
   members.forEach((line, rowIndex) => {
     for (const cell of line.cells) {
-      // 落在格子里面的边界有几条，这个格就横跨几列。格的中心在哪几条边界的右边，就在第几列。
-      const center = (cell.x0 + cell.x1) / 2;
-      const inside = boundaries.filter(([a, b]) => a > cell.x0 + 1 && b < cell.x1 - 1).length;
-      const column = boundaries.filter(([a, b]) => (a + b) / 2 < center).length;
-      const columnSpan = inside + 1;
-      cells.push({ row: rowIndex, column, rowSpan: 1, columnSpan, content: cell.text, bbox: [cell.x0, cell.y0, cell.x1, cell.y1] });
-      for (let span = 0; span < columnSpan; span += 1) {
-        filled.set(`${String(rowIndex)}:${String(column + span)}`, 1);
-      }
+      // 左边和右边各落在第几列，这个格就横跨这几列。
+      const column = columnAt(cell.x0);
+      const columnSpan = columnAt(cell.x1) - column + 1;
       left = Math.min(left, cell.x0);
       top = Math.min(top, cell.y0);
       right = Math.max(right, cell.x1);
       bottom = Math.max(bottom, cell.y1);
+      // 横跨几列、里面挤了几格的内容：拆开，各归各列。拆出来的比列少时，说明放左边，数字靠右。
+      const parts = columnSpan > 1 ? splitCellText(cell.text) : null;
+      if (parts && parts.length <= columnSpan) {
+        const placement: Array<{ part: string; column: number }> = [];
+        const labels = parts.filter((part) => !isNumberPart(part));
+        const numbers = parts.filter(isNumberPart);
+        labels.forEach((part, offset) => placement.push({ part, column: column + offset }));
+        numbers.forEach((part, offset) => placement.push({ part, column: column + columnSpan - numbers.length + offset }));
+        const total = parts.reduce((sum, part) => sum + textWeight(part), 0);
+        let cursor = cell.x0;
+        const ordered = [...placement].sort((a, b) => a.column - b.column);
+        ordered.forEach((entry) => {
+          const end = cursor + ((cell.x1 - cell.x0) * textWeight(entry.part)) / total;
+          cells.push({ row: rowIndex, column: entry.column, rowSpan: 1, columnSpan: 1, content: entry.part, bbox: [cursor, cell.y0, end, cell.y1] });
+          filled.set(`${String(rowIndex)}:${String(entry.column)}`, 1);
+          cursor = end;
+        });
+        continue;
+      }
+      cells.push({ row: rowIndex, column, rowSpan: 1, columnSpan, content: cell.text, bbox: [cell.x0, cell.y0, cell.x1, cell.y1] });
+      for (let span = 0; span < columnSpan; span += 1) {
+        filled.set(`${String(rowIndex)}:${String(column + span)}`, 1);
+      }
     }
   });
   // 至少两列在一半以上的行里有内容。不然只是几段文字碰巧排在了一起。

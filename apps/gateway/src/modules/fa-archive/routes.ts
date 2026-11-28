@@ -7,7 +7,7 @@
  */
 import type { FastifyPluginAsyncTypebox } from "@fastify/type-provider-typebox";
 import { Type } from "@sinclair/typebox";
-import { and, desc, eq, isNull } from "drizzle-orm";
+import { and, desc, eq, isNull, sql } from "drizzle-orm";
 import type { GatewayDatabase } from "../../infrastructure/database/client.js";
 import { roomEntityFacts } from "../../infrastructure/database/schema.js";
 import { FaArchiveService, FaArchiveError } from "./service.js";
@@ -456,6 +456,8 @@ export function faArchiveRoutes(db: GatewayDatabase, faRelations?: FaRelationSto
           eq(roomEntityFacts.roomId, request.params.roomId),
           // 缺省只出已核事实（grade=fact）；显式传 grade 时出该档全量。
           eq(roomEntityFacts.grade, (grade ?? "fact") as "fact" | "analysis" | "forecast" | "opinion" | "unknown"),
+          // 资料整理的定论要人确认过才算：numeric.verifiedBy 是确认人。
+          ...(grade === undefined ? [sql`json_extract(${roomEntityFacts.numeric}, '$.verifiedBy') is not null`] : []),
         ))
         .orderBy(desc(roomEntityFacts.createdAt))
         .limit(Math.min(limit ?? 100, 500))

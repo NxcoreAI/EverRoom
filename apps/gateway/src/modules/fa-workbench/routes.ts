@@ -8,6 +8,7 @@ import type { FastifyPluginAsyncTypebox } from "@fastify/type-provider-typebox";
 import type { FastifyReply } from "fastify";
 import { Type } from "@sinclair/typebox";
 import type { GatewayDatabase } from "../../infrastructure/database/client.js";
+import type { FaInboxKindHandler } from "./inbox-handler.js";
 import { FaWorkbenchError, resolveTimezone, type FaWorkbenchEnv } from "./shared.js";
 import { FaInboxService, type FaFeedbackConfirmEdits } from "./inbox.js";
 import { asRecord, engagementFieldsOf, taskOf } from "./inbox-payload.js";
@@ -21,6 +22,8 @@ import { inboxItemViews } from "./view-items.js";
 export interface FaWorkbenchRouteOptions {
   /** 知识库归到某个 Room 名下的文件，由 knowledge 模块提供；不传时资料里只有文档。 */
   listRoomFiles?: FaRoomFileLister;
+  /** 别的模块登记的条目种类（例如会议的会后整理），确认和驳回由它们自己处理。 */
+  inboxHandlers?: readonly FaInboxKindHandler[];
 }
 
 const RoomIdParams = Type.Object({ roomId: Type.String({ minLength: 1, maxLength: 128 }) });
@@ -140,7 +143,7 @@ export function faWorkbenchRoutes(
     });
 
     // 待确认项的写接口。返回更新后的条目，形状和读接口里的待确认项一样，外面包一层 data。
-    const inboxOf = (timezone?: string) => new FaInboxService(db, envOf(timezone));
+    const inboxOf = (timezone?: string) => new FaInboxService(db, envOf(timezone), undefined, options.inboxHandlers);
     const confirmedBy = (inbox: FaInboxService): string => inbox.localUserId() ?? "user";
 
     app.post("/v1/fa-workbench/inbox/confirm-many", {

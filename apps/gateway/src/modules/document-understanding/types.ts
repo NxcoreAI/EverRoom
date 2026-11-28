@@ -72,6 +72,8 @@ export interface CanonicalDocumentTable {
   hidden?: boolean;
   /** PDF：这张表从这一页的第几行开始（从 1 数）。写整份文字时表放在这个位置。 */
   firstLine?: number;
+  /** 这张表后面紧跟的那一块的阅读序号。找表题（表上面那一句话）用。 */
+  precedesBlock?: number;
 }
 
 export interface CanonicalDocumentAsset {

@@ -166,6 +166,11 @@ import { tracklogExportRoutes } from "../modules/fa-data/tracklog-export-routes.
 import { watermarkRoutes } from "../modules/fa-data/watermark-routes.js";
 import { FaInboxService } from "../modules/fa-workbench/inbox.js";
 import { faWorkbenchRoutes } from "../modules/fa-workbench/routes.js";
+import { FaMaterialsService } from "../modules/fa-materials/service.js";
+import { MaterialsInboxHandler } from "../modules/fa-materials/inbox.js";
+import { faMaterialsRoutes } from "../modules/fa-materials/routes.js";
+import { createLabelRecogniser } from "../modules/fa-materials/label.js";
+import { invokeAgent } from "../modules/agent/invoke.js";
 import { KnowledgeService } from "../modules/knowledge/service.js";
 import { KnowledgePreferences } from "../modules/knowledge/preferences.js";
 import { KnowledgeLlm } from "../modules/knowledge/llm.js";
@@ -2193,6 +2198,9 @@ export async function createServer(config: GatewayConfig, overrides: ServerOverr
     documentIndexBackfillWorker?.replaceLlm(backfillRuntime ? new IndexBackfillLlm(backfillRuntime) : null);
   });
   filesService.setRoomEntrySink((input) => knowledgeService.recordImportRoomDecision(input));
+  // 资料整理服务晚一点才建：文件入库完成以后按项目重排一次整理，走这两个引用。
+  const faMaterialsServiceRef: { current: FaMaterialsService | null } = { current: null };
+  const faMaterialsKickRef: { current: (() => void) | null } = { current: null };
   filesService.setVersionIngestor(async (input) => {
     await documentUnderstandingService.parseVersion(input.fileEntryId, input.fileVersionId);
     const versionContext = filesService.getVersionContext(input.fileEntryId, input.fileVersionId);
@@ -2200,6 +2208,7 @@ export async function createServer(config: GatewayConfig, overrides: ServerOverr
     // "事实"回流 room_entity_facts（fa-ts-eval 实测：TS 里的算术错误被标成 grade=fact）。
     // 入口（registerImportedFile）已对显式 pipelines 做了同样处理；这里兜住 payload 无
     // pipelines 走策略层默认（room: true）的情况，以及旧 job 残留。归属 Room 不受影响。
+    materialsAfterIngest(input.roomId);
     const sourceKind = versionContext?.entry.sourceKind;
     const isArtifact = sourceKind !== undefined && (ARTIFACT_SOURCE_KINDS as readonly string[]).includes(sourceKind);
     // memory 链路：显式 pipelines 听调用方的；否则沿用 router 开关（关=仅记忆，开=策略层默认 memory:false）。
@@ -2229,6 +2238,12 @@ export async function createServer(config: GatewayConfig, overrides: ServerOverr
       ...(sourceKind === "web-clipper" ? { originChannel: "web-clipper" as const } : {}),
     });
   });
+  // 入库完成、解析也做完了：这个项目再整理一次（同一项目在排着的不重复排）。
+  const materialsAfterIngest = (roomId: string | undefined) => {
+    if (!roomId || !faMaterialsServiceRef.current) return;
+    faMaterialsServiceRef.current.schedule(roomId, "auto");
+    faMaterialsKickRef.current?.();
+  };
   realityService.setReadySink(async (event) => {
     diaryService.markStaleAt(new Date(event.startedAt));
     const roomEnabled = knowledgeService.routerEnabled;
@@ -2467,10 +2482,33 @@ export async function createServer(config: GatewayConfig, overrides: ServerOverr
   // 表（rooms/room_entity_facts）与 bp-template 配置库，不依赖外部 knowledge
   // 服务，因此不做 knowledge 门控——独立 `pnpm dev` 网关也能用控制台。
   await app.register(faConsoleRoutes(db));
+  // 资料整理：读结果、重新整理、标记缺口；冲突和要定的数进“等你确认”。
+  // 没配模型时只按规则整理：数字、期间、单位、冲突照样找，只是没归类的说法不交给助手归类。
+  const faMaterialsService = new FaMaterialsService({
+    db,
+    files: filesService,
+    documents: documentUnderstandingService,
+    inbox: new FaInboxService(db),
+    recogniseLabels: createLabelRecogniser((prompt) => invokeAgent(agentResolver, BUILTIN_AGENT_IDS.knowledge, prompt, { timeoutMs: 90_000 })),
+  });
+  faMaterialsServiceRef.current = faMaterialsService;
+  const kickMaterials = () => {
+    setTimeout(() => { void faMaterialsService.processJobs().catch((error: unknown) => app.log.warn({ error }, "fa-materials run failed")); }, 10);
+  };
+  faMaterialsKickRef.current = kickMaterials;
+  // 重启以后接着跑上次没跑完的整理。
+  kickMaterials();
+  const materialsInboxHandler = new MaterialsInboxHandler(db);
+  await app.register(faMaterialsRoutes(db, faMaterialsService, {
+    listRoomFiles: (roomId) => knowledgeService.listRoomFiles(roomId),
+    fileNameOf: (fileEntryId) => filesService.catalogEntry(fileEntryId)?.originalName ?? null,
+    kick: kickMaterials,
+  }));
   // FA 工作台：侧栏名单、今日、项目详情、时间线、资料、机构档案。只有只读接口。
   // 资料清单里的文件取自 knowledge 模块的本地表，不依赖外部 knowledge 服务，不做门控。
   await app.register(faWorkbenchRoutes(db, {
     listRoomFiles: (roomId) => knowledgeService.listRoomFiles(roomId),
+    inboxHandlers: [materialsInboxHandler],
   }));
 
   return app;
