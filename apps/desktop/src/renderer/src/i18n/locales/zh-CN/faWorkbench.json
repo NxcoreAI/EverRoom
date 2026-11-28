@@ -14,6 +14,7 @@
   "act.item": "工作项",
   "act.itemDone": "{item} 完成",
   "act.itemNa": "{item} 不适用",
+  "act.itemGone": "这一项已经不在甘特图上",
   "act.itemRedo": "{item} 回到重做",
   "act.itemStart": "{item} 启动",
   "act.log": "记录",

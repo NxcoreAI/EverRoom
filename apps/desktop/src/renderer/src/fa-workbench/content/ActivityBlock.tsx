@@ -78,11 +78,19 @@ function firmName(rows: FaLibraryRows | null, id: string | null | undefined): st
   return rows?.investment_firms.find((row) => row.id === id)?.org_name ?? ''
 }
 
+/**
+ * 对接记录上的联系人是谁：列里记的常常是投资人库里的联系人，不是同事。
+ * 先在对接记录自己的联系人清单里找，找不到再按登录账号编号找同事（换目录那一列不影响这两处）。
+ */
+function contactOf(rows: FaLibraryRows | null, t: Translate, row: FaDealTracklog): string {
+  const at = (id: string | null | undefined): string => rows?.investor_contacts.find((contact) => contact.id === id)?.name ?? ''
+  return at(row.contact_id) || (row.contact_ids ?? []).map(at).filter(Boolean)[0] || (row.contact_id ? personName(rows, row.contact_id, t) : '')
+}
+
 /** 对接记录这一条说的是哪一段：没有反馈就讲状态，有反馈就讲反馈这一句。 */
 function contactAct(rows: FaLibraryRows | null, t: Translate, row: FaDealTracklog): Act | null {
   const firm = firmName(rows, row.firm_id)
-  const who = row.contact_id ? personName(rows, row.contact_id, t) : ''
-  const name = firm || who
+  const name = firm || contactOf(rows, t, row)
   const feedback = (row.investor_feedback ?? '').trim()
   if (feedback && row.feedback_updated_at) {
     // 反馈常写成好几行（一天一行）；动态里只写最后一段，全文在投资人那一块
@@ -130,7 +138,9 @@ function actsOf(project: FaListedProject, bundle: FaProjectBundleRows, rows: FaL
   }
   for (const move of itemMoves(project.progress, items)) {
     const key = labelOf[move.next]
-    out.push({ id: `mv-${move.phase}`, kind: 'item', at: move.at, title: key ? t(key, { item: move.phase }) : move.phase, sub: null })
+    // 记录还在、甘特图上已经没有这一项的（导进来时叫别的名字）：照样列出，说一句已经不在表上，别把这件事抹掉
+    const gone = items.some((item) => item === move.phase || (item.length >= 4 && move.phase.endsWith(item))) ? null : t('faWorkbench:act.itemGone')
+    out.push({ id: `mv-${move.phase}`, kind: 'item', at: move.at, title: key ? t(key, { item: move.phase }) : move.phase, sub: gone })
   }
 
   // 会议：开过的会（只列到这个月为止），会前简报不算“发生了什么”
@@ -218,7 +228,7 @@ function actsOf(project: FaListedProject, bundle: FaProjectBundleRows, rows: FaL
   // 分发：发给了谁，留痕表里有水印的文字
   for (const log of rows?.watermark_logs ?? []) {
     if (!bundle.documents.some((document) => document.id === log.document_id)) continue
-    const name = firmName(rows, log.firm_id) || (log.contact_id ? personName(rows, log.contact_id, t) : '')
+    const name = firmName(rows, log.firm_id) || (log.contact_id ? (rows?.investor_contacts.find((contact) => contact.id === log.contact_id)?.name ?? personName(rows, log.contact_id, t)) : '')
     out.push({
       id: `wm-${log.id}`,
       kind: 'log',

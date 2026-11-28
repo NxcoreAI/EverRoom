@@ -7,6 +7,7 @@
   "act.item": "Work item",
   "act.itemDone": "{item} done",
   "act.itemNa": "{item} marked N/A",
+  "act.itemGone": "No longer on the gantt",
   "act.itemRedo": "{item} back to redo",
   "act.itemStart": "{item} started",
   "act.log": "Log",

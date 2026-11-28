@@ -5,7 +5,7 @@
 
 ## 1. 怎么查的
 
-1. 真实数据是从本机运行中的网关只读取的：66 个项目、35 行工作项进度、1437 条对接记录、397 场会、44 份文件、213 条分发记录。工作项进度只有 5 个项目有（其余 61 个项目一行都没有），这就是本机真实的样子。
+1. 真实数据是从本机运行中的网关只读取的：66 个项目、35 行工作项进度、1437 条对接记录、397 场会、44 份文件、213 条分发记录。工作项进度只有 5 个项目有（TOP.E 高能维度 11 行、星识科技 10 行、理工全盛 7 行、思博威视 4 行、Cyplore 锥光创新 3 行），其余 61 个项目一行都没有。这是本文写作时对本机真实库（`~/Library/Application Support/Perago/database/gateway.sqlite`）的只读查询结果，不是 mock：`select count(*) from fa_projects` 得 66，`select count(distinct deal_id) from fa_deal_progress` 得 5。缺工作项的是导入进来的线上项目，不是全部项目都缺。
 2. 数据做成一份快照，挂一个临时的浏览器验证页（只读，不进仓库），用真实的鼠标键盘走查：八种状态各看一遍，两台宽度（1440、1280），带样式和不带样式各看一次。
 3. 动态页在本机真实数据下原本几乎是空的，又用验证页自带的会议夹具（`mock-fa-workbench.html?meetings=one`）补看了会议条目。
 
@@ -71,4 +71,5 @@
 ## 6. 没做的
 
 1. 状态变更、工作项变化、对接反馈这些历史，真实库里没有活动记录表的数据（`fa_ext_activity_log` 0 行），所以动态里的时间主要来自各张表自己的日期；从现在起的新写入会带日期。
+   动态直接读的是接口上的资源名：`deals`、`deal_progress`、`deal_state_changes`、`deal_tracklog`、`calendar_events`、`deal_documents`、`deal_closings`、`deal_todos`、`watermark_logs`、`investment_firms`、`investor_contacts`、`profiles`（对同事名字），会议条目走 `fa-meeting` 的 `projectMeetings`。其中 `deal_progress` 的计划日和重做原因、`deal_state_changes` 分别是扩展表 `fa_ext_deal_progress`、`fa_ext_deal_state_changes` 的数据；界面不直接读扩展表，按接口给的行算。
 2. 工作项只有「改动的日子晚于打勾的日子」才算一次变化：一行只有一个改动时间，同一天里改了两次分不出先后。要更细就要网关每次写入留一条活动记录。
