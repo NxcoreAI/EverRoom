@@ -53,7 +53,7 @@ describe("FA 内容区接口：/v1/fa/<资源名>", () => {
     expect((await app.inject({ method: "GET", url: `/v1/fa/deals/${id}` })).statusCode).toBe(404);
   });
 
-  it("错误带着代码、说明和出错的列：没有的资源 404，找不到的记录 404，只读的 405，重复的 409，值不对的和查询不对的 422", async () => {
+  it("错误带着代码、说明和出错的列：没有的资源 404，找不到的记录 404，不是成员的 403，只读的 405，重复的 409，值不对的和查询不对的 422", async () => {
     const missingResource = await app.inject({ method: "GET", url: "/v1/fa/no_such_table" });
     expect(missingResource.statusCode).toBe(404);
     expect(body(missingResource)).toEqual({ error: "resource_not_found", message: expect.any(String), field: null });
@@ -61,6 +61,15 @@ describe("FA 内容区接口：/v1/fa/<资源名>", () => {
     const missingRecord = await app.inject({ method: "GET", url: "/v1/fa/deals/00000000-0000-4000-8000-000000000000" });
     expect(missingRecord.statusCode).toBe(404);
     expect(body(missingRecord)).toMatchObject({ error: "record_not_found" });
+
+    // 不是这个项目的成员：项目明明在名单里，要照实说“权限不足”，不能报“不存在”。
+    const foreign = createProject(test, "proj-http-private", "别人的项目");
+    const privateId = String(foreign.id);
+    test.db.run(sql`update fa_projects set team_members = ${JSON.stringify(["11111111-1111-4111-8111-111111111111"])}, created_by = ${"11111111-1111-4111-8111-111111111111"} where id = ${privateId}`);
+    const denied = await app.inject({ method: "PATCH", url: `/v1/fa/deals/${privateId}`, payload: { highlights: "改一下" } });
+    expect(denied.statusCode).toBe(403);
+    expect(body(denied)).toEqual({ error: "forbidden", message: "权限不足", field: null });
+    expect(data(await app.inject({ method: "GET", url: `/v1/fa/deals/${privateId}` })).highlights).not.toBe("改一下");
 
     const readOnly = await app.inject({ method: "POST", url: "/v1/fa/custom_options", payload: { category: "x", label: "y" } });
     expect(readOnly.statusCode).toBe(405);

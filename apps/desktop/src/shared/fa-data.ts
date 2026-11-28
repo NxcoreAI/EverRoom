@@ -458,10 +458,11 @@ export interface FaPage<T> {
   pageSize: number
 }
 
-/** 网关拦下一次读或写的理由。request_failed 是请求没送到，或者网关出了错。 */
+/** 网关拦下一次读或写的理由。forbidden 是不是这个项目的成员。request_failed 是请求没送到，或者网关出了错。 */
 export const FA_DATA_ERROR_CODES = [
   'resource_not_found',
   'record_not_found',
+  'forbidden',
   'invalid_value',
   'empty_update',
   'read_only',

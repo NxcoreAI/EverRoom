@@ -150,6 +150,9 @@ export function failOf(error: unknown, resource?: FaResource): FaMcpResult {
       return failure("invalid_input", `${error.message}。`, { field, hint: "资源名见 fa_guide(topic=\"start\")。" });
     case "record_not_found":
       return failure("not_found", `${error.message}。`, { field, hint: "用 fa_list 按名称重新找编号。" });
+    case "forbidden":
+      // 不是这个项目的成员：没有可补的前置条件，换工具再试也没有用。
+      return failure("scope_blocked", `${error.message}。`, { hint: "把这句话告诉用户：“你不是这个项目的成员，这个项目你改不了。”不要换别的工具再试。" });
     case "invalid_value":
       return failure("invalid_input", error.message, { field, hint: schemaHint });
     case "empty_update":

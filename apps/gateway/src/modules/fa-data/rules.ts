@@ -54,7 +54,7 @@ export function actorOf(db: FaDb): FaActor {
   return { id: row.id, name: row.chinese_name ?? "" };
 }
 
-/** 不是项目成员不能改这个项目。项目成员，或者创建这个项目的人，才算。越权和不存在在本地同样报“不存在”；SaaS 上是 403 和 404 分开，接 SaaS 时照它改。 */
+/** 不是项目成员不能改这个项目。项目成员，或者创建这个项目的人，才算。不是成员报“权限不足”，和 SaaS 的 403 一致；项目不在才报“不存在”。 */
 export function assertProjectMember(db: FaDb, dealId: unknown, actor: FaActor): string {
   if (typeof dealId !== "string" || !dealId) throw new FaDataError("invalid_value", "缺项目编号", "deal_id");
   const row = db.get(sql`select team_members, created_by from fa_projects where id = ${dealId}`) as
@@ -68,7 +68,7 @@ export function assertProjectMember(db: FaDb, dealId: unknown, actor: FaActor): 
       return [];
     }
   })();
-  if (!team.includes(actor.id) && row.created_by !== actor.id) throw new FaDataError("record_not_found", "记录不存在");
+  if (!team.includes(actor.id) && row.created_by !== actor.id) throw new FaDataError("forbidden", "权限不足");
   return dealId;
 }
 

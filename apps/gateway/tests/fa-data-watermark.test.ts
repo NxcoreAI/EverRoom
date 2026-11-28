@@ -206,7 +206,7 @@ describe("FA 内容区接口：给项目文件打水印", () => {
     test.db.run(sql`update fa_projects set created_by = '11111111-1111-4111-8111-111111111111', updated_by = '11111111-1111-4111-8111-111111111111' where id = ${id}`);
 
     const response = await stamp(String(other.id), { watermark_text: "仅供参考" });
-    expect(response.statusCode).toBe(404);
-    expect(response.json()).toMatchObject({ error: "record_not_found" });
+    expect(response.statusCode).toBe(403);
+    expect(response.json()).toEqual({ error: "forbidden", message: "权限不足", field: null });
   });
 });

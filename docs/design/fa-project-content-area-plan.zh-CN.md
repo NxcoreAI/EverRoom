@@ -502,7 +502,7 @@
 7. 旧编号到新编号的对照表永远不推。room_id 留在本机，拉取时按它把项目和房间对上。
 8. 本地把基础表和扩展表并成一个资源，SaaS 上是两个，同步时一行要拆成两次调用。
 9. 登录：桌面端多用邮箱密码登录，接口是 `POST /api/v1/app/auth/password`，请求体 email、password、deviceKey、deviceName、platform、appVersion，返回和 Logto、Apple 登录一样（accessToken、refreshToken、user、device、session）。错误码：401 密码错、不是成员、账号没有密码三种一样；403 停用或离职；409 机构没有套餐；429 每来源每分钟 10 次；422 请求体不合法。桌面端令牌一套，同时调普通接口和 FA 接口；调 FA 接口时设备会话和在线租约都要有效，租约 120 秒续一次，过期返回 401，续上恢复。角色每次回库读。
-10. 写入权限：SaaS 上记录存在但不是成员返回 403，记录不存在返回 404；本地现在两种都报“不存在”。到这一段本地要改成和 SaaS 一样，界面要能分清“你不是这个项目的成员”和“没有这条记录”。`rules.ts` 里“和 SaaS 的判法一致”那句注释的前提变了，改的时候一起改。引用了不存在的记录，SaaS 返回 422，错误码 FA_REFERENCE_NOT_FOUND。
+10. 写入权限：SaaS 上记录存在但不是成员返回 403，记录不存在返回 404。本地从 2026-11-28 起一样：不是项目的成员、也不是创建人，返回 403，错误码 `forbidden`，说明是“权限不足”；项目或记录不在才返回 404 `record_not_found`。原来两种都报“不存在”，项目在名单里明明看得见，用户以为点了没反应。界面上的做法：保存的报错画在点过的那一行下面，甘特图以前画在整张表的最下面。引用了不存在的记录，SaaS 返回 422，错误码 FA_REFERENCE_NOT_FOUND。
 11. 离职：标记离职时会话、设备会话、在线租约全部注销，桌面端收到 401，这就是“清掉本地共享数据那一份”的信号；恢复账号后旧会话不重新有效。桌面端要在收到 401 时处理。
 12. 还没实现的，不要依赖：三个附加信息请求头（C 段）、文件预签名上传下载（F 段）、两道前置条件、待审批、提醒、扩展表。本地阶段这些检查只有本地在做。
 SaaS 上扩展表叫 fa_ext.deal_progress_ext、fa_ext.deal_tracklog_ext、fa_ext.deal_state_changes、fa_ext.activity_log，本地对应的表是 fa_ext_deal_progress、fa_ext_deal_tracklog、fa_ext_deal_state_changes、fa_ext_activity_log。状态变更和活动记录两张在 SaaS 上也只能读，本地已经是只读。

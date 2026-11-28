@@ -124,23 +124,37 @@ describe("FA 内容区规则：改项目状态", () => {
 });
 
 describe("FA 内容区规则：不是项目成员不能改这个项目", () => {
-  it("既不在团队里、也不是创建人的人，改这个项目和它下面的记录，都和不存在一样报找不到；读不受限", () => {
+  it("既不在团队里、也不是创建人的人，改这个项目和它下面的记录，都报“权限不足”；项目不在才报“不存在”；读不受限", () => {
     const deal = createProject(test, "proj-private", "别人的项目");
     const id = String(deal.id);
+    const item = test.service.create("deal_progress", { deal_id: id, phase: "管理层访谈" });
     // 把当前用户移出团队，创建人也换成别人。
     test.service.update("deals", id, { team_members: [OTHER] });
     test.db.run(sql`update fa_projects set created_by = ${OTHER}, updated_by = ${OTHER} where id = ${id}`);
 
+    // 最后一项就是用户点状态圆点的那一下：改一条已经有了的工作项。
     const writes = [
       () => test.service.update("deals", id, { highlights: "改一下" }),
       () => test.service.create("deal_todos", { deal_id: id, title: "新待办", deadline: NOW }),
       () => test.service.create("deal_progress", { deal_id: id, phase: "正式启动" }),
+      () => test.service.update("deal_progress", String(item.id), { started: true }),
       () => test.service.remove("deals", id),
     ];
-    for (const write of writes) expect(codeOf(attempt(write)), String(write)).toBe("record_not_found");
+    for (const write of writes) {
+      const denied = attempt(write);
+      expect(codeOf(denied), String(write)).toBe("forbidden");
+      expect((denied as Error).message, String(write)).toBe("权限不足");
+    }
+    // 项目不在才报“不存在”。
+    const noProject = attempt(() => test.service.create("deal_todos", { deal_id: "00000000-0000-4000-8000-000000000000", title: "新待办", deadline: NOW }));
+    expect(codeOf(noProject)).toBe("record_not_found");
     // 读不受限。
     expect(test.service.list("deal_todos", { deal_id: id }).total).toBe(0);
     expect(test.service.get("deals", id).highlights).toBeNull();
+    expect(test.service.get("deal_progress", String(item.id)).started).toBe(false);
+    // 回到团队里就能改。
+    test.db.run(sql`update fa_projects set team_members = ${JSON.stringify([actor, OTHER])} where id = ${id}`);
+    expect(test.service.update("deal_progress", String(item.id), { started: true }).started).toBe(true);
   });
 
   it("创建人即使被移出团队，仍然能改这个项目。项目成员或者创建人，算一个（和 SaaS 的判法一致）", () => {
@@ -159,7 +173,7 @@ describe("FA 内容区规则：不是项目成员不能改这个项目", () => {
     test.db.run(sql`update fa_projects set created_by = ${OTHER}, updated_by = ${OTHER} where id = ${id}`);
 
     const denied = attempt(() => test.service.create("watermark_logs", { document_id: String(document.id), watermark_text: "x", recipient_type: "firm", firm_id: FIRM_A }));
-    expect(codeOf(denied)).toBe("record_not_found");
+    expect(codeOf(denied)).toBe("forbidden");
     expect(test.service.list("deal_tracklog", { deal_id: id }).total).toBe(0);
   });
 });
