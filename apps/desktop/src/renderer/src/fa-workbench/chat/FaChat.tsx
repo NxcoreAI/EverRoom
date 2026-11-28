@@ -1,4 +1,4 @@
-import { ArrowUp, PanelRightClose, Square } from 'lucide-react'
+import { ArrowUp, PanelRightClose, Square, X } from 'lucide-react'
 import {
   Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode,
 } from 'react'
@@ -14,6 +14,7 @@ import { useLocale } from '@/i18n/LocaleContext'
 import { faLinkTarget } from '../brief'
 import { FA_MATERIALS_CHANGED_EVENT } from '../rail/FaMaterialsList'
 import { FaMarkdown, FaMessage, FaThread } from '../thread'
+import { noteExcerpt, noteWords, withNotes, type FaChatNote } from './notes'
 import {
   dismissedRequests, findPendingProjectRequest, rememberDismissal, type FaChatProject, type FaProjectRequest,
 } from './pickers'
@@ -123,6 +124,8 @@ export function FaChat({
   roomId,
   projects,
   onOpenDocument,
+  notes,
+  onRemoveNote,
   onHandOff,
   onOpenProject,
   asides,
@@ -133,9 +136,12 @@ export function FaChat({
   /** 按数据写出来的几条消息。 */
   brief: ReactNode
   session: ReturnType<typeof useAgentSession>
-  send: (prompt: string, activeDocument?: AgentActiveDocumentContext) => Promise<string | null>
+  send: (prompt: string, activeDocument?: AgentActiveDocumentContext, display?: string) => Promise<string | null>
   /** 这段对话固定属于的项目；总助手没有。 */
   roomId: string | null
+  /** 攒着还没发给助手的批注：在文件里选中一段写下的话。发下一条消息时一并带过去。 */
+  notes?: readonly FaChatNote[]
+  onRemoveNote?: (id: string) => void
   /** 工作台里的项目。 */
   projects: FaChatProject[]
   onOpenDocument: (roomId: string, documentId: string) => void
@@ -308,21 +314,35 @@ export function FaChat({
     }
   }
 
-  const submit = async (prompt: string, activeDocument?: AgentActiveDocumentContext) => {
+  const queued = notes ?? []
+  const submit = async (
+    prompt: string,
+    activeDocument?: AgentActiveDocumentContext,
+    /** 带不带攒着的批注。带着选中的文档重新问一遍的那次不带。 */
+    withQueued = true,
+  ) => {
     // 会话还在加载时发不出去，这时不清输入框，免得把话吞了。
     if (loading) return
+    // 攒着的批注跟着这句话一起发；没打字时只发批注。
+    const round = withNotes(prompt, withQueued ? queued : [], t)
+    if (!round.prompt.trim()) return
     stickToBottom.current = true
     setDraft('')
     setPickError(null)
-    // 发不出去时对话逻辑已经把原因摆出来了，这里不再往外抛。
-    await send(prompt, activeDocument).catch(() => undefined)
+    // 发不出去时对话逻辑已经把原因摆出来了，这里不再往外抛；批注留在清单里，可以再发。
+    const sent = await send(
+      round.prompt,
+      activeDocument,
+      withQueued && queued.length > 0 ? round.display : undefined,
+    ).then(() => true, () => false)
+    if (withQueued && sent) queued.forEach((note) => onRemoveNote?.(note.id))
   }
 
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return
     event.preventDefault()
     const prompt = draft.trim()
-    if (prompt && !busy && !loading) void submit(prompt)
+    if ((prompt || queued.length > 0) && !busy && !loading) void submit(prompt)
   }
 
   const pickDocument = async (selection: PendingAgentDocumentSelection, document: AgentDocumentSelectionItem) => {
@@ -338,7 +358,7 @@ export function FaChat({
         onHandOff({ roomId: document.roomId, prompt: selection.originalPrompt, activeDocument: request.activeDocument })
         return
       }
-      await submit(request.prompt, request.activeDocument)
+      await submit(request.prompt, request.activeDocument, false)
     } catch {
       setPickError(t('faWorkbench:chat.pickFailed'))
     }
@@ -463,6 +483,27 @@ export function FaChat({
         <div className="fa-chat-fade" aria-hidden="true" />
       </div>
       <div className="fa-composer">
+        {queued.length ? (
+          <ul className="fa-notes" aria-label={t('faWorkbench:chat.notes')}>
+            {queued.map((note) => (
+              <li key={note.id} className="fa-note">
+                <span className="fa-note-body">
+                  {noteExcerpt(note.excerpt) ? <span className="fa-note-excerpt">{noteExcerpt(note.excerpt)}</span> : null}
+                  <span className="fa-note-words">{noteWords(note)}</span>
+                </span>
+                <button
+                  type="button"
+                  className="fa-note-remove"
+                  aria-label={t('faWorkbench:chat.noteRemove')}
+                  title={t('faWorkbench:chat.noteRemove')}
+                  onClick={() => { onRemoveNote?.(note.id) }}
+                >
+                  <X strokeWidth={1.8} aria-hidden="true" />
+                </button>
+              </li>
+            ))}
+          </ul>
+        ) : null}
         <textarea
           ref={textareaRef}
           className="fa-composer-input"
@@ -488,10 +529,10 @@ export function FaChat({
             className="fa-send"
             aria-label={t('faWorkbench:chat.send')}
             title={t('faWorkbench:chat.send')}
-            disabled={!draft.trim() || loading}
+            disabled={(!draft.trim() && queued.length === 0) || loading}
             onClick={() => {
               const prompt = draft.trim()
-              if (prompt && !loading) void submit(prompt)
+              if ((prompt || queued.length > 0) && !loading) void submit(prompt)
             }}
           >
             <ArrowUp strokeWidth={2.2} aria-hidden="true" />

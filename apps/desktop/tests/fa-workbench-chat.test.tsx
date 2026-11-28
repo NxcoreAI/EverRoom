@@ -88,6 +88,9 @@ function setup(options: { sessions?: AgentSession[]; snapshot?: AgentSessionSnap
     setTimeout: (...args: Parameters<typeof setTimeout>) => setTimeout(...args),
     clearTimeout: (...args: Parameters<typeof clearTimeout>) => clearTimeout(...args),
     dispatchEvent: vi.fn(() => true),
+    // 项目对话挂载时要监听“文件里选中的内容发给助手”的页面事件；这里没有外壳，不接。
+    addEventListener: vi.fn(() => undefined),
+    removeEventListener: vi.fn(() => undefined),
     nxcore: {
       agent,
       office: { onAgentFile: vi.fn(() => () => undefined) },

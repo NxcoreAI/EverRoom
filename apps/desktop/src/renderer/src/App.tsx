@@ -22,6 +22,7 @@ import { FaSidebar } from '@/fa-workbench/FaSidebar'
 import { FaDialogs, openFaDialog } from '@/fa-workbench/dialogs/FaDialogs'
 import { FaWorkbenchProvider } from '@/fa-workbench/FaWorkbenchContext'
 import { takeOverOfficeOpen } from '@/fa-workbench/preview/officeOpen'
+import { takeOverOfficeAsk } from '@/fa-workbench/preview/officeAsk'
 import { TopBar } from '@/components/TopBar'
 import { MemoryOnboardingGate } from '@/components/onboarding/MemoryOnboardingGate'
 import { RoomOnboardingGate } from '@/components/onboarding/RoomOnboardingGate'
@@ -709,10 +710,15 @@ export function App() {
     const office = window.nxcore?.office
     if (!office?.onAgentAsk) return
     return office.onAgentAsk((payload) => {
-      const room = availableContextRooms.find((item) => item.id === payload.roomId)
-      if (room) openContextRoomTab(room)
-      else activateContextRoomTab(payload.roomId)
-      setAgentOpen(true)
+      // 工作台页面上，这件事交给文件所属项目的对话区：留在项目里，不切到旧房间页，也不开全局对话栏。
+      // 攒着以后一起发的批注，对话区接手后只是把自己放出来，批注还是记在这里的待发送清单里。
+      const kept = takeOverOfficeAsk(activePageRef.current, payload)
+      if (!kept) {
+        const room = availableContextRooms.find((item) => item.id === payload.roomId)
+        if (room) openContextRoomTab(room)
+        else activateContextRoomTab(payload.roomId)
+        setAgentOpen(true)
+      }
       // 'queue' = 攒成批注（选区浮层提交）：先收进待发送清单（NoteQueueChip
       // 展示），用户一次全发；缺省 = 立即发送。
       if (payload.mode === 'queue') {
@@ -732,6 +738,7 @@ export function App() {
         ])
         return
       }
+      if (kept) return
       setAgentAskRequest({
         key: `agent-ask-${Date.now()}`,
         roomId: payload.roomId,
@@ -1129,6 +1136,8 @@ export function App() {
           onOpenDocument={openDocumentTarget}
           onOpenRoom={openContextRoomById}
           onOpenOfficePreview={openOfficeTab}
+          noteDrafts={agentNoteDrafts}
+          onRemoveNoteDraft={removeAgentNoteDraft}
         />
       </main>
       {agentVisible ? (

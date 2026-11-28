@@ -35,8 +35,16 @@ export function useFaProjectChat(roomId: string) {
     [roomId],
   )
   const session = useAgentSession(FA_CHAT_PAGE_LABEL, roomId, rooms, scope)
-  const send = (prompt: string, activeDocument?: AgentActiveDocumentContext) => (
-    session.sendPrompt(prompt, undefined, roomId, activeDocument)
+  /** displayText 是用户看得见的那句话，显示成气泡、存进会话用的也是它；不给就和 prompt 一样。 */
+  const send = (
+    prompt: string,
+    activeDocument?: AgentActiveDocumentContext,
+    displayText?: string,
+  ) => (
+    session.sendPrompt(
+      prompt, undefined, roomId, activeDocument,
+      undefined, undefined, undefined, undefined, undefined, undefined, displayText,
+    )
   )
   return { session, send }
 }

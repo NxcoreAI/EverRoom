@@ -4,6 +4,7 @@ import { FaFace } from '../avatar'
 import { faLinkTarget, projectBrief } from '../brief'
 import { faAvatarOf } from '../config'
 import { FaProjectChat } from '../chat/FaProjectChat'
+import type { FaChatNote } from '../chat/notes'
 import { FaMarkdown, FaMessage } from '../thread'
 
 /** 项目的对话区。前面是按数据写出来的进展、待确认、接触、待办，后面是可以发消息的对话。 */
@@ -12,6 +13,8 @@ export function FaProjectView({
   project,
   projectError,
   today,
+  notes,
+  onRemoveNote,
   onOpenInstitution,
   onOpenDocument,
 }: {
@@ -19,6 +22,9 @@ export function FaProjectView({
   project: FaProjectWorkbenchView | null
   projectError: string | null
   today: FaTodayView | null
+  /** 在这个项目的文件里攒下、还没发给助手的批注。 */
+  notes?: readonly FaChatNote[]
+  onRemoveNote?: (id: string) => void
   onOpenInstitution: (roomId: string) => void
   onOpenDocument: (target: { roomId: string; documentId: string }) => void
 }) {
@@ -36,6 +42,8 @@ export function FaProjectView({
     <FaProjectChat
       roomId={listed.projectRoomId}
       title={project?.project.title ?? listed.title}
+      notes={notes}
+      onRemoveNote={onRemoveNote}
       onOpenDocument={onOpenDocument}
       brief={(
         <>

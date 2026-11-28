@@ -2,7 +2,7 @@
 // 用来走查对话区：发送、流式回复、停止、授权、选文档、选项目、转交、生成的东西怎么打开。
 // 地址带 ?frame=1 时只挂页面骨架和总助手的对话（中间的内容区是一块替身），内容区在改的时候也能验证对话区。
 import { createRoot } from 'react-dom/client'
-import { lazy, Suspense, type ReactNode } from 'react'
+import { lazy, Suspense, useSyncExternalStore, type ReactNode } from 'react'
 import type { AgentEvent, AgentMessage, AgentRun, AgentSession, AgentSessionSnapshot } from '@nxcore/agent-contract'
 import type { FaSidebarView, FaTodayView } from '../../shared/fa-workbench'
 import { ContextRoomStateProvider } from './components/context-room/ContextRoomStateProvider'
@@ -10,6 +10,7 @@ import i18n from './i18n/i18next'
 import { LocaleProvider } from './i18n/LocaleContext'
 import { FaWorkbenchFrame } from './fa-workbench/FaWorkbenchFrame'
 import { FaGeneralChat } from './fa-workbench/chat/FaGeneralChat'
+import type { FaNoteDraft } from './fa-workbench/chat/notes'
 import { FaWorkbenchProvider, useFaWorkbench } from './fa-workbench/FaWorkbenchContext'
 import type { FaWorkbenchClient } from './fa-workbench/api'
 import zh from './i18n/locales/zh-CN/faWorkbench.json'
@@ -51,7 +52,20 @@ const calls = {
   officeOpen: [] as unknown[],
   materialsChanged: 0,
 }
-;(window as unknown as { __faMock: unknown }).__faMock = { calls }
+// 攒着的批注：真应用里由外壳记着，再同步给文件里的编辑器。验证页没有外壳，从 window.__faMock.notes 加。
+let draftList: FaNoteDraft[] = []
+const draftListeners = new Set<() => void>()
+const emitDrafts = () => { draftListeners.forEach((listener) => listener()) }
+;(window as unknown as { __faMock: unknown }).__faMock = {
+  calls,
+  notes: {
+    list: () => draftList,
+    add: (note: Omit<FaNoteDraft, 'id'>) => {
+      draftList = [...draftList, { ...note, id: `note-${String(draftList.length + 1)}` }]
+      emitDrafts()
+    },
+  },
+}
 
 const push = (sessionId: string, runId: string, type: AgentEvent['type'], payload: unknown = {}) => {
   const store = stores.get(sessionId)!
@@ -383,17 +397,30 @@ function Shell({ children }: { children: ReactNode }) {
   )
 }
 
+/** 整页，加上攒着的批注：项目的对话区把它们列在输入框上面。 */
+function Page() {
+  const noteDrafts = useSyncExternalStore(
+    (listener) => { draftListeners.add(listener); return () => { draftListeners.delete(listener) } },
+    () => draftList,
+  )
+  return (
+    <Suspense fallback={null}>
+      <FaWorkbenchPage
+        onOpenDocument={(target) => { calls.opened.push(target) }}
+        noteDrafts={noteDrafts}
+        onRemoveNoteDraft={(id) => { draftList = draftList.filter((note) => note.id !== id); emitDrafts() }}
+      />
+    </Suspense>
+  )
+}
+
 createRoot(document.getElementById('mock-root')!).render(
   <LocaleProvider>
     <ContextRoomStateProvider>
       <FaWorkbenchProvider client={client}>
         <Shell>
           <main className="workspace-main">
-            {FRAME_ONLY ? <FrameOnly /> : (
-              <Suspense fallback={null}>
-                <FaWorkbenchPage onOpenDocument={(target) => { calls.opened.push(target) }} />
-              </Suspense>
-            )}
+            {FRAME_ONLY ? <FrameOnly /> : <Page />}
           </main>
         </Shell>
       </FaWorkbenchProvider>

@@ -200,6 +200,7 @@
 .fa-composer {
   display: flex;
   flex: none;
+  flex-wrap: wrap;
   align-items: flex-end;
   gap: 8px;
   margin-top: 12px;
@@ -207,6 +208,75 @@
   border-radius: 22px;
   background: var(--fa-paper);
   box-shadow: 0 0 0 1px var(--fa-line), 0 6px 18px rgba(10, 10, 11, .05);
+}
+
+/* 输入框上面攒着的批注：在文件里选中一段写下的话。一条一行，上面一行是选中的原文。 */
+.fa-notes {
+  display: flex;
+  flex: 0 0 100%;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 136px;
+  margin: 6px 6px 6px 0;
+  padding: 0 0 8px;
+  border-bottom: 1px solid var(--fa-line);
+  overflow-y: auto;
+  list-style: none;
+}
+
+.fa-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.fa-note-body {
+  flex: 1;
+  min-width: 0;
+}
+
+.fa-note-excerpt,
+.fa-note-words {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fa-note-excerpt {
+  color: var(--fa-ink-3);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.fa-note-words {
+  color: var(--fa-ink);
+  font-size: 13.5px;
+  line-height: 20px;
+}
+
+.fa-note-remove {
+  display: grid;
+  width: 22px;
+  height: 22px;
+  flex: none;
+  place-items: center;
+  margin-top: 3px;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--fa-ink-3);
+  cursor: pointer;
+}
+
+.fa-note-remove:hover {
+  background: var(--fa-well-2);
+  color: var(--fa-ink);
+}
+
+.fa-note-remove svg {
+  width: 13px;
+  height: 13px;
 }
 
 /* 焦点圈画在输入框的外框上，里面不再叠一圈。 */

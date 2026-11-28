@@ -8,10 +8,17 @@ import { FaGeneralRail, FaProjectRail } from './rail/FaRail'
 import { FaGeneralView } from './views/FaGeneralView'
 import { FaInstitutionView } from './views/FaInstitutionView'
 import { FaProjectView } from './views/FaProjectView'
+import type { FaNoteDraft } from './chat/notes'
 import './styles.css'
 import './content/content-extra.css'
 
 type OpenDocument = (target: { roomId: string; documentId: string }) => void
+
+/** 外壳记着的待发送批注：用户在文件的选中内容上写下的话，等下一次发消息时带给助手。 */
+interface NoteDrafts {
+  noteDrafts?: readonly FaNoteDraft[]
+  onRemoveNoteDraft?: (id: string) => void
+}
 
 function GeneralWorkbench({
   onOpenProject,
@@ -45,9 +52,11 @@ function GeneralWorkbench({
 
 function ProjectWorkbench({
   roomId,
+  noteDrafts,
+  onRemoveNoteDraft,
   onOpenInstitution,
   onOpenDocument,
-}: {
+}: NoteDrafts & {
   roomId: string
   onOpenInstitution: (roomId: string) => void
   onOpenDocument: OpenDocument
@@ -89,6 +98,8 @@ function ProjectWorkbench({
           project={project}
           projectError={error}
           today={today}
+          notes={noteDrafts?.filter((note) => note.roomId === roomId)}
+          onRemoveNote={onRemoveNoteDraft}
           onOpenInstitution={onOpenInstitution}
           onOpenDocument={onOpenDocument}
         />
@@ -98,13 +109,14 @@ function ProjectWorkbench({
 }
 
 /** FA 工作台的主区：总助手、某个项目或某家机构。 */
-export function FaWorkbenchPage({ onOpenDocument }: { onOpenDocument: OpenDocument }) {
+export function FaWorkbenchPage({ onOpenDocument, ...noteDrafts }: { onOpenDocument: OpenDocument } & NoteDrafts) {
   const { view, openProject, openInstitution } = useFaWorkbench()
   if (view.kind === 'project') {
     return (
       <ProjectWorkbench
         key={`project:${view.roomId}`}
         roomId={view.roomId}
+        {...noteDrafts}
         onOpenInstitution={openInstitution}
         onOpenDocument={onOpenDocument}
       />

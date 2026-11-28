@@ -10,6 +10,8 @@ export interface FaHandOff {
   roomId: string
   prompt: string
   activeDocument?: AgentActiveDocumentContext
+  /** 气泡里显示的那句话。不给就显示 prompt；文件里的批注带着文件名和位置，气泡里只留用户原话。 */
+  displayPrompt?: string
 }
 
 /** 总助手对话里留的一笔“转给了谁”。只放在内存里，应用重启后没有。 */
