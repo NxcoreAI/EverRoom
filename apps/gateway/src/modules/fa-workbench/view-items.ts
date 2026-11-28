@@ -6,6 +6,7 @@ import type { GatewayDatabase } from "../../infrastructure/database/client.js";
 import { faEngagements, faMeetingFeedbacks } from "../../infrastructure/database/schema.js";
 import type { FaEngagementDisposition, FaEngagementRow } from "./engagements.js";
 import {
+  asRecord,
   asString,
   engagementFieldsOf,
   feedbackPayloadOf,
@@ -13,6 +14,7 @@ import {
   taskOf,
   type FaInboxTask,
 } from "./inbox-payload.js";
+import { FA_MEETING_UNASSIGNED } from "../fa-meeting/types.js";
 import type { FaInboxKind, FaInboxRow, FaInboxStatus, FaInboxTier } from "./inbox-types.js";
 import { faPairKey } from "./queries.js";
 import { iso, roomRefsById, type FaRoomRef } from "./shared.js";
@@ -79,6 +81,8 @@ export interface FaInboxItemView {
   /** 这个项目对这家机构的接触记录当前状态。 */
   engagement: FaEngagementView | null;
   writes: Record<string, unknown> | null;
+  /** 别的模块登记的条目种类：专属内容原样给界面，形状由那个模块定。原来就有的两种是 null。 */
+  detail: Record<string, unknown> | null;
 }
 
 const NO_PROPOSAL: FaInboxProposal = { lead: null, scheduleActionId: null, engagement: null, task: null };
@@ -214,13 +218,14 @@ export function inboxItemViews(db: GatewayDatabase, items: FaInboxRow[]): FaInbo
       occurredAt: item.occurredAt.toISOString(),
       resolvedAt: iso(item.resolvedAt),
       projectRoomId: item.projectRoomId,
-      projectTitle: titleOf(rooms, item.projectRoomId) ?? item.projectRoomId,
+      projectTitle: item.projectRoomId === FA_MEETING_UNASSIGNED ? "" : titleOf(rooms, item.projectRoomId) ?? item.projectRoomId,
       institutionRoomId: item.institutionRoomId,
       institutionTitle: titleOf(rooms, item.institutionRoomId),
       personRoomId: item.personRoomId,
       personName: titleOf(rooms, item.personRoomId),
       engagement,
       writes: item.writes,
+      detail: item.kind === "feedback" || item.kind === "signal" ? null : asRecord(item.payload),
     };
     if (item.kind === "feedback") {
       const feedbackId = asString(item.payload?.feedbackId);

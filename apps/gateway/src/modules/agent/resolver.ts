@@ -21,6 +21,8 @@ export const BUILTIN_AGENT_IDS = {
   webSearch: "web-search",
   ingestFilter: "ingest-filter",
   connectorMapper: "connector-mapper",
+  /** 会议前后自动化：把转写整理成草稿、给会前简报写要点（无工具的机器对机器入口）。 */
+  faMeeting: "fa-meeting",
 } as const;
 
 export type BuiltinAgentId = (typeof BUILTIN_AGENT_IDS)[keyof typeof BUILTIN_AGENT_IDS];

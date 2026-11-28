@@ -645,6 +645,12 @@
       "when": 1794030009000,
       "tag": "0093_fa_investment_events",
       "breakpoints": true
+    },
+    {
+      "idx": 96,
+      "when": 1794030010000,
+      "tag": "0094_fa_meetings",
+      "breakpoints": true
     }
   ]
 }

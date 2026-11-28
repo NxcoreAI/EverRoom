@@ -34,6 +34,7 @@ import {
   type FaAutoWrites,
   type FaInboxTask,
 } from "./inbox-payload.js";
+import type { FaInboxKindHandler } from "./inbox-handler.js";
 import type { FaInboxCreateInput, FaInboxRow, FaInboxStatus, FaInboxTier } from "./inbox-types.js";
 import {
   FaWorkbenchError,
@@ -119,11 +120,14 @@ export class FaInboxService {
   private readonly faData: FaDataService;
   private readonly now: () => Date;
   private readonly timezone: string;
+  /** 别的模块登记进来的条目种类（例如会议的会后整理）。见 inbox-handler.ts。 */
+  private readonly handlers: readonly FaInboxKindHandler[];
 
   constructor(
     db: GatewayDatabase,
     env: FaWorkbenchEnv = { now: () => new Date(), timezone: systemTimezone() },
     faData?: FaDataService,
+    handlers: readonly FaInboxKindHandler[] = [],
   ) {
     this.db = db;
     this.now = env.now;
@@ -131,6 +135,12 @@ export class FaInboxService {
     this.feedback = new FaFeedbackService(db);
     this.engagements = new FaEngagementService(db);
     this.faData = faData ?? new FaDataService(db, this.now);
+    this.handlers = handlers;
+  }
+
+  /** 这一条归哪个登记过的处理器管。原来就有的两种（会后反馈、机构信号）不走这里。 */
+  private handlerOf(item: FaInboxRow): FaInboxKindHandler | null {
+    return this.handlers.find((handler) => handler.kinds.includes(item.kind)) ?? null;
   }
 
   /** 本地当前用户的编号，接口上的确认人记它。登录接上以前只有一个人；还没有这一行时是 null。 */
@@ -277,6 +287,11 @@ export class FaInboxService {
     const item = this.requirePending(id);
     if (item.kind === "feedback") return this.confirmFeedback(item, confirmedBy, edits, source);
     if (item.kind === "signal") return this.confirmSignal(item, confirmedBy);
+    const handler = this.handlerOf(item);
+    if (handler) {
+      const applied = handler.confirm(item, confirmedBy, { ...edits }, source);
+      return this.resolve(item, "confirmed", confirmedBy, applied.writes);
+    }
     throw new FaWorkbenchError(`inbox_kind_unconfirmable:${item.kind}`);
   }
 
@@ -286,7 +301,9 @@ export class FaInboxService {
       const draft = this.feedback.get(feedbackPayloadOf(item).feedbackId);
       if (draft.status === "draft") this.feedback.dismiss(draft.id);
     } else if (item.kind !== "signal") {
-      throw new FaWorkbenchError(`inbox_kind_unconfirmable:${item.kind}`);
+      const handler = this.handlerOf(item);
+      if (!handler) throw new FaWorkbenchError(`inbox_kind_unconfirmable:${item.kind}`);
+      return this.resolve(item, "rejected", confirmedBy, handler.reject(item, confirmedBy).writes);
     }
     return this.resolve(item, "rejected", confirmedBy, null);
   }
@@ -301,7 +318,12 @@ export class FaInboxService {
 
   private assertConfirmable(item: FaInboxRow): void {
     if (item.kind === "signal") return;
-    if (item.kind !== "feedback") throw new FaWorkbenchError(`inbox_kind_unconfirmable:${item.kind}`);
+    if (item.kind !== "feedback") {
+      const handler = this.handlerOf(item);
+      if (!handler) throw new FaWorkbenchError(`inbox_kind_unconfirmable:${item.kind}`);
+      handler.assertConfirmable?.(item);
+      return;
+    }
     const draft = this.feedback.get(feedbackPayloadOf(item).feedbackId);
     if (draft.status === "dismissed") {
       throw new FaWorkbenchError(`feedback_not_confirmable:${draft.id}:${draft.status}`);
