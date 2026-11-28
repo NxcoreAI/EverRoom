@@ -148,8 +148,22 @@ jobs:
           printf '%s' "$APPLE_API_KEY_BASE64" | base64 --decode > "$RUNNER_TEMP/AuthKey.p8"
           echo "APPLE_API_KEY=$RUNNER_TEMP/AuthKey.p8" >> "$GITHUB_ENV"
           security cms -D -i apps/desktop/build/embedded.provisionprofile > "$RUNNER_TEMP/everroom-profile.plist"
-          /usr/libexec/PlistBuddy -c 'Print :Entitlements:com.apple.application-identifier' "$RUNNER_TEMP/everroom-profile.plist" | grep -E '^.+\.ai\.nxcore\.everroom$'
-          /usr/libexec/PlistBuddy -c 'Print :Entitlements:com.apple.developer.aps-environment' "$RUNNER_TEMP/everroom-profile.plist" | grep -Fx production
+          # 按包声明的 appId 判断 profile 归属，不写死应用名：应用改名以后 profile 仍要与包对应。
+          profile_app_id="$(/usr/libexec/PlistBuddy -c 'Print :Entitlements:com.apple.application-identifier' "$RUNNER_TEMP/everroom-profile.plist")"
+          package_app_id="$(node -p "require('./apps/desktop/package.json').build.appId")"
+          test "${profile_app_id#*.}" = "$package_app_id" || {
+            echo "Provisioning profile belongs to ${profile_app_id#*.}, but the app is $package_app_id" >&2
+            exit 1
+          }
+          # 推送权限跟着 profile 走：profile 里有 aps-environment 才在发布用的授权文件副本里补上。
+          # 没有这一项的 profile（普通 Developer ID 分发）不能硬加，否则应用启动会被系统杀掉。
+          if aps="$(/usr/libexec/PlistBuddy -c 'Print :Entitlements:com.apple.developer.aps-environment' "$RUNNER_TEMP/everroom-profile.plist" 2>/dev/null)"; then
+            test "$aps" = production
+            /usr/libexec/PlistBuddy -c 'Add :com.apple.developer.aps-environment string production' \
+              apps/desktop/build/entitlements.mac.release.plist
+          else
+            echo "::warning::Provisioning profile has no aps-environment; shipping without push entitlements."
+          fi
 
       - name: Build app and bundled runtimes
         run: |
@@ -169,16 +183,13 @@ jobs:
           ulimit -n 10240
           args=()
           if [[ -n "$CSC_LINK" ]]; then
-            args+=(--config.mac.notarize=true --config.mac.hardenedRuntime=true)
+            # 发布构建的授权文件用副本：上面已按 profile 补上推送授权。
+            args+=(--config.mac.notarize=true --config.mac.hardenedRuntime=true --config.mac.entitlements=build/entitlements.mac.release.plist)
             profile="apps/desktop/build/embedded.provisionprofile"
             if [[ -f "$profile" ]]; then
               # Absolute path: osx-sign passes it verbatim to `security cms`,
               # which resolves relative paths against its own cwd.
               args+=("--config.mac.provisioningProfile=$(pwd)/$profile")
-            else
-              # Without a profile, aps-environment is an unauthorized restricted
-              # entitlement and AMFI kills the app at launch. Ship without push.
-              /usr/libexec/PlistBuddy -c 'Delete :com.apple.developer.aps-environment' apps/desktop/build/entitlements.mac.plist
             fi
           else
             export CSC_IDENTITY_AUTO_DISCOVERY=false
@@ -192,8 +203,9 @@ jobs:
       - name: Audit package contents
         shell: bash
         run: |
-          app_path="$(find release -type d -name EverRoom.app -print -quit)"
-          test -n "$app_path" || { echo "EverRoom.app was not produced" >&2; exit 1; }
+          app_name="$(node -p "require('./apps/desktop/package.json').build.productName")"
+          app_path="$(find release -type d -name "$app_name.app" -print -quit)"
+          test -n "$app_path" || { echo "$app_name.app was not produced" >&2; exit 1; }
           resources="$app_path/Contents/Resources"
           forbidden='(^|/)(\.env($|\.)|(__tests__|tests?)(/|$)|[^/]*(\.test|\.spec)\.[^/]+$|(test|spec)\.[^/]+$)|\.map$'
 
