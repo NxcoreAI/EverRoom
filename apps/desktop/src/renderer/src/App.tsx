@@ -23,6 +23,7 @@ import { FaDialogs, openFaDialog } from '@/fa-workbench/dialogs/FaDialogs'
 import { FaWorkbenchProvider } from '@/fa-workbench/FaWorkbenchContext'
 import { takeOverOfficeOpen } from '@/fa-workbench/preview/officeOpen'
 import { takeOverOfficeAsk } from '@/fa-workbench/preview/officeAsk'
+import { askQueueFilesLeft, askQueueSyncPlan } from '@/components/agent/askQueueSync'
 import { TopBar } from '@/components/TopBar'
 import { MemoryOnboardingGate } from '@/components/onboarding/MemoryOnboardingGate'
 import { RoomOnboardingGate } from '@/components/onboarding/RoomOnboardingGate'
@@ -750,27 +751,14 @@ export function App() {
 
   // 批注队列事实只有渲染层：把当前队列按 fileId 分组下发给主进程，转发进
   // 对应文件的编辑器视图（文档内锚点/面板据此渲染；空数组 = 清空锚点）。
+  /** 上一次下发时还有批注的文件。批注发完或移光以后给它们补发一次空清单，文档里的下划线才会去掉。 */
+  const askQueueFilesRef = useRef<ReadonlySet<string>>(new Set())
   useEffect(() => {
     const office = window.nxcore?.office
     if (!office?.syncAskQueue) return
-    const byFile = new Map<string, Array<{
-      id: string
-      instruction: string
-      excerpt?: string
-      anchor?: Record<string, unknown>
-    }>>()
-    for (const draft of agentNoteDrafts) {
-      if (!draft.fileId) continue
-      const list = byFile.get(draft.fileId) ?? []
-      list.push({
-        id: draft.id,
-        instruction: draft.instruction ?? draft.displayMessage ?? draft.message,
-        ...(draft.excerpt ? { excerpt: draft.excerpt } : {}),
-        ...(draft.anchor ? { anchor: draft.anchor } : {}),
-      })
-      byFile.set(draft.fileId, list)
-    }
-    for (const [fileId, items] of byFile) office.syncAskQueue({ fileId, items })
+    const plan = askQueueSyncPlan(agentNoteDrafts, askQueueFilesRef.current)
+    askQueueFilesRef.current = askQueueFilesLeft(plan)
+    for (const [fileId, items] of plan) office.syncAskQueue({ fileId, items })
   }, [agentNoteDrafts])
 
   // 编辑器内批注面板动作（全部发送 / 移除 / 改写）→ 更新渲染层队列事实。

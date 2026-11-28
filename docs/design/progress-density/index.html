@@ -4,7 +4,130 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>进展页 · 提高信息密度的四个方案</title>
-<link rel="stylesheet" href="shared.css">
+<style>
+/*
+ * 进展页密度方案示例的公共样式。值取自应用里的 design tokens（styles/tokens.css），
+ * 和信息密度相关的那几个值（行高、字号、留白）是这里唯一新定的东西：
+ * 正文 13px、小字 12px、单行 24px——比现状的行距紧一档，比“塞满”松一档。
+ * 数据全部取自本地真实库（TOP.E 高能维度、硅行智能）；“今天”按 2026-11-28 算。
+ */
+:root {
+  --paper: #ffffff;
+  --shell: #fbfbfc;
+  --well: #f6f6f7;
+  --well-2: #ececef;
+  --ink: #0a0a0b;
+  --ink-2: #5c5c64;
+  --ink-3: #767680;
+  --ink-4: #9a9aa2;
+  --line: #ececef;
+  --rule: #e4e4e8;
+  --live: #7c6cf0;
+  --live-ink: #5b4bd9;
+  --need: #e8891c;
+  --need-ink: #a35d00;
+  --alert: #e5484d;
+  --alert-ink: #cf3a40;
+  --good-ink: #15804b;
+  --ok-bg: #e7f4ec;
+  --gap: 10px;
+  --pad-x: 16px;
+  --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --font: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", sans-serif;
+  --motion: 240ms cubic-bezier(.22, 1, .36, 1);
+}
+
+* { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  background: var(--shell);
+  color: var(--ink);
+  font: 400 13px/1.5 var(--font);
+  -webkit-font-smoothing: antialiased;
+}
+
+body { padding: 24px 32px 80px; }
+
+a { color: inherit; }
+
+/* ── 示例页的说明区（真实界面不放） ── */
+.demo-head { max-width: 1120px; margin: 0 auto 18px; }
+.demo-kicker { margin: 0 0 4px; color: var(--ink-3); font: 500 11.5px/1.4 var(--mono); letter-spacing: .04em; }
+.demo-head h1 { margin: 0 0 6px; font-size: 19px; font-weight: 600; line-height: 1.3; }
+.demo-head p { margin: 0; color: var(--ink-2); font-size: 12.5px; max-width: 720px; }
+.demo-head .back { display: inline-block; margin-bottom: 10px; color: var(--ink-3); font-size: 12px; text-decoration: none; }
+.demo-head .back:hover { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
+.legend { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 10px 0 0; padding: 0; list-style: none; color: var(--ink-3); font-size: 12px; }
+.legend b { color: var(--ink-2); font-weight: 500; }
+
+/* ── 内容区面板：和应用的 720px 内容列一致 ── */
+.panel { max-width: 720px; margin: 0 auto; background: var(--paper); border: 1px solid var(--line); border-radius: 14px; }
+.panel + .panel { margin-top: 14px; }
+.panel-head { display: flex; align-items: baseline; gap: 8px; padding: 12px 14px 8px; }
+.panel-title { margin: 0; font-size: 12.5px; font-weight: 600; }
+.panel-n { color: var(--ink-3); font: 400 11.5px/1.4 var(--mono); }
+.panel-tools { display: flex; align-items: center; gap: 10px; margin-left: auto; }
+.panel-body { padding: 0 14px 12px; }
+
+/* ── 共用原件 ── */
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+  height: 26px; padding: 0 10px; border: 1px solid var(--rule); border-radius: 7px;
+  background: var(--paper); color: var(--ink); font: 500 12px/1 var(--font); cursor: pointer;
+  transition: background var(--motion), border-color var(--motion);
+}
+.btn:hover { background: var(--well); }
+.btn:focus-visible { outline: 2px solid var(--live); outline-offset: 2px; }
+.btn-ghost { border-color: transparent; color: var(--ink-2); }
+.btn-ghost:hover { color: var(--ink); background: var(--well); }
+.btn-sm { height: 23px; padding: 0 8px; font-size: 11.5px; }
+.btn-primary { background: var(--ink); border-color: var(--ink); color: #fff; }
+.btn-primary:hover { background: #232326; }
+.link { padding: 0; border: 0; background: none; color: var(--ink); font-size: 12px; font-weight: 500; cursor: pointer; text-decoration: underline; text-decoration-color: var(--ink-3); text-underline-offset: 3px; }
+.link:hover { text-decoration-color: var(--ink); }
+
+.mono { font-family: var(--mono); }
+.muted { color: var(--ink-3); }
+.ink2 { color: var(--ink-2); }
+.late { color: var(--alert-ink); }
+.good { color: var(--good-ink); }
+.warn { color: var(--need-ink); }
+.nowrap { white-space: nowrap; }
+.dash { color: var(--ink-4); }
+
+/* 状态色：项目态（在推进 / 暂停 / 已结束） */
+.st-active { color: var(--live-ink); }
+.st-paused { color: var(--need-ink); }
+.st-ended { color: var(--ink-2); }
+
+/* 工作项的五种状态点和颜色，与应用的 gantt 一致 */
+.dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; flex: none; }
+.is-d .dot, .dot.is-d { background: var(--ink); }
+.is-g .dot, .dot.is-g { background: conic-gradient(var(--live) 0 50%, #fff 50% 100%); box-shadow: inset 0 0 0 1.5px var(--live); }
+.is-r .dot, .dot.is-r { box-shadow: inset 0 0 0 2px var(--need); }
+.is-t .dot, .dot.is-t { box-shadow: inset 0 0 0 1.5px #c9c9d0; background: #fff; }
+.is-n .dot, .dot.is-n { height: 2px; border-radius: 2px; background: #b8b8c0; }
+.c-d { color: var(--ink); }
+.c-g { color: var(--live-ink); }
+.c-r { color: var(--need-ink); }
+.c-t, .c-n { color: var(--ink-3); }
+
+/* 小标签 */
+.tag { display: inline-flex; align-items: center; height: 18px; padding: 0 6px; border-radius: 5px; background: var(--well); color: var(--ink-2); font-size: 11px; line-height: 1; white-space: nowrap; }
+.tag-live { background: #f0ecfd; color: var(--live-ink); }
+.tag-need { background: #fdf1e3; color: var(--need-ink); }
+.tag-alert { background: #fdecec; color: var(--alert-ink); }
+.tag-good { background: var(--ok-bg); color: var(--good-ink); }
+
+/* 键值行：标签宽度固定，值的列对齐；一屏里几十条这样排才读得快 */
+.kv { display: grid; grid-template-columns: 5.6em minmax(0, 1fr); gap: 0 10px; }
+.kv > dt { color: var(--ink-3); font-size: 12px; line-height: 24px; white-space: nowrap; }
+.kv > dd { margin: 0; min-width: 0; line-height: 24px; font-size: 13px; }
+
+/* 分隔 */
+.hr { height: 1px; margin: 0; border: 0; background: var(--line); }
+</style>
 <style>
   .ix { max-width: 920px; margin: 0 auto; }
   .ix-head h1 { font-size: 22px; margin: 0 0 6px; }

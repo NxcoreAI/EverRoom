@@ -1,0 +1,247 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>概览带 · 三个突出重点的排法</title>
+<style>
+  /* 只改进展最上面的概览带。数据不增不减：状态、当前项、进度、四个数字、负责人、创始人、赛道、计划。
+     下面的甘特图、等你确认、待办都不动，所以这里也不画。 */
+  :root {
+    --paper: #ffffff;
+    --shell: #fbfbfc;
+    --well: #f6f6f7;
+    --well-2: #ececef;
+    --ink: #0a0a0b;
+    --ink-2: #5c5c64;
+    --ink-3: #767680;
+    --ink-4: #9a9aa2;
+    --line: #ececef;
+    --rule: #e4e4e8;
+    --live: #7c6cf0;
+    --live-ink: #5b4bd9;
+    --need-ink: #a35d00;
+    --alert-ink: #cf3a40;
+    --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+    --font: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", sans-serif;
+    --radius: 18px;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--shell); color: var(--ink); font: 400 13px/1.5 var(--font); -webkit-font-smoothing: antialiased; }
+  body { padding: 24px 32px 64px; }
+
+  .page { max-width: 720px; margin: 0 auto; }
+  .demo { margin: 0 0 18px; }
+  .demo .k { margin: 0 0 4px; color: var(--ink-3); font: 500 11.5px/1.4 var(--mono); letter-spacing: .04em; }
+  .demo h1 { margin: 0 0 6px; font-size: 18px; font-weight: 600; line-height: 1.35; }
+  .demo p { margin: 0; color: var(--ink-2); font-size: 12.5px; }
+
+  .v { margin: 0 0 28px; }
+  .v-head { display: flex; align-items: baseline; gap: 8px; margin: 0 0 8px; }
+  .v-head h2 { margin: 0; font-size: 14px; font-weight: 600; }
+  .v-head span { color: var(--ink-3); font-size: 12px; }
+
+  .band { background: var(--paper); border-radius: var(--radius); box-shadow: inset 0 0 0 1px var(--rule); padding: 16px 18px 14px; }
+  .band + .band { margin-top: 10px; }
+  .band .who { margin-top: 12px; color: var(--ink-2); font-size: 12.5px; line-height: 22px; }
+  .band .who em { margin-right: 6px; color: var(--ink-3); font-style: normal; }
+  .band .who span + span { margin-left: 16px; }
+  .band .plan { margin-top: 4px; color: var(--ink-2); font-size: 12.5px; line-height: 22px; }
+
+  .status { display: inline-flex; align-items: center; gap: 6px; color: var(--live-ink); font-size: 13px; font-weight: 600; white-space: nowrap; }
+  .status::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+  .btn { height: 24px; padding: 0 9px; border: 1px solid var(--rule); border-radius: 7px; background: var(--paper); color: var(--ink); font: 500 12px/1 var(--font); cursor: pointer; }
+  .btn:hover { background: var(--well); }
+
+  /* ── A：主数版。状态一行，下面只放一个主数（轮次 + 拟融资），别的数字收成一行灰字 ── */
+  .a-top { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+  .a-step { font-size: 17px; font-weight: 600; line-height: 1.3; }
+  .a-prog { color: var(--ink-3); font: 400 11.5px/1.4 var(--mono); white-space: nowrap; }
+  .a-acts { margin-left: auto; }
+  .a-main { display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px 10px; margin-top: 10px; }
+  .a-round { font-size: 24px; font-weight: 600; line-height: 1.25; }
+  .a-sep { color: var(--ink-4); }
+  .a-k { color: var(--ink-3); font-size: 12.5px; }
+  .a-amount { font-size: 16px; font-weight: 600; }
+  .a-amount.is-empty { color: var(--ink-3); font-size: 13px; font-weight: 400; text-decoration: underline; text-decoration-style: dashed; text-decoration-color: var(--ink-4); text-underline-offset: 3px; cursor: pointer; }
+  .a-stats { margin-top: 4px; color: var(--ink-3); font-size: 12.5px; line-height: 24px; }
+  .a-stats b { font-weight: 600; color: var(--ink); }
+  .a-stats b.zero { color: var(--ink-3); font-weight: 400; }
+  .a-stats .dot-sep { margin: 0 8px; color: var(--ink-4); }
+
+  /* ── B：四格保留，权重跟着数据走。有数的格子上色加粗，空的只剩一行灰字 ── */
+  .b-top { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+  .b-step { font-size: 17px; font-weight: 600; }
+  .b-prog { color: var(--ink-3); font: 400 11.5px/1.4 var(--mono); white-space: nowrap; }
+  .b-acts { margin-left: auto; }
+  .b-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; margin-top: 12px; }
+  .b-cell { min-width: 0; padding: 8px 10px 9px; border-radius: 10px; }
+  .b-cell.has { background: var(--well); }
+  .b-cell .lbl { display: block; color: var(--ink-3); font-size: 11.5px; line-height: 15px; }
+  .b-cell b { display: block; margin-top: 2px; font-size: 19px; font-weight: 600; line-height: 24px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .b-cell b small { font-size: 11.5px; font-weight: 400; color: var(--ink-2); }
+  .b-cell .note { display: block; color: var(--ink-3); font-size: 11px; line-height: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .b-cell.is-empty { padding-left: 0; }
+  .b-cell.is-empty b { font-size: 13px; font-weight: 400; color: var(--ink-4); }
+
+  /* ── C：状态条版。顶上一条浅紫的带子装状态和进度，下面三组事实 ── */
+  .c-strip { display: flex; align-items: center; gap: 10px; margin: -16px -18px 0; padding: 12px 18px; border-radius: var(--radius) var(--radius) 0 0; background: #f6f3fe; }
+  .c-step { font-size: 16px; font-weight: 600; }
+  .c-segs { display: flex; gap: 2px; margin-left: 4px; }
+  .c-segs i { display: block; width: 5px; height: 12px; border-radius: 2px; background: #ddd6f7; }
+  .c-segs i.on { background: var(--live); }
+  .c-prog { color: var(--ink-2); font: 400 11px/1.4 var(--mono); white-space: nowrap; }
+  .c-acts { margin-left: auto; }
+  .c-three { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0 14px; margin-top: 12px; }
+  .c-three .lbl { display: block; color: var(--ink-3); font-size: 11.5px; line-height: 16px; }
+  .c-three b { display: block; font-size: 19px; font-weight: 600; line-height: 24px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .c-three b.is-empty { color: var(--ink-3); }
+  .c-three .sub { display: block; color: var(--ink-3); font-size: 11px; line-height: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .c-three > div + div { border-left: 1px solid var(--line); padding-left: 14px; }
+</style>
+</head>
+<body>
+<main class="page">
+
+  <header class="demo">
+    <p class="k">进展 · 概览带改版</p>
+    <h1>只动最上面这一块：让该突出的数据站出来</h1>
+    <p>下面的甘特图、等你确认、待办都不变，所以这里只画概览带。每版两种数据各画一次：先看你截图里那个基本为空的项目，再看一个数字齐全的项目。</p>
+  </header>
+
+  <!-- ═════════ A ═════════ -->
+  <section class="v">
+    <div class="v-head"><h2>A · 主数版</h2><span>最克制：四个格子收成一个主数 + 一行统计</span></div>
+
+    <div class="band">
+      <div class="a-top">
+        <span class="status">Follow</span>
+        <span class="a-step">项目获取与登记</span>
+        <span class="a-prog">第 1 项 / 共 19 项</span>
+        <span class="a-acts"><button class="btn">标为丢失</button></span>
+      </div>
+      <div class="a-main">
+        <span class="a-round">Pre-A轮</span>
+        <span class="a-sep">·</span>
+        <span class="a-k">拟融资</span>
+        <span class="a-amount is-empty">金额待填</span>
+      </div>
+      <div class="a-stats">
+        在接触 <b class="zero">0</b> 家<span class="dot-sep">·</span>收到 TS <b class="zero">0</b><span class="dot-sep">·</span>等你确认 <b class="zero">0</b><span class="dot-sep">·</span>待办 <b class="zero">0</b>
+      </div>
+      <div class="who"><span><em>负责人</em>刘安麒、张序一</span><span><em>创始人</em>任胜韦</span></div>
+      <div class="who" style="margin-top:0"><span><em>赛道</em>航空航天、人工智能、AI 硬件</span></div>
+      <div class="plan">AI+无人机</div>
+    </div>
+
+    <div class="band">
+      <div class="a-top">
+        <span class="status">执行中</span>
+        <span class="a-step">正式路演</span>
+        <span class="a-prog">第 11 项 / 共 19 项</span>
+        <span class="a-acts"><button class="btn">暂停</button> <button class="btn">标为丢失</button></span>
+      </div>
+      <div class="a-main">
+        <span class="a-round">天使轮</span>
+        <span class="a-sep">·</span>
+        <span class="a-k">拟融资</span>
+        <span class="a-amount">2,000 万</span>
+      </div>
+      <div class="a-stats">
+        在接触 <b>112</b> 家<span class="dot-sep">·</span>收到 TS <b>1</b><span class="dot-sep">·</span>等你确认 <b class="zero">0</b><span class="dot-sep">·</span>待办 <b class="zero">0</b> / 4
+      </div>
+      <div class="who"><span><em>负责人</em>张泽政、刘安麒</span><span><em>创始人</em>王世明</span></div>
+      <div class="who" style="margin-top:0"><span><em>赛道</em>人工智能、AI 硬件、泛消费、电子产品</span></div>
+      <div class="plan">AI 3D 打印机</div>
+    </div>
+  </section>
+
+  <!-- ═════════ B ═════════ -->
+  <section class="v">
+    <div class="v-head"><h2>B · 权重跟数据走</h2><span>四格不拆：有数的给底色大字，空的只剩灰字</span></div>
+
+    <div class="band">
+      <div class="b-top">
+        <span class="status">Follow</span>
+        <span class="b-step">项目获取与登记</span>
+        <span class="b-prog">第 1 项 / 共 19 项</span>
+        <span class="b-acts"><button class="btn">标为丢失</button></span>
+      </div>
+      <div class="b-grid">
+        <div class="b-cell has">
+          <span class="lbl">融资</span><b>Pre-A轮</b><span class="note">拟融资 金额待填</span>
+        </div>
+        <div class="b-cell is-empty"><span class="lbl">在接触的投资人</span><b>0 家 · 没有 TS</b><span class="note">还没有开始接触</span></div>
+        <div class="b-cell is-empty"><span class="lbl">等你确认</span><b>0</b><span class="note">现在没有</span></div>
+        <div class="b-cell is-empty"><span class="lbl">未完成的待办</span><b>0</b><span class="note">没有超期的</span></div>
+      </div>
+      <div class="who"><span><em>负责人</em>刘安麒、张序一</span><span><em>创始人</em>任胜韦</span><span><em>赛道</em>航空航天、人工智能、AI 硬件</span></div>
+      <div class="plan">AI+无人机</div>
+    </div>
+
+    <div class="band">
+      <div class="b-top">
+        <span class="status">执行中</span>
+        <span class="b-step">正式路演</span>
+        <span class="b-prog">第 11 项 / 共 19 项</span>
+        <span class="b-acts"><button class="btn">暂停</button> <button class="btn">标为丢失</button></span>
+      </div>
+      <div class="b-grid">
+        <div class="b-cell has">
+          <span class="lbl">融资</span><b>天使轮</b><span class="note">拟融资 2,000 万</span>
+        </div>
+        <div class="b-cell has">
+          <span class="lbl">在接触的投资人</span><b>112 <small>家</small></b><span class="note">收到 TS 1 份</span>
+        </div>
+        <div class="b-cell is-empty"><span class="lbl">等你确认</span><b>0</b><span class="note">现在没有</span></div>
+        <div class="b-cell has">
+          <span class="lbl">未完成的待办</span><b>0 <small>/ 4</small></b><span class="note">4 项都已完成</span>
+        </div>
+      </div>
+      <div class="who"><span><em>负责人</em>张泽政、刘安麒</span><span><em>创始人</em>王世明</span><span><em>赛道</em>人工智能、AI 硬件、泛消费、电子产品</span></div>
+      <div class="plan">AI 3D 打印机</div>
+    </div>
+  </section>
+
+  <!-- ═════════ C ═════════ -->
+  <section class="v">
+    <div class="v-head"><h2>C · 状态条版</h2><span>状态和进度装进一条浅紫色的带子，下面三组事实</span></div>
+
+    <div class="band">
+      <div class="c-strip">
+        <span class="status">Follow</span>
+        <span class="c-step">项目获取与登记</span>
+        <span class="c-segs" aria-hidden="true"><i class="on"></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span>
+        <span class="c-prog">第 1 项 / 共 19 项</span>
+        <span class="c-acts"><button class="btn">标为丢失</button></span>
+      </div>
+      <div class="c-three">
+        <div><span class="lbl">融资</span><b>Pre-A轮</b><span class="sub">拟融资 金额待填</span></div>
+        <div><span class="lbl">在接触的投资人</span><b class="is-empty">0 家</b><span class="sub">还没有开始接触</span></div>
+        <div><span class="lbl">待处理</span><b class="is-empty">0</b><span class="sub">待确认 0 · 待办 0</span></div>
+      </div>
+      <div class="who"><span><em>负责人</em>刘安麒、张序一</span><span><em>创始人</em>任胜韦</span><span><em>赛道</em>航空航天、人工智能、AI 硬件</span></div>
+      <div class="plan">AI+无人机</div>
+    </div>
+
+    <div class="band">
+      <div class="c-strip">
+        <span class="status">执行中</span>
+        <span class="c-step">正式路演</span>
+        <span class="c-segs" aria-hidden="true"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span>
+        <span class="c-prog">第 11 项 / 共 19 项</span>
+        <span class="c-acts"><button class="btn">暂停</button> <button class="btn">标为丢失</button></span>
+      </div>
+      <div class="c-three">
+        <div><span class="lbl">融资</span><b>天使轮</b><span class="sub">拟融资 2,000 万</span></div>
+        <div><span class="lbl">在接触的投资人</span><b>112 家</b><span class="sub">收到 TS 1 份</span></div>
+        <div><span class="lbl">待处理</span><b>0</b><span class="sub">待确认 0 · 待办 0 / 4</span></div>
+      </div>
+      <div class="who"><span><em>负责人</em>张泽政、刘安麒</span><span><em>创始人</em>王世明</span><span><em>赛道</em>人工智能、AI 硬件、泛消费、电子产品</span></div>
+      <div class="plan">AI 3D 打印机</div>
+    </div>
+  </section>
+
+</main>
+</body>
+</html>

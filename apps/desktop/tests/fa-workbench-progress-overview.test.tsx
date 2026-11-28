@@ -182,7 +182,7 @@ describe('进展最上面的概览带', () => {
     const [bandComponent, ...after] = body.children.filter((child): child is Node => typeof child !== 'string')
     expect(bandComponent.find((node) => node.type === 'section').props.className).toContain('fa-cx-ov-sec')
     expect(textOf(byClass(renderer, 'fa-cx-ov-state')[0]!)).toBe(`执行中${RUN_ITEMS[10]}`)
-    expect(textOf(byClass(renderer, 'fa-cx-ov-meta')[0]!)).toBe('第 1 天 · 关口 路演材料定稿 · 第 11 项 / 共 19 项')
+    expect(textOf(byClass(renderer, 'fa-cx-ov-meta')[0]!)).toBe('第 1 天 · 关口 路演材料定稿')
     expect(byClass(renderer, 'fa-cx-ov-plan').map(textOf)).toEqual(['寻领投；老股东青楝资本拟跟投 5,000 万'])
     // 原来最下面的汇总行没有了；下面几段的先后
     expect(byClass(renderer, 'fa-cx-summary-line')).toHaveLength(0)
@@ -192,16 +192,16 @@ describe('进展最上面的概览带', () => {
     expect(after[after.length - 1]!.props.id).toBe('fa-sec-todo')
   })
 
-  it('四个关键数字：融资轮次和拟融资、在接触的投资人和收到的 TS、等你确认、未完成的待办和超期的', async () => {
+  it('主数版：轮次和拟融资是主数，在接触的投资人、等你确认、待办收成一行', async () => {
     const { renderer } = await mountProgress({
       rows: rowsOf([deal('d1', '执行中')], runProgress('d1'), [todo('t1', 'd1', day(-2)), todo('t2', 'd1', day(3)), todo('t3', 'd1', day(3), true)], [tracklog('a', 'd1'), tracklog('b', 'd1', { ts_issued: true, ts_issued_at: at(-1) }), tracklog('c', 'd1')]),
       pending: [emptyItem('s1', 'single'), emptyItem('b1', 'batch'), emptyItem('b2', 'batch')],
     })
-    expect(byClass(renderer, 'fa-cx-ov-fig').map(textOf)).toEqual([
-      'B轮融资拟融资 2 亿',
-      '3 家在接触的投资人收到 TS 1 份',
-      '3 项等你确认逐条 1 · 可批量 2',
-      '2 项未完成的待办超期 1 项',
+    expect(textOf(byClass(renderer, 'fa-cx-ov-main')[0]!)).toBe('B轮拟融资2 亿')
+    expect(byClass(renderer, 'fa-cx-ov-stat').map(textOf)).toEqual([
+      '在接触的投资人3收到 TS 1 份',
+      '等你确认3逐条 1 · 可批量 2',
+      '未完成的待办2超期 1 项',
     ])
     const facts = byClass(renderer, 'fa-cx-ov-fact').map(textOf)
     expect(facts).toEqual(['负责人李展萍、陈曦', '创始人程叙', '赛道企业服务、产业 AI'])
@@ -212,33 +212,33 @@ describe('进展最上面的概览带', () => {
       rows: rowsOf([deal('d1', '执行中')], runProgress('d1'), [todo('t1', 'd1', day(3))], [tracklog('a', 'd1')]),
       pending: [emptyItem('s1', 'single')],
     })
-    const figures = byClass(renderer, 'fa-cx-ov-fig')
-    // 融资这一格没有可去的地方；其余三格能点
-    expect(figures.map((node) => node.type === 'button')).toEqual([false, true, true, true])
+    const figures = byClass(renderer, 'fa-cx-ov-stat')
+    expect(figures.map((node) => node.type)).toEqual(['button', 'button', 'button'])
     // 测试环境里没有页面：给两段各放一个会记下调用的“滚过去”，看是不是滚到了对应的那一段
     const scrolled: string[] = []
     vi.stubGlobal('document', { getElementById: (id: string) => ({ scrollIntoView: () => { scrolled.push(id) } }) })
-    await clickNode(figures[1], '“在接触的投资人”')
+    await clickNode(figures[0], '“在接触的投资人”')
     expect(onOpenBlock).toHaveBeenCalledWith('investors')
-    await clickNode(figures[2], '“等你确认”')
-    await clickNode(figures[3], '“待办”')
+    await clickNode(figures[1], '“等你确认”')
+    await clickNode(figures[2], '“待办”')
     expect(scrolled).toEqual(['fa-sec-confirm', 'fa-sec-todo'])
   })
 
   it('没有事的时候写短横，不能点；投资人那一格再少也能点（去看那一块）', async () => {
     const { renderer } = await mountProgress({ rows: rowsOf([deal('d1', '执行中')], runProgress('d1'), [], []) })
-    const figures = byClass(renderer, 'fa-cx-ov-fig')
-    expect(figures.map(textOf)).toEqual(['B轮融资拟融资 2 亿', '—在接触的投资人还没有收到 TS', '—等你确认现在没有', '—未完成的待办没有超期的'])
-    expect(figures.map((node) => node.type === 'button')).toEqual([false, true, false, false])
+    expect(textOf(byClass(renderer, 'fa-cx-ov-main')[0]!)).toBe('B轮拟融资2 亿')
+    const figures = byClass(renderer, 'fa-cx-ov-stat')
+    expect(figures.map(textOf)).toEqual(['在接触的投资人0还没有收到 TS', '等你确认0现在没有', '未完成的待办0没有待办'])
+    expect(figures.map((node) => node.type)).toEqual(['button', 'span', 'span'])
   })
 
   it('线索：没有“投资人”那一块，这一格写“还没有开始接触”，不能点；按钮是不接、生成评估、去争取（灰的）', async () => {
     const { renderer } = await mountProgress({ rows: rowsOf([deal('d1', 'Leads')], leadProgress('d1'), [], []) })
     expect(textOf(byClass(renderer, 'fa-cx-ov-state')[0]!)).toBe('Leads项目获取与登记')
-    expect(textOf(byClass(renderer, 'fa-cx-ov-meta')[0]!)).toBe('第 1 项 / 共 3 项')
-    const figures = byClass(renderer, 'fa-cx-ov-fig')
-    expect(figures.map(textOf)[1]).toBe('—投资人还没有开始接触')
-    expect(figures[1]!.type).toBe('div')
+    expect(textOf(byClass(renderer, 'fa-cx-ov-meta')[0]!)).toBe('')
+    const figures = byClass(renderer, 'fa-cx-ov-stat')
+    expect(figures.map(textOf)[0]).toBe('投资人0还没有开始接触')
+    expect(figures[0]!.type).toBe('span')
     const buttons = byClass(renderer, 'fa-cx-ov-top')[0]!.findAll((node) => node.type === 'button')
     expect(buttons.map(textOf)).toEqual(['不接', '生成评估', '去争取'])
     expect(buttons[2]!.props.disabled).toBe(true)

@@ -1,8 +1,9 @@
 /**
- * 进展最上面的概览带里的两样：四个关键数字，负责人、创始人、赛道和计划。
- * 概览带本身（状态、正在做的工作、改状态的按钮、原因）在 StatusBlock 里；这两样作为 children 画在它里面。
- * 照原型 demo 的 overviewBand（.claude/fa-demo-src/K1.js）。
- * 关键数字有事的时候能点：点了滚到对应的那一段，或者切到投资人那一块。
+ * 概览带里的两样：怎么摆，和摆出来的样子。
+ * 上面是主数：轮次和拟融资做成一句大字，四个数字收成一行灰字（2026-11-28 用户定的“主数版”，原来四个格子
+ * 一样大、一样重，四个数里三个是 0 的时候整排都很显眼，重点出不来）。
+ * 下面是负责人、创始人、赛道。概览带本身（状态、正在做的工作、改状态的按钮、原因）在 StatusBlock 里，这两样作为 children 画在它里面。
+ * 照原型 demo 的 overviewBand（.claude/fa-demo-src/K1.js），改成了主数版。
  */
 import { useState, type ReactNode } from 'react'
 import { useLocale } from '@/i18n/LocaleContext'
@@ -15,20 +16,14 @@ import { FaCxError, FaInline } from './atoms'
 
 export type OverviewTarget = 'confirm' | 'investors' | 'todo'
 
-/** 一个关键数字：大的是数，下面是名目，再下面一句补充。能点的滚到对应的那一段。 */
-function Figure({ value, label, note, onClick }: { value: ReactNode; label: string; note: ReactNode; onClick?: () => void }) {
-  const { t } = useLocale()
-  const body = (
-    <>
+/** 一行里的一项数字：名目、值、一句补充。 */
+function Stat({ label, value, note }: { label: string; value: ReactNode; note: ReactNode }) {
+  return (
+    <span className="fa-cx-ov-stat">
+      <span className="fa-cx-ov-stat-k">{label}</span>
       <b>{value}</b>
-      <span>{label}</span>
-      <em>{note}</em>
-    </>
-  )
-  return onClick ? (
-    <button type="button" className="fa-cx-sev fa-cx-ov-fig" title={t('faWorkbench:ov.go')} onClick={onClick}>{body}</button>
-  ) : (
-    <div className="fa-cx-sev fa-cx-ov-fig">{body}</div>
+      <span className="fa-cx-ov-stat-n">{note}</span>
+    </span>
   )
 }
 
@@ -69,48 +64,64 @@ export function OverviewFigures({
   const ts = project.tracklog.filter((row) => row.ts_issued_at).length
   const single = pending.filter((item) => item.tier === 'single').length
   const open = openTodos(project.todos)
+  const completed = project.todos.length - open.length
   const now = new Date()
   const today = faDay(now)
   // 超期：截止在这一天以前的。今天到期的另算
   const dayOf = (todo: { deadline: string }): string => faDay(new Date(todo.deadline))
   const late = open.filter((todo) => dayOf(todo) < today).length
   const dueToday = open.filter((todo) => dayOf(todo) === today).length
-  const amount = (
-    <>
-      {t('faWorkbench:ov.amountPrefix')}{' '}
-      <FaInline label={t('faWorkbench:summary.amount')} value={deal.funding_amount ?? ''} onSave={(value) => save({ funding_amount: value || null })} />
-    </>
-  )
+  // 待办的补充说这一句：有空着的就点超期、到期，没有就写“没有待办”或“都已完成”，零不再单独摆一遍
+  const todoNote = open.length
+    ? late ? t('faWorkbench:ov.late', { n: late }) : dueToday ? t('faWorkbench:ov.dueToday', { n: dueToday }) : t('faWorkbench:ov.noLate')
+    : completed ? t('faWorkbench:ov.todoAllDone') : t('faWorkbench:ov.todoNone')
+  const go = (title: string, onClick: () => void) => ({ title, onClick })
   return (
     <>
-      <div className="fa-cx-ov-figs">
-        <Figure
-          value={<FaInline label={t('faWorkbench:summary.round')} value={deal.funding_round ?? ''} kind="select" options={options.funding_round ?? []} onSave={(value) => save({ funding_round: value || null })} />}
-          label={t('faWorkbench:ov.funding')}
-          note={deal.funding_amount ? amount : t('faWorkbench:ov.amountPrefix')}
-        />
-        {project.life === 'leads' ? (
-          <Figure value={<FaDash />} label={t('faWorkbench:ov.investors')} note={t('faWorkbench:ov.noInvestorsYet')} />
-        ) : (
-          <Figure
-            value={project.tracklog.length ? t('faWorkbench:summary.inPlayValue', { n: project.tracklog.length }) : <FaDash />}
-            label={t('faWorkbench:ov.inPlay')}
-            note={ts ? t('faWorkbench:ov.tsValue', { n: ts }) : t('faWorkbench:ov.noTs')}
-            onClick={() => { onOpen('investors') }}
+      {/* 主数：轮次和拟融资。轮次能改，金额没有的时候写成能点的“金额待填”，重点还是一个数 */}
+      <div className="fa-cx-ov-main">
+        <span className="fa-cx-ov-round">
+          <FaInline label={t('faWorkbench:summary.round')} value={deal.funding_round ?? ''} kind="select" options={options.funding_round ?? []} onSave={(value) => save({ funding_round: value || null })} />
+        </span>
+        <span className="fa-cx-ov-amount">
+          <span className="fa-cx-sum-k">{t('faWorkbench:ov.amountPrefix')}</span>
+          <FaInline
+            label={t('faWorkbench:summary.amount')}
+            value={deal.funding_amount ?? ''}
+            display={deal.funding_amount ? undefined : <span className="fa-cx-ov-amount-empty">{t('faWorkbench:ov.amountEmpty')}</span>}
+            onSave={(value) => save({ funding_amount: value || null })}
           />
+        </span>
+      </div>
+      <div className="fa-cx-ov-stats">
+        {project.life === 'leads' ? (
+          <Stat label={t('faWorkbench:ov.investors')} value="0" note={t('faWorkbench:ov.noInvestorsYet')} />
+        ) : (
+          // 没东西可看的时候也留着这个数字：投资人那一块在那里，点过去至少能看到“还没有收到 TS”
+          <button type="button" className="fa-cx-ov-stat fa-cx-ov-stat-go" {...go(t('faWorkbench:ov.go'), () => { onOpen('investors') })}>
+            <span className="fa-cx-ov-stat-k">{t('faWorkbench:ov.inPlay')}</span>
+            <b>{project.tracklog.length}</b>
+            <span className="fa-cx-ov-stat-n">{ts ? t('faWorkbench:ov.tsValue', { n: ts }) : t('faWorkbench:ov.noTs')}</span>
+          </button>
         )}
-        <Figure
-          value={pending.length ? t('faWorkbench:ov.confirmValue', { n: pending.length }) : <FaDash />}
-          label={t('faWorkbench:confirm.title')}
-          note={pending.length ? t('faWorkbench:ov.confirmSplit', { single, batch: pending.length - single }) : t('faWorkbench:ov.confirmNone')}
-          onClick={pending.length ? () => { onOpen('confirm') } : undefined}
-        />
-        <Figure
-          value={open.length ? t('faWorkbench:ov.todoValue', { n: open.length }) : <FaDash />}
-          label={t('faWorkbench:ov.openTodos')}
-          note={late ? t('faWorkbench:ov.late', { n: late }) : dueToday ? t('faWorkbench:ov.dueToday', { n: dueToday }) : t('faWorkbench:ov.noLate')}
-          onClick={open.length ? () => { onOpen('todo') } : undefined}
-        />
+        {pending.length ? (
+          <button type="button" className="fa-cx-ov-stat fa-cx-ov-stat-go" {...go(t('faWorkbench:ov.go'), () => { onOpen('confirm') })}>
+            <span className="fa-cx-ov-stat-k">{t('faWorkbench:confirm.title')}</span>
+            <b>{pending.length}</b>
+            <span className="fa-cx-ov-stat-n">{t('faWorkbench:ov.confirmSplit', { single, batch: pending.length - single })}</span>
+          </button>
+        ) : (
+          <Stat label={t('faWorkbench:confirm.title')} value="0" note={t('faWorkbench:ov.confirmNone')} />
+        )}
+        {open.length ? (
+          <button type="button" className="fa-cx-ov-stat fa-cx-ov-stat-go" {...go(t('faWorkbench:ov.go'), () => { onOpen('todo') })}>
+            <span className="fa-cx-ov-stat-k">{t('faWorkbench:ov.openTodos')}</span>
+            <b>{open.length}</b>
+            <span className="fa-cx-ov-stat-n">{todoNote}</span>
+          </button>
+        ) : (
+          <Stat label={t('faWorkbench:ov.openTodos')} value="0" note={todoNote} />
+        )}
       </div>
       {error ? <FaCxError>{error.message}</FaCxError> : null}
     </>

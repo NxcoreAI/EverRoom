@@ -12,7 +12,8 @@ import { faAvatarOf } from '../config'
 import { FaStatus } from '../primitives'
 import { useFaLibrary, optionsOf } from './FaLibrary'
 import { listProjects } from './FaProjectList'
-import { FA_STATUS, faShortDay } from './model'
+import { FA_STATUS, faShortDay, type FaLife } from './model'
+import { FaDistributionDonut } from './DistributionDonut'
 import { InboxConfirmSection } from './ConfirmBlock'
 import { FaCxSub, FaFold, FaLink, FaSection } from './atoms'
 
@@ -45,7 +46,16 @@ export function FaGeneralContent({
   const pending = pendingItems.filter((item) => item.tier === 'single' || item.tier === 'batch')
   const meetings = today?.meetings ?? []
   const due = (today?.dueTasks ?? []).filter((task) => !done.has(task.id))
-  const max = Math.max(1, ...Object.keys(FA_STATUS).map((life) => listed.filter((project) => project.life === life).length))
+  /** 每种状态各有几个项目、几个要你处理、最近动过的几个名字：圆饼按这个画。 */
+  const counts: Record<FaLife, number> = { leads: 0, pitch: 0, run: 0, follow: 0, hold: 0, won: 0, lose: 0, pass: 0 }
+  const pendingByLife: Record<FaLife, number> = { leads: 0, pitch: 0, run: 0, follow: 0, hold: 0, won: 0, lose: 0, pass: 0 }
+  const examples: Record<FaLife, string[]> = { leads: [], pitch: [], run: [], follow: [], hold: [], won: [], lose: [], pass: [] }
+  for (const project of listed) {
+    if (!project.life) continue
+    counts[project.life] += 1
+    if (pendingByRoom.has(project.roomId)) pendingByLife[project.life] += 1
+    if (examples[project.life].length < 6) examples[project.life].push(project.title)
+  }
 
   /** 今天到期的待办：点“完成”走旧的房间接口，右边换成“已完成”，这一条先留在原处。 */
   const complete = async (task: FaTodayView['dueTasks'][number]): Promise<void> => {
@@ -65,22 +75,12 @@ export function FaGeneralContent({
 
   return (
     <div className="fa-cx fa-cx-cbody">
-      <FaSection title={t('faWorkbench:general.distribution')} count={listed.length}>
-        <div className="fa-sheet">
-          {Object.entries(FA_STATUS).map(([life, name]) => {
-            const group = listed.filter((project) => project.life === life)
-            if (group.length === 0) return null
-            const kind = group[0]!.kind
-            return (
-              <div key={life} className={`fa-cx-drow fa-cx-is-${kind}`} title={group.map((project) => project.title).join('、')}>
-                <span className="fa-cx-dname">{name}</span>
-                <span className="fa-cx-dbar" aria-hidden="true"><i style={{ width: `${String((group.length / max) * 100)}%` }} /></span>
-                <span className="fa-cx-dn">{group.length}</span>
-              </div>
-            )
-          })}
-        </div>
-      </FaSection>
+      <FaDistributionDonut
+          counts={counts}
+          pending={pendingByLife}
+          examples={examples}
+          title={t('faWorkbench:general.distribution')}
+        />
 
       <InboxConfirmSection items={pending} state={{ busy: confirmBusy, error: confirmError, onConfirm, onReject }} />
 

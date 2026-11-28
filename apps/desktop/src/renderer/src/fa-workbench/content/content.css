@@ -13,7 +13,8 @@
 
 /* 有要处理的事时，状态能点：点了滚到内容区里对应的那一段 */
 .fa-cx-st-jump:hover { text-decoration: underline; text-underline-offset: 3px; }
-.fa-cx-cbody { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 4px var(--fa-cx-pad) 56px; -webkit-mask-image: linear-gradient(to bottom, transparent, #000 14px); mask-image: linear-gradient(to bottom, transparent, #000 14px); }
+/* 顶部不做渐隐：最上面的标题会被压淡，看起来像半透明的 */
+.fa-cx-cbody { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 4px var(--fa-cx-pad) 56px; }
 .fa-cx-cbody > * { width: 100%; max-width: var(--fa-focus); margin-right: auto; margin-left: auto; }
 /* “等你确认”下面的两小段标题：逐条确认的，可以批量确认的 */
 .fa-cx-subhead { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin: 14px 8px 6px; color: var(--fa-ink-2); font: 500 12px/1.4 var(--fa-mono); letter-spacing: .03em; }
@@ -51,17 +52,23 @@
 .fa-cx-life-name.fa-cx-is-ended { color: var(--fa-ink-2); }
 .fa-cx-ov-step { min-width: 0; font-size: 18px; font-weight: 600; line-height: 1.35; overflow-wrap: anywhere; }
 .fa-cx-ov-meta { margin-top: 2px; color: var(--fa-ink-2); font-size: 12.5px; line-height: 1.5; }
-.fa-cx-ov-figs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 2px; margin-top: 16px; }
-.fa-cx-sev.fa-cx-ov-fig { border: 0; color: var(--fa-ink); font: inherit; text-align: left; }
-/* 能点的数字：鼠标是手型，停上去底色深一点 */
-button.fa-cx-ov-fig { cursor: pointer; }
-button.fa-cx-ov-fig:hover { background: var(--fa-well-2); }
-.fa-cx-ov-fig b { display: block; min-width: 0; overflow-wrap: anywhere; }
-.fa-cx-ov-fig span, .fa-cx-ov-fig em { overflow: visible; white-space: normal; overflow-wrap: anywhere; text-overflow: clip; }
-.fa-cx-ov-fig em { color: var(--fa-ink-3); font: 400 12px/1.45 var(--fa-font); font-style: normal; }
-.fa-cx-ov-fig .fa-cx-fval { font: inherit; color: inherit; }
-.fa-cx-ov-fig .fa-cx-fedit { display: block; }
-.fa-cx-ov-fig .fa-cx-fedit .fa-cx-inp { max-width: none; }
+/* 概览带的主数：轮次和拟融资。轮次大、金额次之，其余数字让到下一行（2026-11-28 改成主数版） */
+.fa-cx-ov-main { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; margin-top: 14px; }
+.fa-cx-ov-round { color: var(--fa-ink); font-size: 24px; font-weight: 600; line-height: 1.25; }
+.fa-cx-ov-round .fa-cx-fval { font: inherit; text-align: left; }
+/* 金额没有的时候画成带虚线的“金额待填”，还是一个能点的位置 */
+.fa-cx-ov-amount { display: inline-flex; align-items: baseline; gap: 6px; color: var(--fa-ink-2); font-size: 13px; }
+.fa-cx-ov-amount .fa-cx-fval { color: var(--fa-ink); font-size: 16px; font-weight: 600; text-align: left; }
+.fa-cx-ov-amount-empty { color: var(--fa-ink-3); font-size: 13px; font-weight: 400; text-decoration: underline dashed var(--fa-rule); text-underline-offset: 3px; }
+/* 一行灰字：在接触的投资人、等你确认、待办。有数的数黑一点，可以点的停上去有底 */
+.fa-cx-ov-stats { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 0; margin-top: 6px; color: var(--fa-ink-3); font-size: 12.5px; line-height: 24px; }
+.fa-cx-ov-stat { display: inline-flex; align-items: baseline; gap: 6px; min-width: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; white-space: nowrap; }
+.fa-cx-ov-stat + .fa-cx-ov-stat::before { content: "·"; margin: 0 9px; color: var(--fa-ink-4); }
+.fa-cx-ov-stat-k { color: var(--fa-ink-3); }
+.fa-cx-ov-stat b { color: var(--fa-ink); font-weight: 600; }
+.fa-cx-ov-stat-n { color: var(--fa-ink-3); font-size: 12px; }
+button.fa-cx-ov-stat-go { cursor: pointer; }
+button.fa-cx-ov-stat-go:hover { color: var(--fa-ink); }
 .fa-cx-ov-facts { display: flex; flex-wrap: wrap; gap: 4px 18px; margin-top: 14px; font-size: 13px; line-height: 1.55; }
 .fa-cx-ov-fact { display: inline-flex; align-items: baseline; gap: 6px; min-width: 0; max-width: 100%; }
 .fa-cx-ov-fact .fa-cx-sum-v { overflow-wrap: anywhere; }
@@ -315,7 +322,6 @@ span.fa-cx-wm { cursor: default; }
 .fa-cx-is-upload { position: relative; overflow: hidden; cursor: pointer; }
 @media (max-width: 1180px) {
 .fa-cx-ov { padding: 16px 16px 14px; }
-.fa-cx-ov-figs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .fa-cx-seven { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .fa-cx-week-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .fa-cx-g.fa-cx-inv2 { --fa-cx-min: 520px; }

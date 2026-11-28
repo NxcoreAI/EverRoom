@@ -267,7 +267,7 @@ describe('项目的内容区：资料里的文件原位打开', () => {
     const open = installOpenOriginal(async () => ({ openedWith: 'office', instanceId: 'inst-1', kind: 'spreadsheet', title: '财务模型.xlsx' }))
     const host = await mountWorkbench()
     const selected = () => [...host.querySelectorAll('[role="tab"]')].find((node) => node.getAttribute('aria-selected') === 'true')?.textContent
-    expect(selected()).toBe('进展')
+    expect(selected()).toBe('概览')
     expect(host.querySelector('.fa-preview')).toBeNull()
 
     expect(takeOverOfficeOpen('home', { fileId: 'file-model', originalName: '财务模型.xlsx' })).toBe(true)

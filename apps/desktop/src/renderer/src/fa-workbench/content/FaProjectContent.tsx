@@ -1,6 +1,7 @@
 /**
- * 项目的内容区：按选中的那一块画。顶部（头像、名称、状态、五块的切换）在外面的 FaProjectRail。
- * 摆法照原型 demo：进展 = 概览带（状态、正在做的工作、四个关键数字、负责人）、等你确认、项目甘特图、待办、交割合计；
+ * 项目的内容区：按选中的那一块画。顶部（头像、名称、状态、六块的切换）在外面的 FaProjectRail。
+ * 概览 = 原来 Room 页的概览按 FA 的数据重做，一屏看全（简介与目标、状态、建议、关联对象、资料、日程、待办）；
+ * 进展 = 概览带（状态、正在做的工作、四个关键数字、负责人）、等你确认、项目甘特图、待办、交割合计；
  * 投资人 = 七个数字、机构清单、分发、按周的安排；档案 = 分组的字段、立项评估、交割；资料 = 文档和文件、项目文件；动态 = 时间线加记录。
  */
 import { useEffect } from 'react'
@@ -9,22 +10,24 @@ import type { FaInboxItemView, FaProjectWorkbenchView, FaSidebarView, FaTimeline
 import { useFaLibrary } from './FaLibrary'
 import { ensureDealRow, useFaProjectList, type FaListedProject } from './FaProjectList'
 import { bundleOf } from './bundle'
+import { useCallReport } from './ProfileBlock'
 import type { FaCallReportLike } from './review'
 import { InboxConfirmSection } from './ConfirmBlock'
 import { StatusBlock } from './StatusBlock'
 import { GanttSection } from './GanttSection'
 import { ClosingTotalLine, TodoSection } from './ProgressBits'
-import { OverviewFigures, OverviewFacts, type OverviewTarget } from './ProgressOverview'
+import { OverviewFigures, OverviewFacts, type OverviewTarget as BandTarget } from './ProgressOverview'
+import { OverviewBlock, type OverviewTarget } from './OverviewBlock'
 import { InvestorsBlock } from './InvestorsBlock'
 import { ProfileBlock } from './ProfileBlock'
 import { MaterialsBlock } from './MaterialsBlock'
 import { ActivityBlock } from './ActivityBlock'
 import { FaCxError } from './atoms'
-import { useCallReport } from './ProfileBlock'
 import { LegacyActivityList } from './LegacyActivityList'
 
-export type FaContentBlock = 'progress' | 'investors' | 'profile' | 'materials' | 'activity'
+export type FaContentBlock = 'overview' | 'progress' | 'investors' | 'profile' | 'materials' | 'activity'
 export const FA_CONTENT_BLOCKS: ReadonlyArray<{ id: FaContentBlock; label: string }> = [
+  { id: 'overview', label: 'faWorkbench:content.tab.overview' },
   { id: 'progress', label: 'faWorkbench:content.tab.progress' },
   { id: 'investors', label: 'faWorkbench:content.tab.investors' },
   { id: 'profile', label: 'faWorkbench:content.tab.profile' },
@@ -66,7 +69,7 @@ export function FaProjectContent({
   const { data, rows, error, reload } = useFaLibrary()
   const listed = useFaProjectList()
   const project = listed.find((entry) => entry.roomId === roomId)
-  const callReport = useCallReport(roomId)
+  const callReport = useCallReport(project?.dealId ?? '')
   const generateEval = () => {
     void (async () => {
       if (!callReport.report) await callReport.create({})
@@ -110,12 +113,31 @@ export function FaProjectContent({
   const bundle = bundleOf(rows, project.dealId)
   const report: FaCallReportLike | null = bundle.report
   // 概览带上的关键数字点了：滚到对应的那一段，或者切到投资人那一块。焦点留在数字上，不跟着滚
-  const openOverview = (to: OverviewTarget) => {
+  const openOverview = (to: BandTarget) => {
     if (to === 'investors') { onOpenBlock('investors'); return }
     document.getElementById(JUMP_IDS[to])?.scrollIntoView({ block: 'start' })
   }
+  // 概览块里的按钮：切到对应的一块；点“去看哪一段”时，那一块里再滚到具体的位置
+  const fromOverview = (to: OverviewTarget) => {
+    if (to === 'progress' || to === 'investors' || to === 'materials') { onOpenBlock(to); return }
+    onOpenBlock('progress')
+    window.setTimeout(() => {
+      if (typeof document === 'undefined') return
+      document.getElementById(JUMP_IDS[to])?.scrollIntoView({ block: 'start' })
+    }, 40)
+  }
   return (
     <div className="fa-cx fa-cx-cbody" data-block={block}>
+      {block === 'overview' ? (
+        <OverviewBlock
+          project={project}
+          pending={pendingItems}
+          report={callReport.report}
+          plan={legacyView?.deal?.plan ?? null}
+          onOpen={fromOverview}
+          onOpenDocument={onOpenDocument}
+        />
+      ) : null}
       {block === 'progress' ? (
         <>
           <StatusBlock project={project} report={report} steps={steps} onGenerateEval={() => { generateEval(); onOpenBlock('profile') }}>
