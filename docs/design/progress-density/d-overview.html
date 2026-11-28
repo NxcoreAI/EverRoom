@@ -1,0 +1,257 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>方案 D · 一屏总览</title>
+<link rel="stylesheet" href="shared.css">
+<style>
+  /* D = B 的数字条 + C 的两栏 + A 的对齐。
+     上面 8 张数字卡回答“这个项目行不行”；下面左栏说“现在推什么”，右栏说“和谁、有什么”。 */
+  .d-band { padding: 12px 14px 10px; }
+  .d-title { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; }
+  .d-state, .d-step, .d-step-n { white-space: nowrap; }
+  .d-state { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 600; white-space: nowrap; }
+  .d-state::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+  .d-step { font-size: 16px; font-weight: 600; }
+  .d-step-n { color: var(--ink-3); font: 400 11.5px/1.4 var(--mono); }
+  .d-acts { display: flex; gap: 6px; margin-left: auto; }
+
+  .d-nums { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 5px; margin-top: 8px; }
+  .d-num { min-width: 0; padding: 6px 9px 7px; border-radius: 8px; background: var(--well); }
+  .d-num .k { color: var(--ink-3); font-size: 11px; line-height: 14px; }
+  .d-num .v { margin: 0; font-size: 15.5px; font-weight: 600; line-height: 21px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .d-num .v small { font-size: 11px; font-weight: 400; color: var(--ink-2); }
+  .d-num .n { color: var(--ink-3); font-size: 10.5px; line-height: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .d-num .n.late { color: var(--alert-ink); }
+
+  .d-cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); border-top: 1px solid var(--line); }
+  .d-col { min-width: 0; padding: 6px 14px 8px; }
+  .d-col + .d-col { border-left: 1px solid var(--line); }
+
+  .d-h { display: flex; align-items: baseline; gap: 6px; margin: 2px 0 1px; color: var(--ink-3); font: 500 11px/1.4 var(--mono); letter-spacing: .04em; }
+  .d-h .n { font-weight: 400; }
+  .d-h .t { margin-left: auto; }
+
+  .d-focus { margin: 0; padding: 0; list-style: none; }
+  .d-focus li { display: flex; gap: 7px; font-size: 12.5px; line-height: 21px; }
+  .d-focus .k { flex: none; min-width: 4em; color: var(--ink-3); }
+  .d-bars { display: grid; grid-template-columns: repeat(24, minmax(0, 1fr)); gap: 2px; margin: 3px 0 2px; }
+  .d-bars i { display: block; height: 12px; border-radius: 3px; background: var(--well-2); }
+  .d-bars i.is-d { background: var(--ink); }
+  .d-bars i.is-g { background: var(--live); }
+  .d-bars i.is-r { background: var(--need); }
+  .d-bars i.is-n { background: repeating-linear-gradient(45deg, #d9d9de 0 2px, #efeff2 2px 4px); }
+  .d-line { display: flex; flex-wrap: wrap; gap: 0 10px; color: var(--ink-2); font-size: 12px; line-height: 19px; }
+  .d-line b { font-weight: 500; color: var(--ink); }
+  .d-last { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 1px 7px; font-size: 12.5px; line-height: 21px; }
+  .d-last .d { color: var(--ink-3); font: 400 11px/21px var(--mono); }
+  .d-last .t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .d-last .f { font-weight: 500; }
+
+  .d-inv { margin: 0; padding: 0; list-style: none; }
+  .d-inv li { display: grid; grid-template-columns: 4.9em minmax(0, 1fr); gap: 0 8px; align-items: baseline; font-size: 12px; line-height: 20px; }
+  .d-inv .k { color: var(--ink-3); white-space: nowrap; }
+  .d-inv .k b { color: var(--ink); font-weight: 500; }
+  .d-inv .v { min-width: 0; overflow-wrap: anywhere; }
+  .d-inv .v b { font-weight: 500; }
+
+  .d-fields { display: grid; grid-template-columns: 4.6em minmax(0, 1fr); gap: 0 8px; margin: 0; }
+  .d-fields dt { color: var(--ink-3); font-size: 11.5px; line-height: 21px; white-space: nowrap; }
+  .d-fields dd { margin: 0; font-size: 12.5px; line-height: 21px; min-width: 0; overflow-wrap: anywhere; }
+
+  .d-files { margin: 0; padding: 0; list-style: none; }
+  .d-files a { display: flex; align-items: baseline; gap: 6px; color: var(--ink); font-size: 12px; line-height: 21px; text-decoration: none; }
+  .d-files a:hover .nm { text-decoration: underline; text-underline-offset: 3px; }
+  .d-files .nm { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .d-files .d { margin-left: auto; color: var(--ink-3); font: 400 10.5px/21px var(--mono); white-space: nowrap; }
+
+  .d-dash { color: var(--ink-4); }
+  .d-note { margin: 0; color: var(--ink-3); font-size: 12px; line-height: 21px; }
+
+  @media (max-width: 760px) {
+    .d-cols { grid-template-columns: minmax(0, 1fr); }
+    .d-col + .d-col { border-left: 0; border-top: 1px solid var(--line); }
+  }
+  /* 应用里窄窗口下概览数字是两列排的（content.css 里 repeat(2)），这里照做 */
+  @media (max-width: 560px) {
+    .d-nums { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
+</style>
+</head>
+<body>
+
+<header class="demo-head">
+  <a class="back" href="index.html">← 回到四个方案的对照</a>
+  <p class="demo-kicker">方案 D</p>
+  <h1>一屏总览：数字条 ＋ 两栏，A、B、C 各留一半</h1>
+  <p>上面是 TOP.E 高能维度（执行中），下面是硅行智能（线索）。数字条回答“行不行”，左栏回答“在推什么”，右栏回答“和谁、有什么”。这一版每一条都达到“删掉就不及格”的级别，没有一条只是补白。</p>
+  <ul class="legend">
+    <li><b>读法</b> 自上而下：状态 → 8 个数字 → 今日三条 → 名字和日期。</li>
+    <li><b>密度</b> 一屏（720×700）放完整的一个项目，再加 200px 就能看到第二个项目的数字条。</li>
+    <li><b>取舍</b> 投资人从 112 家压成五个阶段的点名；工作从 24 行压成一根细条。</li>
+  </ul>
+</header>
+
+<!-- ───────────────────────── 项目一：在推进的 ───────────────────────── -->
+<div class="panel">
+  <div class="d-band">
+    <div class="d-title">
+      <span class="d-state st-active">执行中</span>
+      <span class="d-step">正式路演</span>
+      <span class="d-step-n">第 11 项 / 共 19 项 · 第 248 天</span>
+      <span class="d-acts">
+        <button class="btn btn-sm">暂停</button>
+        <button class="btn btn-sm">标为丢失</button>
+      </span>
+    </div>
+    <div class="d-nums">
+      <div class="d-num"><span class="k">拟融资</span><span class="v">2,000 万</span><span class="n">天使轮</span></div>
+      <div class="d-num"><span class="k">估值</span><span class="v">2 亿</span><span class="n">立项评估记 10 倍</span></div>
+      <div class="d-num"><span class="k">在接触</span><span class="v">112 <small>家</small></span><span class="n">路演后跟进 11 家</span></div>
+      <div class="d-num"><span class="k">已发材料</span><span class="v">62 <small>份</small></span><span class="n">BP 51 · NDA 5</span></div>
+      <div class="d-num"><span class="k">收到 TS</span><span class="v">1 <small>份</small></span><span class="n">啟赋资本 · 6-11 起上会</span></div>
+      <div class="d-num"><span class="k">工作</span><span class="v">6 / 24</span><span class="n">进行中 5 · 不适用 1</span></div>
+      <div class="d-num"><span class="k">待办</span><span class="v">0 / 4</span><span class="n">没有未完成的待办</span></div>
+      <div class="d-num"><span class="k">项目龄</span><span class="v">248 <small>天</small></span><span class="n late">FA 协议剩 117 天</span></div>
+    </div>
+  </div>
+
+  <div class="d-cols">
+    <div class="d-col">
+      <div class="d-h">今日 <span class="t"><button class="link">动态</button></span></div>
+      <ul class="d-focus">
+        <li><span class="k">TS</span><span>啟赋资本 6-11 起写报告上会，<b class="late">170 天没进展</b></span></li>
+        <li><span class="k">会</span><span>最近一次 10-12 谦恒约见，<b class="late">47 天没有新会</b></span></li>
+        <li><span class="k">下一步</span><span>雨逸创投的模型已能打印，本周去西安对高能数造尽调</span></li>
+      </ul>
+
+      <div class="d-h">工作 <span class="n">24 项 · 完成 6 · 进行中 5 · 不适用 1</span></div>
+      <div class="d-bars" aria-hidden="true">
+        <i class="is-d"></i><i class="is-d"></i><i class="is-d"></i><i class="is-g"></i><i class="is-d"></i><i class="is-n"></i><i class="is-d"></i><i class="is-d"></i><i class="is-g"></i><i class="is-g"></i><i class="is-g"></i><i class="is-g"></i><i class="is-t"></i><i class="is-t"></i><i class="is-t"></i><i class="is-t"></i><i class="is-t"></i><i class="is-t"></i><i class="is-t"></i><i class="is-t"></i><i class="is-t"></i><i class="is-t"></i><i class="is-t"></i><i class="is-t"></i>
+      </div>
+      <div class="d-line">
+        <span><span class="dot is-g"></span> <b>正式启动、预沟通、正式路演、TS、数据包</b></span>
+        <span><span class="dot is-n"></span> 财务模型 不适用</span>
+      </div>
+
+      <div class="d-h">待办 <span class="n">4 项全部完成</span></div>
+      <div class="d-line"><span class="muted">最近一条：下周路演尽调完，就先等一等 · 05-23</span></div>
+
+      <div class="d-h">最近 <span class="t"><button class="link">全部</button></span></div>
+      <div class="d-last">
+        <span class="d">06-11</span><span class="t"><span class="f">啟赋资本</span> 正在写报告准备上会</span>
+        <span class="d">10-12</span><span class="t"><span class="f">谦恒</span> 约见公司</span>
+        <span class="d">04-14</span><span class="t"><span class="f">资料</span> 上传 BP 脱敏版</span>
+      </div>
+    </div>
+
+    <div class="d-col">
+      <div class="d-h">投资人 <span class="n">112 家 · 跟进 11 · TS 1</span><span class="t"><button class="link">全部</button></span></div>
+      <ul class="d-inv">
+        <li><span class="k">已推荐 <b>6</b></span><span class="v">博原资本、大米创投、日初资本、松霖科技、金桥基金、汉清达投资</span></li>
+        <li><span class="k">已路演 <b>8</b></span><span class="v">合创资本、德联资本、芯联资本、峰瑞资本、青锐创投、沃赋创投、今日资本、高锋耐心</span></li>
+        <li><span class="k">跟进中 <b>2</b></span><span class="v"><b>雨逸创投</b>、洪泰基金</span></li>
+        <li><span class="k">尽调 <b>1</b></span><span class="v"><b>啟赋资本</b>（已发尽调清单）</span></li>
+        <li><span class="k">退出 <b>94</b></span><span class="v">Pass 78 · Hold 16</span></li>
+      </ul>
+
+      <div class="d-h">字段</div>
+      <dl class="d-fields">
+        <dt>负责人</dt><dd>刘安麒、张序一</dd>
+        <dt>创业者</dt><dd>王世明</dd>
+        <dt>渠道</dt><dd>直客获取 · 张泽政</dd>
+        <dt>赛道</dt><dd>人工智能、AI 硬件、泛消费、电子产品</dd>
+        <dt>FA 协议</dt><dd>2026-03-26 签 · 剩 <b>117 天</b> · 独家 · 费率 5%</dd>
+        <dt>公司</dt><dd>深圳高能维度技术有限公司 · 优先级 中</dd>
+      </dl>
+
+      <div class="d-h">文件 <span class="n">5 份</span><span class="t"><button class="link">资料</button></span></div>
+      <ul class="d-files">
+        <li><a href="#"><span class="tag">融资建议书</span><span class="nm">高能数造 融资建议书 - 谦恒资本</span><span class="d">03-24</span></a></li>
+        <li><a href="#"><span class="tag">BP</span><span class="nm">智能造物机器人_天使轮融资计划书</span><span class="d">04-12</span></a></li>
+        <li><a href="#"><span class="tag">BP</span><span class="nm">…融资计划书 脱敏</span><span class="d">04-14</span></a></li>
+        <li><a href="#"><span class="tag">Teaser</span><span class="nm">天使轮融资 Teaser</span><span class="d">04-09</span></a></li>
+        <li><a href="#"><span class="tag">其他</span><span class="nm">3D Printer 前测报告</span><span class="d">06-02</span></a></li>
+      </ul>
+    </div>
+  </div>
+</div>
+
+<!-- ───────────────────────── 项目二：线索、几乎空 ───────────────────────── -->
+<div class="panel">
+  <div class="d-band">
+    <div class="d-title">
+      <span class="d-state st-active">线索</span>
+      <span class="d-step">项目获取与登记</span>
+      <span class="d-step-n">第 1 项 / 共 19 项</span>
+      <span class="d-acts">
+        <button class="btn btn-sm">不接</button>
+        <button class="btn btn-sm btn-primary">进入 Pitch</button>
+      </span>
+    </div>
+    <div class="d-nums">
+      <div class="d-num"><span class="k">拟融资</span><span class="v">2,000 万</span><span class="n">Pre-A轮 · 意向</span></div>
+      <div class="d-num"><span class="k">估值</span><span class="v">1.7 亿</span><span class="n">立项评估记 8.5 倍</span></div>
+      <div class="d-num"><span class="k">在接触</span><span class="v d-dash">0 <small>家</small></span><span class="n">还没有开始</span></div>
+      <div class="d-num"><span class="k">已发材料</span><span class="v d-dash">0 <small>份</small></span><span class="n">没有 Teaser</span></div>
+      <div class="d-num"><span class="k">收到 TS</span><span class="v d-dash">0 <small>份</small></span><span class="n">—</span></div>
+      <div class="d-num"><span class="k">工作</span><span class="v d-dash">0 / 19</span><span class="n">全部未开始</span></div>
+      <div class="d-num"><span class="k">待办</span><span class="v d-dash">0</span><span class="n">没有待办</span></div>
+      <div class="d-num"><span class="k">项目龄</span><span class="v">258 <small>天</small></span><span class="n late">258 天没有更新</span></div>
+    </div>
+  </div>
+
+  <div class="d-cols">
+    <div class="d-col">
+      <div class="d-h">今日</div>
+      <ul class="d-focus">
+        <li><span class="k">停滞</span><span>登记后 <b class="late">258 天没有更新</b>，没有待办、没有投资人</span></li>
+        <li><span class="k">评估</span><span>03-16 开过会，融资评估五项打分全空</span></li>
+        <li><span class="k">下一步</span><span>补初筛结论；先签 FA 协议再谈投资人</span></li>
+      </ul>
+
+      <div class="d-h">工作 <span class="n">19 项 · 全部未开始</span></div>
+      <div class="d-bars" aria-hidden="true">
+        <i class="is-t"></i><i class="is-t"></i><i class="is-t"></i><i class="is-t"></i><i class="is-t"></i><i class="is-t"></i><i class="is-t"></i><i class="is-t"></i><i class="is-t"></i><i class="is-t"></i><i class="is-t"></i><i class="is-t"></i><i class="is-t"></i><i class="is-t"></i><i class="is-t"></i><i class="is-t"></i><i class="is-t"></i><i class="is-t"></i><i class="is-t"></i>
+      </div>
+      <div class="d-line"><span class="muted">第一项“项目获取与登记”也没勾。</span></div>
+
+      <div class="d-h">待办 <span class="n">0</span></div>
+      <div class="d-line"><span class="muted">没有待办。</span></div>
+
+      <div class="d-h">最近</div>
+      <div class="d-last"><span class="d">03-15</span><span class="t">登记项目</span></div>
+    </div>
+
+    <div class="d-col">
+      <div class="d-h">投资人 <span class="n">0 家 · 进入 Pitch 以后建清单</span></div>
+      <ul class="d-inv">
+        <li><span class="k">已推荐 <b>0</b></span><span class="v d-dash">—</span></li>
+        <li><span class="k">已路演 <b>0</b></span><span class="v d-dash">—</span></li>
+        <li><span class="k">跟进中 <b>0</b></span><span class="v d-dash">—</span></li>
+        <li><span class="k">尽调 <b>0</b></span><span class="v d-dash">—</span></li>
+        <li><span class="k">退出 <b>0</b></span><span class="v d-dash">—</span></li>
+      </ul>
+
+      <div class="d-h">字段</div>
+      <dl class="d-fields">
+        <dt>负责人</dt><dd>刘安麒、张序一</dd>
+        <dt>创业者</dt><dd>任胜韦</dd>
+        <dt>渠道</dt><dd>其他 · 乙烯 韦娇</dd>
+        <dt>赛道</dt><dd>航空航天、人工智能、AI 硬件 · AI＋无人机</dd>
+        <dt>FA 协议</dt><dd class="d-dash">未签</dd>
+        <dt>公司</dt><dd class="d-dash">未填 · 优先级 低</dd>
+      </dl>
+
+      <div class="d-h">文件 <span class="n">2 份</span><span class="t"><button class="link">资料</button></span></div>
+      <ul class="d-files">
+        <li><a href="#"><span class="tag">BP</span><span class="nm">硅行智能BP</span><span class="d">—</span></a></li>
+        <li><a href="#"><span class="tag">BP</span><span class="nm">硅行智能BP 1</span><span class="d">—</span></a></li>
+      </ul>
+    </div>
+  </div>
+</div>
+
+</body>
+</html>

@@ -1,0 +1,253 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>方案 A · 对齐明细表</title>
+<link rel="stylesheet" href="shared.css">
+<style>
+  /* A 的核心：所有字段进同一个网格。标签列、值列严格对齐，扫一列就能读完一类信息。 */
+  .a-band { padding: 12px 14px 10px; }
+  .a-title { display: flex; align-items: baseline; gap: 8px; margin-bottom: 8px; }
+  .a-state { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 600; }
+  .a-state::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+  .a-step { font-size: 16px; font-weight: 600; }
+  .a-step-n { color: var(--ink-3); font: 400 11.5px/1.4 var(--mono); }
+  .a-acts { display: flex; gap: 6px; margin-left: auto; }
+
+  .a-grid { display: grid; grid-template-columns: 5.6em minmax(0, 1fr) 5.6em minmax(0, 1fr); gap: 1px 12px; margin: 0; padding: 0; }
+  .a-grid dt, .a-grid dd { margin: 0; line-height: 24px; font-size: 13px; min-width: 0; }
+  .a-grid dt { color: var(--ink-3); font-size: 12px; white-space: nowrap; }
+  .a-grid dd { overflow-wrap: anywhere; }
+  .a-grid dd.n arrow { }
+
+  /* 节 */
+  .a-sec { border-top: 1px solid var(--line); }
+  .a-sec:first-child { border-top: 0; }
+  .a-sec-head { display: flex; align-items: baseline; gap: 6px; padding: 10px 14px 2px; }
+  .a-sec-title { font-size: 12.5px; font-weight: 600; }
+  .a-sec-n { color: var(--ink-3); font: 400 11.5px/1.4 var(--mono); }
+  .a-sec-tools { margin-left: auto; }
+  .a-sec-body { padding: 0 14px 8px; }
+
+  /* 在接触的投资人：按阶段排成一条链，链上的机构名直接列出 */
+  .a-chain { display: flex; flex-wrap: wrap; gap: 2px 18px; margin: 4px 0 2px; padding: 0; list-style: none; }
+  .a-chain li { min-width: 0; }
+  .a-chain .stage { display: block; color: var(--ink-3); font-size: 11px; line-height: 16px; }
+  .a-chain .who { display: block; font-size: 12.5px; line-height: 21px; }
+  .a-chain .who b { font-weight: 500; }
+  .a-chain .who .more { color: var(--ink-3); font-size: 11.5px; }
+
+  /* 进度：一行一项，二十四项收进 24 根细条 */
+  .a-bars { display: grid; grid-template-columns: repeat(24, minmax(0, 1fr)); gap: 2px; margin: 4px 0 2px; }
+  .a-bars i { display: block; height: 14px; border-radius: 3px; background: var(--well-2); }
+  .a-bars i.is-d { background: var(--ink); }
+  .a-bars i.is-g { background: var(--live); }
+  .a-bars i.is-r { background: var(--need); }
+  .a-bars i.is-n { background: repeating-linear-gradient(45deg, #d9d9de 0 2px, #efeff2 2px 4px); }
+
+  .a-tally { display: flex; flex-wrap: wrap; gap: 2px 14px; color: var(--ink-2); font-size: 12px; }
+  .a-tally b { font-weight: 500; }
+
+  /* 待办 */
+  .a-todo { display: flex; align-items: center; gap: 8px; min-height: 24px; }
+  .a-todo + .a-todo { border-top: 1px solid var(--line); }
+  .a-ck { display: inline-flex; align-items: center; justify-content: center; width: 15px; height: 15px; flex: none; padding: 0; border: 1.4px solid #c9c9d0; border-radius: 4px; background: #fff; cursor: pointer; }
+  .a-ck.on { border-color: var(--ink); background: var(--ink); color: #fff; }
+  .a-todo .t { flex: 1; min-width: 0; }
+  .a-todo .who { color: var(--ink-2); font-size: 12px; white-space: nowrap; }
+  .a-todo .due { color: var(--ink-3); font: 400 11.5px/1.4 var(--mono); white-space: nowrap; }
+
+  /* 文件 */
+  .a-files { display: flex; flex-wrap: wrap; gap: 2px 16px; margin: 0; padding: 0; list-style: none; }
+  .a-files a { display: inline-flex; align-items: baseline; gap: 6px; max-width: 100%; color: var(--ink); font-size: 12.5px; line-height: 22px; text-decoration: none; }
+  .a-files a:hover .nm { text-decoration: underline; text-underline-offset: 3px; }
+  .a-files .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .a-files .d { color: var(--ink-3); font: 400 11px/1.4 var(--mono); white-space: nowrap; }
+
+  /* 最新一条动态 */
+  .a-last { display: flex; gap: 8px; margin: 0; color: var(--ink-2); font-size: 12.5px; line-height: 22px; }
+  .a-last .d { color: var(--ink-3); font: 400 11px/22px var(--mono); white-space: nowrap; }
+
+  /* 空项目 */
+  .a-emptyline { color: var(--ink-3); font-size: 12.5px; line-height: 24px; }
+</style>
+</head>
+<body>
+
+<header class="demo-head">
+  <a class="back" href="index.html">← 回到三个方案的对照</a>
+  <p class="demo-kicker">方案 A</p>
+  <h1>对齐明细表：所有字段进入同一张网格，一个字段都不省</h1>
+  <p>上面是一份在推进的项目（TOP.E 高能维度，执行中，第 11 项 / 共 19 项），下面是一份几乎空的项目（硅行智能，线索）。两份用的都是本地真实数据。判断标准：任何一个字段删掉，这一页就不及格。</p>
+  <ul class="legend">
+    <li><b>读法</b> 左列标签、右列值；两栏并排时先读左栏再读右栏。</li>
+    <li><b>密度</b> 单行 24px；一屏（720×700）约放 27 行。</li>
+    <li><b>可点</b> 带下划线的值能改；整行点击去哪，见标题栏。</li>
+  </ul>
+</header>
+
+<!-- ───────────────────────── 项目一：在推进的 ───────────────────────── -->
+<div class="panel">
+  <div class="a-band">
+    <div class="a-title">
+      <span class="a-state st-active">执行中</span>
+      <span class="a-step">正式路演</span>
+      <span class="a-step-n">第 11 项 / 共 19 项 · 第 248 天</span>
+      <span class="a-acts">
+        <button class="btn btn-sm">暂停</button>
+        <button class="btn btn-sm">标为丢失</button>
+      </span>
+    </div>
+    <dl class="a-grid">
+      <dt>融资</dt><dd>天使轮 · 拟融资 2,000 万 · 估值 2 亿</dd>
+      <dt>负责人</dt><dd>刘安麒（合伙人）、张序一（高级分析师）</dd>
+      <dt>创业者</dt><dd>王世明</dd>
+      <dt>渠道</dt><dd>直客获取 · 张泽政</dd>
+      <dt>赛道</dt><dd>人工智能、AI 硬件、泛消费、电子产品</dd>
+      <dt>FA 协议</dt><dd>2026-03-26 签 · 2027-03-25 到期，剩 117 天 · 独家 · 费率 5%</dd>
+      <dt>公司</dt><dd>深圳高能维度技术有限公司</dd>
+      <dt>优先级</dt><dd>中</dd>
+    </dl>
+  </div>
+
+  <section class="a-sec">
+    <div class="a-sec-head">
+      <span class="a-sec-title">在接触的投资人</span>
+      <span class="a-sec-n">112 家 · 路演后跟进 11 家 · 收到 TS 1 份</span>
+      <span class="a-sec-tools"><button class="link">看全部</button></span>
+    </div>
+    <div class="a-sec-body">
+      <ul class="a-chain">
+        <li><span class="stage">已推荐 6</span><span class="who"><b>博原资本</b>、大米创投、日初资本、松霖科技、金桥基金 <span class="more">+1</span></span></li>
+        <li><span class="stage">已路演 8</span><span class="who"><b>合创资本</b>、德联资本、芯联资本、峰瑞资本、青锐创投、沃赋创投、今日资本、高锋耐心</span></li>
+        <li><span class="stage">跟进中 2</span><span class="who"><b>雨逸创投</b>、洪泰基金</span></li>
+        <li><span class="stage">尽调 1</span><span class="who"><b>啟赋资本</b>（已发尽调清单）</span></li>
+        <li><span class="stage">退出 94</span><span class="who">Pass 78 · Hold 16</span></li>
+      </ul>
+    </div>
+  </section>
+
+  <section class="a-sec">
+    <div class="a-sec-head">
+      <span class="a-sec-title">工作进度</span>
+      <span class="a-sec-n">24 项 · 已完成 6 · 进行中 5 · 不适用 1</span>
+    </div>
+    <div class="a-sec-body">
+      <div class="a-bars" aria-hidden="true">
+        <i class="is-d"></i><i class="is-d"></i><i class="is-d"></i><i class="is-g"></i><i class="is-d"></i><i class="is-n"></i><i class="is-d"></i><i class="is-d"></i><i class="is-g"></i><i class="is-g"></i><i class="is-g"></i><i class="is-g"></i><i class="is-t"></i><i class="is-t"></i><i class="is-t"></i><i class="is-t"></i><i class="is-t"></i><i class="is-t"></i><i class="is-t"></i><i class="is-t"></i><i class="is-t"></i><i class="is-t"></i><i class="is-t"></i><i class="is-t"></i>
+      </div>
+      <div class="a-tally">
+        <span><span class="dot is-g"></span> 进行中 <b>正式启动、投资人预沟通、正式路演、TS、数据包</b></span>
+        <span><span class="dot is-d"></span> 已完成 <b>行业研究、管理层访谈、BP和Teaser、投资人清单梳理、路演培训</b>（签约前 3 项 ＋ 2 项）</span>
+        <span><span class="dot is-n"></span> 不适用 <b>财务模型</b></span>
+      </div>
+    </div>
+  </section>
+
+  <section class="a-sec">
+    <div class="a-sec-head"><span class="a-sec-title">今日焦点</span><span class="a-sec-n">直接贴人</span></div>
+    <div class="a-sec-body">
+      <dl class="kv">
+        <dt>TS</dt><dd>啟赋资本 6 月 11 日起在写报告准备上会，<b class="late">170 天没有新进展</b></dd>
+        <dt>最近见面</dt><dd>谦恒约见，2026-10-12，此后 <b class="late">47 天没有会</b></dd>
+        <dt>下一步</dt><dd>雨逸创投要的模型已能打印，本周去西安对高能数造尽调 <span class="muted">（6-11 记）</span></dd>
+        <dt>待办</dt><dd class="muted">没有未完成的待办，4 项都已完成</dd>
+      </dl>
+    </div>
+  </section>
+
+  <section class="a-sec">
+    <div class="a-sec-head"><span class="a-sec-title">最新一条动态</span><span class="a-sec-tools"><button class="link">全部动态</button></span></div>
+    <div class="a-sec-body">
+      <p class="a-last"><span class="d">06-11</span>啟赋资本：正在写报告准备上会。</p>
+    </div>
+  </section>
+
+  <section class="a-sec">
+    <div class="a-sec-head"><span class="a-sec-title">文件</span><span class="a-sec-n">5 份</span><span class="a-sec-tools"><button class="link">资料</button></span></div>
+    <div class="a-sec-body">
+      <ul class="a-files">
+        <li><a href="#"><span class="tag">融资建议书</span><span class="nm">高能数造 融资建议书 - 谦恒资本</span><span class="d">03-24</span></a></li>
+        <li><a href="#"><span class="tag">BP</span><span class="nm">智能造物机器人 · 天使轮融资计划书</span><span class="d">04-12</span></a></li>
+        <li><a href="#"><span class="tag">BP</span><span class="nm">…脱敏</span><span class="d">04-14</span></a></li>
+        <li><a href="#"><span class="tag">Teaser</span><span class="nm">天使轮融资 Teaser</span><span class="d">04-09</span></a></li>
+        <li><a href="#"><span class="tag">其他</span><span class="nm">3D Printer 前测报告</span><span class="d">06-02</span></a></li>
+      </ul>
+    </div>
+  </section>
+</div>
+
+<!-- ───────────────────────── 项目二：线索、几乎空 ───────────────────────── -->
+<div class="panel">
+  <div class="a-band">
+    <div class="a-title">
+      <span class="a-state st-active">线索</span>
+      <span class="a-step">项目获取与登记</span>
+      <span class="a-step-n">第 1 项 / 共 19 项</span>
+      <span class="a-acts">
+        <button class="btn btn-sm">不接</button>
+        <button class="btn btn-sm btn-primary">进入 Pitch</button>
+      </span>
+    </div>
+    <dl class="a-grid">
+      <dt>融资</dt><dd>Pre-A 轮 · 意向 2,000 万 · 估值 1.7 亿</dd>
+      <dt>负责人</dt><dd>刘安麒（合伙人）、张序一（高级分析师）</dd>
+      <dt>创业者</dt><dd>任胜韦</dd>
+      <dt>渠道</dt><dd>其他 · 乙烯 韦娇</dd>
+      <dt>赛道</dt><dd>航空航天、人工智能、AI 硬件 · AI＋无人机</dd>
+      <dt>FA 协议</dt><dd class="dash">未签</dd>
+      <dt>公司</dt><dd class="dash">未填</dd>
+      <dt>优先级</dt><dd>低</dd>
+    </dl>
+  </div>
+
+  <section class="a-sec">
+    <div class="a-sec-head"><span class="a-sec-title">在接触的投资人</span><span class="a-sec-n">0 家</span></div>
+    <div class="a-sec-body"><p class="a-emptyline">还没有开始接触。进入 Pitch 以后才会建投资人清单。</p></div>
+  </section>
+
+  <section class="a-sec">
+    <div class="a-sec-head"><span class="a-sec-title">工作进度</span><span class="a-sec-n">19 项 · 全部未开始</span></div>
+    <div class="a-sec-body">
+      <div class="a-bars" aria-hidden="true">
+        <i class="is-t"></i><i class="is-t"></i><i class="is-t"></i><i class="is-t"></i><i class="is-t"></i><i class="is-t"></i><i class="is-t"></i><i class="is-t"></i><i class="is-t"></i><i class="is-t"></i><i class="is-t"></i><i class="is-t"></i><i class="is-t"></i><i class="is-t"></i><i class="is-t"></i><i class="is-t"></i><i class="is-t"></i><i class="is-t"></i><i class="is-t"></i>
+      </div>
+      <div class="a-tally"><span class="muted">项目获取与登记 一项也没勾。补一句初筛结论就能进入 Pitch。</span></div>
+    </div>
+  </section>
+
+  <section class="a-sec">
+    <div class="a-sec-head"><span class="a-sec-title">今日焦点</span><span class="a-sec-n">直接贴人</span></div>
+    <div class="a-sec-body">
+      <dl class="kv">
+        <dt>立项评估</dt><dd>2026-03-16 开过会 · 竞争方：未知（非独家 FA）· 五项评分未填</dd>
+        <dt>停滞</dt><dd>登记后 <b class="late">258 天没有更新</b>，没有待办、没有投资人</dd>
+        <dt>文件</dt><dd>只有 2 份 BP，没有立项评估表、没有 Teaser</dd>
+        <dt>待办</dt><dd class="muted">没有</dd>
+      </dl>
+    </div>
+  </section>
+
+  <section class="a-sec">
+    <div class="a-sec-head"><span class="a-sec-title">最新一条动态</span></div>
+    <div class="a-sec-body"><p class="a-last"><span class="d">03-15</span>登记项目。</p></div>
+  </section>
+
+  <section class="a-sec">
+    <div class="a-sec-head"><span class="a-sec-title">文件</span><span class="a-sec-n">2 份</span><span class="a-sec-tools"><button class="link">资料</button></span></div>
+    <div class="a-sec-body">
+      <ul class="a-files">
+        <li><a href="#"><span class="tag">BP</span><span class="nm">硅行智能BP</span><span class="d">—</span></a></li>
+        <li><a href="#"><span class="tag">BP</span><span class="nm">硅行智能BP 1</span><span class="d">—</span></a></li>
+      </ul>
+    </div>
+  </section>
+</div>
+
+<p class="demo-head" style="margin-top:24px">
+  <p>「今日焦点」不是新数据：它把同一份记录里最该被看见的四条拎到最上面。上一份是一笔在等的人、很久没有会；这一份是一直没动、该补的缺口。</p>
+</p>
+
+</body>
+</html>
