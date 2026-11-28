@@ -170,6 +170,7 @@ import { FaMaterialsService } from "../modules/fa-materials/service.js";
 import { MaterialsInboxHandler } from "../modules/fa-materials/inbox.js";
 import { faMaterialsRoutes } from "../modules/fa-materials/routes.js";
 import { createLabelRecogniser } from "../modules/fa-materials/label.js";
+import { createFaMaterialsPiTools } from "../modules/fa-materials/pi-tools.js";
 import { invokeAgent } from "../modules/agent/invoke.js";
 import { KnowledgeService } from "../modules/knowledge/service.js";
 import { KnowledgePreferences } from "../modules/knowledge/preferences.js";
@@ -1288,6 +1289,8 @@ export async function createServer(config: GatewayConfig, overrides: ServerOverr
         understanding: () => documentUnderstandingRef.current,
       }),
       createFileSearchPiTool({ files: () => filesServiceRef.current }),
+      // 写材料以前取核实结果、资料没整理过时发起整理；服务晚绑定（filesService 同款做法）。
+      ...createFaMaterialsPiTools({ db, service: () => faMaterialsServiceRef.current }),
       // BP 赛道模板读取（PPT 直生路径）：主 Agent 写 pptxgenjs 脚本前按赛道取模块骨架。
       createBpTemplatePiTool(),
       ...createRoomOverviewAgentTools(roomOverviewService),
