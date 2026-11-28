@@ -1,10 +1,12 @@
 /**
- * 总助手“投资人”页：投资机构、投资人两个页内清单，能搜能筛，点一行展开，能新增和修改。
+ * 总助手“投资人”页：投资机构、投资人两个页内清单，能搜能筛，点一行展开，能新增、修改，超级管理员能删除。
  * 数据是数据底座里的 investment_firms、investor_contacts；写入走同一份底座，别处立刻跟着变。
  * 摆法、交互、每种状态的样子照原型 demo 的投资人标签（.claude/fa-demo-src/g-inv.js）和线上版的投资人库。
  *
- * 没做的两样，等数据底座补上再接：
- * - 删除。线上版只给管理员。本地拿不到角色，所以不放这个入口。
+ * 删除只给超级管理员（线上版只给管理员；导过备份的库里本地当前用户才是）。是不是超级管理员看数据底座里的 actor（faSuperAdmin），
+ * 不看同事表的排序。不是超级管理员就没有这个入口，也不留位置。别处指着它的编号怎么处理在网关里；确认那一句说了会一起删掉什么。
+ *
+ * 没做的一样，等数据底座补上再接：
  * - 每人每天最多看 3 个投资人的联系方式。判上限要角色，查看记录在 SaaS。现在只打码、点了才显示，看了谁记在本机。
  */
 import { Fragment, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
@@ -12,7 +14,7 @@ import { ChevronRight, Plus } from 'lucide-react'
 import { useLocale } from '@/i18n/LocaleContext'
 import { showToast } from '@/state/toast'
 import type { FaInvestmentFirm, FaInvestorContact } from '../../../../../shared/fa-data'
-import { optionsOf, useFaWrite, type FaLibraryRows } from '../FaLibrary'
+import { faSuperAdmin, optionsOf, useFaLibrary, useFaWrite, type FaLibraryRows } from '../FaLibrary'
 import { FaDash } from '../../primitives'
 import { FaButton, FaCxError, FaField, FaInput, FaLink, FaPill, FaSelect, FaTextarea } from '../atoms'
 import { recordContactView } from './contactViews'
@@ -47,7 +49,7 @@ import {
   type FaPersonView,
 } from './investorsModel'
 import { createStore, useStore } from './store'
-import { ChipPick, GTags, formKeys, nextFrame, stickActs } from './formBits'
+import { ChipPick, Confirm, GTags, formKeys, nextFrame, stickActs } from './formBits'
 
 interface FaInvState {
   list: FaInvList
@@ -59,6 +61,8 @@ interface FaInvState {
   adding: boolean
   /** 正在改的那一条。 */
   editing: string
+  /** 正在确认删除的那一条。展开块第一行的操作换成了一句确认。 */
+  del: string
   /** 从机构的展开块点“添加投资人”：这家机构的编号，带进表单。 */
   prefill: string
   /** 这一回里点过“显示联系方式”的人。 */
@@ -73,9 +77,44 @@ const invStore = createStore<FaInvState>({
   open: '',
   adding: false,
   editing: '',
+  del: '',
   prefill: '',
   shown: [],
 })
+
+/** 删除入口：只有超级管理员才有（null 就是没有，也不留位置）。 */
+interface FaRemove {
+  /** 确认框里的那一句：说了会一起删掉什么。开着确认时才取。 */
+  readonly text: ReactNode
+  /** 网关拦下时说的话；没拦下是 null。 */
+  readonly error: string | null
+  onAsk: () => void
+  onCancel: () => void
+  onConfirm: () => void
+}
+
+/** 展开块的第一行：左边是段名，右边是这条记录的操作。确认删除时操作换成一句确认；网关拦下的话显示在这一行下面。 */
+function InvTop({ marks, remove, confirming, children }: { marks: Record<string, string>; remove: FaRemove | null; confirming: boolean; children: ReactNode }) {
+  const { t } = useLocale()
+  return (
+    <>
+      <div className="fa-g-inv-top">
+        <span className="fa-g-inv-h">{t('faWorkbench:g.inv.contact')}</span>
+        <span className="fa-g-inv-ops">
+          {confirming && remove
+            ? <Confirm text={remove.text} marks={marks} onCancel={remove.onCancel} onDelete={remove.onConfirm} />
+            : (
+              <>
+                {children}
+                {remove ? <FaLink danger {...marks} data-act="inv-del" onClick={remove.onAsk}>{t('faWorkbench:content.delete')}</FaLink> : null}
+              </>
+            )}
+        </span>
+      </div>
+      {confirming && remove?.error ? <FaCxError>{remove.error}</FaCxError> : null}
+    </>
+  )
+}
 
 const hasFilter = (filter: FaInvFilter): boolean => Boolean(filter.kind || filter.stage || filter.track)
 
@@ -116,25 +155,25 @@ interface FirmDetailProps {
   onAddPerson: () => void
   onGotoPerson: (person: FaPersonView) => void
   onShow: (person: FaPersonView) => void
+  /** 超级管理员才有；这一条的删除确认开着时是 confirming。 */
+  remove: FaRemove | null
+  confirming: boolean
 }
 
-function FirmDetail({ firm, people, shown, onEdit, onOpenInstitution, onAddPerson, onGotoPerson, onShow }: FirmDetailProps) {
+function FirmDetail({ firm, people, shown, remove, confirming, onEdit, onOpenInstitution, onAddPerson, onGotoPerson, onShow }: FirmDetailProps) {
   const { t } = useLocale()
   const members = people.filter((person) => person.firm?.key === firm.key)
   return (
     <div className="fa-g-detail fa-g-inv-detail">
-      <div className="fa-g-inv-top">
-        <span className="fa-g-inv-h">{t('faWorkbench:g.inv.contact')}</span>
-        <span className="fa-g-inv-ops">
-          <FaButton size="sm" onClick={onEdit}>{t('faWorkbench:g.common.edit')}</FaButton>
-          {firm.row.room_id ? (
-            <FaLink onClick={onOpenInstitution}>
-              {t('faWorkbench:g.inv.firmPage')}
-              <ChevronRight size={13} strokeWidth={1.8} aria-hidden="true" />
-            </FaLink>
-          ) : null}
-        </span>
-      </div>
+      <InvTop marks={{ 'data-key': firm.key }} remove={remove} confirming={confirming}>
+        <FaButton size="sm" onClick={onEdit}>{t('faWorkbench:g.common.edit')}</FaButton>
+        {firm.row.room_id ? (
+          <FaLink onClick={onOpenInstitution}>
+            {t('faWorkbench:g.inv.firmPage')}
+            <ChevronRight size={13} strokeWidth={1.8} aria-hidden="true" />
+          </FaLink>
+        ) : null}
+      </InvTop>
       {members.length
         ? members.map((person) => (
           <div key={person.key} className="fa-g-inv-person">
@@ -167,19 +206,19 @@ interface PersonDetailProps {
   onShow: () => void
   onGotoFirm: (firm: FaFirmView) => void
   onOpenInstitution: (firm: FaFirmView) => void
+  /** 超级管理员才有；这一条的删除确认开着时是 confirming。 */
+  remove: FaRemove | null
+  confirming: boolean
 }
 
-function PersonDetail({ person, shown, onEdit, onShow, onGotoFirm, onOpenInstitution }: PersonDetailProps) {
+function PersonDetail({ person, shown, remove, confirming, onEdit, onShow, onGotoFirm, onOpenInstitution }: PersonDetailProps) {
   const { t } = useLocale()
   const firm = person.firm
   return (
     <div className="fa-g-detail fa-g-inv-detail">
-      <div className="fa-g-inv-top">
-        <span className="fa-g-inv-h">{t('faWorkbench:g.inv.contact')}</span>
-        <span className="fa-g-inv-ops">
-          <FaButton size="sm" onClick={onEdit}>{t('faWorkbench:g.common.edit')}</FaButton>
-        </span>
-      </div>
+      <InvTop marks={{ 'data-key': person.key }} remove={remove} confirming={confirming}>
+        <FaButton size="sm" onClick={onEdit}>{t('faWorkbench:g.common.edit')}</FaButton>
+      </InvTop>
       <ContactLine person={person} shown={shown} onShow={onShow} />
       <div className="fa-g-inv-sec">
         <div className="fa-g-inv-h">{t('faWorkbench:g.common.details')}</div>
@@ -430,6 +469,10 @@ function FilterSelect({ label, value, options, onChange }: { label: string; valu
 function InvestorsList({ rows, onOpenInstitution }: { rows: FaLibraryRows; onOpenInstitution: (roomId: string) => void }) {
   const { t } = useLocale()
   const state = useStore(invStore)
+  const { reload } = useFaLibrary()
+  const write = useFaWrite()
+  // 导过备份的库里本地当前用户才是超级管理员，才有删除。
+  const canDelete = faSuperAdmin(rows)
   const toolRef = useRef<HTMLDivElement>(null)
   // 会滚动的那一层是工具行的上一层。挂载的副作用里只有从自己的节点往上找才拿得到它
   const bodyOf = (): HTMLElement | null => toolRef.current?.parentElement ?? null
@@ -470,14 +513,14 @@ function InvestorsList({ rows, onOpenInstitution }: { rows: FaLibraryRows; onOpe
       if (need > 0) body.scrollTop += Math.min(need, body.scrollHeight - body.clientHeight - body.scrollTop)
     })
   }
-  const switchList = (to: FaInvList): void => { invStore.set({ list: to, open: '', adding: false, editing: '', prefill: '' }) }
+  const switchList = (to: FaInvList): void => { invStore.set({ list: to, open: '', adding: false, editing: '', del: '', prefill: '' }) }
   const toggleRow = (key: string): void => {
     const open = state.open === key ? '' : key
-    invStore.set({ open, editing: '', adding: false })
+    invStore.set({ open, editing: '', del: '', adding: false })
     if (open) makeRoom()
   }
   const startAdd = (): void => {
-    invStore.set({ adding: true, editing: '', open: '', prefill: '' })
+    invStore.set({ adding: true, editing: '', del: '', open: '', prefill: '' })
     const body = bodyOf()
     if (body) body.scrollTop = 0
   }
@@ -491,6 +534,7 @@ function InvestorsList({ rows, onOpenInstitution }: { rows: FaLibraryRows; onOpe
       open: key,
       adding: false,
       editing: '',
+      del: '',
       prefill: '',
       ...(state.adding ? { q: { ...current.q, [list]: '' }, flt: { ...current.flt, [list]: EMPTY_INV_FILTER } } : {}),
     }))
@@ -499,11 +543,11 @@ function InvestorsList({ rows, onOpenInstitution }: { rows: FaLibraryRows; onOpe
   }
   /** 去另一页的那一行：清掉那一页的搜索和筛选。 */
   const goTo = (to: FaInvList, key: string): void => {
-    invStore.set((current) => ({ list: to, open: key, adding: false, editing: '', prefill: '', q: { ...current.q, [to]: '' }, flt: { ...current.flt, [to]: EMPTY_INV_FILTER } }))
+    invStore.set((current) => ({ list: to, open: key, adding: false, editing: '', del: '', prefill: '', q: { ...current.q, [to]: '' }, flt: { ...current.flt, [to]: EMPTY_INV_FILTER } }))
     focusIn(`[data-key="${key}"]`)
   }
   const addPerson = (firm: FaFirmView): void => {
-    invStore.set((current) => ({ list: 'people', open: '', adding: true, editing: '', prefill: firm.row.id, q: { ...current.q, people: '' }, flt: { ...current.flt, people: EMPTY_INV_FILTER } }))
+    invStore.set((current) => ({ list: 'people', open: '', adding: true, editing: '', del: '', prefill: firm.row.id, q: { ...current.q, people: '' }, flt: { ...current.flt, people: EMPTY_INV_FILTER } }))
     const body = bodyOf()
     if (body) body.scrollTop = 0
   }
@@ -517,6 +561,49 @@ function InvestorsList({ rows, onOpenInstitution }: { rows: FaLibraryRows; onOpe
     recordContactView(person.row.id)
     invStore.set((current) => ({ shown: current.shown.includes(person.key) ? current.shown : [...current.shown, person.key] }))
   }
+  /** 点“删除”：这一条展开块的第一行换成一句确认，焦点落到“取消”。 */
+  const askDelete = (key: string): void => {
+    write.clear()
+    invStore.set({ del: key, editing: '', adding: false })
+    focusIn(`[data-act="del-cancel"][data-key="${key}"]`)
+  }
+  const cancelDelete = (key: string): void => {
+    write.clear()
+    invStore.set({ del: '' })
+    focusIn(`[data-act="inv-del"][data-key="${key}"]`)
+  }
+  /** 确认删除。别处指着它的编号由网关连带处理，所以删完整份重取一次。焦点落到挨着的那一行；一行不剩就落到“新增”。 */
+  const confirmDelete = async (resource: 'investment_firms' | 'investor_contacts', key: string, id: string): Promise<void> => {
+    const at = shownRows.findIndex((row) => row.key === key)
+    const next = shownRows[Math.min(shownRows.length - 1, at + 1)]
+    const ok = await write.run(async (data, { drop }) => {
+      await data.remove(resource, id)
+      drop(resource, id)
+    })
+    if (!ok) return
+    invStore.set({ del: '', open: '' })
+    reload()
+    showToast({ title: t('faWorkbench:g.inv.deleted') })
+    focusIn(next && next.key !== key ? `[data-key="${next.key}"]` : '[data-inv-add]')
+  }
+  /** 删一家机构以前的那一句：带了房间的会一起删掉机构页；有对接记录的说了在几个项目里。 */
+  const firmConfirmText = (firm: FaFirmView): string => {
+    const deals = new Set(rows.deal_tracklog.filter((log) => log.firm_id === firm.row.id).map((log) => log.deal_id)).size
+    if (firm.row.room_id && deals > 0) return t('faWorkbench:g.inv.firm.delPageTracklogs', { n: deals })
+    if (firm.row.room_id) return t('faWorkbench:g.inv.firm.delPage')
+    if (deals > 0) return t('faWorkbench:g.inv.firm.delTracklogs', { n: deals })
+    return t('faWorkbench:g.inv.deleteConfirm')
+  }
+  /** 超级管理员才有删除入口。这一条的确认开着时，第一行换成确认那一句，网关拦下的话也显示在那里。 */
+  const removeOf = (key: string, text: () => string, resource: 'investment_firms' | 'investor_contacts', id: string): FaRemove | null => (canDelete
+    ? {
+      get text() { return text() },
+      error: state.del === key ? write.error?.message ?? null : null,
+      onAsk: () => { askDelete(key) },
+      onCancel: () => { cancelDelete(key) },
+      onConfirm: () => { void confirmDelete(resource, key, id) },
+    }
+    : null)
   const firmNames = firms.map((firm) => ({ key: firm.key, name: firm.name, en: firm.en }))
   const personNames = people.map((person) => ({ key: person.key, name: person.name, en: person.en }))
   const editingFirm = state.editing.startsWith('f:') ? firms.find((firm) => firm.key === state.editing) ?? null : null
@@ -606,7 +693,9 @@ function InvestorsList({ rows, onOpenInstitution }: { rows: FaLibraryRows; onOpe
                         firm={firm}
                         people={people}
                         shown={state.shown}
-                        onEdit={() => { invStore.set({ editing: firm.key, adding: false }) }}
+                        remove={removeOf(firm.key, () => firmConfirmText(firm), 'investment_firms', firm.row.id)}
+                        confirming={state.del === firm.key}
+                        onEdit={() => { invStore.set({ editing: firm.key, adding: false, del: '' }) }}
                         onOpenInstitution={() => { openInstitution(firm) }}
                         onAddPerson={() => { addPerson(firm) }}
                         onGotoPerson={(person) => { goTo('people', person.key) }}
@@ -654,7 +743,9 @@ function InvestorsList({ rows, onOpenInstitution }: { rows: FaLibraryRows; onOpe
                       <PersonDetail
                         person={person}
                         shown={state.shown.includes(person.key)}
-                        onEdit={() => { invStore.set({ editing: person.key, adding: false }) }}
+                        remove={removeOf(person.key, () => t('faWorkbench:g.inv.deleteConfirm'), 'investor_contacts', person.row.id)}
+                        confirming={state.del === person.key}
+                        onEdit={() => { invStore.set({ editing: person.key, adding: false, del: '' }) }}
                         onShow={() => { show(person) }}
                         onGotoFirm={(firm) => { goTo('firms', firm.key) }}
                         onOpenInstitution={openInstitution}
@@ -678,7 +769,7 @@ export function InvestorsPage({ onOpenInstitution }: { onOpenInstitution: (roomI
 onFaReveal('investor', (request) => {
   const list = request.id.startsWith('p:') ? 'people' : 'firms'
   invStore.set((current) => ({
-    list, open: request.id, adding: false, editing: '', prefill: '',
+    list, open: request.id, adding: false, editing: '', del: '', prefill: '',
     q: { ...current.q, [list]: '' }, flt: { ...current.flt, [list]: EMPTY_INV_FILTER },
   }))
 })

@@ -1,8 +1,9 @@
 /**
- * 总助手三个标签页（投资人、日历、事件）的表单和清单共用的小件：回车和 Esc、小标签、成排的可选标签、贴底的“取消”“保存”。
+ * 总助手标签页（投资人、日历、事件）的表单和清单共用的小件：回车和 Esc、小标签、成排的可选标签、贴底的“取消”“保存”、删除确认。
  */
 import { useState, type KeyboardEvent, type ReactNode } from 'react'
-import { FaPill } from '../atoms'
+import { useLocale } from '@/i18n/LocaleContext'
+import { FaLink, FaPill } from '../atoms'
 import { orderedValues } from './investorsModel'
 
 const toggleIn = (list: readonly string[], item: string): string[] => (list.includes(item) ? list.filter((one) => one !== item) : [...list, item])
@@ -44,6 +45,18 @@ export function GTag({ line = false, children }: { line?: boolean; children: Rea
 
 export function GTags({ values, line = false }: { values: readonly string[]; line?: boolean }) {
   return <>{values.map((value) => <GTag key={value} line={line}>{value}</GTag>)}</>
+}
+
+/** 删除确认：一句话加“取消”“删除”。点了删除以后，原来那一排操作换成它。marks 落在“取消”上，删完或者取消以后好把焦点放回原来的地方。 */
+export function Confirm({ text, marks, onCancel, onDelete }: { text: ReactNode; marks: Record<string, string>; onCancel: () => void; onDelete: () => void }) {
+  const { t } = useLocale()
+  return (
+    <span className="fa-cx-confirm-del" role="alert">
+      {text}
+      <FaLink {...marks} data-act="del-cancel" onClick={onCancel}>{t('faWorkbench:content.cancel')}</FaLink>
+      <FaLink danger onClick={onDelete}>{t('faWorkbench:content.delete')}</FaLink>
+    </span>
+  )
 }
 
 /** 可选项多过这个数时，小标签前面加一个筛选框。原型里只有七家，真实数据有七百多家，不筛没法挑。 */

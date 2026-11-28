@@ -3,7 +3,7 @@
  * 每条规则后面标了出处：线上版的哪一条操作，或者方案 5.1 节的第几条。
  * 这里的行一律是接口上的形式（FaRow）。
  */
-import { sql } from "drizzle-orm";
+import { sql, type SQL } from "drizzle-orm";
 import type { FaActor } from "./actor.js";
 import { FaDataError } from "./errors.js";
 import { FA_INTERNAL_MEETING_TYPE, FA_MGMT_VISIT_TYPE, FA_ROADSHOW_TYPE, FA_TODO_EVENT_TYPE, isOption } from "./options.js";
@@ -459,8 +459,8 @@ function syncTracklogFromWatermark(ctx: FaRuleContext, log: FaRow): void {
   writeRulePatch(ctx, tracklog, existing, patch, dealId);
 }
 
-/** 规则带来的修改：值真的变了才写，并记一条来源是“规则”的活动记录。重复执行不会多写、多记。 */
-function writeRulePatch(ctx: FaRuleContext, resource: FaResource, before: FaRow, patch: FaRow, dealId: string): void {
+/** 规则带来的修改：值真的变了才写，并记一条来源是“规则”的活动记录。重复执行不会多写、多记。dealId 是 null 时不归任何项目。 */
+function writeRulePatch(ctx: FaRuleContext, resource: FaResource, before: FaRow, patch: FaRow, dealId: string | null): void {
   const same = (field: string): boolean => JSON.stringify(before[field] ?? null) === JSON.stringify(patch[field] ?? null);
   const fields = Object.keys(patch).filter((field) => !same(field));
   if (fields.length === 0) return;
@@ -631,8 +631,125 @@ export function afterUpdate(ctx: FaRuleContext, resource: FaResource, before: Fa
   }
 }
 
+/* ── 删机构和投资人 ── */
+
+/** 只有超级管理员能删的。线上版只给管理员删机构和投资人（数据库的规则是 super_admin 或 admin）。助手工具翻错误时也看它。 */
+export const ADMIN_ONLY_DELETE: ReadonlySet<string> = new Set(["investment_firms", "investor_contacts"]);
+
+function rowsReferencing(db: FaDb, name: FaResourceName, where: SQL): number {
+  return (db.get(sql`select count(*) as n from ${sql.identifier(tableName(resourceOf(name).table))} where ${where}`) as { n: number }).n;
+}
+
+/**
+ * 删以前：查权限，查别处是不是还记着它、又不能跟着变的。拦下就什么都不删。
+ * 交割记录和分发记录记着的机构（投资人）删不掉，照线上版的库：这两张表到机构、投资人的外键不让删。
+ * 交割是收了多少钱的账，分发记录是文件发给了谁；把这一头清掉，这条记录说的就不是原来那件事了。
+ */
+export function prepareRemove(ctx: FaRuleContext, resource: FaResource, before: FaRow): void {
+  if (!ADMIN_ONLY_DELETE.has(resource.name)) return;
+  if (!ctx.actor.superAdmin) throw new FaDataError("forbidden", "只有超级管理员能删除投资机构和投资人");
+  const id = String(before.id);
+  const firm = resource.name === "investment_firms";
+  const who = firm ? "这家机构" : "这位投资人";
+  if (firm) {
+    const closings = rowsReferencing(ctx.db, "deal_closings", sql`firm_id = ${id}`);
+    if (closings > 0) throw new FaDataError("rule_blocked", `有 ${String(closings)} 条交割记录记着${who}，先删掉那些交割记录`, "deal_closings");
+  }
+  const logs = rowsReferencing(ctx.db, "watermark_logs", sql`${sql.identifier(firm ? "firm_id" : "contact_id")} = ${id}`);
+  if (logs > 0) throw new FaDataError("rule_blocked", `有 ${String(logs)} 条分发记录发给了${who}，不能删除`, "watermark_logs");
+}
+
+/** 存 JSON 数组的列里可能记着这个编号：先按文字粗筛（编号两头带引号），取出来再按数组认。 */
+const mentions = (column: string, id: string): SQL => sql`${sql.identifier(column)} like ${`%"${id}"%`}`;
+
+/**
+ * 融资记录里的一处引用：名字留着（这家机构、这位投资人确实投了这家公司），编号清掉。库里没有的编号本来就是 null。
+ * 名字那一列不是数组时不动它：备份里这一列有存成一段文字的，动它会把手填的名字弄丢。
+ */
+function unrefRound(row: FaRow, refs: "investor_firms" | "investor_contacts", ids: "firm_ids" | "contact_ids", id: string): FaRow {
+  const patch: FaRow = { [ids]: list(row[ids]).filter((one) => one !== id) };
+  if (Array.isArray(row[refs])) patch[refs] = (row[refs] as Array<{ id: string | null; name: string }>).map((ref) => (ref.id === id ? { ...ref, id: null } : ref));
+  return patch;
+}
+
+/**
+ * 删一家机构以后的连带，照线上版的库规则：
+ * 对接记录跟着删（一个项目乘一家机构一行，机构不在了，这一行说的就是一家不存在的机构）；
+ * 机构下的人还在，不再属于任何机构；会议还在，不再连着这家机构；融资记录里的名字留着，编号清掉。
+ */
+function unlinkFirm(ctx: FaRuleContext, firmId: string): void {
+  const tracklog = resourceOf("deal_tracklog");
+  for (const row of selectAllWhere(ctx.db, tracklog, sql`firm_id = ${firmId}`)) {
+    deleteRow(ctx.db, tracklog, String(row.id));
+    logActivity(ruleContext(ctx), { resource: tracklog.name, recordId: String(row.id), action: "delete", dealId: text(row.deal_id) || null });
+  }
+  const contacts = resourceOf("investor_contacts");
+  for (const person of selectAllWhere(ctx.db, contacts, sql`firm_id = ${firmId}`)) writeRulePatch(ctx, contacts, person, { firm_id: null }, null);
+  const events = resourceOf("calendar_events");
+  for (const event of selectAllWhere(ctx.db, events, sql`firm_id = ${firmId}`)) writeRulePatch(ctx, events, event, { firm_id: null }, text(event.deal_id) || null);
+  const rounds = resourceOf("investment_event_rounds");
+  for (const round of selectAllWhere(ctx.db, rounds, mentions("firm_ids", firmId))) {
+    if (list(round.firm_ids).includes(firmId)) writeRulePatch(ctx, rounds, round, unrefRound(round, "investor_firms", "firm_ids", firmId), null);
+  }
+}
+
+/** 删一位投资人以后的连带，照线上版的库规则：对接记录和会议还在，只是不再带着这位联系人；融资记录里的名字留着，编号清掉。 */
+function unlinkContact(ctx: FaRuleContext, contactId: string): void {
+  const tracklog = resourceOf("deal_tracklog");
+  for (const row of selectAllWhere(ctx.db, tracklog, sql`contact_id = ${contactId} or ${mentions("contact_ids", contactId)}`)) {
+    const known = list(row.contact_ids);
+    const patch: FaRow = {};
+    if (row.contact_id === contactId) patch.contact_id = null;
+    if (known.includes(contactId)) patch.contact_ids = known.filter((one) => one !== contactId);
+    writeRulePatch(ctx, tracklog, row, patch, text(row.deal_id) || null);
+  }
+  const events = resourceOf("calendar_events");
+  for (const event of selectAllWhere(ctx.db, events, sql`contact_id = ${contactId}`)) writeRulePatch(ctx, events, event, { contact_id: null }, text(event.deal_id) || null);
+  const rounds = resourceOf("investment_event_rounds");
+  for (const round of selectAllWhere(ctx.db, rounds, mentions("contact_ids", contactId))) {
+    if (list(round.contact_ids).includes(contactId)) writeRulePatch(ctx, rounds, round, unrefRound(round, "investor_contacts", "contact_ids", contactId), null);
+  }
+}
+
+/** 这条记录带的、要跟着删的房间：带着，没删过，类别对得上（机构带机构房间，投资人带人物房间）才算。 */
+export function retiredRoomOf(db: FaDb, resource: FaResource, before: FaRow): string | null {
+  const kind = resource.name === "investment_firms" ? "机构" : resource.name === "investor_contacts" ? "人物" : null;
+  if (!kind || typeof before.room_id !== "string") return null;
+  const room = db.get(sql`select 1 from rooms where id = ${before.room_id} and kind = ${kind} and deleted_at is null`);
+  return room === undefined ? null : before.room_id;
+}
+
+/**
+ * 旧模型里连着这间房的行跟着收掉。旧侧栏、今天页读的是旧模型：不收的话，项目的状态点还算着这家机构的对接记录，待确认列表里还留着它的条目。
+ * 只收连着别的记录的行（对接记录、任职、待确认项）。房间自己的内容（基金、投资案例、反馈、资料）不动，和应用里删房间一个做法：房间收起，内容留在库里。
+ */
+function closeRoomRows(ctx: FaRuleContext, roomId: string, kind: "机构" | "人物"): void {
+  const at = ctx.now.getTime();
+  const retire = (table: string, where: SQL): void => {
+    ctx.db.run(sql`update ${sql.identifier(table)} set deleted_at = ${at}, updated_at = ${at} where ${where} and deleted_at is null`);
+  };
+  if (kind === "机构") {
+    retire("fa_engagements", sql`institution_room_id = ${roomId}`);
+    retire("fa_inbox_items", sql`institution_room_id = ${roomId}`);
+    retire("fa_positions", sql`institution_room_id = ${roomId}`);
+    return;
+  }
+  // 对接记录是机构和项目之间的，只是不再带着这个人。待确认项里只关于这个人的收掉，关于机构的留着。
+  ctx.db.run(sql`update fa_engagements set person_room_id = null, updated_at = ${at} where person_room_id = ${roomId}`);
+  retire("fa_inbox_items", sql`person_room_id = ${roomId} and institution_room_id is null`);
+  retire("fa_positions", sql`person_room_id = ${roomId}`);
+}
+
 /** 删以后要连带删的。 */
 export function afterRemove(ctx: FaRuleContext, resource: FaResource, before: FaRow): void {
+  if (resource.name === "investment_firms" || resource.name === "investor_contacts") {
+    if (resource.name === "investment_firms") unlinkFirm(ctx, String(before.id));
+    else unlinkContact(ctx, String(before.id));
+    // 房间本身由服务去删（那是知识库的事），这里只收旧模型里连着它的行。
+    const roomId = retiredRoomOf(ctx.db, resource, before);
+    if (roomId) closeRoomRows(ctx, roomId, resource.name === "investment_firms" ? "机构" : "人物");
+    return;
+  }
   if (resource.name === "investment_events") {
     // 删一家公司，它的融资记录跟着删。
     const rounds = resourceOf("investment_event_rounds");

@@ -2,6 +2,7 @@
  * FA 内容区的读写接口：/v1/fa/<资源名>，每张表一套列出、取一条、新增、修改、删除。
  * 路径、参数和返回的形状照 SaaS 的通用接口（那边是 /fa/<表名>，外面包一层 data）。
  * 列表：page、pageSize（默认 200，最多 2000）、q（模糊搜索）、sort、order，其余查询参数按列筛选取相等的。
+ * actor 不对应表，只有列出这一种读法：本地当前用户和他的角色，最多一行。界面从这里知道他是不是超级管理员，不靠同事表的排序。
  * 写入可以带两个请求头：x-nxcore-fa-source 写 agent 表示这次是助手写的；x-nxcore-fa-evidence 是依据的 JSON，做过 URL 编码。
  */
 import type { FastifyPluginAsyncTypebox } from "@fastify/type-provider-typebox";
@@ -18,6 +19,8 @@ import { ensureFaLocalData } from "./backfill.js";
 export interface FaDataRouteOptions {
   /** 注入时钟，测试用。 */
   now?: () => Date;
+  /** 删掉带房间的机构、投资人时，房间跟着删。删房间归知识库模块，组合根把它交进来。 */
+  retireRoom?: (roomId: string) => void;
 }
 
 const Name = Type.String({ minLength: 1, maxLength: 64 });
@@ -58,8 +61,21 @@ function sendError(reply: FastifyReply, error: unknown): void {
 }
 
 export function faDataRoutes(db: GatewayDatabase, options: FaDataRouteOptions = {}): FastifyPluginAsyncTypebox {
-  const service = new FaDataService(db, options.now);
+  const service = new FaDataService(db, options.now, options.retireRoom ? { retireRoom: options.retireRoom } : {});
   return async function routes(app) {
+    // 写死的路径排在通用的 /v1/fa/:resource 前面也能匹配。
+    app.get("/v1/fa/actor", { schema: { tags: Tag, response: { 200: Envelope } } }, async () => {
+      const actor = service.actor();
+      return {
+        data: {
+          items: actor ? [{ id: actor.id, name: actor.name, super_admin: actor.superAdmin }] : [],
+          total: actor ? 1 : 0,
+          page: 1,
+          pageSize: 1,
+        },
+      };
+    });
+
     app.get("/v1/fa/:resource", { schema: { tags: Tag, params: ResourceParams, response: { 200: Envelope } } }, async (request, reply) => {
       try {
         return { data: service.list(request.params.resource, request.query as FaQuery) };

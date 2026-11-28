@@ -130,6 +130,47 @@ describe("FA 数据 MCP：对着真的网关", () => {
     expect((JSON.parse(state.data) as { cloudDoc: { title: string } }).cloudDoc.title).toBe("改过的名字");
   });
 
+  it("删掉带房间的机构，走的是知识库的删房间：房间收起，绑在房间上的实体归档；角色从 /v1/fa/actor 读得到", async () => {
+    const writer = new Database(config.databasePath);
+    const headers = { authorization: `Bearer ${config.authToken}` };
+    try {
+      // 导过备份的库：本地当前用户是超级管理员。
+      writer.prepare("insert into fa_source_imports (id, file_name, file_size, tables, result, created_at) values ('import-e2e', 'backup.sql', 1, '[\"deals\"]', '{}', 1)").run();
+      writer.prepare("insert into rooms (id, title, kind, origin, created_at, updated_at) values ('inst-e2e', '端到端的机构', '机构', 'user', 1, 1)").run();
+      writer.prepare("insert into entities (id, name, status, room_id, created_at, updated_at) values ('entity-e2e', '端到端的机构', 'room', 'inst-e2e', 1, 1)").run();
+
+      expect((await app.inject({ method: "GET", url: "/v1/fa/actor", headers })).json().data).toMatchObject({ items: [{ super_admin: true }], total: 1 });
+      const created = await app.inject({ method: "POST", url: "/v1/fa/investment_firms", headers, payload: { org_name: "端到端的机构", room_id: "inst-e2e" } });
+      expect(created.statusCode).toBe(201);
+
+      const removed = await app.inject({ method: "DELETE", url: `/v1/fa/investment_firms/${String(created.json().data.id)}`, headers });
+      expect(removed.statusCode).toBe(200);
+      expect(reader.prepare("select count(*) as n from fa_investment_firms where room_id = 'inst-e2e'").get()).toEqual({ n: 0 });
+      expect((reader.prepare("select deleted_at from rooms where id = 'inst-e2e'").get() as { deleted_at: number }).deleted_at).toBeGreaterThan(0);
+      // 实体归档是知识库删房间时做的事：说明走的确实是它，不是只把房间标成删掉。
+      expect(reader.prepare("select status from entities where id = 'entity-e2e'").get()).toEqual({ status: "archived" });
+    } finally {
+      writer.close();
+    }
+  });
+
+  it("助手的 fa_delete 删带房间的机构：房间同样收起", async () => {
+    const writer = new Database(config.databasePath);
+    const headers = { authorization: `Bearer ${config.authToken}` };
+    try {
+      writer.prepare("insert into rooms (id, title, kind, origin, created_at, updated_at) values ('inst-e2e-2', '助手删的机构', '机构', 'user', 1, 1)").run();
+      const created = await app.inject({ method: "POST", url: "/v1/fa/investment_firms", headers, payload: { org_name: "助手删的机构", room_id: "inst-e2e-2" } });
+      expect(created.statusCode).toBe(201);
+
+      const result = await call("fa_delete", { resource: "investment_firms", id: created.json().data.id, confirm: true });
+      expect(result.isError).toBe(false);
+      expect(result.structuredContent?.status).toBe("ok");
+      expect((reader.prepare("select deleted_at from rooms where id = 'inst-e2e-2'").get() as { deleted_at: number }).deleted_at).toBeGreaterThan(0);
+    } finally {
+      writer.close();
+    }
+  });
+
   it("没做成时 isError 是 true，原因和下一步都在文字里", async () => {
     const failed = await call("fa_transition_deal", { deal_id: "00000000-0000-4000-8000-000000000000", to: "Pitch" });
     expect(failed.isError).toBe(true);

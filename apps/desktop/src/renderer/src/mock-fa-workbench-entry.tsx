@@ -424,7 +424,11 @@ function Shell() {
 }
 
 // 地址带 ?deny=<资源名>（几个用逗号分开）时，这几类资源一写就报“权限不足”，照网关对不是项目成员的人的报法。
-const deny = (new URLSearchParams(window.location.search).get('deny') ?? '').split(',').filter(Boolean) as FaResourceName[]
+const params = new URLSearchParams(window.location.search)
+const deny = (params.get('deny') ?? '').split(',').filter(Boolean) as FaResourceName[]
+// 地址带 ?admin=0 时本地当前用户不是超级管理员（没导过备份的库）；带 ?rooms=1 时两家机构带着机构页。
+const superAdmin = params.get('admin') !== '0'
+const firmPages = params.get('rooms') === '1'
 
 window.nxcore = withSettingsMocks((window.nxcore ?? {}) as Record<string, unknown>, 'pro', true)
 
@@ -432,7 +436,7 @@ createRoot(document.getElementById('mock-root')!).render(
   <LocaleProvider>
     <AccountProvider>
       <ContextRoomStateProvider>
-        <FaWorkbenchProvider client={client} data={mockFaData({ deny })}>
+        <FaWorkbenchProvider client={client} data={mockFaData({ deny, superAdmin, firmPages })}>
           <Shell />
         </FaWorkbenchProvider>
       </ContextRoomStateProvider>

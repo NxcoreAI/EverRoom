@@ -5,6 +5,7 @@
  * 列名和线上的写法一致。界面和助手走同一个接口，规则只在网关里写一遍。
  * 时间是带时区的 ISO 字符串，日期是 YYYY-MM-DD；工作项的 started_at、ended_at 是日期。
  * 能筛选、搜索、排序的列由网关按资源登记，用了没登记的会被拦下。
+ * actor 不对应一张表，只有列出这一种读法：本地当前用户和他的角色，最多一行。
  */
 
 export type FaResourceName =
@@ -27,6 +28,7 @@ export type FaResourceName =
   | 'profiles'
   | 'deal_state_changes'
   | 'activity_log'
+  | 'actor'
 
 /** 项目。room_id 连到项目的房间，建好以后不能换。 */
 export interface FaDeal {
@@ -412,6 +414,13 @@ export interface FaActivityEntry {
   created_at: string
 }
 
+/** 本地当前用户和他的角色。导过备份的库里他才是超级管理员；超级管理员能删除投资机构和投资人。 */
+export interface FaActor {
+  id: string
+  name: string
+  super_admin: boolean
+}
+
 export interface FaRows {
   deals: FaDeal
   deal_progress: FaDealProgress
@@ -432,6 +441,7 @@ export interface FaRows {
   profiles: FaProfile
   deal_state_changes: FaDealStateChange
   activity_log: FaActivityEntry
+  actor: FaActor
 }
 
 export type FaRow<K extends FaResourceName> = FaRows[K]

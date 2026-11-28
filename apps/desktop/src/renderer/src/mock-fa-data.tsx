@@ -1,9 +1,10 @@
 /**
- * 验证页用的假数据接口：内容区的十九种资源放在内存里，和网关接口同形。
+ * 验证页用的假数据接口：内容区的资源放在内存里，和网关接口同形。
  * 数据照原型 demo 的虚构项目；写入只改内存，刷新就还原。只在浏览器验证页里用，不进真实应用。
  */
 import type {
   FaActivityEntry,
+  FaActor,
   FaCalendarEvent,
   FaCustomOption,
   FaDataApi,
@@ -222,6 +223,9 @@ const firms: FaInvestmentFirm[] = [
   org_description: '', ic_mechanism: '', fund_type: fundType as string[], investment_stages: stages as string[],
   latest_meeting_notes: '', created_by: 'p-lizp', created_at: at(400 - index * 10), updated_at: at(30), updated_by: 'p-lizp',
 }))
+
+// 澜峰资本、峰瑞远帆可以带上机构页（名单里 inst-* 那两间）。默认不带：线上库导进来的机构每家都有房间，但假数据和别的走查都按“没有”写的。
+const FIRM_ROOMS: Readonly<Record<string, string>> = { 'firm-lanfeng': 'inst-lanfeng', 'firm-fengrui': 'inst-fengrui' }
 
 const contacts: FaInvestorContact[] = [
   ['contacts-wang', 'firm-lanfeng', '王珉', '合伙人'],
@@ -493,17 +497,28 @@ const store: { [K in FaResourceName]: FaRow<K>[] } = {
   deal_roadshow_summaries: summaries, investment_firms: firms, investor_contacts: contacts, investment_events: investmentEvents,
   investment_event_rounds: eventRounds, custom_options: customOptions,
   track_categories: trackCategories, profiles, deal_state_changes: stateChanges, activity_log: activity,
+  // 本地当前用户。导过备份的库里才是超级管理员；地址带 ?admin=0 时不是。
+  actor: [{ id: 'p-lizp', name: '李展萍', super_admin: true } satisfies FaActor],
 }
 
 /** 假接口：数据在内存里，写法照网关的同形接口。用户取消保存时 saved 是空的。
- *  deny 里的资源一写就报“权限不足”，照网关对不是项目成员的人的报法，用来走查被拦下时的界面。 */
-export function mockFaData(options: { deny?: readonly FaResourceName[] } = {}): FaDataApi {
+ *  deny 里的资源一写就报“权限不足”，照网关对不是项目成员的人的报法，用来走查被拦下时的界面。
+ *  superAdmin 给 false 时本地当前用户不是超级管理员（没导过备份的库），机构和投资人删不了。
+ *  firmPages 给 true 时两家机构带着机构页。 */
+export function mockFaData(options: { deny?: readonly FaResourceName[]; superAdmin?: boolean; firmPages?: boolean } = {}): FaDataApi {
+  const superAdmin = options.superAdmin !== false
   const deny = (resource: FaResourceName): void => {
     if (options.deny?.includes(resource)) throw new Error(faDataFailureMessage({ code: 'forbidden', message: '权限不足', field: null }))
   }
+  const forbidden = (message: string): never => { throw new Error(faDataFailureMessage({ code: 'forbidden', message, field: null })) }
+  /** 交出去的机构那一行：开了 firmPages 时带着房间编号。库里存的那份不动。 */
+  function shown<K extends FaResourceName>(resource: K, row: FaRow<K>): FaRow<K> {
+    return (resource === 'investment_firms' && options.firmPages ? { ...row, room_id: FIRM_ROOMS[row.id] ?? null } : row) as FaRow<K>
+  }
   const api: FaDataApi = {
     list: async <K extends FaResourceName>(resource: K, query?: FaListQuery): Promise<FaPage<FaRow<K>>> => {
-      let rows = [...(store[resource] as FaRow<K>[])]
+      let rows = [...((resource === 'actor' && !superAdmin ? [] : store[resource]) as FaRow<K>[])]
+      if (resource === 'investment_firms' && options.firmPages) rows = rows.map((row) => shown(resource, row))
       const conditions = query ?? {}
       for (const [key, value] of Object.entries(conditions)) {
         if (['page', 'pageSize', 'q', 'sort', 'order'].includes(key) || value === undefined || value === '') continue
@@ -514,13 +529,13 @@ export function mockFaData(options: { deny?: readonly FaResourceName[] } = {}): 
     get: async <K extends FaResourceName>(resource: K, id: string): Promise<FaRow<K>> => {
       const row = (store[resource] as FaRow<K>[]).find((item) => item.id === id)
       if (!row) throw new Error('record_not_found')
-      return row
+      return shown(resource, row)
     },
     create: async <K extends FaResourceName>(resource: K, fields: FaFields<K>): Promise<FaRow<K>> => {
       deny(resource)
       const row = { id: `${resource}-${crypto.randomUUID()}`, created_at: NOW, updated_at: NOW, ...fields } as unknown as FaRow<K>
       ;(store[resource] as FaRow<K>[]).unshift(row)
-      return row
+      return shown(resource, row)
     },
     update: async <K extends FaResourceName>(resource: K, id: string, fields: FaFields<K>): Promise<FaRow<K>> => {
       deny(resource)
@@ -529,12 +544,39 @@ export function mockFaData(options: { deny?: readonly FaResourceName[] } = {}): 
       if (at < 0) throw new Error('record_not_found')
       const row = { ...list[at]!, ...fields, updated_at: NOW } as FaRow<K>
       list[at] = row
-      return row
+      return shown(resource, row)
     },
     remove: async (resource: FaResourceName, id: string): Promise<{ id: string }> => {
       deny(resource)
-      // 删一家公司，它的融资记录跟着删（照网关的规则）
       if (resource === 'investment_events') store.investment_event_rounds = store.investment_event_rounds.filter((row) => row.event_id !== id)
+      // 机构和投资人只有超级管理员能删；删掉以后别处指着它的编号照网关的规则处理
+      if (resource === 'investment_firms' || resource === 'investor_contacts') {
+        if (!superAdmin) forbidden('只有超级管理员能删除投资机构和投资人')
+        // 交割记录、分发记录记着的删不掉
+        if (resource === 'investment_firms') {
+          const closings = store.deal_closings.filter((row) => row.firm_id === id).length
+          if (closings > 0) throw new Error(faDataFailureMessage({ code: 'rule_blocked', message: `有 ${String(closings)} 条交割记录记着这家机构，先删掉那些交割记录`, field: 'deal_closings' }))
+        }
+        const column = resource === 'investment_firms' ? 'firm_id' : 'contact_id'
+        const logs = store.watermark_logs.filter((row) => row[column] === id).length
+        if (logs > 0) throw new Error(faDataFailureMessage({ code: 'rule_blocked', message: `有 ${String(logs)} 条分发记录发给了${resource === 'investment_firms' ? '这家机构' : '这位投资人'}，不能删除`, field: 'watermark_logs' }))
+        if (resource === 'investment_firms') {
+          store.deal_tracklog = store.deal_tracklog.filter((row) => row.firm_id !== id)
+          store.investor_contacts = store.investor_contacts.map((row) => (row.firm_id === id ? { ...row, firm_id: null } : row))
+          store.calendar_events = store.calendar_events.map((row) => (row.firm_id === id ? { ...row, firm_id: null } : row))
+          store.investment_event_rounds = store.investment_event_rounds.map((row) => ({
+            ...row, firm_ids: row.firm_ids.filter((firm) => firm !== id), investor_firms: row.investor_firms.map((ref) => (ref.id === id ? { ...ref, id: null } : ref)),
+          }))
+        } else {
+          store.deal_tracklog = store.deal_tracklog.map((row) => ({
+            ...row, contact_id: row.contact_id === id ? null : row.contact_id, contact_ids: row.contact_ids.filter((contact) => contact !== id),
+          }))
+          store.calendar_events = store.calendar_events.map((row) => (row.contact_id === id ? { ...row, contact_id: null } : row))
+          store.investment_event_rounds = store.investment_event_rounds.map((row) => ({
+            ...row, contact_ids: row.contact_ids.filter((contact) => contact !== id), investor_contacts: row.investor_contacts.map((ref) => (ref.id === id ? { ...ref, id: null } : ref)),
+          }))
+        }
+      }
       const list = store[resource] as FaRow<FaResourceName>[]
       const at = list.findIndex((item) => item.id === id)
       if (at >= 0) list.splice(at, 1)

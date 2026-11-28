@@ -1239,9 +1239,13 @@ export async function createServer(config: GatewayConfig, overrides: ServerOverr
     if (!content) throw new FaDataError("record_not_found", "文件不存在");
     return content.buffer;
   };
+  // 机构、投资人带着房间时，删掉它们要连房间一起删。删房间是知识库的事，这里把那个做法交给 FA 的读写接口和助手工具。
+  const retireFaRoom = (roomId: string): void => {
+    knowledgeService.deleteRoom(roomId);
+  };
   const faDataMcpHost = new FaDataMcpHost({
     db,
-    service: new FaDataService(db),
+    service: new FaDataService(db, undefined, { retireRoom: retireFaRoom }),
     now: () => new Date(),
     rooms: {
       upsertRoom: (input) => knowledgeService.upsertRoom(input),
@@ -2447,7 +2451,7 @@ export async function createServer(config: GatewayConfig, overrides: ServerOverr
   } catch (error) {
     app.log.error({ err: error }, "fa content area backfill failed");
   }
-  await app.register(faDataRoutes(db));
+  await app.register(faDataRoutes(db, { retireRoom: retireFaRoom }));
   // 数据迁移：从线上 FA 库的备份导入。写的是同一份库，事务用数据库连接本身。
   await app.register(faSourceImportRoutes(db, { sqlite }));
   // 导出机构清单、打水印：写死的路径排在通用的 /v1/fa/:resource/:id 后面也能匹配，但插件必须一起登记。

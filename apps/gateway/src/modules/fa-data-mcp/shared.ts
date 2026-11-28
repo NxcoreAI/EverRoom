@@ -6,6 +6,7 @@ import { sql } from "drizzle-orm";
 import type { GatewayDatabase } from "../../infrastructure/database/client.js";
 import { actorOf } from "../fa-data/actor.js";
 import { FaDataError } from "../fa-data/errors.js";
+import { ADMIN_ONLY_DELETE } from "../fa-data/rules.js";
 import { optionLabels } from "../fa-data/options.js";
 import { resourceOf, type FaResource } from "../fa-data/resources.js";
 import type { FaDb, FaRow } from "../fa-data/rows.js";
@@ -151,8 +152,12 @@ export function failOf(error: unknown, resource?: FaResource): FaMcpResult {
     case "record_not_found":
       return failure("not_found", `${error.message}。`, { field, hint: "用 fa_list 按名称重新找编号。" });
     case "forbidden":
-      // 不是这个项目的成员：没有可补的前置条件，换工具再试也没有用。
-      return failure("scope_blocked", `${error.message}。`, { hint: "把这句话告诉用户：“你不是这个项目的成员，这个项目你改不了。”不要换别的工具再试。" });
+      // 不是项目的成员，或者不是超级管理员（删机构、投资人）：没有可补的前置条件，换工具再试也没有用。
+      return failure("scope_blocked", `${error.message}。`, {
+        hint: ADMIN_ONLY_DELETE.has(resource?.name ?? "")
+          ? "把这句话告诉用户。不要换别的工具再试。"
+          : "把这句话告诉用户：“你不是这个项目的成员，这个项目你改不了。”不要换别的工具再试。",
+      });
     case "invalid_value":
       return failure("invalid_input", error.message, { field, hint: schemaHint });
     case "empty_update":
