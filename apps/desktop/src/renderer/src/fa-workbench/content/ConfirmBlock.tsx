@@ -1,13 +1,15 @@
 /**
  * 等你确认：一条一行，点开看明细，右边是确认和驳回。一次只展开一条；处理完自动展开下一条，
  * 焦点挪到下一条的“确认”上，并向读屏读一句（方案 4.1，取自原型 demo）。
+ * 别的模块登记过的种类（会议的会后整理）展开以后由它自己画，按钮也在它自己画的内容里（见 inbox-details）。
  */
-import { useRef, useState, type ReactNode } from 'react'
+import { createElement, useEffect, useRef, useState, type ReactNode } from 'react'
 import { ChevronDown } from 'lucide-react'
 import { useLocale } from '@/i18n/LocaleContext'
 import type { FaEngagementDisposition, FaInboxItemView } from '../../../../shared/fa-workbench'
 import { FA_DISPOSITION_LABEL, FA_INBOX_KIND_LABEL } from '../config'
 import { faMonthDayTime } from '../format'
+import { faInboxItemDomId, FA_INBOX_OPEN_EVENT, inboxDetailOf } from './inbox-details'
 import { FaActs, FaButton, FaCxError, FaItem, FaSection } from './atoms'
 
 interface ConfirmState {
@@ -15,6 +17,8 @@ interface ConfirmState {
   error: string | null
   onConfirm: (item: FaInboxItemView) => Promise<boolean>
   onReject: (item: FaInboxItemView) => Promise<boolean>
+  /** 登记过的种类自己写入时用：写入抛错就是没做成，做成了重取数据。 */
+  settle?: (item: FaInboxItemView, work: () => Promise<unknown>) => Promise<boolean>
 }
 
 function detailRows(item: FaInboxItemView, locale: 'zh-CN' | 'en-US', t: (key: string, params?: Record<string, string | number>) => string): Array<[string, string | ReactNode]> {
@@ -41,7 +45,15 @@ function detailRows(item: FaInboxItemView, locale: 'zh-CN' | 'en-US', t: (key: s
   return rows.filter(([, value]) => Boolean(value))
 }
 
-export function InboxConfirmSection({ items, state }: { items: FaInboxItemView[]; state: ConfirmState }) {
+export function InboxConfirmSection({
+  items,
+  state,
+  onOpenDocument,
+}: {
+  items: FaInboxItemView[]
+  state: ConfirmState
+  onOpenDocument: (target: { roomId: string; documentId: string }) => void
+}) {
   const { t, locale } = useLocale()
   const single = items.filter((item) => item.tier === 'single')
   const batch = items.filter((item) => item.tier === 'batch')
@@ -52,12 +64,25 @@ export function InboxConfirmSection({ items, state }: { items: FaInboxItemView[]
   const [selected, setSelected] = useState<Set<string>>(() => new Set())
   const [announce, setAnnounce] = useState('')
   const confirmRefs = useRef(new Map<string, HTMLButtonElement>())
+  /** 每一条整块：自己画按钮的那几种，焦点跟到这一块上。 */
+  const itemRefs = useRef(new Map<string, HTMLDivElement>())
+
+  // 别处（“今天的会”点了“整理待确认”）要把某一条展开：展开它，再请外壳把它滚到眼前、把焦点给它（外壳知道哪一层在滚）。
+  useEffect(() => {
+    const open = (event: Event): void => {
+      const id = (event as CustomEvent<{ id?: string } | undefined>).detail?.id
+      if (!id) return
+      setPicked(id)
+      window.dispatchEvent(new CustomEvent('FA_JUMP', { detail: { target: `#${faInboxItemDomId(id)}`, block: 'progress' } }))
+    }
+    window.addEventListener(FA_INBOX_OPEN_EVENT, open)
+    return () => { window.removeEventListener(FA_INBOX_OPEN_EVENT, open) }
+  }, [])
 
   if (items.length === 0) return null
 
-  const handle = async (item: FaInboxItemView, ok: boolean) => {
-    const done = ok ? await state.onConfirm(item) : await state.onReject(item)
-    if (!done) return
+  /** 处理掉一条以后：展开下一条，焦点跟到下一条的“确认”上（它自己画按钮的那种，跟到那一条）。 */
+  const advance = (item: FaInboxItemView) => {
     const rest = items.filter((other) => other.id !== item.id)
     const next = rest[0] ?? null
     setPicked(next?.id ?? '')
@@ -67,8 +92,14 @@ export function InboxConfirmSection({ items, state }: { items: FaInboxItemView[]
       return copy
     })
     setAnnounce(next ? t('faWorkbench:confirm.next', { title: next.title }) : t('faWorkbench:confirm.allDone'))
-    // 焦点跟到下一条的“确认”上。
-    if (next) window.setTimeout(() => confirmRefs.current.get(next.id)?.focus(), 0)
+    if (next) {
+      window.setTimeout(() => { (confirmRefs.current.get(next.id) ?? itemRefs.current.get(next.id))?.focus() }, 0)
+    }
+  }
+
+  const handle = async (item: FaInboxItemView, ok: boolean) => {
+    const done = ok ? await state.onConfirm(item) : await state.onReject(item)
+    if (done) advance(item)
   }
 
   const toggle = (id: string) => {
@@ -83,8 +114,30 @@ export function InboxConfirmSection({ items, state }: { items: FaInboxItemView[]
   const row = (item: FaInboxItemView, withCheck: boolean) => {
     const open = openId === item.id
     const busy = state.busy === item.id
+    // 登记过的种类：小字由它给，按钮和明细都在它自己画的内容里。
+    const detail = inboxDetailOf(item.kind)
+    const settle = state.settle
+    // 它自己写入做成了，照通用的那两种一样：展开下一条，焦点跟过去。
+    const custom = open && detail && settle
+      ? createElement(detail.render, {
+        item,
+        busy,
+        settle: async (work: () => Promise<unknown>) => {
+          const done = await settle(item, work)
+          if (done) advance(item)
+          return done
+        },
+        onOpenDocument,
+      })
+      : null
     return (
-      <div key={item.id}>
+      // 这一层带着 id，能获得焦点：别处要跳到这一条时找它、聚焦它。
+      <div
+        key={item.id}
+        id={faInboxItemDomId(item.id)}
+        ref={(node) => { if (node) itemRefs.current.set(item.id, node); else itemRefs.current.delete(item.id) }}
+        tabIndex={-1}
+      >
         <FaItem>
           <div className={withCheck ? 'fa-cx-item-top fa-cx-batch' : 'fa-cx-item-top'}>
             {withCheck ? (
@@ -105,14 +158,20 @@ export function InboxConfirmSection({ items, state }: { items: FaInboxItemView[]
               <span className="fa-cx-item-text">
                 <span className="fa-cx-item-title">{item.title}</span>
                 <span className="fa-cx-item-meta">
-                  {t(FA_INBOX_KIND_LABEL[item.kind as keyof typeof FA_INBOX_KIND_LABEL])}
-                  {item.institutionTitle ? ` · ${item.institutionTitle}` : ''}
-                  {item.feedback?.disposition ? ` · ${t(FA_DISPOSITION_LABEL[item.feedback.disposition as FaEngagementDisposition])}` : ''}
+                  {detail?.meta
+                    ? detail.meta(item)
+                    : (
+                      <>
+                        {t(FA_INBOX_KIND_LABEL[item.kind as keyof typeof FA_INBOX_KIND_LABEL])}
+                        {item.institutionTitle ? ` · ${item.institutionTitle}` : ''}
+                        {item.feedback?.disposition ? ` · ${t(FA_DISPOSITION_LABEL[item.feedback.disposition as FaEngagementDisposition])}` : ''}
+                      </>
+                    )}
                 </span>
               </span>
               <span className="fa-cx-ico" aria-hidden="true"><ChevronDown size={16} strokeWidth={1.8} /></span>
             </button>
-            {open ? (
+            {open && !custom ? (
               <FaActs>
                 <FaButton
                   size="sm"
@@ -129,7 +188,8 @@ export function InboxConfirmSection({ items, state }: { items: FaInboxItemView[]
               </FaActs>
             ) : null}
           </div>
-          {open ? (
+          {custom}
+          {open && !custom ? (
             <>
               {detailRows(item, locale, t).map(([label, value]) => (
                 <div key={label} className="fa-cx-item-meta">{t(label)}：{value}</div>

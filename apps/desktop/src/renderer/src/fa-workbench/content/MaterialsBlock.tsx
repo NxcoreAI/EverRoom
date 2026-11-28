@@ -11,6 +11,7 @@ import { useFaLibrary, useFaWrite } from './FaLibrary'
 import type { FaMaterialFilter } from '../config'
 import { faMonthDay } from '../format'
 import { FaMaterialsList } from '../rail/FaMaterialsList'
+import { ImportMeeting } from '../meeting/ImportMeeting'
 import { useFaReveal } from '../search/reveal'
 import type { FaSearchReveal } from '../search/types'
 import {
@@ -97,7 +98,13 @@ export function MaterialsBlock({
 
   return (
     <>
-      <FaMaterialsList roomId={project.roomId} filter={filter} onFilterChange={setFilter} onOpenDocument={onOpenDocument} />
+      <FaMaterialsList
+        roomId={project.roomId}
+        filter={filter}
+        onFilterChange={setFilter}
+        onOpenDocument={onOpenDocument}
+        head={(count) => <ImportMeeting project={project} count={count} />}
+      />
       <FaSection title={t('faWorkbench:mat.project')} count={docs.length} trailing={(
         <FaButton size="sm" onClick={() => { void upload() }}>{t('faWorkbench:mat.upload')}</FaButton>
       )}>

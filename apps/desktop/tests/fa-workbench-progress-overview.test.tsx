@@ -158,7 +158,7 @@ async function mountProgress(options: { rows: FaLibraryRows; pending?: FaInboxIt
         <FaProjectContent
           roomId={ROOM} title="星析科技" legacyView={options.legacy ?? null} steps={sidebar.steps} timeline={null}
           pendingItems={options.pending ?? []} block="progress" jump={null}
-          onOpenInstitution={vi.fn()} onOpenDocument={vi.fn()} onConfirm={async () => true} onReject={async () => true}
+          onOpenInstitution={vi.fn()} onOpenDocument={vi.fn()} onConfirm={async () => true} onReject={async () => true} onSettle={async () => true}
           confirmBusy={null} confirmError={null} onJumpHandled={vi.fn()} onOpenBlock={onOpenBlock}
         />
       </FaWorkbenchProvider>,

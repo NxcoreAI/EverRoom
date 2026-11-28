@@ -1,9 +1,11 @@
 import Fastify from "fastify";
 import type { TypeBoxTypeProvider } from "@fastify/type-provider-typebox";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import {
   documents,
+  faInvestmentFirms,
+  faProjects,
   fileEntries,
   roomDocumentLinks,
   roomEntityFacts,
@@ -11,6 +13,9 @@ import {
   rooms,
 } from "../src/infrastructure/database/schema.js";
 import { zonedTimeToUtc } from "../src/modules/diary/utils.js";
+import { ensureFaLocalData } from "../src/modules/fa-data/backfill.js";
+import { resourceOf } from "../src/modules/fa-data/resources.js";
+import { insertRow } from "../src/modules/fa-data/rows.js";
 import { FaArchiveService } from "../src/modules/fa-archive/service.js";
 import { FaDealService } from "../src/modules/fa-workbench/deals.js";
 import { FaEngagementService } from "../src/modules/fa-workbench/engagements.js";
@@ -21,7 +26,7 @@ import { buildInstitutionProfile } from "../src/modules/fa-workbench/view-instit
 import { buildProjectTimeline, buildProjectWorkbench } from "../src/modules/fa-workbench/view-project.js";
 import { buildSidebar } from "../src/modules/fa-workbench/view-sidebar.js";
 import { buildProjectMaterials, type FaRoomFileLister } from "../src/modules/fa-workbench/view-materials.js";
-import { buildToday } from "../src/modules/fa-workbench/view-today.js";
+import { buildToday, type FaMeetingStatesOf } from "../src/modules/fa-workbench/view-today.js";
 import { FA_TEST_ENV, FA_TEST_NOW, createFaWorkbenchDb, seedRoom, type FaTestDb } from "./fa-workbench-testkit.js";
 
 const P1 = "proj-xingxi";
@@ -129,7 +134,57 @@ beforeAll(() => {
     id: "file-artifact", sourceKind: "agent-generated", sourceKey: "test:file-artifact",
     originalName: "产物.docx", extension: ".docx", currentVersionId: "fver-1", state: "ready",
   }).run();
+
+  seedNewTables(db);
 });
+
+/**
+ * 新表里的会议和待办。“今天的会”“今天到期”读的是它们（照线上库导入进来的样子）。
+ * 直接写表，不带出排会、建待办时接口里的规则。
+ */
+function seedNewTables(db: FaTestDb["db"]): void {
+  ensureFaLocalData(db, FA_TEST_NOW);
+  const dealOf = (roomId: string): string => String(db.select({ id: faProjects.id }).from(faProjects).where(eq(faProjects.roomId, roomId)).get()!.id);
+  const at = FA_TEST_NOW.toISOString();
+  const stamps = { created_at: at, updated_at: at };
+  // 抄数据时已经给有任职的机构建了行；没有的补一行。
+  const firmOf = (roomId: string, name: string): string => {
+    const existing = db.select({ id: faInvestmentFirms.id }).from(faInvestmentFirms).where(eq(faInvestmentFirms.roomId, roomId)).get();
+    if (existing) return String(existing.id);
+    const id = `firm-${roomId}`;
+    insertRow(db, resourceOf("investment_firms"), { id, room_id: roomId, org_name: name, ...stamps });
+    return id;
+  };
+  const lanfeng = firmOf(I1, "澜峰资本");
+  const hengyao = firmOf(I2, "恒曜资本");
+  const event = (id: string, roomId: string, values: Record<string, unknown>) => insertRow(db, resourceOf("calendar_events"), {
+    id, deal_id: dealOf(roomId), is_custom: false, custom_meeting_name: "", location_type: "线下", location_address: "",
+    attendees: [], notes: "", ...stamps, ...values,
+  });
+  event("event-1", P1, { firm_id: lanfeng, contact_id: null, meeting_type: "投资人约见公司", meeting_name: "星析科技·投资人约见公司",
+    custom_meeting_name: "澜峰资本 · 二次会议", is_custom: true, start_time: shanghai("2026-11-25", "10:00").toISOString(), end_time: shanghai("2026-11-25", "10:45").toISOString() });
+  event("event-2", P1, { firm_id: hengyao, contact_id: null, meeting_type: "投资人约见公司", meeting_name: "星析科技·投资人约见公司",
+    custom_meeting_name: "恒曜资本 · 初会", is_custom: true, start_time: shanghai("2026-11-25", "14:00").toISOString(), end_time: shanghai("2026-11-25", "15:00").toISOString() });
+  event("event-3", P1, { firm_id: null, contact_id: null, meeting_type: "其他", meeting_name: "明天的会", is_custom: true,
+    start_time: shanghai("2026-11-26", "10:00").toISOString(), end_time: shanghai("2026-11-26", "11:00").toISOString() });
+  event("event-4", P2, { firm_id: null, contact_id: null, meeting_type: "其他", meeting_name: "曜途科技 · 周会", is_custom: true,
+    start_time: shanghai("2026-11-25", "11:00").toISOString(), end_time: shanghai("2026-11-25", "11:40").toISOString() });
+  // 待办自动占的那一小时：不算会。
+  event("event-todo-slot", P1, { firm_id: null, contact_id: null, meeting_type: "内部会议", meeting_name: "DDL-星析科技-收跟投意向函",
+    start_time: shanghai("2026-11-27", "17:00").toISOString(), end_time: shanghai("2026-11-27", "18:00").toISOString() });
+
+  const todo = (id: string, roomId: string, title: string, deadline: Date, completed = false) => insertRow(db, resourceOf("deal_todos"), {
+    id, deal_id: dealOf(roomId), title, description: "", deadline: deadline.toISOString(), assignees: [], completed, ...stamps,
+  });
+  todo("todo-overdue", P1, "发前五大客户续约补充材料", new Date(FA_TEST_NOW.getTime() - DAY));
+  todo("todo-today", P1, "催星析 COO 交续约合同", shanghai("2026-11-25", "18:00"));
+  todo("todo-soon", P1, "收青楝资本跟投意向函", new Date(FA_TEST_NOW.getTime() + 2 * DAY));
+  todo("todo-done", P1, "已完成的待办", new Date(FA_TEST_NOW.getTime() - DAY), true);
+  todo("todo-overdue-2", P2, "收客户结构补充材料", new Date(FA_TEST_NOW.getTime() - 3 * DAY));
+  // 已丢失的项目不再有会，它的待办也不列。
+  todo("todo-lost", P3, "丢失项目里的待办", new Date(FA_TEST_NOW.getTime() - DAY));
+  db.run(sql`update fa_projects set status = 'Lose' where room_id = ${P3}`);
+}
 
 afterAll(() => {
   testDb.cleanup();
@@ -219,23 +274,32 @@ describe("FA 工作台：今日", () => {
     expect(view.batch[0]?.proposal.scheduleActionId).toBe("meeting-1");
   });
 
-  it("今天的会：按日程行列出，状态按时间判断，机构优先取关联的反馈条目", () => {
-    const meetings = today().meetings;
-    expect(meetings.map((meeting) => meeting.id)).toEqual(["meeting-1", "meeting-4", "meeting-2"]);
+  const states: FaMeetingStatesOf = () => new Map([
+    ["event-1", { recordId: "rec-1", state: "drafted", inboxItemId: feedbackItemId, documentId: "doc-meeting-1", error: null, briefReady: true }],
+  ]);
+
+  it("今天的会：读新表的会议，按开始时间排，状态按时间判断，带上会议记录到了哪一步", () => {
+    const meetings = buildToday(testDb.db, FA_TEST_ENV, { meetingStates: states }).meetings;
+    expect(meetings.map((meeting) => meeting.id)).toEqual(["event-1", "event-4", "event-2"]);
     expect(meetings[0]).toMatchObject({
-      projectTitle: "星析科技", state: "ended", institutionTitle: "澜峰资本",
-      feedbackItemId, feedbackStatus: "pending",
+      dealId: expect.any(String), projectTitle: "星析科技", title: "澜峰资本 · 二次会议", meetingType: "投资人约见公司",
+      state: "ended", institutionTitle: "澜峰资本", contactTitle: null,
+      feedbackItemId, feedbackStatus: "pending", briefReady: true,
+      record: { id: "rec-1", state: "drafted", documentId: "doc-meeting-1", error: null },
     });
-    expect(meetings[1]).toMatchObject({ projectTitle: "曜途科技", state: "ongoing" });
+    expect(meetings[1]).toMatchObject({ projectTitle: "曜途科技", title: "曜途科技 · 周会", state: "ongoing", feedbackItemId: null, record: null });
     expect(meetings[2]).toMatchObject({ state: "upcoming", institutionTitle: "恒曜资本", feedbackItemId: null });
+    // 不挂会议模块时照常能读，只是没有记录和简报的状态。
+    expect(buildToday(testDb.db, FA_TEST_ENV).meetings[0]).toMatchObject({ id: "event-1", feedbackItemId: null, record: null, briefReady: false });
   });
 
-  it("今天到期：只列截止时间在今天结束之前的未完成任务，超期天数按日历日算", () => {
+  it("今天到期：读新表的待办，只列截止时间在今天结束之前、没做完的；超期天数按日历日算", () => {
     const tasks = today().dueTasks;
-    expect(tasks.map((task) => task.id)).toEqual(["task-overdue-2", "task-overdue", "task-today"]);
+    expect(tasks.map((task) => task.id)).toEqual(["todo-overdue-2", "todo-overdue", "todo-today"]);
     expect(tasks.map((task) => task.state)).toEqual(["overdue", "overdue", "today"]);
     expect(tasks.map((task) => task.overdueDays)).toEqual([3, 1, 0]);
     expect(tasks[0]?.projectTitle).toBe("曜途科技");
+    expect(tasks[2]?.title).toBe("催星析 COO 交续约合同");
   });
 
   it("自动入库和已处理各列出今天的条目", () => {

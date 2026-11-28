@@ -1,0 +1,15 @@
+schemaVersion: 1
+kind: builtin
+id: fa-meeting
+name: FA Meeting Agent
+description: 把一场会的转写整理成给财务顾问确认的草稿，给会前简报写要点
+runtime: pi
+systemPrompt: ./SYSTEM.md
+
+capabilities:
+  - fa.meeting.draft
+  - fa.meeting.brief
+
+tools: []
+
+skills: []

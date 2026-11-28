@@ -46,7 +46,7 @@ async function runCli(config: TmeetCliConfig, args: string[], timeoutMs = CONTEN
 }
 
 /** 时间字段多形状：ISO 字符串 / 秒级（10 位）/ 毫秒级（13 位）时间戳 → ISO。 */
-function tmeetTimeToIso(value: unknown): string | null {
+export function tmeetTimeToIso(value: unknown): string | null {
   const text = textOf(value);
   if (!text) return null;
   if (/^\d{13}$/.test(text)) return new Date(Number(text)).toISOString();
@@ -56,7 +56,7 @@ function tmeetTimeToIso(value: unknown): string | null {
 }
 
 /** 从任意包裹层级里找结果数组（record search 返回 record_files / record_file_list / data.* 等多版本形状）。 */
-function collectRecords(value: unknown): Record<string, unknown>[] {
+export function collectRecords(value: unknown): Record<string, unknown>[] {
   if (Array.isArray(value)) return value.map(objectOf);
   const root = objectOf(value);
   for (const key of ["record_files", "record_file_list", "records", "items", "list", "data"]) {
@@ -92,7 +92,7 @@ function recordFileIdOf(record: Record<string, unknown>): string | null {
     ?? textOf(record.id);
 }
 
-function mapRecordItem(record: Record<string, unknown>): ExternalDocumentListItem | null {
+export function mapRecordItem(record: Record<string, unknown>): ExternalDocumentListItem | null {
   const recordFileId = recordFileIdOf(record);
   if (!recordFileId) return null;
   const title = textOf(record.subject)
@@ -125,7 +125,7 @@ function mapRecordItem(record: Record<string, unknown>): ExternalDocumentListIte
 // ── 内容拼装 ───────────────────────────────────────────────────────────────
 
 /** 智能纪要：多形状（summary/title/paragraphs/markdown/content/plain）。 */
-function renderMinutes(data: unknown): { title: string | null; body: string | null } {
+export function renderMinutes(data: unknown): { title: string | null; body: string | null } {
   const root = objectOf(data);
   const minutes = objectOf(root.minutes ?? root.smart_minutes ?? root.data ?? root);
   const title = textOf(minutes.title) ?? textOf(minutes.subject) ?? textOf(root.title);
@@ -145,7 +145,7 @@ function renderMinutes(data: unknown): { title: string | null; body: string | nu
 }
 
 /** 结构化待办：多形状（todos[].{content/name/task, assignee/owner, due_time} 或纯字符串）。 */
-function renderTodos(data: unknown): string | null {
+export function renderTodos(data: unknown): string | null {
   const root = objectOf(data);
   const todos = Array.isArray(root.todos)
     ? root.todos.map(objectOf)

@@ -1,4 +1,6 @@
 // 临时入口：纯浏览器里挂 FA 工作台，数据是原型 demo 里的虚构数据，用来逐页验证界面。
+// 地址带 ?meetings=none|one|many 时，“今天的会”和“等你确认”里有会议自动化的数据（none 是默认，和原来一样）；
+// 再带 &paused 时飞书会议的搜索额度是用完的状态。
 import { createRoot } from 'react-dom/client'
 
 import type {
@@ -22,6 +24,7 @@ import { FaSidebar } from './fa-workbench/FaSidebar'
 import { FaDialogs, openFaDialog } from './fa-workbench/dialogs/FaDialogs'
 import { withSettingsMocks } from './mock-nxcore-settings'
 import { mockFaData } from './mock-fa-data'
+import { addMeetingsToCalendar, mockMeetings, type MockMeetingScenario } from './mock-fa-meeting'
 import { FaWorkbenchPage } from './fa-workbench/FaWorkbenchPage'
 import { FaWorkbenchProvider } from './fa-workbench/FaWorkbenchContext'
 import zh from './i18n/locales/zh-CN/faWorkbench.json'
@@ -219,26 +222,27 @@ const sidebar: FaSidebarView = {
 const task = (id: string, roomId: string, title: string, dueAt: string, overdueDays: number | null, assignee: string | null = null) =>
   ({ id, roomId, title, notes: null, priority: null, dueAt, assignee, createdAt: at(5), overdueDays })
 
+// 编号和 mock-fa-data 里新表的待办一致：点“完成”改的就是那一行。
 const dueTasks: FaTodayTask[] = [
-  { ...task('t6', 'proj-jianshan', '尽调问题清单第 3 批回复（12 条）', at(1, 18), 1, '见山智造 CFO'), projectTitle: '见山智造', state: 'overdue', overdueDays: 1 },
-  { ...task('t5', 'proj-chengshi', '两份条款清单比较表交合伙人', at(2, 18), 2, '李展萍'), projectTitle: '澄石储能', state: 'overdue', overdueDays: 2 },
-  { ...task('t3', XINGXI, '催星析 COO 交前五大客户续约合同', at(0, 18), 0, '李展萍'), projectTitle: '星析科技', state: 'today', overdueDays: 0 },
-  { ...task('t4', 'proj-yaotu', '收客户结构补充材料', at(0, 18), 0, '陈默'), projectTitle: '曜途科技', state: 'today', overdueDays: 0 },
+  { ...task('todo-t6', 'proj-jianshan', '尽调问题清单第 3 批回复（12 条）', at(1, 18), 1, '见山智造 CFO'), projectTitle: '见山智造', state: 'overdue', overdueDays: 1 },
+  { ...task('todo-t5', 'proj-chengshi', '两份条款清单比较表交合伙人', at(2, 18), 2, '李展萍'), projectTitle: '澄石储能', state: 'overdue', overdueDays: 2 },
+  { ...task('todo-t3', XINGXI, '催星析 COO 交前五大客户续约合同', at(0, 18), 0, '李展萍'), projectTitle: '星析科技', state: 'today', overdueDays: 0 },
+  { ...task('todo-t10', 'proj-hengwei', '立项会材料', at(0, 18), 0, '李展萍'), projectTitle: '衡微传感', state: 'today', overdueDays: 0 },
 ]
 
-const today: FaTodayView = {
+const params = new URLSearchParams(window.location.search)
+const scenario = (params.get('meetings') ?? 'none') as MockMeetingScenario
+const nextMonth = new Date()
+nextMonth.setDate(1)
+nextMonth.setMonth(nextMonth.getMonth() + 1)
+const meetings = mockMeetings(scenario === 'one' || scenario === 'many' ? scenario : 'none', at, { feishuPausedUntil: params.has('paused') ? nextMonth.toISOString() : null })
+
+const todayOf = (): FaTodayView => ({
   date: 'today',
   timezone: 'Asia/Shanghai',
-  single: pending.filter((item) => item.tier === 'single'),
+  single: [...pending.filter((item) => item.tier === 'single'), ...meetings.inboxItems()],
   batch: pending.filter((item) => item.tier === 'batch'),
-  meetings: [
-    { id: 'meet-1', projectRoomId: XINGXI, projectTitle: '星析科技', title: '澜峰资本 · 二次会议', notes: null, location: null,
-      startedAt: at(0, 10), endAt: at(0, 10, 45), allDay: false, institutionRoomId: LANFENG, institutionTitle: '澜峰资本',
-      state: new Date().getHours() >= 10 ? 'ended' : 'upcoming', feedbackItemId: 'b1', feedbackStatus: 'pending' },
-    { id: 'meet-2', projectRoomId: XINGXI, projectTitle: '星析科技', title: '恒曜资本 · 初会', notes: null, location: null,
-      startedAt: at(0, 14), endAt: null, allDay: false, institutionRoomId: 'inst-hengyao', institutionTitle: '恒曜资本',
-      state: new Date().getHours() >= 14 ? 'ended' : 'upcoming', feedbackItemId: null, feedbackStatus: null },
-  ],
+  meetings: meetings.todayMeetings(),
   dueTasks,
   autoWrites: items.filter((item) => item.status === 'applied'),
   handled: [{
@@ -246,7 +250,7 @@ const today: FaTodayView = {
     projectRoomId: 'proj-yaotu', projectTitle: '曜途科技', institutionRoomId: null, institutionTitle: null,
     resolvedAt: at(0, 11, 40), writes: { feedbackId: 'fb-h1' },
   }],
-}
+})
 
 const xingxiProject: FaProjectWorkbenchView = {
   project: { roomId: XINGXI, title: '星析科技', summary: 'AI 视觉质检' },
@@ -348,8 +352,9 @@ const emptyProfile = (roomId: string): FaInstitutionProfileView => ({
 const registered = new Set<string>()
 
 const client: FaWorkbenchClient = {
-  sidebar: async () => sidebar,
-  today: async () => today,
+  // 待确认的数字跟着会议条目走：确认一条、驳回一条以后重取，名单上的数字跟着变。
+  sidebar: async () => ({ ...sidebar, pendingCount: sidebar.pendingCount + meetings.inboxItems().length }),
+  today: async () => todayOf(),
   project: async (roomId) => {
     if (roomId === XINGXI) return xingxiProject
     const fresh = registered.has(roomId)
@@ -413,9 +418,7 @@ function Shell() {
       />
       <main className="workspace-main">
         <div className="workspace-page-transition" data-page="home">
-          <FaWorkbenchPage
-            onOpenDocument={(target) => { console.info('mock: open document', target) }}
-          />
+          <FaWorkbenchPage onOpenDocument={openDocument} />
         </div>
       </main>
       <FaDialogs />
@@ -424,11 +427,21 @@ function Shell() {
 }
 
 // 地址带 ?deny=<资源名>（几个用逗号分开）时，这几类资源一写就报“权限不足”，照网关对不是项目成员的人的报法。
-const params = new URLSearchParams(window.location.search)
 const deny = (params.get('deny') ?? '').split(',').filter(Boolean) as FaResourceName[]
 // 地址带 ?admin=0 时本地当前用户不是超级管理员（没导过备份的库）；带 ?rooms=1 时两家机构带着机构页。
 const superAdmin = params.get('admin') !== '0'
 const firmPages = params.get('rooms') === '1'
+const data = mockFaData({ deny, superAdmin, firmPages })
+// 带会议的那几档：这几场会在新表的日程里也各有一行，和真实应用一样（“今天的会”读的就是那张表）。
+if (scenario === 'one' || scenario === 'many') addMeetingsToCalendar(data, meetings)
+
+// 点开原文时真实应用会打开项目的文档；这里没有文档，记下来，走查脚本看。
+const opened: Array<{ roomId: string; documentId: string }> = []
+const openDocument = (target: { roomId: string; documentId: string }): void => {
+  opened.push(target)
+  console.info('mock: open document', target)
+}
+Object.assign(window, { __faMock: { opened, meetings, data } })
 
 window.nxcore = withSettingsMocks((window.nxcore ?? {}) as Record<string, unknown>, 'pro', true)
 
@@ -436,7 +449,7 @@ createRoot(document.getElementById('mock-root')!).render(
   <LocaleProvider>
     <AccountProvider>
       <ContextRoomStateProvider>
-        <FaWorkbenchProvider client={client} data={mockFaData({ deny, superAdmin, firmPages })}>
+        <FaWorkbenchProvider client={client} data={data} meeting={meetings.api}>
           <Shell />
         </FaWorkbenchProvider>
       </ContextRoomStateProvider>

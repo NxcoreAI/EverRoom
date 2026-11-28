@@ -114,7 +114,7 @@ async function mountGantt(deny: () => Error | null) {
         <FaProjectContent
           roomId={ROOM} title="星析科技" legacyView={null} steps={sidebar.steps} timeline={null}
           pendingItems={[]} block="progress" jump={null}
-          onOpenInstitution={vi.fn()} onOpenDocument={vi.fn()} onConfirm={async () => true} onReject={async () => true}
+          onOpenInstitution={vi.fn()} onOpenDocument={vi.fn()} onConfirm={async () => true} onReject={async () => true} onSettle={async () => true}
           confirmBusy={null} confirmError={null} onJumpHandled={vi.fn()} onOpenBlock={vi.fn()}
         />
       </FaWorkbenchProvider>,

@@ -1,0 +1,371 @@
+/*
+ * 会议前后自动化在内容区里的样式：会前简报的阅读页、会后整理展开的内容、今天的会那一行多出来的东西、
+ * 资料“导入会议”和动态“会议”那一段。类名前缀 fa-mt-；数值取自原型 demo 的阅读页（reader、p-title、p-row、cite、note）。
+ * 共用的原件（按钮、链接、清单卡片、时间、状态）照旧用 content.css 和 styles.css 里的。
+ */
+
+/* ===== 阅读页：最上面一条返回 ===== */
+.fa-mt-reader {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 0 0 10px;
+  /* 内容区顶上有 14px 的渐隐，返回不要被它罩住。 */
+  padding-top: 14px;
+}
+
+.fa-mt-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--fa-ink);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.fa-mt-back:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.fa-mt-back svg {
+  color: var(--fa-ink-2);
+}
+
+.fa-mt-title {
+  margin: 0 0 2px;
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.fa-mt-meta {
+  margin: 0 0 8px;
+  color: var(--fa-ink-2);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+.fa-mt-psec {
+  margin-top: 22px;
+}
+
+.fa-mt-psec .fa-label {
+  margin: 0 0 4px;
+}
+
+.fa-mt-ptext {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+.fa-mt-prow {
+  padding: 8px 0;
+  border-top: 1px solid var(--fa-rule);
+  font-size: 13.5px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.fa-mt-prow:first-child {
+  border-top: 0;
+}
+
+.fa-mt-psub {
+  display: block;
+  margin-top: 1px;
+  color: var(--fa-ink-2);
+  font-size: 12.5px;
+}
+
+.fa-mt-list {
+  margin: 0;
+  padding-left: 18px;
+  font-size: 13.5px;
+  line-height: 1.7;
+}
+
+.fa-mt-list li + li {
+  margin-top: 4px;
+}
+
+/* 要点：标题行右边是“重写要点”，每条后面注明出自哪一段。 */
+.fa-mt-pointh {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 4px;
+}
+
+.fa-mt-pointh .fa-label {
+  margin: 0;
+}
+
+.fa-mt-pointh .fa-cx-link {
+  margin-left: auto;
+}
+
+.fa-mt-note {
+  margin-top: 18px;
+  padding: 10px 14px;
+  border-left: 3px solid var(--fa-need);
+  border-radius: 0 10px 10px 0;
+  background: var(--fa-well);
+  font-size: 13.5px;
+  line-height: 1.55;
+}
+
+/* ===== 会后整理展开的内容 ===== */
+.fa-mt-body {
+  margin-top: 14px;
+}
+
+.fa-mt-body .fa-mt-note {
+  margin-top: 0;
+  margin-bottom: 12px;
+  background: var(--fa-paper);
+}
+
+.fa-mt-sec {
+  margin-top: 16px;
+}
+
+.fa-mt-sec:first-child {
+  margin-top: 0;
+}
+
+.fa-mt-hrow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  margin: 0 0 6px;
+}
+
+.fa-mt-hrow .fa-label {
+  margin: 0;
+}
+
+.fa-mt-lists {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.fa-mt-li {
+  padding: 7px 0;
+  border-top: 1px solid var(--fa-rule);
+}
+
+.fa-mt-li:first-child {
+  border-top: 0;
+  padding-top: 2px;
+}
+
+.fa-mt-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 13.5px;
+  line-height: 1.55;
+}
+
+.fa-mt-main {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.fa-mt-main .fa-cx-c-sub {
+  display: block;
+}
+
+.fa-mt-row .fa-cx-chk {
+  flex: none;
+  margin-top: 2px;
+}
+
+.fa-mt-row .fa-cx-inp {
+  width: auto;
+  min-width: 108px;
+  max-width: 140px;
+  height: 28px;
+  font-size: 13px;
+}
+
+/* 来源标记：点了在下面看那几句原话。 */
+.fa-mt-cite {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  height: 22px;
+  margin-top: 1px;
+  padding: 0 9px 0 7px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--fa-well-2);
+  color: var(--fa-ink-2);
+  font-size: 12px;
+  vertical-align: middle;
+  cursor: pointer;
+}
+
+.fa-mt-cite:hover,
+.fa-mt-cite[aria-expanded='true'] {
+  background: #e0e0e4;
+  color: var(--fa-ink);
+}
+
+.fa-mt-cite svg {
+  color: var(--fa-live-ink);
+}
+
+.fa-mt-quote {
+  margin: 6px 0 2px;
+  padding: 6px 12px;
+  border-radius: 10px;
+  background: var(--fa-paper);
+  box-shadow: inset 0 0 0 1px var(--fa-rule);
+}
+
+.fa-mt-tline {
+  display: grid;
+  grid-template-columns: 40px 64px minmax(0, 1fr);
+  gap: 8px;
+  padding: 6px 0;
+  font-size: 13px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+.fa-mt-tline + .fa-mt-tline {
+  border-top: 1px solid var(--fa-rule);
+}
+
+.fa-mt-tat {
+  color: var(--fa-ink-3);
+  font: 400 12px/1.8 var(--fa-mono);
+  white-space: nowrap;
+}
+
+.fa-mt-twho {
+  color: var(--fa-ink-2);
+  font-weight: 500;
+}
+
+/* 对接记录改以前和改以后：名目、现在、确认以后。 */
+.fa-mt-kv {
+  display: grid;
+  grid-template-columns: 64px minmax(0, 1fr);
+  gap: 4px 14px;
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.6;
+}
+
+.fa-mt-kv dt {
+  color: var(--fa-ink-2);
+  font-size: 12.5px;
+}
+
+.fa-mt-kv dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.fa-mt-krow {
+  display: contents;
+}
+
+.fa-mt-text {
+  display: block;
+}
+
+.fa-mt-main > .fa-cx-inp {
+  margin-bottom: 4px;
+}
+
+.fa-mt-new {
+  margin-right: 8px;
+  color: var(--fa-ink-3);
+}
+
+.fa-mt-pick {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  cursor: pointer;
+}
+
+.fa-mt-body > .fa-cx-acts {
+  margin-top: 16px;
+}
+
+/* ===== 对不上项目的录制：选项目、机构、投资人、日历里的那一场 ===== */
+.fa-mt-form {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  gap: 10px 14px;
+}
+
+.fa-mt-form .fa-cx-tf {
+  color: var(--fa-ink-2);
+  font-size: 12.5px;
+}
+
+/* ===== 今天的会：一行末尾是状态和“会前简报” ===== */
+.fa-mt-acts {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+/* 某个平台的自动搜索停着（额度用完）：一行说明，带恢复的日期。 */
+.fa-mt-paused {
+  padding: 10px 18px 12px;
+  color: var(--fa-ink-2);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+/* ===== 资料：标题行右边贴链接导入会议 ===== */
+.fa-mt-import {
+  display: flex;
+  gap: 6px;
+  margin-left: auto;
+}
+
+.fa-mt-import .fa-cx-inp {
+  width: 300px;
+  max-width: 300px;
+  height: 30px;
+  font-size: 13px;
+}
+
+.fa-mt-docshead .fa-label {
+  margin-bottom: 6px;
+}
+
+.fa-mt-import-note {
+  margin: 6px 4px 0;
+  color: var(--fa-alert-ink);
+  font-size: 12.5px;
+}
+
+/* ===== 动态里的“会议”那一段 ===== */
+.fa-mt-ri-time {
+  color: var(--fa-ink-3);
+  font: 400 12px/1.7 var(--fa-mono);
+  white-space: nowrap;
+}
