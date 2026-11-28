@@ -62,7 +62,7 @@ describe('设置页按需挂载分区', () => {
     renderer = await mount(<AccountProvider><SettingsPage /></AccountProvider>)
     // 连接层模式那一节在没有桌面接口的环境里不渲染任何东西，所以这里没有它。
     expect(mountedSections(renderer).slice().sort()).toEqual([
-      'settings-account', 'settings-capture', 'settings-data-management', 'settings-editor', 'settings-interface',
+      'settings-account', 'settings-capture', 'settings-data-management', 'settings-data-migration', 'settings-editor', 'settings-interface',
       'settings-models', 'settings-reality', 'settings-runtime-config', 'settings-screen-memory', 'settings-token-usage', 'settings-update',
     ])
   })

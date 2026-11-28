@@ -579,6 +579,12 @@ export class SaasClient {
     return this.currentStatus()
   }
 
+  /** FA 云同步用：当前的登录态（接口地址、访问令牌、账号编号）。没登录返回 null。令牌只在内存里，主进程不写盘。 */
+  cloudSession(): { baseUrl: string; accessToken: string; userId: string } | null {
+    if (!this.account || !this.accessToken) return null
+    return { baseUrl: this.baseUrl, accessToken: this.accessToken, userId: this.account.user.id }
+  }
+
   async listDevices(): Promise<CloudDevice[]> {
     await this.initialize()
     this.requireLogin()
@@ -867,11 +873,13 @@ export class SaasClient {
 
   async login(identifier: string, password: string): Promise<CloudAccountStatus> {
     await this.initialize()
-    if (!identifier.trim() || !password) throw new Error('请输入账号和密码。')
-    const data = await this.publicRequest<LoginOutcome>('/app/auth/password-login', {
+    const email = identifier.trim()
+    if (!email || !password) throw new Error('请输入账号和密码。')
+    /* 服务端的密码登录只收邮箱（字段名 email），旧的 identifier 字段不再发送。 */
+    const data = await this.publicRequest<LoginOutcome>('/app/auth/password', {
       method: 'POST',
       data: {
-        identifier: identifier.trim(),
+        email,
         password,
         ...(await this.deviceDetails()),
       },

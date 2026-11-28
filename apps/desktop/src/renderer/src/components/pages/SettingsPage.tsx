@@ -46,6 +46,7 @@ import { formatLlmUsd, type AiGatewayStatus, type CloudOidcProvider } from '../.
 import { ScreenMemorySettingsSection } from '../settings/ScreenMemorySettingsSection'
 import { DataManagementSettingsSection } from '../settings/DataManagementSettingsSection'
 import { DataMigrationSettingsSection } from '../settings/DataMigrationSettingsSection'
+import { FaSyncSettingsSection } from '../settings/FaSyncSettingsSection'
 import type { AccountKeyringStatus, CloudDevice, PerceptionSettings, WindowScreenshotStatus } from '../../../../shared/sources'
 import { PageHeader } from './PageHeader'
 import { McpSettingsSection } from '@/components/settings/McpSettingsSection'
@@ -55,6 +56,7 @@ import { UsageAndBudgetSettingsSection } from '@/components/settings/UsageAndBud
 import { RuntimeConfigSettingsSection } from '@/components/settings/RuntimeConfigSettingsSection'
 import { RedeemCodeField, useRedeemCode } from '@/components/account/RedeemCodeField'
 import { QrLoginPanel } from '@/components/account/QrLoginPanel'
+import { PasswordLoginPanel } from '@/components/account/PasswordLoginPanel'
 import './SettingsPage.css'
 
 type SettingsNavItem = { id: string; label: string; icon: typeof Cloud }
@@ -71,6 +73,7 @@ const SETTINGS_NAV: SettingsNavItem[] = [
   { id: 'settings-interface', label: 'surface:settings.interfaceLanguage', icon: Languages },
   { id: 'settings-update', label: 'surface:settings.navigationUpdate', icon: RefreshCw },
   { id: 'settings-data-migration', label: 'surface:settings.dataMigrationTitle', icon: DatabaseZap },
+  { id: 'settings-fa-sync', label: 'surface:settings.faSyncTitle', icon: RefreshCw },
   { id: 'settings-data-management', label: 'surface:settings.dataManagementTitle', icon: Trash2 },
 ]
 
@@ -585,6 +588,10 @@ export function SettingsPage({ onStartFullOnboarding, lazySections = false }: {
         <DataMigrationSettingsSection />
       ) : null}
 
+      {sectionOn('settings-fa-sync') ? (
+        <FaSyncSettingsSection />
+      ) : null}
+
       {sectionOn('settings-data-management') ? (
         <DataManagementSettingsSection />
       ) : null}
@@ -833,6 +840,12 @@ export function SettingsPage({ onStartFullOnboarding, lazySections = false }: {
                 </div>
               </div>
             ) : null}
+
+            <PasswordLoginPanel
+              onAccountChanged={setAccount}
+              onLoginSucceeded={() => { window.dispatchEvent(new CustomEvent('everroom-account-status-changed', { detail: account })) }}
+              entryDisabled={isBusy || qrActive}
+            />
 
             <QrLoginPanel
               account={account}

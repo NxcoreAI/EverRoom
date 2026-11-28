@@ -661,6 +661,10 @@ const api: NxcoreDesktopApi = {
     lastImport: () =>
       invokeFaDataSilently<FaImportSummary | null>('fa-data:import-last'),
   },
+  faSync: {
+    status: () => invoke<import('../shared/fa-sync').FaSyncStatus>('fa-sync:status'),
+    run: () => invoke<{ pushed: number; failed: number; pulled: number }>('fa-sync:run'),
+  },
   faMeeting: {
     brief: (eventId: string) => invokeFaMeeting('fa-meeting:brief', eventId),
     refreshBrief: (eventId: string) => invokeFaMeeting('fa-meeting:brief-refresh', eventId),

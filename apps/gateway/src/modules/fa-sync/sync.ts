@@ -1,0 +1,500 @@
+/**
+ * FA 云端同步：出站箱、推送、拉取、删除比对。方案见 docs/design/fa-cloud-sync-plan.zh-CN.md。
+ *
+ * 云端是 everroom_fa_saas 的 /api/v1/fa。SaaS 定的方向：桌面端定期整表拉取，不做变更流水、
+ * 不做墓碑、不做过期校验。云端为准，冲突时用云端的数据，本地那次修改记一条动态。
+ *
+ * 两端共用的资源名和 SaaS 一样（/fa/<资源名>），列名都是下划线写法，接口上的行原样可推可收。
+ * 只同步两边都有的核心表；会议前后自动化那几张工作过程的表只在本机，不进同步。
+ */
+import { sql } from "drizzle-orm";
+import type { GatewayDatabase } from "../../infrastructure/database/client.js";
+import { ensureLocalActor, localActorRowOf } from "../fa-data/actor.js";
+import { resourceOf, tableName } from "../fa-data/resources.js";
+import { insertRow, selectById, updateRow, type FaDb, type FaRow } from "../fa-data/rows.js";
+import type { FaWriteEvent } from "../fa-data/service.js";
+
+/* ── 资源对照 ── */
+
+/** 同步的业务表：本地资源名 = SaaS 资源名。顺序是整表顺序，推送时另按 pushOrderOf 排。 */
+export const FA_SYNC_RESOURCES = [
+  "deals",
+  "deal_progress",
+  "deal_tracklog",
+  "deal_call_reports",
+  "deal_closings",
+  "deal_todos",
+  "calendar_events",
+  "deal_documents",
+  "watermark_logs",
+  "deal_roadshow_summaries",
+  "investment_firms",
+  "investor_contacts",
+  "investment_events",
+  "investment_event_rounds",
+  "custom_options",
+  "track_categories",
+  "profiles",
+] as const;
+
+export type FaSyncResource = (typeof FA_SYNC_RESOURCES)[number];
+
+/** 推送时要摘掉的列：作者由服务端填；room_id、机构编号和本地扩展列云端没有。时间列照推。 */
+const CLIENT_SKIP = new Set([
+  "created_by",
+  "updated_by",
+  "uploaded_by",
+  "distributed_by",
+  "feedback_updated_by",
+  "room_id",
+  "tenant_id",
+  "contact_ids",
+  "investor_feedbacks",
+  "disposition",
+  "reasons",
+  "next_action",
+  "next_due_at",
+  "owed",
+  "reopen_condition",
+  "note",
+  "step",
+  "last_contact_at",
+  "fa_fee",
+]);
+
+/** 拉取时也要摘掉的作者列（本地由服务填）。 */
+const AUTHOR_COLUMNS = new Set(["created_by", "updated_by", "uploaded_by", "distributed_by", "feedback_updated_by"]);
+
+/** 拉取时不接的本地独有列。 */
+const LOCAL_ONLY_COLUMNS = new Set(["tenant_id", "contact_ids", "investor_feedbacks", "disposition", "reasons", "next_action", "next_due_at", "owed", "reopen_condition", "note", "step", "last_contact_at", "fa_fee"]);
+
+/** 值是人员编号（本地人员编号）的列：推送时换成云端用户编号。 */
+const PERSON_FIELDS = ["deal_owner", "internal_source", "team_members", "assignees", "attendees", "internal_attendees"] as const;
+
+/** 推送顺序：人员档案最先，机构和投资人其次，再项目，再项目的下属记录。 */
+export function pushOrderOf(resource: string): number {
+  if (resource === "profiles") return 0;
+  if (resource === "investment_firms" || resource === "investor_contacts") return 1;
+  const index = FA_SYNC_RESOURCES.indexOf(resource as FaSyncResource);
+  return index < 0 ? -1 : index + 2;
+}
+
+/** 推给云端的一行：去掉服务端填的、本地独有的和空值。 */
+export function pushableOf(resource: string, row: FaRow): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(row)) {
+    if (CLIENT_SKIP.has(key) || value === null || value === undefined) continue;
+    out[key] = value;
+  }
+  return out;
+}
+
+/* ── 出站箱 ── */
+
+export interface FaSyncObserverOptions {
+  /** 这台机器上登录的线上账号编号。为空时不记箱（纯本地阶段）。 */
+  actorId: () => string | null;
+  now?: () => Date;
+}
+
+/**
+ * 写入观察点：人工和助手的写入进箱，同一行多次改只留最后一条。
+ * 规则的新增不进箱：规则最终由云端跑。规则改的、删的照进，因为本地改了云端也该跟着改。
+ */
+export function createFaSyncObserver(db: GatewayDatabase, options: FaSyncObserverOptions): (event: FaWriteEvent) => void {
+  const now = options.now ?? (() => new Date());
+  return (event) => {
+    if (!options.actorId()) return;
+    const resource = event.resource;
+    if (pushOrderOf(resource) < 0) return;
+    if (event.source === "rule" && event.action === "create") return;
+    const runner = db as unknown as FaDb;
+    const pending = (runner.get(sql`select action from fa_sync_outbox where resource = ${resource} and record_id = ${event.recordId}`) as { action: string } | undefined)?.action;
+    // 新建后又改：只留一条新建。其余按最后一次的动作。
+    const action = pending === "create" && event.action === "update" ? "create" : event.action;
+    const payload = action === "delete" || !event.after ? null : JSON.stringify(pushableOf(resource, event.after));
+    runner.run(sql`insert into fa_sync_outbox (id, resource, record_id, action, payload, attempts, last_error, created_at, pushed_at)
+      values (${crypto.randomUUID()}, ${resource}, ${event.recordId}, ${action}, ${payload}, 0, null, ${now().getTime()}, null)
+      on conflict(resource, record_id) do update set action = ${action}, payload = ${payload},
+        attempts = 0, last_error = null, created_at = ${now().getTime()}, pushed_at = null`);
+  };
+}
+
+/* ── 云端接口 ── */
+
+export interface FaCloudClient {
+  list(resource: string, query: Record<string, string>): Promise<{ items: FaRow[]; total: number; page: number; pageSize: number }>;
+  create(resource: string, body: Record<string, unknown>): Promise<FaRow>;
+  update(resource: string, id: string, body: Record<string, unknown>): Promise<FaRow>;
+  remove(resource: string, id: string): Promise<void>;
+}
+
+const PAGE_SIZE = 2000;
+
+function statusOf(error: unknown): number | undefined {
+  return (error as { status?: number }).status;
+}
+
+/** 一页一页取完一张表。 */
+export async function eachCloudPage(
+  client: FaCloudClient,
+  resource: string,
+  query: Record<string, string>,
+  onPage: (rows: FaRow[]) => void,
+): Promise<number> {
+  let page = 1;
+  let seen = 0;
+  for (;;) {
+    const result = await client.list(resource, { ...query, page: String(page), pageSize: String(PAGE_SIZE) });
+    seen += result.items.length;
+    onPage(result.items);
+    if (result.items.length < PAGE_SIZE || seen >= result.total) return seen;
+    page += 1;
+  }
+}
+
+/** 云端一张表现在的全部编号。删除用编号集合比对。按云端默认排序翻页：它只认登记过的排序列。 */
+export async function cloudIdsOf(client: FaCloudClient, resource: string): Promise<Set<string>> {
+  const ids = new Set<string>();
+  await eachCloudPage(client, resource, {}, (rows) => {
+    for (const row of rows) ids.add(String(row.id));
+  });
+  return ids;
+}
+
+export type PushResult = "pushed" | "conflict" | "empty";
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** 推一条。云端没有的本地新建行改成新建；云端已删的本地修改算冲突，不再推。 */
+export async function pushOne(
+  client: FaCloudClient,
+  event: { resource: string; recordId: string; action: "create" | "update" | "delete"; payload: Record<string, unknown> | null },
+): Promise<PushResult> {
+  // 云端的编号是 uuid：本地的编号不是 uuid 时推不上去，也不能让云端另生成一个（本地就的编号就和云端对不上了）。
+  if (!UUID.test(event.recordId)) throw new Error(`本地编号不是 uuid，推不到云端：${event.recordId}`);
+  if (event.action === "delete") {
+    try {
+      await client.remove(event.resource, event.recordId);
+    } catch (error) {
+      if (statusOf(error) !== 404) throw error;
+    }
+    return "pushed";
+  }
+  if (!event.payload) return "empty";
+  if (event.action === "create") {
+    try {
+      await client.create(event.resource, { ...event.payload, id: event.recordId });
+      return "pushed";
+    } catch (error) {
+      const status = statusOf(error);
+      if (status === 409 || status === 422) {
+        // 云端已经有这条（重复推送）：改成更新。
+        await client.update(event.resource, event.recordId, event.payload);
+        return "pushed";
+      }
+      if (status === 404) throw error;
+      throw error;
+    }
+  }
+  try {
+    await client.update(event.resource, event.recordId, event.payload);
+    return "pushed";
+  } catch (error) {
+    if (statusOf(error) === 404) return "conflict";
+    throw error;
+  }
+}
+
+/** 冲突：云端已经删了这一条，本地这次修改没有推上去。在项目的动态里留一句。 */
+export function logSyncConflict(runner: FaDb, resource: string, recordId: string, at: Date): void {
+  const actor = ensureLocalActor(runner, at);
+  runner.run(sql`insert into fa_ext_activity_log (id, actor_id, source, resource, record_id, action, deal_id, changes, evidence, created_at)
+    values (${crypto.randomUUID()}, ${actor}, 'rule', ${resource}, ${recordId}, 'update', null,
+      ${JSON.stringify([{ field: "sync", before: "local", after: "cloud" }])}, ${JSON.stringify({ reason: "云端已经删了这一条，本地的修改没有推上去" })}, ${at.getTime()})`);
+}
+
+/** 把出站箱推完，按资源顺序，一条失败不挡后面的。 */
+export async function pushOutbox(db: GatewayDatabase, client: FaCloudClient, now: () => Date = () => new Date()): Promise<{ pushed: number; failed: number }> {
+  const runner = db as unknown as FaDb;
+  const people = localToRemotePeople(db);
+  const rows = runner.all(sql`select id, resource, record_id as recordId, action, payload, attempts from fa_sync_outbox where pushed_at is null`) as Array<{
+    id: string; resource: string; recordId: string; action: "create" | "update" | "delete"; payload: string | null; attempts: number;
+  }>;
+  rows.sort((a, b) => pushOrderOf(a.resource) - pushOrderOf(b.resource) || a.id.localeCompare(b.id));
+  let pushed = 0;
+  let failed = 0;
+  for (const row of rows) {
+    const raw = row.payload ? JSON.parse(row.payload) as Record<string, unknown> : null;
+    // 人员编号先换成云端编号；换不了（本地当前用户还没有云端编号）就留到下一轮。
+    const payload = raw && mapPersonFields(raw, people);
+    if (raw && !payload) {
+      runner.run(sql`update fa_sync_outbox set last_error = ${"等账号的云端编号建好再推"} where id = ${row.id}`);
+      continue;
+    }
+    try {
+      const result = await pushOne(client, { resource: row.resource, recordId: row.recordId, action: row.action, payload });
+      if (result === "empty") {
+        runner.run(sql`update fa_sync_outbox set attempts = attempts + 1, last_error = ${"没有可推送的内容"} where id = ${row.id}`);
+        failed += 1;
+        continue;
+      }
+      runner.run(sql`update fa_sync_outbox set pushed_at = ${now().getTime()}, last_error = null where id = ${row.id}`);
+      if (result === "conflict") logSyncConflict(runner, row.resource, row.recordId, now());
+      pushed += 1;
+    } catch (error) {
+      runner.run(sql`update fa_sync_outbox set attempts = attempts + 1, last_error = ${String((error as Error).message).slice(0, 300)} where id = ${row.id}`);
+      failed += 1;
+    }
+  }
+  return { pushed, failed };
+}
+
+/* ── 拉取 ── */
+
+export interface PullSummary {
+  resource: string;
+  upserted: number;
+  removed: number;
+  error?: string;
+}
+
+/** 拉下来的一行写进本地：直接写库，不进观察点，不联动本地规则。 */
+function mergeCloudRow(runner: FaDb, resource: string, row: FaRow): void {
+  const def = resourceOf(resource);
+  const values: FaRow = {};
+  for (const [key, value] of Object.entries(row)) {
+    // 作者列由本地服务填；本地独有的列不接。时间列照收，列表靠它们排。
+    if (AUTHOR_COLUMNS.has(key) || LOCAL_ONLY_COLUMNS.has(key) || key === "id") continue;
+    values[key] = value;
+  }
+  // 项目必须有房间：云端没有 room_id。新项目给一个稳定的房间编号，启动补数据会补上房间那一行。
+  if (resource === "deals" && !values.room_id) values.room_id = `fa-deal-${String(row.id)}`;
+  const nowIso = new Date().toISOString();
+  if (selectById(runner, def, String(row.id))) {
+    updateRow(runner, def, String(row.id), values);
+    return;
+  }
+  const base: FaRow = { ...values, id: String(row.id) };
+  // 本地 NOT NULL 又没有服务端默认的列（时间、扩展表的记录编号）补齐，否则插不进去。
+  for (const column of def.columns) {
+    if (Object.hasOwn(base, column.name) && base[column.name] !== null) continue;
+    if (column.name === "created_at" || column.name === "updated_at") { base[column.name] = nowIso; continue }
+    if (column.required) base[column.name] = defaultFor(column.kind, nowIso);
+  }
+  insertRow(runner, def, base);
+}
+
+function defaultFor(kind: string, nowIso: string): unknown {
+  switch (kind) {
+    case "timestamp": return nowIso;
+    case "date": return nowIso.slice(0, 10);
+    case "strings": return [];
+    case "boolean": return false;
+    case "integer":
+    case "number": return 0;
+    default: return "";
+  }
+}
+
+/**
+ * 拉一张表：翻页写库，再用云端编号集合删掉本地多出来的行。
+ * 首次（没有同步状态）不删任何本地行：纯本地阶段的数据还没推上去。
+ */
+export async function pullResource(
+  db: GatewayDatabase,
+  client: FaCloudClient,
+  resource: string,
+  now: () => Date = () => new Date(),
+): Promise<PullSummary> {
+  const runner = db as unknown as FaDb;
+  const def = resourceOf(resource);
+  const table = tableName(def.table);
+  const state = runner.get(sql`select cursor from fa_sync_state where resource = ${resource}`) as { cursor: string | null } | undefined;
+  const summary: PullSummary = { resource, upserted: 0, removed: 0 };
+  try {
+    const cloudIds = new Set<string>();
+    await eachCloudPage(client, resource, {}, (rows) => {
+      for (const row of rows) {
+        cloudIds.add(String(row.id));
+        db.transaction((tx) => mergeCloudRow(tx as unknown as FaDb, resource, row));
+        summary.upserted += 1;
+      }
+    });
+    const latest = maxUpdatedAt(runner, def, table);
+    const pending = new Set((runner.all(sql`select record_id as id from fa_sync_outbox where resource = ${resource} and pushed_at is null`) as Array<{ id: string }>).map((row) => String(row.id)));
+    const self = localActorRowOf(runner)?.id ?? null;
+    const localIds = (runner.all(sql`select id from ${sql.identifier(table)}`) as Array<{ id: string }>).map((row) => String(row.id));
+    db.transaction((tx) => {
+      const inner = tx as unknown as FaDb;
+      for (const id of localIds) {
+        // 从来不在云端编号集合里、本地也没等推送的行，只有一种：本地自己生成的编号（不是 uuid），永远推不到云端。
+        // 留着会让它每一轮都被当成“云端删了”。这种行删掉，界面上不再显示一个推不上去的残留。
+        if (!cloudIds.has(id) && !pending.has(id) && id !== self && !UUID.test(id)) {
+          removeLocalRow(inner, resource, id, now());
+          summary.removed += 1;
+          continue;
+        }
+        if (cloudIds.has(id) || pending.has(id) || id === self) continue;
+        // 从来没有同步过（没有状态行）就不删：本地数据可能还没推上去。
+        if (!state) continue;
+        removeLocalRow(inner, resource, id, now());
+        summary.removed += 1;
+      }
+    });
+    runner.run(sql`insert into fa_sync_state (resource, cursor, last_full_sync_at, last_error) values (${resource}, ${latest}, ${now().getTime()}, null)
+      on conflict(resource) do update set cursor = ${latest}, last_full_sync_at = ${now().getTime()}, last_error = null`);
+    return summary;
+  } catch (error) {
+    const message = String((error as Error).message).slice(0, 300);
+    runner.run(sql`insert into fa_sync_state (resource, cursor, last_full_sync_at, last_error) values (${resource}, ${state?.cursor ?? null}, null, ${message})
+      on conflict(resource) do update set last_error = ${message}`);
+    summary.error = message;
+    return summary;
+  }
+}
+
+/** 本地这一张表现在最大的 updated_at，作下次比较的游标。没有 updated_at 的表返回 null。 */
+function maxUpdatedAt(runner: FaDb, def: ReturnType<typeof resourceOf>, table: string): string | null {
+  if (!def.columns.some((column) => column.name === "updated_at")) return null;
+  const row = runner.get(sql`select max(updated_at) as latest from ${sql.identifier(table)}`) as { latest: number | null } | undefined;
+  return row?.latest ? new Date(row.latest).toISOString() : null;
+}
+
+/** 云端删了的行本地也删。带房间的机构、投资人、项目把房间一起收起，免得启动补数据又补回来。 */
+function removeLocalRow(runner: FaDb, resource: string, id: string, at: Date): void {
+  const def = resourceOf(resource);
+  if (resource === "investment_firms" || resource === "investor_contacts" || resource === "deals") {
+    const room = runner.get(sql`select room_id as roomId from ${sql.identifier(tableName(def.table))} where id = ${id}`) as { roomId: string | null } | undefined;
+    if (room?.roomId) runner.run(sql`update rooms set deleted_at = ${at.getTime()} where id = ${room.roomId}`);
+  }
+  // 云端对项目删除做了级联（通话报告、交割跟随），本地照做；日程的 deal_id 云端是置空。
+  if (resource === "deals") {
+    runner.run(sql`delete from fa_deal_call_reports where deal_id = ${id}`);
+    runner.run(sql`delete from fa_deal_closings where deal_id = ${id}`);
+    runner.run(sql`update fa_calendar_events set deal_id = null where deal_id = ${id}`);
+  }
+  runner.run(sql`delete from ${sql.identifier(tableName(def.table))} where id = ${id}`);
+  if (def.ext) runner.run(sql`delete from ${sql.identifier(tableName(def.ext.table))} where record_id = ${id}`);
+}
+
+/**
+ * 在职同事目录下来以后，把不在这份名单里的本地同事行删掉。
+ * 人员档案表不区分在职，离职成员的档案行云端一直在，拉全量会把它镜像下来。
+ * 名单和本地当前用户都没对上（老接口、没返回、或者还没导入成员）时什么也不删。
+ */
+export function pruneOffboardedProfiles(runner: FaDb, members: readonly { userId: string }[], now: () => Date = () => new Date()): number {
+  const local = runner.all(sql`select id, user_id as userId from fa_profiles`) as Array<{ id: string; userId: string | null }>;
+  const directory = new Set(members.map((member) => member.userId).filter(Boolean));
+  if (directory.size === 0) return 0;
+  // 这台机器的本地当前用户不算离职：它的账号编号还没换成云端编号，目录里当然没有。
+  const self = localActorRowOf(runner)?.id ?? null;
+  if (local.some((row) => row.userId && directory.has(row.userId))) {
+    // 对得上：名单以外的人都不在职。
+    let removed = 0;
+    for (const row of local) {
+      if (row.userId && directory.has(row.userId)) continue;
+      if (row.id === self) continue;
+      removeLocalRow(runner, "profiles", row.id, now());
+      removed += 1;
+    }
+    return removed;
+  }
+  // 一个都没对上：多半是云端还没导入成员，或者账号编号改了。什么也不删，不猜。
+  return 0;
+}
+
+/** 本地当前用户行 → 登录的云端账号。首推前记上，带“我”的字段才换得出云端编号。 */
+export function mapLocalActorToRemote(db: GatewayDatabase, remoteUserId: string, now: () => Date = () => new Date()): void {
+  const runner = db as unknown as FaDb;
+  const self = localActorRowOf(runner);
+  if (!self) return;
+  runner.run(sql`delete from fa_sync_account_map where remote_id = ${remoteUserId} and local_id <> ${self.id}`);
+  runner.run(sql`insert into fa_sync_account_map (local_id, remote_id, email, created_at) values (${self.id}, ${remoteUserId}, null, ${now().getTime()})
+    on conflict(local_id) do update set remote_id = ${remoteUserId}`);
+}
+
+/**
+ * 拉到云端的人员档案以后，如果登录人自己的档案行也下来了（编号是云端账号编号），
+ * 把本地当前用户指到那一行，旧的本地自建行删掉；联系人、动态里的“我”和云端对齐。
+ * 云端没有这一行时什么都不做。
+ */
+export function adoptRemoteSelfRow(db: GatewayDatabase, remoteUserId: string, now: () => Date = () => new Date()): boolean {
+  const runner = db as unknown as FaDb;
+  const self = localActorRowOf(runner);
+  const remote = runner.get(sql`select id from fa_profiles where id = ${remoteUserId} or user_id = ${remoteUserId} order by id = ${remoteUserId} desc limit 1`) as { id: string } | undefined;
+  if (!remote) return false;
+  if (self?.id === remote.id) return true;
+  const actorKey = "fa_local_actor";
+  if (runner.get(sql`select 1 from gateway_metadata where key = ${actorKey}`)) {
+    runner.run(sql`update gateway_metadata set value = ${remote.id}, updated_at = ${now().getTime()} where key = ${actorKey}`);
+  } else {
+    runner.run(sql`insert into gateway_metadata (key, value, updated_at) values (${actorKey}, ${remote.id}, ${now().getTime()})`);
+  }
+  if (self) removeLocalRow(runner, "profiles", self.id, now());
+  return true;
+}
+
+/** 账号对照：本地人员行对云端 users.id。导入时原编号保留，两边相同的直接记下来。 */
+export function syncAccountMap(db: GatewayDatabase, now: () => Date = () => new Date()): void {
+  const runner = db as unknown as FaDb;
+  const rows = runner.all(sql`select id, user_id as userId from fa_profiles`) as Array<{ id: string; userId: string | null }>;
+  for (const row of rows) {
+    if (!row.userId) continue;
+    runner.run(sql`insert into fa_sync_account_map (local_id, remote_id, email, created_at) values (${row.id}, ${row.userId}, null, ${now().getTime()})
+      on conflict(local_id) do nothing`);
+  }
+}
+
+/**
+ * 本地人员编号到云端用户编号的对照。两条来源：
+ * 1. 账号对照表：本地账号建好以后记进去的云端编号。
+ * 2. 导入进来的档案：行编号和账号编号不同，账号编号就是线上的。
+ * 本地自己建的档案（行编号等于账号编号）不算：那还不是云端的账号，要等账号建好。
+ */
+export function localToRemotePeople(db: GatewayDatabase): Map<string, string> {
+  const runner = db as unknown as FaDb;
+  const map = new Map<string, string>();
+  const mapped = runner.all(sql`select local_id as localId, remote_id as remoteId from fa_sync_account_map`) as Array<{ localId: string; remoteId: string }>;
+  for (const row of mapped) map.set(row.localId, row.remoteId);
+  const profiles = runner.all(sql`select id, user_id as userId from fa_profiles`) as Array<{ id: string; userId: string | null }>;
+  for (const row of profiles) {
+    if (!row.userId) continue;
+    if (row.userId !== row.id && !map.has(row.id)) map.set(row.id, row.userId);
+    if (row.userId !== row.id && !map.has(row.userId)) map.set(row.userId, row.userId);
+  }
+  return map;
+}
+
+/** 一次推送里人员编号的对照：整轮同步算一次，按行套用。 */
+export type PeopleMap = ReadonlyMap<string, string>;
+
+/** 把一组人员编号换成云端编号；换不了的（本地当前用户还没云端编号）先不推这一行。 */
+function mapPeople(values: readonly string[], people: PeopleMap): string[] | null {
+  const out: string[] = [];
+  for (const value of values) {
+    const remote = people.get(value);
+    if (!remote) return null;
+    out.push(remote);
+  }
+  return out;
+}
+
+/** 推之前把一行的字段换成云端写法。返回 null 表示这一行要等账号先建好，这轮跳过。 */
+export function mapPersonFields(fields: Record<string, unknown>, people: PeopleMap): Record<string, unknown> | null {
+  const out: Record<string, unknown> = { ...fields };
+  for (const name of PERSON_FIELDS) {
+    const value = out[name];
+    if (value === null || value === undefined) continue;
+    if (Array.isArray(value)) {
+      const mapped = mapPeople(value.map(String), people);
+      if (!mapped) return null;
+      out[name] = mapped;
+    } else if (typeof value === "string" && value) {
+      const mapped = people.get(value);
+      if (!mapped) return null;
+      out[name] = mapped;
+    }
+  }
+  return out;
+}

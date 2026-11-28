@@ -84,6 +84,7 @@ import { FaWorkbenchGatewayBridge, isFaWorkbenchRoomId } from './gateway/fa-work
 import { FaMaterialsGatewayBridge, isFaMaterialsId, isFaMaterialsRoomId } from './gateway/fa-materials-gateway-bridge'
 import type { FaDataFailure, FaFields, FaListQuery, FaResourceName, FaSaveRequest, FaSaveResult } from '../shared/fa-data'
 import { FaDataGatewayBridge, FaDataRequestError, isFaDataFields, isFaDataQuery, isFaDataRecordId, isFaDataResource } from './gateway/fa-data-gateway-bridge'
+import { FaSyncGatewayBridge } from './gateway/fa-sync-gateway-bridge'
 import {
   FaMeetingGatewayBridge,
   FaMeetingRequestError,
@@ -779,6 +780,12 @@ const FA_DATA_CHANNELS = {
   importLast: 'fa-data:import-last',
 } as const
 
+/** FA 云端同步：设置页看状态、立即同步。 */
+const FA_SYNC_CHANNELS = {
+  status: 'fa-sync:status',
+  run: 'fa-sync:run',
+} as const
+
 /** FA 会议：会前简报、会议条目的确认和驳回、按链接导入、项目里的会议。 */
 const FA_MEETING_CHANNELS = {
   brief: 'fa-meeting:brief',
@@ -905,6 +912,7 @@ function installIpcRouters(): void {
     FA_WORKBENCH_CHANNELS,
     FA_MATERIALS_CHANNELS,
     FA_DATA_CHANNELS,
+    FA_SYNC_CHANNELS,
     FA_MEETING_CHANNELS,
     AGENT_SCHEDULER_CHANNELS,
     AGENT_ACCESS_CHANNELS,
@@ -994,6 +1002,9 @@ let diaryGatewayBridge: DiaryGatewayBridge | null = null
 let faWorkbenchGatewayBridge: FaWorkbenchGatewayBridge | null = null
 let faMaterialsGatewayBridge: FaMaterialsGatewayBridge | null = null
 let faDataGatewayBridge: FaDataGatewayBridge | null = null
+let faSyncGatewayBridge: FaSyncGatewayBridge | null = null
+/** FA 云同步的后台同步器：登录后每 5 分钟一次，登出停。 */
+let faSyncScheduler: ReturnType<typeof setInterval> | null = null
 let faMeetingGatewayBridge: FaMeetingGatewayBridge | null = null
 let writingStyleGatewayBridge: WritingStyleGatewayBridge | null = null
 let agentSchedulerGatewayBridge: AgentSchedulerGatewayBridge | null = null
@@ -4316,6 +4327,49 @@ function registerFaDataHandlers(): void {
   })
 }
 
+/** FA 云端同步的后台循环：登录后推送登录态，之后每 5 分钟一轮。云端为准，冲突在动态里留痕。 */
+function startFaSyncLoop(): void {
+  const tick = async (): Promise<void> => {
+    const bridge = faSyncGatewayBridge
+    const session = saasClient?.cloudSession()
+    if (!bridge || !session) return
+    try {
+      await bridge.setSession(session)
+      await bridge.run()
+    } catch (error) {
+      // 网关重启时登录态会丢一次，下一轮补；网络错误同样下一轮重试。
+      console.warn('FA cloud sync failed; it retries on the next tick.', error)
+    }
+  }
+  void tick()
+  faSyncScheduler ??= (() => {
+    const timer = setInterval(() => void tick(), 5 * 60_000)
+    timer.unref()
+    return timer
+  })()
+}
+
+function stopFaSyncLoop(): void {
+  if (faSyncScheduler) clearInterval(faSyncScheduler)
+  faSyncScheduler = null
+  void faSyncGatewayBridge?.clearSession().catch(() => undefined)
+}
+
+/** FA 云同步的通道：设置页看状态、立即同步。 */
+function registerFaSyncHandlers(): void {
+  handle(FA_SYNC_CHANNELS.status, async () => {
+    if (!faSyncGatewayBridge) throw new Error('FA 同步服务尚未就绪。')
+    return faSyncGatewayBridge.status()
+  })
+  handle(FA_SYNC_CHANNELS.run, async () => {
+    if (!faSyncGatewayBridge) throw new Error('FA 同步服务尚未就绪。')
+    const session = saasClient?.cloudSession()
+    if (!session) throw new Error('还没有登录云端账号。')
+    await faSyncGatewayBridge.setSession(session)
+    return faSyncGatewayBridge.run()
+  })
+}
+
 /** FA 会议的通道。网关没办成的事带着代码和说明交回去，不靠抛错过通道。 */
 function registerFaMeetingHandlers(): void {
   const call = async <T>(step: (bridge: FaMeetingGatewayBridge) => Promise<T>): Promise<T | FaMeetingFailure> => {
@@ -5173,6 +5227,8 @@ if (hasSingleInstanceLock) app.whenReady().then(async () => {
     registerFaMaterialsHandlers()
     faDataGatewayBridge = new FaDataGatewayBridge(gatewaySupervisor)
     registerFaDataHandlers()
+    faSyncGatewayBridge = new FaSyncGatewayBridge(gatewaySupervisor)
+    registerFaSyncHandlers()
     faMeetingGatewayBridge = new FaMeetingGatewayBridge(gatewaySupervisor)
     registerFaMeetingHandlers()
     registerPerceptionAndDiaryHandlers()
@@ -5534,6 +5590,8 @@ if (hasSingleInstanceLock) app.whenReady().then(async () => {
           .catch(() => undefined)
       }
       privateSyncScheduler?.setAuthenticated(account.authenticated)
+      if (account.authenticated) void startFaSyncLoop()
+      else stopFaSyncLoop()
       if (!account.authenticated) {
         remoteAgentCommandClient?.stop()
         agentStatusReporter?.reset()

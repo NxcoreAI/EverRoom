@@ -1,6 +1,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import type Database from "better-sqlite3";
 import { createDatabase, type GatewayDatabase } from "../src/infrastructure/database/client.js";
 import { contextRooms, rooms } from "../src/infrastructure/database/schema.js";
 import type { FaWorkbenchEnv } from "../src/modules/fa-workbench/shared.js";
@@ -20,6 +21,8 @@ export interface FaTestDb {
   db: GatewayDatabase;
   /** 同一个数据库文件上的连接，需要开事务的地方用。 */
   sqlite: { transaction: (work: () => void) => () => void };
+  /** 同一个库的原始连接：断言表里的行、或在测试里造数据，绕开服务层。 */
+  connection: Database.Database;
   cleanup: () => void;
 }
 
@@ -29,6 +32,7 @@ export function createFaWorkbenchDb(): FaTestDb {
   return {
     db: created.db,
     sqlite: created.sqlite as unknown as { transaction: (work: () => void) => () => void },
+    connection: created.sqlite,
     cleanup: () => {
       created.sqlite.close();
       rmSync(root, { recursive: true, force: true });
