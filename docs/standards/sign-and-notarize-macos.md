@@ -35,7 +35,20 @@
 
    用 `--keychain-profile` 时把脚本里的三个 `NOTARY_*` 换成 `notarytool submit --keychain-profile everroom-notary`。
 
-## 一条命令出包
+## 一条命令出包（直接给证书文件）
+
+```bash
+CSC_CERT_P12=~/Downloads/appl.p12 \
+CSC_CERT_PASSWORD=123456 \
+NOTARY_KEY=~/build-everroomfa/certs/AuthKey.p8 \
+NOTARY_KEY_ID=H89JG247G6 \
+NOTARY_ISSUER=68e9a314-bc22-4ad0-b096-314b37f4d5d2 \
+./scripts/package-mac-local.sh
+```
+
+脚本会把证书导入临时钥匙串，签完自动删掉，本机不留下证书副本。
+
+## 一条命令出包（证书已在钥匙串里）
 
 在 FA 分支的工作树里执行：
 
