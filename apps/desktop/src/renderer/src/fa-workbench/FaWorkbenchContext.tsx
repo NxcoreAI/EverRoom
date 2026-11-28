@@ -20,7 +20,9 @@ import type {
   FaTodayView,
 } from '../../../shared/fa-workbench'
 import type { FaDataApi } from '../../../shared/fa-data'
+import type { FaMeetingApi } from '../../../shared/fa-meeting'
 import { desktopFaWorkbenchClient, type FaWorkbenchClient } from './api'
+import { FaMeetingProvider, faMeetingErrorText, useFaMeeting } from './meeting/api'
 import { desktopFaDataClient, FaLibraryProvider, notifyFaLibraryChanged, useFaLibrary } from './content/FaLibrary'
 import { touchFaRecent } from './search/recent'
 import { faErrorText } from './format'
@@ -32,6 +34,8 @@ export type FaView =
 
 /** 名单每 30 秒刷新一次：状态、角标和排序跟着数据走。 */
 const SIDEBAR_REFRESH_MS = 30_000
+/** “今天”也是 30 秒一次：会后的整理从“整理中”变成“待确认”、会前简报的要点写好，都靠它跟上。 */
+const TODAY_REFRESH_MS = 30_000
 
 interface FaWorkbenchContextValue {
   client: FaWorkbenchClient
@@ -53,6 +57,13 @@ interface FaWorkbenchContextValue {
   actionError: string | null
   /** 确认或驳回一条待确认项。写回由网关做（旧表和新表一起写），这里让名单和内容区的数据跟着重取。 */
   confirmInbox: (item: FaInboxItemView, reject?: boolean) => Promise<boolean>
+  /**
+   * 登记过的条目种类（会议的会后整理）带着人做的取舍自己写入：写入由 work 做，抛错就是没做成。
+   * 做成了让名单和内容区的数据重取。没做成返回那一句原因，给调用的地方显示。
+   */
+  settleInbox: (work: () => Promise<unknown>) => Promise<{ ok: boolean; error: string | null }>
+  /** “今天”是第几版：处理了一条待确认项、或者到了下一次定时就加一。挂着它的地方跟着重取。 */
+  todayVersion: number
 }
 
 const FaWorkbenchContext = createContext<FaWorkbenchContextValue | null>(null)
@@ -74,7 +85,7 @@ interface Resource<T> {
 }
 
 /** 按键加载一份数据；键变化时重新取，旧数据在新数据到达前不显示。version 变化也重取，这时旧数据先留着。 */
-function useFaResource<T>(key: string | null, load: (() => Promise<T>) | null, version?: string) {
+export function useFaResource<T>(key: string | null, load: (() => Promise<T>) | null, version?: string) {
   const [resource, setResource] = useState<Resource<T> | null>(null)
   const [nonce, setNonce] = useState(0)
 
@@ -95,22 +106,27 @@ function useFaResource<T>(key: string | null, load: (() => Promise<T>) | null, v
 
 /**
  * 工作台的最外层：旧读接口的客户端，加上内容区的数据底座（新表）。名单、内容区、对话区共用这一份数据。
- * 两样都可以由测试和验证页注入；不给就从桌面通道取，主进程和预加载层还是旧版本时如实报不可用。
+ * 三样都可以由测试和验证页注入；不给就从桌面通道取，主进程和预加载层还是旧版本时如实报不可用。
  */
 export function FaWorkbenchProvider({
   client: injectedClient,
   data: injectedData,
+  meeting: injectedMeeting,
   children,
 }: {
   client?: FaWorkbenchClient
   data?: FaDataApi
+  /** 会议前后自动化的取数入口；不给就从桌面通道取。 */
+  meeting?: FaMeetingApi
   children: ReactNode
 }) {
   const [client] = useState<FaWorkbenchClient>(() => injectedClient ?? desktopFaWorkbenchClient())
   const [data] = useState<FaDataApi>(() => injectedData ?? desktopFaDataClient())
   return (
     <FaLibraryProvider data={data}>
-      <FaWorkbenchStateProvider client={client}>{children}</FaWorkbenchStateProvider>
+      <FaMeetingProvider meeting={injectedMeeting}>
+        <FaWorkbenchStateProvider client={client}>{children}</FaWorkbenchStateProvider>
+      </FaMeetingProvider>
     </FaLibraryProvider>
   )
 }
@@ -125,8 +141,28 @@ function FaWorkbenchStateProvider({ client, children }: { client: FaWorkbenchCli
   const refreshSidebar = useCallback(() => { setNonce((value) => value + 1) }, [])
   const [namingProjectId, setNamingProjectId] = useState<string | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
+  // “今天”是第几版：处理了一条待确认项，或者到了下一次定时，就加一，挂着它的地方重取。
+  const [todayVersion, setTodayVersion] = useState(0)
   const { locale } = useLocale()
   const { state: roomState, setState: setRoomState } = useContextRoomState()
+
+  // 和名单一样用递归的 setTimeout：上一次到点以后才排下一次，卸载时清掉就行。
+  useEffect(() => {
+    let cancelled = false
+    let timer = 0
+    const schedule = (): void => {
+      timer = window.setTimeout(() => {
+        if (cancelled) return
+        setTodayVersion((value) => value + 1)
+        schedule()
+      }, TODAY_REFRESH_MS)
+    }
+    schedule()
+    return () => {
+      cancelled = true
+      window.clearTimeout(timer)
+    }
+  }, [])
 
   useEffect(() => {
     let cancelled = false
@@ -205,20 +241,40 @@ function FaWorkbenchStateProvider({ client, children }: { client: FaWorkbenchCli
 
   const cancelNaming = useCallback(() => { setNamingProjectId(null) }, [])
 
-  // 确认和驳回：写回由网关做，这里重取一次名单，让待确认的数字跟着变。
   // 确认和驳回：写回由网关做，这里让数据重取一次，待确认的数字和内容区跟着变。
   const { data, reload } = useFaLibrary()
+  const meeting = useFaMeeting()
+  const afterInboxChange = useCallback(() => {
+    reload()
+    refreshSidebar()
+    setTodayVersion((value) => value + 1)
+  }, [reload, refreshSidebar])
   const confirmInbox = useCallback(async (item: FaInboxItemView, reject = false): Promise<boolean> => {
     try {
-      await data.confirmInbox(item.id, reject)
-      reload()
-      refreshSidebar()
+      // 会议的条目走会议自己的接口。不带取舍，草稿里的都要；要取舍的从它展开的内容里确认。
+      if (item.kind === 'minutes') {
+        if (reject) await meeting.rejectInbox(item.id)
+        else await meeting.confirmInbox(item.id)
+      } else {
+        await data.confirmInbox(item.id, reject)
+      }
+      afterInboxChange()
       return true
     } catch (error: unknown) {
-      setActionError(faErrorText(error))
+      setActionError(item.kind === 'minutes' ? faMeetingErrorText(error) : faErrorText(error))
       return false
     }
-  }, [data, reload, refreshSidebar])
+  }, [data, meeting, afterInboxChange])
+  const settleInbox = useCallback(async (work: () => Promise<unknown>): Promise<{ ok: boolean; error: string | null }> => {
+    try {
+      await work()
+      afterInboxChange()
+      return { ok: true, error: null }
+    } catch (error: unknown) {
+      // 原因交回给调用的地方，在出事的那一块显示；这里不重复一遍。
+      return { ok: false, error: faMeetingErrorText(error) }
+    }
+  }, [afterInboxChange])
 
   const value = useMemo<FaWorkbenchContextValue>(() => ({
     client,
@@ -235,9 +291,11 @@ function FaWorkbenchStateProvider({ client, children }: { client: FaWorkbenchCli
     cancelNaming,
     actionError,
     confirmInbox,
+    settleInbox,
+    todayVersion,
   }), [
     actionError, cancelNaming, client, confirmInbox, createProject, namingProjectId, openGeneral, openInstitution, openProject,
-    refreshSidebar, renameProject, sidebar, view,
+    refreshSidebar, renameProject, settleInbox, sidebar, todayVersion, view,
   ])
 
   return <FaWorkbenchContext.Provider value={value}>{children}</FaWorkbenchContext.Provider>
@@ -249,10 +307,31 @@ export function useFaWorkbench(): FaWorkbenchContextValue {
   return value
 }
 
+/** 登记过的条目种类自己写入时的忙碌和出错。没做成的原因留在“等你确认”那一块，离出事的地方最近。 */
+export function useFaInboxSettle(): {
+  busy: string | null
+  error: string | null
+  settle: (item: FaInboxItemView, work: () => Promise<unknown>) => Promise<boolean>
+} {
+  const { settleInbox } = useFaWorkbench()
+  const { t } = useLocale()
+  const [busy, setBusy] = useState<string | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const settle = useCallback(async (item: FaInboxItemView, work: () => Promise<unknown>): Promise<boolean> => {
+    setBusy(item.id)
+    setError(null)
+    const outcome = await settleInbox(work)
+    if (outcome.error) setError(t('faWorkbench:content.writeFailed', { message: outcome.error }))
+    setBusy(null)
+    return outcome.ok
+  }, [settleInbox, t])
+  return { busy, error, settle }
+}
+
 export function useFaToday() {
-  const { client } = useFaWorkbench()
+  const { client, todayVersion } = useFaWorkbench()
   const load = useCallback(() => client.today(), [client])
-  return useFaResource<FaTodayView>('today', load)
+  return useFaResource<FaTodayView>('today', load, String(todayVersion))
 }
 
 export function useFaProject(roomId: string) {

@@ -60,7 +60,7 @@ export function resetFaReveal(): void {
 }
 
 /** 刚改了要打开哪里：等这一帧画完再开始找。 */
-function afterPaint(step: () => void): void {
+export function afterPaint(step: () => void): void {
   const later = (): void => { window.setTimeout(step, 0) }
   if (typeof window.requestAnimationFrame !== 'function') {
     later()

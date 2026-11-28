@@ -51,6 +51,14 @@ import type { BrowserExtensionMessage, BrowserExtensionStatus } from '../shared/
 import { isCursorCompletionAgentErrorPayload } from '../shared/cursor-completion'
 import { FA_DATA_CHANNEL_UNAVAILABLE, faDataFailureMessage, isFaDataFailure, type FaFields, type FaListQuery, type FaPage, type FaResourceName, type FaRow, type FaSaveRequest, type FaSaveResult, type FaImportPreview, type FaImportResult, type FaImportSummary } from '../shared/fa-data'
 import {
+  FA_MEETING_CHANNEL_UNAVAILABLE,
+  faMeetingFailureMessage,
+  isFaMeetingFailure,
+  type FaMeetingApi,
+  type FaMeetingConfirmInput,
+  type FaMeetingLinkInput,
+} from '../shared/fa-meeting'
+import {
   isDesktopLocale,
   translateDesktopMessage,
   type DesktopLocale,
@@ -241,6 +249,22 @@ async function invokeFaData<T>(channel: string, ...args: unknown[]): Promise<T> 
     throw new Error(/No handler registered/u.test(message) ? FA_DATA_CHANNEL_UNAVAILABLE : message, { cause: error })
   }
   if (isFaDataFailure(result)) throw new Error(faDataFailureMessage(result.__faDataError))
+  return result as T
+}
+
+/**
+ * FA 会议通道：简报、会议条目的确认和驳回、按链接导入。网关没办成的事带着说明回来，在出事的地方显示。
+ * 主进程和预加载层还是旧版本时（应用还没重启），如实说通道不可用。
+ */
+async function invokeFaMeeting<T>(channel: string, ...args: unknown[]): Promise<T> {
+  let result: unknown
+  try {
+    result = await ipcRenderer.invoke(channel, ...args)
+  } catch (error) {
+    const message = errorMessage(error)
+    throw new Error(/No handler registered/u.test(message) ? FA_MEETING_CHANNEL_UNAVAILABLE : message, { cause: error })
+  }
+  if (isFaMeetingFailure(result)) throw new Error(faMeetingFailureMessage(result.__faMeetingError), { cause: result })
   return result as T
 }
 
@@ -620,6 +644,17 @@ const api: NxcoreDesktopApi = {
     lastImport: () =>
       invokeFaDataSilently<FaImportSummary | null>('fa-data:import-last'),
   },
+  faMeeting: {
+    brief: (eventId: string) => invokeFaMeeting('fa-meeting:brief', eventId),
+    refreshBrief: (eventId: string) => invokeFaMeeting('fa-meeting:brief-refresh', eventId),
+    inboxItem: (itemId: string) => invokeFaMeeting('fa-meeting:inbox-item', itemId),
+    confirmInbox: (itemId: string, input?: { selection?: FaMeetingConfirmInput; link?: FaMeetingLinkInput }) =>
+      invokeFaMeeting<{ id: string; status: string }>('fa-meeting:confirm', itemId, input),
+    rejectInbox: (itemId: string) => invokeFaMeeting<{ id: string; status: string }>('fa-meeting:reject', itemId),
+    importMeeting: (input: { text: string; dealId?: string | null }) => invokeFaMeeting('fa-meeting:import', input),
+    projectMeetings: (dealId: string) => invokeFaMeeting('fa-meeting:project-meetings', dealId),
+    status: () => invokeFaMeeting('fa-meeting:status'),
+  } satisfies FaMeetingApi,
   contextRooms: {
     list: () => invokeQuietly('context-rooms:list'),
     create: (input: CreateContextRoomInput) => invokeQuietly('context-rooms:create', input),

@@ -15,6 +15,7 @@ import type {
 } from '../../../../shared/fa-workbench'
 import { useEffect, useRef, useState } from 'react'
 import { FaContentArea } from '../content/FaContentArea'
+import { useFaInboxSettle } from '../FaWorkbenchContext'
 import { FaGeneralTabPage, useFaGeneralTabs } from '../content/general/FaGeneralTabs'
 import { FA_CONTENT_BLOCKS, type FaContentBlock, type FaContentJump } from '../content/FaProjectContent'
 
@@ -129,12 +130,14 @@ export function FaGeneralRail({
   sidebar,
   onOpenProject,
   onOpenInstitution,
+  onOpenDocument,
   today,
   confirmInbox,
 }: {
   sidebar: FaSidebarView
   onOpenProject: (roomId: string) => void
   onOpenInstitution: (roomId: string) => void
+  onOpenDocument: (target: { roomId: string; documentId: string }) => void
   today: FaTodayView | null
   confirmInbox: (item: FaInboxItemView, reject?: boolean) => Promise<boolean>
 }) {
@@ -142,6 +145,7 @@ export function FaGeneralRail({
   const { tab, bar } = useFaGeneralTabs()
   const [busy, setBusy] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const settling = useFaInboxSettle()
   const overdue = sidebar.projects.reduce((sum, project) => sum + project.presence.overdueTasks, 0)
   const hasPending = sidebar.pendingCount > 0
   const run = async (item: FaInboxItemView, reject: boolean): Promise<boolean> => {
@@ -175,12 +179,13 @@ export function FaGeneralRail({
           block="progress"
           onBlockChange={() => { /* 总助手没有分块 */ }}
           onOpenInstitution={() => { /* 概览里不跳机构 */ }}
-          onOpenDocument={() => { /* 概览里不打开文档 */ }}
+          onOpenDocument={onOpenDocument}
           onOpenProject={onOpenProject}
           onConfirm={(item) => run(item, false)}
           onReject={(item) => run(item, true)}
-          confirmBusy={busy}
-          confirmError={error}
+          onSettle={settling.settle}
+          confirmBusy={busy ?? settling.busy}
+          confirmError={error ?? settling.error}
         />
       ) : (
         <FaGeneralTabPage tab={tab} onOpenProject={onOpenProject} onOpenInstitution={onOpenInstitution} />
@@ -240,6 +245,7 @@ export function FaProjectRail({
   const preview = useFaOfficePreview(() => { onBlockChange('materials') })
   const [busy, setBusy] = useState<string | null>(null)
   const [confirmError, setConfirmError] = useState<string | null>(null)
+  const settling = useFaInboxSettle()
   const [jumped, setJumped] = useState<FaContentJump['target'] | null>(null)
   const isLead = current?.life === 'leads'
   const blocks = FA_CONTENT_BLOCKS.filter((option) => option.id !== 'investors' || !isLead)
@@ -327,8 +333,9 @@ export function FaProjectRail({
           onOpenProject={onOpenProject}
           onConfirm={(item) => run(item, false)}
           onReject={(item) => run(item, true)}
-          confirmBusy={busy}
-          confirmError={confirmError}
+          onSettle={settling.settle}
+          confirmBusy={busy ?? settling.busy}
+          confirmError={confirmError ?? settling.error}
         />
       )}
     </RailShell>

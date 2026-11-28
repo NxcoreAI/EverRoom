@@ -33,7 +33,7 @@ function GeneralWorkbench({
   return (
     <FaWorkbenchFrame
       layout="chat"
-      content={sidebar ? <FaGeneralRail sidebar={sidebar} onOpenProject={onOpenProject} onOpenInstitution={openInstitution} today={today} confirmInbox={confirmInbox} /> : null}
+      content={sidebar ? <FaGeneralRail sidebar={sidebar} onOpenProject={onOpenProject} onOpenInstitution={openInstitution} onOpenDocument={onOpenDocument} today={today} confirmInbox={confirmInbox} /> : null}
     >
       {sidebar ? (
         <FaGeneralView

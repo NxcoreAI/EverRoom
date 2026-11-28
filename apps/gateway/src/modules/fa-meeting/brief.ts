@@ -9,7 +9,7 @@ import { FA_DISPOSITIONS, FA_DISCLOSURE_ITEMS } from "../fa-data-mcp/dictionary.
 import { resourceOf } from "../fa-data/resources.js";
 import { selectAllWhere, type FaRow } from "../fa-data/rows.js";
 import { dealDocuments, eventInfos, meetingTitle, personNames, tracklogOf, tracklogsOfFirm } from "./data.js";
-import { asList, asRecord, asText, clip, hashOf, parseJsonObject } from "./text.js";
+import { asList, asRecord, asText, clip, columnTimeIso, hashOf, parseJsonObject } from "./text.js";
 import type { FaBriefLine, FaMeetingBrief, FaMeetingBriefPoint } from "./types.js";
 
 const MAX_POINT_CHARS = 120;
@@ -219,8 +219,8 @@ export function buildBrief(input: FaBriefInput): FaMeetingBrief {
     meeting: {
       title: meetingTitle(event),
       meetingType: text(event.meeting_type),
-      startTime: String(event.start_time),
-      endTime: String(event.end_time),
+      startTime: columnTimeIso(event.start_time) ?? "",
+      endTime: columnTimeIso(event.end_time) ?? "",
       place: [text(event.location_type), text(event.location_address)].filter(Boolean).join(" · "),
       attendees: attendeeNames ? attendeeNames.split("、") : [],
     },

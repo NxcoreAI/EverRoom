@@ -121,6 +121,13 @@ export function isoOrNull(value: unknown): string | null {
   return Number.isNaN(time.getTime()) ? null : time.toISOString();
 }
 
+/** 日程表里存的时间（毫秒数，或者带时区的字符串）写成带时区的 ISO 字符串。 */
+export function columnTimeIso(value: unknown): string | null {
+  if (typeof value === "number" && Number.isFinite(value)) return new Date(value).toISOString();
+  if (typeof value === "string" && /^\d+$/u.test(value)) return new Date(Number(value)).toISOString();
+  return isoOrNull(value);
+}
+
 /** YYYY-MM-DD；不是这样的日期返回 null。 */
 export function dayOrNull(value: unknown): string | null {
   if (typeof value !== "string") return null;

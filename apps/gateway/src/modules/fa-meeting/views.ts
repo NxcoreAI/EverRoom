@@ -9,9 +9,9 @@ import { selectAllWhere, type FaRow } from "../fa-data/rows.js";
 import { inboxItemViews, type FaInboxItemView } from "../fa-workbench/view-items.js";
 import { dispositionLabel, sentTicksOf } from "./brief.js";
 import { dispositionOf } from "./confirm.js";
-import { roomOfDeal, tracklogOf } from "./data.js";
+import { meetingTitle, roomOfDeal, tracklogOf } from "./data.js";
 import { FaMeetingError } from "./errors.js";
-import { asList, asRecord, asText } from "./text.js";
+import { asList, asRecord, asText, columnTimeIso } from "./text.js";
 import type { FaMeetingRecord } from "./store.js";
 import type {
   FaMeetingCitedSegment, FaMeetingDraft, FaMeetingInboxPayload, FaMeetingInboxView, FaMeetingProjectEntry,
@@ -202,11 +202,12 @@ export function projectEntriesOf(
       error: record.error,
       minutes: list(asRecord(record.result)?.minutes),
     }));
+  // 简报只列出过要点的那些：还没到点、还在写的不算这个项目的一件事。
   for (const event of events) {
     const brief = briefs.find((row) => row.eventId === String(event.id));
-    if (!brief) continue;
+    if (!brief || brief.state !== "ready") continue;
     entries.push({
-      kind: "brief", id: String(event.id), title: text(event.meeting_name) ?? "", at: iso(new Date(String(event.start_time))), provider: null,
+      kind: "brief", id: String(event.id), title: meetingTitle(event), at: columnTimeIso(event.start_time), provider: null,
       state: brief.state, documentId: null, eventId: String(event.id), inboxItemId: null, inboxStatus: null, error: null, minutes: null,
     });
   }

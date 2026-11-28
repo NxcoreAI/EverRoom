@@ -128,7 +128,8 @@ export function faMeetingRoutes(deps: FaMeetingRouteDeps): FastifyPluginAsyncTyp
       },
     }, async (request, reply) => {
       try {
-        const outcome = await service.importText(request.body.text, request.body.dealId ?? null);
+        // 界面上贴的：收进来就回话，整理在后台做，不让人等模型。
+        const outcome = await service.importText(request.body.text, request.body.dealId ?? null, true);
         return { data: { records: outcome.records.map((record) => recordViewOf(db, record)), reasons: outcome.reasons } };
       } catch (error) {
         sendError(reply, error);

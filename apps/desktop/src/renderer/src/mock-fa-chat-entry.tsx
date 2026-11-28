@@ -288,9 +288,10 @@ const today: FaTodayView = {
   single: [inboxItem('inbox-1', XINGXI, '星析科技', '和启明创投的会后反馈', '会议录音'), inboxItem('inbox-2', YAOTU, '曜途科技', '曜途的尽调问题清单', '邮件')],
   batch: [],
   meetings: [{
-    id: 'meet-1', projectRoomId: YAOTU, projectTitle: '曜途科技', title: '曜途科技路演', notes: null, location: null,
-    startedAt: '2026-11-27T06:00:00.000Z', endAt: '2026-11-27T07:00:00.000Z', allDay: false,
-    institutionRoomId: null, institutionTitle: '源码资本', state: 'upcoming', feedbackItemId: null, feedbackStatus: null,
+    id: 'meet-1', dealId: 'deal-yaotu', projectRoomId: YAOTU, projectTitle: '曜途科技', title: '曜途科技路演', notes: null, location: null,
+    startedAt: '2026-11-27T06:00:00.000Z', endAt: '2026-11-27T07:00:00.000Z', allDay: false, meetingType: '路演',
+    institutionRoomId: null, institutionTitle: '源码资本', firmId: null, contactId: null, contactTitle: null, attendeeNames: [],
+    state: 'upcoming', feedbackItemId: null, feedbackStatus: null, record: null, briefReady: false,
   }],
   dueTasks: [{
     id: 'task-1', roomId: XINGXI, title: '回复邮件：条款清单', notes: null, priority: null, dueAt: '2026-11-27T10:00:00.000Z',

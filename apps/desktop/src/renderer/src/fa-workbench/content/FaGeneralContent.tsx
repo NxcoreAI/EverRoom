@@ -9,20 +9,25 @@ import { showToast } from '@/state/toast'
 import type { FaInboxItemView, FaTodayView } from '../../../../shared/fa-workbench'
 import { FaFace } from '../avatar'
 import { faAvatarOf } from '../config'
+import { FaMeetingBriefView } from '../meeting/FaMeetingBriefView'
+import { useBriefOpener } from '../meeting/hooks'
+import { TodayMeetings } from '../meeting/TodayMeetings'
 import { FaStatus } from '../primitives'
-import { useFaLibrary, optionsOf } from './FaLibrary'
+import { useFaLibrary, useFaWrite, optionsOf } from './FaLibrary'
 import { listProjects } from './FaProjectList'
 import { FA_STATUS, faShortDay } from './model'
 import { InboxConfirmSection } from './ConfirmBlock'
-import { FaCxSub, FaFold, FaLink, FaSection } from './atoms'
+import { FaCxError, FaFold, FaLink, FaSection } from './atoms'
 
 export function FaGeneralContent({
   pendingByRoom,
   pendingItems,
   today,
   onOpenProject,
+  onOpenDocument,
   onConfirm,
   onReject,
+  onSettle,
   confirmBusy,
   confirmError,
 }: {
@@ -30,15 +35,21 @@ export function FaGeneralContent({
   pendingItems: FaInboxItemView[]
   today: FaTodayView | null
   onOpenProject: (roomId: string) => void
+  onOpenDocument: (target: { roomId: string; documentId: string }) => void
   onConfirm: (item: FaInboxItemView) => Promise<boolean>
   onReject: (item: FaInboxItemView) => Promise<boolean>
+  /** 登记过的条目种类（会议的会后整理）带着人做的取舍自己写入时用。 */
+  onSettle: (item: FaInboxItemView, work: () => Promise<unknown>) => Promise<boolean>
   confirmBusy: string | null
   confirmError: string | null
 }) {
   const { t } = useLocale()
-  const { rows } = useFaLibrary()
+  const { rows, reload } = useFaLibrary()
+  const write = useFaWrite()
   const [restOpen, setRestOpen] = useState(false)
   const [done, setDone] = useState<ReadonlySet<string>>(() => new Set())
+  // 从“今天的会”点开一份会前简报：阅读页顶替内容区，返回再回到这儿。
+  const brief = useBriefOpener()
   const listed = rows ? listProjects(rows, optionsOf(rows), pendingByRoom, t) : []
   const need = listed.filter((project) => project.kind === 'active' && project.near.rank < 3)
   const rest = listed.filter((project) => !need.includes(project))
@@ -47,21 +58,18 @@ export function FaGeneralContent({
   const due = (today?.dueTasks ?? []).filter((task) => !done.has(task.id))
   const max = Math.max(1, ...Object.keys(FA_STATUS).map((life) => listed.filter((project) => project.life === life).length))
 
-  /** 今天到期的待办：点“完成”走旧的房间接口，右边换成“已完成”，这一条先留在原处。 */
+  /** 今天到期的待办：点“完成”改新表的待办，这一条马上从清单里拿掉。做完待办会带走它占的那一小时，所以数据整体重取。 */
   const complete = async (task: FaTodayView['dueTasks'][number]): Promise<void> => {
-    const api = window.nxcore?.contextRooms
-    if (!api || typeof api.completeLocalAction !== 'function') {
-      showToast({ variant: 'error', title: t('faWorkbench:content.unavailable') })
-      return
-    }
-    try {
-      await api.completeLocalAction(task.roomId, task.id, true)
-      setDone((current) => new Set(current).add(task.id))
-      showToast({ title: t('faWorkbench:general.doneToast') })
-    } catch (error: unknown) {
-      showToast({ variant: 'error', title: error instanceof Error ? error.message : String(error) })
-    }
+    const ok = await write.run(async (data, rowsApi) => {
+      rowsApi.apply('deal_todos', await data.update('deal_todos', task.id, { completed: true } as never))
+    })
+    if (!ok) return
+    setDone((current) => new Set(current).add(task.id))
+    showToast({ title: t('faWorkbench:general.doneToast') })
+    reload()
   }
+
+  if (brief.eventId) return <FaMeetingBriefView eventId={brief.eventId} onBack={brief.back} />
 
   return (
     <div className="fa-cx fa-cx-cbody">
@@ -82,44 +90,31 @@ export function FaGeneralContent({
         </div>
       </FaSection>
 
-      <InboxConfirmSection items={pending} state={{ busy: confirmBusy, error: confirmError, onConfirm, onReject }} />
+      <InboxConfirmSection
+        items={pending}
+        onOpenDocument={onOpenDocument}
+        state={{ busy: confirmBusy, error: confirmError, onConfirm, onReject, settle: onSettle }}
+      />
 
-      {meetings.length ? (
-        <FaSection title={t('faWorkbench:general.meetings', { n: meetings.length })}>
-          <div className="fa-sheet">
-            {meetings.map((meeting) => (
-              <div key={meeting.id} className="fa-line">
-                <span className="fa-cx-tl-time">
-                  {meeting.startedAt.slice(11, 16)}–{(meeting.endAt ?? meeting.startedAt).slice(11, 16)}
-                  <FaCxSub>{t(`faWorkbench:meeting.${meeting.state}`)}</FaCxSub>
-                </span>
-                <span className="fa-line-text">
-                  <span className="fa-line-title">{meeting.title}</span>
-                  <span className="fa-line-sub">{meeting.projectTitle}{meeting.institutionTitle ? ` · ${meeting.institutionTitle}` : ''}</span>
-                </span>
-                <FaLink onClick={() => { onOpenProject(meeting.projectRoomId) }}>{t('faWorkbench:general.openProject')}</FaLink>
-              </div>
-            ))}
-          </div>
-        </FaSection>
-      ) : null}
+      {meetings.length ? <TodayMeetings meetings={meetings} onOpenProject={onOpenProject} onOpenBrief={brief.open} /> : null}
 
       {due.length ? (
         <FaSection title={t('faWorkbench:general.due', { n: due.length })}>
           <div className="fa-sheet">
             {due.map((task) => (
-              <div key={task.id} className="fa-line">
+              <div key={task.id} className="fa-line" data-fa-due={task.id}>
                 <span className={`fa-cx-tl-time${task.state === 'overdue' ? ' fa-cx-late' : ''}`}>
                   {task.state === 'overdue' ? t('faWorkbench:general.overdue', { n: task.overdueDays }) : t('faWorkbench:general.today')}
                 </span>
-                <span className="fa-line-text">
-                  <span className="fa-line-title">{task.title}</span>
-                  <span className="fa-line-sub">{task.projectTitle}</span>
-                </span>
-                <FaLink onClick={() => { void complete(task) }}>{t('faWorkbench:general.done')}</FaLink>
+                <div className="fa-line-text">
+                  <div className="fa-line-title">{task.title}</div>
+                  <div className="fa-line-sub">{task.projectTitle}</div>
+                </div>
+                <FaLink disabled={write.busy} onClick={() => { void complete(task) }}>{t('faWorkbench:general.done')}</FaLink>
               </div>
             ))}
           </div>
+          {write.error ? <FaCxError>{write.error.message}</FaCxError> : null}
         </FaSection>
       ) : null}
 

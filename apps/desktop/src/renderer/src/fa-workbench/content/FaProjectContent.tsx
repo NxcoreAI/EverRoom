@@ -20,6 +20,9 @@ import { ProfileBlock } from './ProfileBlock'
 import { MaterialsBlock } from './MaterialsBlock'
 import { ActivityBlock } from './ActivityBlock'
 import { FaCxError } from './atoms'
+import { MeetingSection } from '../meeting/MeetingSection'
+import { FaMeetingBriefView } from '../meeting/FaMeetingBriefView'
+import { useBriefOpener } from '../meeting/hooks'
 import { useCallReport } from './ProfileBlock'
 import { LegacyActivityList } from './LegacyActivityList'
 
@@ -51,6 +54,8 @@ export interface FaProjectContentProps {
   onOpenDocument: (target: { roomId: string; documentId: string }) => void
   onConfirm: (item: FaInboxItemView) => Promise<boolean>
   onReject: (item: FaInboxItemView) => Promise<boolean>
+  /** 登记过的条目种类（会议的会后整理）带着人做的取舍自己写入时用。 */
+  onSettle: (item: FaInboxItemView, work: () => Promise<unknown>) => Promise<boolean>
   confirmBusy: string | null
   confirmError: string | null
   onJumpHandled: () => void
@@ -60,13 +65,15 @@ export interface FaProjectContentProps {
 
 export function FaProjectContent({
   roomId, title, legacyView, steps, timeline, pendingItems, block, jump,
-  onOpenInstitution, onOpenDocument, onConfirm, onReject, confirmBusy, confirmError, onJumpHandled, onOpenBlock,
+  onOpenInstitution, onOpenDocument, onConfirm, onReject, onSettle, confirmBusy, confirmError, onJumpHandled, onOpenBlock,
 }: FaProjectContentProps) {
   const { t } = useLocale()
   const { data, rows, error, reload } = useFaLibrary()
   const listed = useFaProjectList()
   const project = listed.find((entry) => entry.roomId === roomId)
   const callReport = useCallReport(roomId)
+  // 动态里点开一份会前简报：阅读页顶替这一块，返回再回到动态。
+  const brief = useBriefOpener()
   const generateEval = () => {
     void (async () => {
       if (!callReport.report) await callReport.create({})
@@ -107,6 +114,8 @@ export function FaProjectContent({
     )
   }
 
+  if (block === 'activity' && brief.eventId) return <FaMeetingBriefView eventId={brief.eventId} onBack={brief.back} />
+
   const bundle = bundleOf(rows, project.dealId)
   const report: FaCallReportLike | null = bundle.report
   // 概览带上的关键数字点了：滚到对应的那一段，或者切到投资人那一块。焦点留在数字上，不跟着滚
@@ -123,7 +132,11 @@ export function FaProjectContent({
             <OverviewFacts project={project} plan={legacyView?.deal?.plan ?? null} />
           </StatusBlock>
           <div id="fa-sec-confirm" tabIndex={-1}>
-            <InboxConfirmSection items={pendingItems} state={{ busy: confirmBusy, error: confirmError, onConfirm, onReject }} />
+            <InboxConfirmSection
+              items={pendingItems}
+              onOpenDocument={onOpenDocument}
+              state={{ busy: confirmBusy, error: confirmError, onConfirm, onReject, settle: onSettle }}
+            />
           </div>
           <div id="fa-sec-gantt" tabIndex={-1}><GanttSection project={project} /></div>
           <div id="fa-sec-todo" tabIndex={-1}><TodoSection project={project} /></div>
@@ -139,6 +152,7 @@ export function FaProjectContent({
         <>
           <LegacyActivityList view={legacyView} timeline={timeline} steps={steps} />
           <ActivityBlock project={project} />
+          <MeetingSection project={project} onOpenDocument={onOpenDocument} onOpenBrief={brief.open} />
         </>
       ) : null}
     </div>

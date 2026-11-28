@@ -55,8 +55,9 @@ const today: FaTodayView = {
   single: [inboxItem({ id: 's1', tier: 'single', kind: 'minutes', title: '屹峰投资 · 电话录音', occurredAt: at(1, 16), projectRoomId: XINGXI, projectTitle: '星析科技' })],
   batch: [inboxItem({ id: 'b1', tier: 'batch', kind: 'feedback', title: '澜峰资本 · 二次会议反馈', occurredAt: at(0, 10), projectRoomId: XINGXI, projectTitle: '星析科技' })],
   meetings: [{
-    id: 'event-meet1', projectRoomId: XINGXI, projectTitle: '星析科技', title: '澜峰资本 · 续约材料过一遍', notes: null, location: null,
-    startedAt: at(0, 10), endAt: at(0, 10, 45), allDay: false, institutionRoomId: null, institutionTitle: '澜峰资本', state: 'upcoming', feedbackItemId: null, feedbackStatus: null,
+    id: 'event-meet1', dealId: 'deal-xingxi', projectRoomId: XINGXI, projectTitle: '星析科技', title: '澜峰资本 · 续约材料过一遍', notes: null, location: null,
+    startedAt: at(0, 10), endAt: at(0, 10, 45), allDay: false, meetingType: '投资人约见公司', institutionRoomId: null, institutionTitle: '澜峰资本',
+    firmId: null, contactId: null, contactTitle: null, attendeeNames: [], state: 'upcoming', feedbackItemId: null, feedbackStatus: null, record: null, briefReady: false,
   }],
   dueTasks: [], autoWrites: [], handled: [],
 }

@@ -266,8 +266,12 @@ export class FaMeetingService {
 
   /* ── 收进来、对会 ── */
 
-  /** 人贴了一段文字（链接或会议号）。找到的会收进来。dealId 是从哪个项目的“资料”里贴的。 */
-  async importText(input: string, dealId: string | null = null): Promise<{ records: FaMeetingRecord[]; reasons: string[] }> {
+  /**
+   * 人贴了一段文字（链接或会议号）。找到的会收进来。dealId 是从哪个项目的“资料”里贴的。
+   * background：收进来、对上项目就回话，整理放到后台。界面上贴的用这一种，不让人等模型；
+   * 不给就等整理做完再回，测试里用。
+   */
+  async importText(input: string, dealId: string | null = null, background = false): Promise<{ records: FaMeetingRecord[]; reasons: string[] }> {
     const trimmed = input.trim();
     if (!trimmed) throw new FaMeetingError("invalid_input", "要贴一个链接或会议号");
     if (dealId && !selectWhere(this.deps.db, resourceOf("deals"), columnIs("id", dealId))) throw new FaMeetingError("not_found", "项目不在了");
@@ -285,7 +289,7 @@ export class FaMeetingService {
         reasons.push(errorMessage(error));
         return [] as FaMeetingRemote[];
       });
-      for (const remote of remotes) records.push(await this.ingest(remote, dealId));
+      for (const remote of remotes) records.push(await this.ingest(remote, dealId, background));
       if (records.length > 0) break;
     }
     if (records.length === 0) {
@@ -296,7 +300,7 @@ export class FaMeetingService {
   }
 
   /** 平台上的一场会或一份录制收进来。已经收过的不重复建；已经对上项目的原样返回。 */
-  async ingest(remote: FaMeetingRemote, preferredDealId: string | null = null): Promise<FaMeetingRecord> {
+  async ingest(remote: FaMeetingRemote, preferredDealId: string | null = null, background = false): Promise<FaMeetingRecord> {
     const { db } = this.deps;
     const existing = recordByRemote(db, remote.provider, remote.remoteId);
     let record: FaMeetingRecord;
@@ -314,11 +318,11 @@ export class FaMeetingService {
         startTime: remote.startTime, endTime: remote.endTime, participants: remote.participants, state: "unmatched", attempts: 0,
       }, this.now());
     }
-    return this.attach(record, remote, preferredDealId);
+    return this.attach(record, remote, preferredDealId, background);
   }
 
   /** 把一份录制对到日历里的某一场会。对上了就去整理；对不上就归到人指定的项目，或者进“等你确认”让人选。 */
-  private async attach(record: FaMeetingRecord, remote: FaMeetingRemote, preferredDealId: string | null): Promise<FaMeetingRecord> {
+  private async attach(record: FaMeetingRecord, remote: FaMeetingRemote, preferredDealId: string | null, background = false): Promise<FaMeetingRecord> {
     const { db } = this.deps;
     const start = record.startTime ? record.startTime.getTime() : null;
     const events = start === null ? [] : myMeetings(db, columnRange("start_time", start - TIME_TOLERANCE_MS, start + TIME_TOLERANCE_MS))
@@ -346,16 +350,22 @@ export class FaMeetingService {
         dealId: outcome.event.dealId, firmId: outcome.event.firmId, contactId: outcome.event.contactId, eventId: outcome.event.eventId,
         match, state: "ready", nextAttemptAt: null, error: null,
       })!;
-      return this.process(record, prefetched);
+      return background ? this.processLater(record, prefetched) : this.process(record, prefetched);
     }
     // 从项目的“资料”里贴进来的：人已经说了这是哪个项目的会。直接归过去，机构认得出就顺带认上。
     if (preferredDealId) {
       const inferred = this.inferFirm(preferredDealId, input.participants);
       record = this.linkDirect(record, { dealId: preferredDealId, ...inferred }, { kind: "meeting-import" });
-      return this.process(record);
+      return background ? this.processLater(record) : this.process(record);
     }
     record = this.updateRecord(record.id, { match, state: "unmatched" })!;
     return this.ensureInbox(record, { kind: "link", recordId: record.id }, `对不上项目的录制 · ${record.title}`, FA_MEETING_PROVIDER_LABEL[record.provider]);
+  }
+
+  /** 整理放到后台：巡检和关停会等它。交回去的是还没开始整理的记录。 */
+  private processLater(record: FaMeetingRecord, prefetched: FaMeetingContent | null = null): FaMeetingRecord {
+    this.track(this.process(record, prefetched));
+    return record;
   }
 
   /** 归到一个项目。这场会不在日历里的补一条日程，建成以后对接记录由现有规则自己往前走。 */

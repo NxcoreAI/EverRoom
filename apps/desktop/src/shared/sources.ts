@@ -1273,6 +1273,7 @@ export interface NxcoreDesktopApi {
   }
   faWorkbench: import('./fa-workbench').FaWorkbenchApi
   faData: import('./fa-data').FaDataApi
+  faMeeting: import('./fa-meeting').FaMeetingApi
   contextRooms: {
     list(): Promise<ContextRoomSnapshot>
     create(input: CreateContextRoomInput): Promise<CreateContextRoomResult>

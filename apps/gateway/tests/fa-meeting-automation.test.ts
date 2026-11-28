@@ -176,7 +176,11 @@ describe("会议模块：会前简报", () => {
 
     const service = meetingService(test);
     const brief = await service.brief(seeded.eventId);
-    expect(brief.meeting).toMatchObject({ title: "澜峰资本 · 二次会议", meetingType: "投资人约见公司", place: "线上 · https://meeting.example/x" });
+    // 给界面的时间是带时区的 ISO 字符串，不是日程表里存的毫秒数。
+    expect(brief.meeting).toMatchObject({
+      title: "澜峰资本 · 二次会议", meetingType: "投资人约见公司", place: "线上 · https://meeting.example/x",
+      startTime: MEETING_START.toISOString(), endTime: MEETING_END.toISOString(),
+    });
     expect(brief.project).toMatchObject({ dealId: seeded.dealId, roomId: "proj-xingxi", title: "星析科技" });
     expect(brief.firm).toMatchObject({ firmId: seeded.firmId, title: "澜峰资本" });
     expect(brief.contact).toMatchObject({ contactId: seeded.contactId, name: "李岸", title: "董事总经理" });
@@ -446,7 +450,7 @@ describe("会议模块：接口", () => {
     expect(entries.statusCode).toBe(200);
     expect(entries.json().data.items).toMatchObject([
       { kind: "record", state: "confirmed", minutes: ["对方对企业服务方向有兴趣，认可续约率", "对方要求说明去年毛利率口径"] },
-      { kind: "brief", eventId: seeded.eventId, state: "ready" },
+      { kind: "brief", eventId: seeded.eventId, state: "ready", title: "澜峰资本 · 二次会议", at: MEETING_START.toISOString() },
     ]);
 
     const synced = await server.inject({ method: "POST", url: "/v1/fa-meeting/sync", payload: { provider: "feishu" } });
@@ -482,6 +486,32 @@ describe("会议模块：接口", () => {
     expect((await server.inject({ method: "POST", url: "/v1/fa-meeting/import", payload: { text: "  " } })).statusCode).toBe(400);
     test.feishu.resolve = async () => { throw new FaMeetingProviderError("quota", "额度用完"); };
     expect((await server.inject({ method: "POST", url: "/v1/fa-meeting/import", payload: { text: "https://vyi.feishu.cn/minutes/obcanother" } })).statusCode).toBe(429);
+    await server.close();
+  });
+
+  it("从项目的“资料”里贴链接：不等模型就回话，整理在后台做完，只出一条", async () => {
+    const { server, service, seeded } = await mount();
+    const remote: FaMeetingRemote = {
+      provider: "feishu", remoteId: "obc1local", remoteUrl: "https://vyi.feishu.cn/minutes/obc1local", title: "和客户吃饭时录的",
+      startTime: shanghai("2026-11-26", "19:00"), endTime: shanghai("2026-11-26", "19:40"), participants: [], meetingId: null, minuteToken: "obc1local", noteId: null,
+    };
+    test.feishu.remotes = [remote];
+    test.feishu.contents.set("obc1local", meetingContent());
+    const imported = await server.inject({ method: "POST", url: "/v1/fa-meeting/import", payload: { text: "https://vyi.feishu.cn/minutes/obc1local", dealId: seeded.dealId } });
+    expect(imported.statusCode).toBe(200);
+    expect(imported.json().data.records).toMatchObject([{ provider: "feishu", dealId: seeded.dealId, state: "ready" }]);
+    // 回话不等模型。巡检等后台的整理做完：这场会只有一条草稿，模型只叫过一次。
+    await service.tick();
+    const record = rowsOf(test, "fa_meeting_records").find((row) => row.remote_id === "obc1local");
+    expect(record).toMatchObject({ state: "drafted", deal_id: seeded.dealId });
+    const items = rowsOf(test, "fa_inbox_items").filter((row) => row.kind === "minutes" && row.status === "pending");
+    expect(items).toHaveLength(2);
+    expect(items.filter((row) => row.source_ref === `fa-meeting:${record!.id}`)).toHaveLength(1);
+    expect(test.prompts.filter((prompt) => !prompt.includes("## 这场会前的资料"))).toHaveLength(2);
+    // 再贴一次不重复。
+    const again = await server.inject({ method: "POST", url: "/v1/fa-meeting/import", payload: { text: "https://vyi.feishu.cn/minutes/obc1local", dealId: seeded.dealId } });
+    expect(again.json().data.records[0]).toMatchObject({ id: record!.id, state: "drafted" });
+    expect(rowsOf(test, "fa_meeting_records")).toHaveLength(2);
     await server.close();
   });
 });
