@@ -42,7 +42,7 @@ dotenv_or_default() {
 }
 
 dotenv_or_default NXCORE_AGENT_RUNTIME pi
-dotenv_or_default NXCORE_SAAS_API_URL https://api.everroom.vyitec.com
+dotenv_or_default NXCORE_SAAS_API_URL https://api.perago.vyitec.com
 dotenv_or_default NXCORE_KNOWLEDGE_ROUTER_ENABLED true
 dotenv_or_default NXCORE_KNOWLEDGE_INGEST_DEBOUNCE_MS 5000
 dotenv_or_default NXCORE_CONNECTOR_POLL_MS 300000
