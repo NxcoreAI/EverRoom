@@ -85,8 +85,7 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      # claude-code-action 只读审查仓库源码即可，不安装项目依赖：
-      # pnpm install 会克隆 code.vyitec.com 私有 git 依赖，CI 无凭证。
+      # claude-code-action 只读审查仓库源码即可，不安装项目依赖。
       - name: Run AI review
         if: steps.pr.outputs.eligible == 'true'
         uses: anthropics/claude-code-action@5ccc3a35a6367cdb8e6fbd0728287467540ecfe2
