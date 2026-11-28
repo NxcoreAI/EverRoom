@@ -15,9 +15,9 @@ cd "$repo_root"
 read_package() {
   node -e "const p=require('./apps/desktop/package.json');process.stdout.write(String($1))"
 }
-base_version="$(read_package 'p.version')"
-# 同一天多次打包时用时间戳区分，避免同名文件互相覆盖；要固定版本就设 PKG_VERSION。
-version="${PKG_VERSION:-${base_version}-$(TZ=Asia/Shanghai date +%Y%m%d.%H%M)}"
+# 版本号取自 package.json；要让文件名和 package.json 里的版本一致，自动更新才不会打架。
+# 发多个构建时用 PKG_VERSION 指定，另存一份即可。
+version="${PKG_VERSION:-$(read_package 'p.version')}"
 product="$(read_package 'p.build.productName')"
 echo "产品名: $product"
 echo "版本:   $version"
