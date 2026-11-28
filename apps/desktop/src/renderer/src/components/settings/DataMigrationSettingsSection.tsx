@@ -77,7 +77,7 @@ export function DataMigrationSettingsSection() {
       <div className="reality-setting-row">
         <div>
           <strong>{preview ? preview.fileName : t('surface:settings.dataMigrationPick')}</strong>
-          {last && !preview ? <small>{t('surface:settings.dataMigrationLast', { file: last.fileName, at: new Date(last.at).toLocaleString() })}</small> : null}
+          {last && !preview && last.fileName && !Number.isNaN(new Date(last.at).getTime()) ? <small>{t('surface:settings.dataMigrationLast', { file: last.fileName, at: new Date(last.at).toLocaleString() })}</small> : null}
         </div>
         <button type="button" className="secondary-button" disabled={busy !== null} onClick={() => void pick()}>
           {busy === 'preview' ? <LoaderCircle className="spin" aria-hidden="true" /> : <Upload aria-hidden="true" />}
