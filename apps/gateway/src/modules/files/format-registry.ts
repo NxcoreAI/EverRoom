@@ -46,8 +46,8 @@ export const FILE_FORMAT_CAPABILITIES: readonly FileFormatCapability[] = [
   ...capability([".ppt", ".pot", ".pps", ".odp"], "slides", "legacy-slides-soffice", RICH_MEDIA_FILE_MAX_BYTES),
   ...capability([".csv", ".tsv"], "spreadsheet", "csv-rfc4180"),
   ...capability([".html", ".htm", ".mht", ".mhtml"], "html", "html-turndown"),
-  // 邮件文件。Outlook 的 msg 要另加解析库，做好以前不登记。
-  ...capability([".eml"], "mail", "eml-mailparser"),
+  // 邮件文件：eml 和 Outlook 的 msg 都在进程里解析。
+  ...capability([".eml", ".msg"], "mail", "eml-mailparser"),
   // 结构化的导出文件（json、xml）。只能手动导入：外部目录扫描永远不读它们（见下面的 autoScan）。
   ...capability([".json", ".jsonl"], "document", "json-structural", DEFAULT_FILE_MAX_BYTES, { autoScan: false }),
   ...capability([".xml"], "document", "xml-structural", DEFAULT_FILE_MAX_BYTES, { autoScan: false }),

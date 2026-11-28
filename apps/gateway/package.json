@@ -24,6 +24,8 @@
     "@fastify/swagger-ui": "^6.1.1",
     "@fastify/type-provider-typebox": "^6.1.0",
     "@fastify/websocket": "^11.3.0",
+    "@kenjiuno/decompressrtf": "^0.1.4",
+    "@kenjiuno/msgreader": "^1.29.0",
     "@modelcontextprotocol/sdk": "^1.30.0",
     "@napi-rs/canvas": "^0.1.100",
     "@nxcore/agent-contract": "workspace:*",

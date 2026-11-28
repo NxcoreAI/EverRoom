@@ -15,6 +15,8 @@ import { DocumentUnderstandingService } from "../src/modules/document-understand
 import { readAttachments, readDocument, type DocumentReading } from "../src/modules/document-understanding/readers/index.js";
 import { decodeText } from "../src/modules/document-understanding/readers/html.js";
 import { kindOf, supportedExtension } from "../src/modules/document-understanding/readers/kinds.js";
+import { decoderLabelForCodepage, rtfToText } from "../src/modules/document-understanding/readers/rtf.js";
+import { buildCompoundFile, type CompoundEntry } from "./fixtures/compound-file.js";
 import {
   joinTextRuns,
   mergeCloseCells,
@@ -399,6 +401,266 @@ describe("邮件（eml）", () => {
   });
 });
 
+describe("Outlook 的邮件文件（msg）", () => {
+  const stream = (id: string, type: string, data: Buffer): CompoundEntry => ({ name: `__substg1.0_${id}${type}`, data });
+  /** 按代码页存的字：一个字节一个字节存，结尾一个 0。 */
+  const legacy = (id: string, bytes: Buffer): CompoundEntry => stream(id, "001E", Buffer.concat([bytes, Buffer.from([0])]));
+  const unicode = (id: string, text: string): CompoundEntry => stream(id, "001F", Buffer.from(`${text}\0`, "utf16le"));
+  const binary = (id: string, data: Buffer): CompoundEntry => stream(id, "0102", data);
+  /** 属性流：开头 32 字节（附件、收件人里是 8 字节），后面每项 16 字节。整数和时间存在这里。 */
+  const properties = (rows: Array<[number, bigint]> = [], header = 32): CompoundEntry => {
+    const data = Buffer.alloc(header + rows.length * 16);
+    rows.forEach(([tag, value], index) => {
+      data.writeUInt32LE(tag, header + index * 16);
+      data.writeBigUInt64LE(value, header + index * 16 + 8);
+    });
+    return { name: "__properties_version1.0", data };
+  };
+  const integer = (id: number, value: number): [number, bigint] => [id * 0x10000 + 0x0003, BigInt(value)];
+  /** Windows 的时间：从 1601 年起数，单位 100 纳秒。 */
+  const time = (id: number, iso: string): [number, bigint] => [id * 0x10000 + 0x0040, BigInt(Date.parse(iso)) * 10000n + 116444736000000000n];
+  /** Outlook 存的富文本带一个 16 字节的头。“MELA”是没压缩的存法。 */
+  const richText = (rtf: string): CompoundEntry => {
+    const body = Buffer.from(rtf, "latin1");
+    const header = Buffer.alloc(16);
+    header.writeUInt32LE(body.length, 0);
+    header.writeUInt32LE(body.length, 4);
+    header.write("MELA", 8);
+    return binary("1009", Buffer.concat([header, body]));
+  };
+  const recipient = (...streams: CompoundEntry[]): CompoundEntry => ({ name: `__recip_version1.0_#${String(recipientCount++).padStart(8, "0")}`, children: streams });
+  const attachment = (...streams: CompoundEntry[]): CompoundEntry => ({ name: `__attach_version1.0_#${String(attachmentCount++).padStart(8, "0")}`, children: streams });
+  let recipientCount = 1;
+  let attachmentCount = 1;
+  interface MailParts {
+    properties?: CompoundEntry;
+    subject?: CompoundEntry;
+    sender?: CompoundEntry;
+    body?: CompoundEntry;
+    html?: CompoundEntry;
+    rtf?: CompoundEntry;
+    others?: CompoundEntry[];
+  }
+  function mail(parts: MailParts): Buffer {
+    recipientCount = 1;
+    attachmentCount = 1;
+    return buildCompoundFile([
+      parts.properties ?? properties(),
+      legacy("001A", Buffer.from("IPM.Note")),
+      ...(parts.sender ? [parts.sender] : []),
+      ...(parts.subject ? [parts.subject] : []),
+      ...(parts.others ?? []),
+      ...(parts.body ? [parts.body] : []),
+      ...(parts.html ? [parts.html] : []),
+      ...(parts.rtf ? [parts.rtf] : []),
+    ]);
+  }
+  // 国标码（GBK）：本轮融资 5000 万元，投前估值 3 亿元。\n请核对后回复。
+  const GBK_BODY = "b1bec2d6c8dad7ca203530303020cdf2d4aaa3accdb6c7b0b9c0d6b5203320d2dad4aaa1a30ac7ebbacbb6d4baf3bbd8b8b4a1a3";
+  const bytes = (hex: string) => Buffer.from(hex, "hex");
+  const SENT = time(0x0039, "2026-03-04T05:06:07Z");
+
+  it("不是 msg 的文件、空的文件都报 msg_invalid，不当成一封空邮件读进去", async () => {
+    await expect(read("mail.msg", Buffer.from("not a msg file at all"))).rejects.toThrow("msg_invalid");
+    await expect(read("mail.msg", Buffer.alloc(0))).rejects.toThrow("msg_invalid");
+    await expect(readAttachments("mail.msg", Buffer.from("not a msg file at all"))).rejects.toThrow("msg_invalid");
+  });
+
+  it("中文 Outlook 写的邮件：正文、主题、人名都按国标码存，按语言区域设置解出来；附件原样交回去", async () => {
+    const small = Buffer.from("%PDF-1.4 小附件");
+    const large = Buffer.alloc(5000, 0x41);
+    const buffer = mail({
+      properties: properties([integer(0x3ff1, 0x0804), SENT]),
+      subject: legacy("0037", bytes("d0c7bad3bfc6bcbcc8dad7cab1b8cdfcc2bc")),
+      sender: legacy("0C1A", bytes("cdf5c3f7")),
+      others: [
+        legacy("0C1F", Buffer.from("wang@example.com")),
+        recipient(unicode("3001", "李雷"), legacy("3003", Buffer.from("li@example.com")), properties([integer(0x0c15, 1)], 8)),
+        recipient(unicode("3001", "韩梅梅"), unicode("3003", "han@example.com"), properties([integer(0x0c15, 2)], 8)),
+        attachment(properties([], 8), unicode("3707", "财务模型.xlsx"), binary("3701", small)),
+        attachment(properties([], 8), unicode("3707", "大附件.bin"), binary("3701", large)),
+      ],
+      body: legacy("1000", bytes(GBK_BODY)),
+    });
+    const reading = await read("邮件.msg", buffer);
+    expect(texts(reading)).toEqual([
+      ["header", "主题：星河科技融资备忘录"],
+      ["header", "发件人：王明<wang@example.com>"],
+      ["header", "收件人：李雷<li@example.com>"],
+      ["header", "抄送：韩梅梅<han@example.com>"],
+      ["header", "时间：2026-03-04T05:06:07.000Z"],
+      ["paragraph", "本轮融资 5000 万元，投前估值 3 亿元。"],
+      ["paragraph", "请核对后回复。"],
+      ["paragraph", "附件：财务模型.xlsx（1 KB）"],
+      ["paragraph", "附件：大附件.bin（5 KB）"],
+    ]);
+    expect(reading.warnings).toEqual([]);
+    expect((await readAttachments("邮件.msg", buffer)).map((item) => [item.filename, item.buffer.equals(item.filename === "财务模型.xlsx" ? small : large)]))
+      .toEqual([["财务模型.xlsx", true], ["大附件.bin", true]]);
+  });
+
+  it("邮件记的代码页不对时（记了西文），接着按语言区域设置试，直到解对", async () => {
+    const buffer = mail({
+      properties: properties([integer(0x3ffd, 1252), integer(0x3ff1, 0x0804)]),
+      subject: legacy("0037", bytes("d0c7bad3bfc6bcbcc8dad7cab1b8cdfcc2bc")),
+      body: legacy("1000", bytes(GBK_BODY)),
+    });
+    expect(texts(await read("邮件.msg", buffer))).toEqual([
+      ["header", "主题：星河科技融资备忘录"],
+      ["paragraph", "本轮融资 5000 万元，投前估值 3 亿元。"],
+      ["paragraph", "请核对后回复。"],
+    ]);
+  });
+
+  it("老一点的 Outlook 不记代码页：西文的弯引号、日文（看富文本里记的代码页）、繁体都解得对", async () => {
+    const western = await read("a.msg", mail({
+      body: legacy("1000", bytes("4d656574696e67206e6f7465732096209371756f74657394")),
+      properties: properties([integer(0x3ff1, 0x0409)]),
+    }));
+    expect(texts(western)).toEqual([["paragraph", "Meeting notes – “quotes”"]]);
+
+    const japanese = await read("b.msg", mail({
+      subject: legacy("0037", bytes("93fa967b8cea82cc8c8f96bc")),
+      body: legacy("1000", bytes("93fa967b8cea82cc967b95b682c582b78142")),
+      rtf: richText("{\\rtf1\\ansi\\ansicpg932\\fromtext \\deff0{\\fonttbl{\\f0\\fswiss MS Gothic;}}\\uc1\\pard\\plain x}"),
+    }));
+    expect(texts(japanese)).toEqual([["header", "主题：日本語の件名"], ["paragraph", "日本語の本文です。"]]);
+
+    const traditional = await read("c.msg", mail({
+      subject: legacy("0037", bytes("c163c5e9a4a4a4e5aababcd0c344")),
+      body: legacy("1000", bytes("c163c5e9a4a4a4e5aabaa4baae65")),
+      properties: properties([integer(0x3ff1, 0x0404)]),
+    }));
+    expect(texts(traditional)).toEqual([["header", "主题：繁體中文的標題"], ["paragraph", "繁體中文的內容"]]);
+  });
+
+  it("Unicode 的正文和网页正文：字取纯文本的，网页里只补表格", async () => {
+    const reading = await read("a.msg", mail({
+      subject: unicode("0037", "Re: 数据"),
+      body: unicode("1000", "第一行\n\n第二行\n"),
+      html: unicode("1013", "<html><body><p>第一行</p><p>第二行</p><table><tr><th>年度</th><th>收入</th></tr><tr><td>2025</td><td>1,200</td></tr></table></body></html>"),
+    }));
+    expect(texts(reading)).toEqual([["header", "主题：Re: 数据"], ["paragraph", "第一行"], ["paragraph", "第二行"]]);
+    expect(reading.tables.map((table) => table.source.nativeRef)).toEqual(["msg:table:1"]);
+    expect([cell(reading, "msg:table:1:r1c1")?.content, cell(reading, "msg:table:1:r2c2")?.content]).toEqual(["年度", "1,200"]);
+  });
+
+  it("正文只有富文本的邮件：字从富文本里取；真的没有正文的记 email-without-body", async () => {
+    const rich = await read("a.msg", mail({
+      subject: unicode("0037", "富文本正文"),
+      rtf: richText("{\\rtf1\\ansi\\ansicpg936\\fromtext \\deff0{\\fonttbl{\\f0\\fswiss MS Gothic;}}\\uc1\\pard\\plain \\u34701?\\u36164?\\u37329?\\u39069? 5000 \\u19975?\\u20803?\\par \\u35831?\\u26680?\\u23545?\\u21518?\\u22238?\\u22797?\\par}"),
+    }));
+    expect(texts(rich)).toEqual([
+      ["header", "主题：富文本正文"],
+      ["paragraph", "融资金额 5000 万元"],
+      ["paragraph", "请核对后回复"],
+    ]);
+    expect(rich.warnings).toEqual([]);
+
+    const empty = await read("b.msg", mail({
+      subject: unicode("0037", "只有附件"),
+      rtf: richText("{\\rtf1\\ansi\\fromhtml1 \\uc1{\\*\\htmltag84 &nbsp;}\\htmlrtf \\'a0\\htmlrtf0 \\par}"),
+      others: [attachment(unicode("3707", "a.txt"), binary("3701", Buffer.from("x")))],
+    }));
+    expect(texts(empty)).toEqual([["header", "主题：只有附件"], ["paragraph", "附件：a.txt（1 KB）"]]);
+    expect(empty.warnings).toEqual(["email-without-body"]);
+  });
+
+  it("富文本解不开的记 rtf-body-unread，别的照读", async () => {
+    const reading = await read("a.msg", mail({ subject: unicode("0037", "坏了的富文本"), rtf: binary("1009", Buffer.from("garbage")) }));
+    expect(texts(reading)).toEqual([["header", "主题：坏了的富文本"]]);
+    expect(reading.warnings).toEqual(["rtf-body-unread", "email-without-body"]);
+  });
+});
+
+describe("RTF → 纯文字", () => {
+  it("段落、制表符、加粗这些格式：字留着，格式不留", () => {
+    expect(rtfToText("{\\rtf1\\ansi First\\par Second\\tab line {\\b bold} end}")).toBe("First\nSecond\tline bold end");
+  });
+
+  it("字体表、颜色表、文档信息、给别的程序看的组都不显示，嵌在里面的组关掉以后外面照样不显示", () => {
+    const rtf = [
+      "{\\rtf1\\ansi{\\fonttbl{\\f0\\fswiss Arial;}{\\f1\\fmodern\\fcharset128 MS Gothic;}}",
+      "{\\colortbl\\red0\\green0\\blue0;}{\\info{\\author Someone}{\\title A title}}",
+      "{\\*\\htmltag84 <p class=MsoNormal>}Hello {\\*\\htmltag116 &nbsp;}world{\\*\\htmltag72 </p>}",
+    ].join("");
+    expect(rtfToText(rtf)).toBe("Hello world");
+  });
+
+  it("Outlook 存的那种带网页标记的正文：原始网页在给别的程序看的组里，只留可见的字，段落换行留着", () => {
+    // 照公开样例里的写法：每个标签一个组，字在 \htmlrtf 后面，段落结束的 \par 在组外面。
+    const rtf = [
+      "{\\rtf1\\ansi\\ansicpg932\\fromhtml1 \\fbidis \\deff0{\\fonttbl{\\f0\\fswiss\\fcharset0 Arial;}{\\f4\\fswiss\\fcharset128 \"MS Gothic\";}}",
+      "{\\colortbl\\red0\\green0\\blue0;\\red5\\green99\\blue193;}\\uc1\\pard\\plain\\deftab360 \\f0\\fs24 ",
+      "{\\*\\htmltag2 \\par }{\\*\\htmltag18 <html xmlns:v=\"urn:x\">}{\\*\\htmltag50 <body lang=JA>}",
+      "\\htmlrtf \\lang1041 \\htmlrtf0 \\r\\n{\\*\\htmltag96 <div class=WordSection1>}\\htmlrtf {\\htmlrtf0 \\r\\n",
+      "{\\*\\htmltag64 <p class=MsoNormal>}\\htmlrtf {\\htmlrtf0 \\r\\n{\\*\\htmltag148 <span lang=EN-US>}\\htmlrtf {\\f4 \\htmlrtf0 \\'93\\'fa\\'96\\'7b\\'8c\\'ea",
+      "\\r\\n{\\*\\htmltag156 </span>}\\htmlrtf }\\htmlrtf0 \\htmlrtf\\par}\\htmlrtf0\\r\\n\\r\\n",
+      "{\\*\\htmltag72 </p>}{\\*\\htmltag64 <p class=MsoNormal>}\\htmlrtf {\\htmlrtf0 \\r\\n",
+      "{\\*\\htmltag84 <a href=\"https://example.com/\">}\\htmlrtf {\\field{\\*\\fldinst{HYPERLINK \"https://example.com/\"}}{\\fldrslt\\cf1\\ul \\htmlrtf0 example.com\\htmlrtf }}\\htmlrtf0 \\htmlrtf }\\htmlrtf0 \\r\\n",
+      "{\\*\\htmltag92 </a>}{\\*\\htmltag244 <o:p>}{\\*\\htmltag84 &nbsp;}\\htmlrtf {\\f0\\'a0}\\htmlrtf0 \\r\\n",
+      "{\\*\\htmltag156 </span>}\\htmlrtf }\\htmlrtf0 \\htmlrtf\\par}\\htmlrtf0\\r\\n\\r\\n{\\*\\htmltag72 </p>}{\\*\\htmltag58 </body>}}",
+    ].join("");
+    expect(rtfToText(rtf)).toBe("日本語\nexample.com");
+  });
+
+  it("中文的写法一：\\u 加数字，后面跟着的回落字符跳过去", () => {
+    // 客 是 23458，户 是 25143。回落可以是一个普通字符、十六进制的字节、另一个控制词。
+    expect(rtfToText("{\\rtf1\\ansi\\uc1 \\u23458?\\u25143?}")).toBe("客户");
+    expect(rtfToText("{\\rtf1\\ansi\\uc2\\u23458\\'ab\\'cd\\u25143\\'3f\\'3f}")).toBe("客户");
+    expect(rtfToText("{\\rtf1\\ansi\\uc1 \\u23458\\{\\u25143\\}x}")).toBe("客户x");
+    // 恭 是 24685。规范里的写法：回落是一个 \u 控制词加一个问号，各算一个字符。
+    expect(rtfToText("{\\rtf1\\ansi\\uc2 \\u24685\\u-10144?}")).toBe("恭");
+  });
+
+  it("\\ucN 只管它所在的组；遇到括号，回落就停", () => {
+    expect(rtfToText("{\\rtf1\\ansi\\uc1 a{\\uc2\\u23458\\'ab\\'cd}\\u24685?b}")).toBe("a客恭b");
+    expect(rtfToText("{\\rtf1\\ansi\\uc2 \\u23458{b}\\u25143?}")).toBe("客b户");
+  });
+
+  it("\\u 后面是负数：超出基本平面的字写成两个代理字符，合起来是一个字；落单的代理字符不留", () => {
+    expect(rtfToText("{\\rtf1\\ansi\\uc1 \\u-10179?\\u-8704? ok}")).toBe("😀 ok");
+    expect(rtfToText("{\\rtf1\\ansi\\uc1 a\\u-10179?b}")).toBe("ab");
+  });
+
+  it("中文的写法二：十六进制的字节，按字体的字符集解码", () => {
+    // \f0 后面那个空格是控制词的分隔符，不算字；要显示空格得再写一个。
+    const rtf = "{\\rtf1\\ansi\\ansicpg1252{\\fonttbl{\\f0\\fswiss Arial;}{\\f1\\fnil\\fcharset134 SimSun;}{\\f2\\fnil\\fcharset128 Gothic;}}\\f1\\'bf\\'cd\\'bb\\'a7\\f0  ok\\f2\\'83\\'65\\'83\\'58\\'83\\'67}";
+    expect(rtfToText(rtf)).toBe("客户 okテスト");
+    // 没说字体字符集的，按文档的代码页。
+    expect(rtfToText("{\\rtf1\\ansi\\ansicpg936\\'bf\\'cd\\'bb\\'a7}")).toBe("客户");
+  });
+
+  it("符号、表格的格、二进制数据、连续空行", () => {
+    // 控制词后面那个空格是分隔符，不算字；\~ 才是不换行的空格。
+    expect(rtfToText("{\\rtf1 a\\emdash b\\endash c\\bullet \\lquote x\\rquote \\ldblquote y\\rdblquote\\~z\\_w\\{\\}\\\\}"))
+      .toBe("a—b–c•‘x’“y” z-w{}\\");
+    expect(rtfToText("{\\rtf1\\trowd\\cellx1000\\cellx2000 a\\cell b\\cell\\row\\trowd c\\cell d\\cell\\row}")).toBe("a\tb\nc\td");
+    expect(rtfToText("{\\rtf1 A\\bin4 wxyzB}")).toBe("AB");
+    expect(rtfToText("{\\rtf1 a\\par\\par\\par\\par\\~b\\par}")).toBe("a\n\n b");
+    // 反斜杠后面直接换行，等于一个段落结束。
+    expect(rtfToText("{\\rtf1 a\\\r\n b\\\n c}")).toBe("a\n b\n c");
+  });
+
+  it("域：链接地址不显示，显示的是链接上的字；脚注、页眉页脚、修订记录都不进正文", () => {
+    const rtf = [
+      "{\\rtf1\\ansi{\\header page 1}\\pard See {\\field{\\*\\fldinst{HYPERLINK \"https://example.com\"}}{\\fldrslt site}}\\par ",
+      "Text{\\footnote a note}{\\*\\annotation \\chatn comment}{\\deleted old}{\\revised new}\\par}",
+    ].join("");
+    expect(rtfToText(rtf)).toBe("See site\nText\na note\nnew");
+  });
+
+  it("代码页换成编码名：中、日、韩和 Windows 各套都认，认不出的回落 latin1", () => {
+    expect(decoderLabelForCodepage(936)).toBe("gbk");
+    expect(decoderLabelForCodepage(932)).toBe("shift_jis");
+    expect(decoderLabelForCodepage(949)).toBe("euc-kr");
+    expect(decoderLabelForCodepage(950)).toBe("big5");
+    expect(decoderLabelForCodepage(1252)).toBe("windows-1252");
+    expect(decoderLabelForCodepage(65001)).toBe("utf-8");
+    expect(decoderLabelForCodepage(12345)).toBe("latin1");
+  });
+});
+
 describe("纯文本、Markdown、CSV、JSON、XML", () => {
   it("纯文本一行一块，行号是文件里的行号；GBK 的中文也读得出", async () => {
     const reading = await read("chat.txt", Buffer.concat([
@@ -683,11 +945,12 @@ describe("图片的正文", () => {
 /* ───────────── 文件库认的每一种格式都有读法；服务把它们接起来 ───────────── */
 
 describe("和文件库、解析服务的衔接", () => {
-  it("文件库白名单里的每种格式都有读法（Outlook 的 msg 除外，它还没登记）", () => {
+  it("文件库白名单里的每种格式都有读法", () => {
     for (const capability of FILE_FORMAT_CAPABILITIES) {
       expect(supportedExtension(capability.extension.slice(1)), capability.extension).toBe(true);
     }
-    expect(supportedExtension("msg")).toBe(false);
+    expect(supportedExtension("exe")).toBe(false);
+    expect(supportedExtension("mp4")).toBe(false);
     expect(kindOf("A.XLSX")?.format).toBe("xlsx");
     expect(kindOf("archive.7z")?.kind).toBe("archive");
   });

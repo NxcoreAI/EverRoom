@@ -2,7 +2,7 @@ import type { CanonicalDocumentFormat } from "../types.js";
 
 export type ReaderKind =
   | "pdf" | "docx" | "xlsx" | "pptx" | "legacy-word" | "legacy-sheet" | "legacy-slides"
-  | "html" | "web-archive" | "eml" | "text" | "markdown" | "csv" | "json" | "xml" | "image" | "archive";
+  | "html" | "web-archive" | "eml" | "msg" | "text" | "markdown" | "csv" | "json" | "xml" | "image" | "archive";
 
 /** 扩展名 → 读法和产物的格式名。同一行里的扩展名走同一个读取器。 */
 const KINDS: Array<[format: CanonicalDocumentFormat, kind: ReaderKind, extensions: string[]]> = [
@@ -16,6 +16,7 @@ const KINDS: Array<[format: CanonicalDocumentFormat, kind: ReaderKind, extension
   ["html", "html", ["html", "htm"]],
   ["html", "web-archive", ["mht", "mhtml"]],
   ["eml", "eml", ["eml"]],
+  ["eml", "msg", ["msg"]],
   ["text", "text", ["txt", "text", "log"]],
   ["text", "markdown", ["md", "markdown", "mdx"]],
   ["csv", "csv", ["csv", "tsv"]],

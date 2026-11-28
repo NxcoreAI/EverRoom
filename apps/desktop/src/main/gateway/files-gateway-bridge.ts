@@ -42,7 +42,7 @@ export interface ImportCandidate {
 
 const DOCUMENT_IMPORT_EXTENSIONS = new Set([
   '.7z', '.csv', '.doc', '.docx', '.docm', '.dot', '.dotx', '.dotm', '.eml', '.html', '.htm', '.json',
-  '.jsonl', '.md', '.markdown', '.mht', '.mhtml', '.mdx', '.ods', '.odp', '.pdf', '.pot', '.potx',
+  '.jsonl', '.md', '.markdown', '.mht', '.mhtml', '.mdx', '.msg', '.ods', '.odp', '.pdf', '.pot', '.potx',
   '.potm', '.pps', '.ppsx', '.ppsm', '.ppt', '.pptx', '.pptm', '.rar', '.rtf', '.sldx', '.sldm', '.tsv',
   '.text', '.txt', '.xls', '.xla', '.xlam', '.xlsb', '.xlsx', '.xlsm', '.xlt', '.xltx', '.xltm', '.xml', '.zip',
 ])

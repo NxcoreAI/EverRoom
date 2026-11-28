@@ -40,6 +40,7 @@ export const FILE_KIND_BY_EXTENSION: Record<string, string> = {
   ".html": "html",
   ".htm": "html",
   ".eml": "email",
+  ".msg": "email",
 };
 
 /**

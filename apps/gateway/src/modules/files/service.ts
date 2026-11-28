@@ -53,7 +53,7 @@ export type FileCatalogScope = "all" | "library" | "artifacts";
  * 这几种只走统一文件库的导入（/v1/file-imports，那里有解析），不走旧的上传接口。
  * 旧接口只存字节、不解析，存进去也读不出内容。
  */
-const LIBRARY_ONLY_EXTENSIONS = new Set([".json", ".jsonl", ".xml", ".zip", ".rar", ".7z", ".mht", ".mhtml", ".eml"]);
+const LIBRARY_ONLY_EXTENSIONS = new Set([".json", ".jsonl", ".xml", ".zip", ".rar", ".7z", ".mht", ".mhtml", ".eml", ".msg"]);
 
 export const SUPPORTED_UPLOAD_EXTENSIONS = new Set([
   ...FILE_FORMAT_CAPABILITIES.map((item) => item.extension).filter((extension) => !LIBRARY_ONLY_EXTENSIONS.has(extension)),

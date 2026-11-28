@@ -37,7 +37,8 @@ export async function readEml(buffer: Buffer, builder: ReaderBuilder): Promise<E
     builder.block("paragraph", content, { nativeRef: `eml:line:${String(index + 1)}` });
   });
   const html = typeof mail.html === "string" ? mail.html : Buffer.isBuffer(mail.html) ? mail.html.toString("utf8") : "";
-  if (html) readHtml(html, builder, "eml", { tablesOnly: true });
+  // 有纯文本正文时，HTML 部分只补表格，字不重复出现；只有 HTML 时整份读。
+  if (html) readHtml(html, builder, "eml", lineCount === 0 ? {} : { tablesOnly: true });
   if (lineCount === 0 && !html) builder.warn("email-without-body");
 
   const attachments: EmailAttachment[] = [];

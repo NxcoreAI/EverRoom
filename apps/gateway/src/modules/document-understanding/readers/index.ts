@@ -23,6 +23,7 @@ import { readXlsx } from "./xlsx.js";
 import { readPptx } from "./pptx.js";
 import { readHtml, readHtmlBytes } from "./html.js";
 import { readEml } from "./eml.js";
+import { readMsg } from "./msg.js";
 import { readTextBytes } from "./text.js";
 import { recognizeFigure } from "./image.js";
 import { extensionOfMime, isOcrableImage } from "./ooxml.js";
@@ -105,6 +106,14 @@ export async function readDocument(input: ReadInput): Promise<DocumentReading> {
     case "eml":
       attachments.push(...(await readEml(input.buffer, builder)).attachments);
       break;
+    case "msg": {
+      const mail = await readMsg(input.buffer, builder);
+      attachments.push(...mail.attachments);
+      for (const [index, content] of mail.rtfLines.entries()) {
+        builder.block("paragraph", content, { nativeRef: `msg:rtf-line:${String(index + 1)}` });
+      }
+      break;
+    }
     case "text":
     case "markdown":
     case "csv":
@@ -149,6 +158,7 @@ export async function readDocument(input: ReadInput): Promise<DocumentReading> {
 export async function readAttachments(filename: string, buffer: Buffer): Promise<ReadAttachment[]> {
   const kind = kindOf(filename)?.kind;
   if (kind === "eml") return (await readEml(buffer, new ReaderBuilder())).attachments;
+  if (kind === "msg") return (await readMsg(buffer, new ReaderBuilder())).attachments;
   if (kind === "archive") return (await readArchive(filename, buffer, new ReaderBuilder())).attachments;
   return [];
 }

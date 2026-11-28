@@ -7,6 +7,7 @@ import { destroyPdfDocument, openPdfDocument, parsePdfNative } from "../../../ap
 import { ReaderBuilder } from "../../../apps/gateway/src/modules/document-understanding/readers/builder.js";
 import { decodeText } from "../../../apps/gateway/src/modules/document-understanding/readers/html.js";
 import { readArchive } from "../../../apps/gateway/src/modules/document-understanding/readers/archive.js";
+import { readMsg } from "../../../apps/gateway/src/modules/document-understanding/readers/msg.js";
 import { detectDelimiter, parseDelimited } from "../../../apps/gateway/src/modules/document-understanding/readers/text.js";
 import { execFile } from "node:child_process";
 import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
@@ -563,6 +564,21 @@ export async function webArchiveToMarkdown(buffer: Buffer): Promise<string> {
   }
 }
 
+/** Outlook 的邮件文件（msg）→ md。读法在按结构读的读取器里，这里取它的整份文字（不带附件清单）。 */
+export async function msgToMarkdown(buffer: Buffer): Promise<string> {
+  try {
+    const builder = new ReaderBuilder();
+    await readMsg(buffer, builder);
+    const { markdown } = builder.finalize();
+    const withoutAttachments = markdown.split("\n\n").filter((part) => !part.startsWith("附件：")).join("\n\n");
+    if (!withoutAttachments.trim()) throw new IngestError("msg 无可提取正文", "empty_content");
+    return withoutAttachments;
+  } catch (error) {
+    if (error instanceof IngestError) throw error;
+    throw new IngestError(`msg 转换失败：${(error as Error).message}`, "convert_failed");
+  }
+}
+
 /** 扩展名 -> 转换器（U2 注册点：加一行 case 即新格式）。 */
 export function converterOfExtension(
   extension: string,
@@ -605,6 +621,7 @@ export function converterOfExtension(
     case "csv":
     case "tsv": return csvToMarkdown;
     case "eml": return emlToMarkdown;
+    case "msg": return msgToMarkdown;
     case "html":
     case "htm": return htmlToMarkdown;
     case "mht":
