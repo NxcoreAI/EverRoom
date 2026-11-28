@@ -223,3 +223,16 @@ describe("FA 云端同步：登录人对上云端账号", () => {
     expect(test.connection.prepare("select 1 from fa_profiles where id = 'remote-liu'").get()).toBeDefined();
   });
 });
+
+describe("FA 云端同步：项目的房间", () => {
+  it("同步下来的项目在知识库和界面各补一个房间，打开项目不再报找不到房间", async () => {
+    cloud.seed("deals", { id: "deal-room-1", short_name: "云端带房间的项目", status: "Leads", room_id: null });
+    await pullResource(test.db, cloud, "deals");
+    const roomId = "fa-deal-deal-room-1";
+    expect(test.connection.prepare("select 1 from rooms where id = ? and deleted_at is null").get(roomId)).toBeDefined();
+    expect(test.connection.prepare("select title, kind from context_rooms where id = ?").get(roomId)).toMatchObject({ title: "云端带房间的项目", kind: "项目" });
+    // 再拉一轮：房间还在，不会重复建。
+    await pullResource(test.db, cloud, "deals");
+    expect((test.connection.prepare("select count(*) n from context_rooms where id = ?").get(roomId) as { n: number }).n).toBe(1);
+  });
+});

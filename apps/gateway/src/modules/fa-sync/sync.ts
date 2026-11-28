@@ -11,6 +11,7 @@ import { sql } from "drizzle-orm";
 import type { GatewayDatabase } from "../../infrastructure/database/client.js";
 import { ensureLocalActor, localActorRowOf } from "../fa-data/actor.js";
 import { resourceOf, tableName } from "../fa-data/resources.js";
+import { emptyProjectRoom } from "../fa-data/project-room.js";
 import { insertRow, selectById, updateRow, type FaDb, type FaRow } from "../fa-data/rows.js";
 import type { FaWriteEvent } from "../fa-data/service.js";
 
@@ -273,6 +274,7 @@ function mergeCloudRow(runner: FaDb, resource: string, row: FaRow): void {
   const nowIso = new Date().toISOString();
   if (selectById(runner, def, String(row.id))) {
     updateRow(runner, def, String(row.id), values);
+    if (resource === "deals") ensureProjectRooms(runner, String(row.id), values.room_id as string, typeof row.short_name === "string" ? row.short_name : "", nowIso);
     return;
   }
   const base: FaRow = { ...values, id: String(row.id) };
@@ -283,6 +285,29 @@ function mergeCloudRow(runner: FaDb, resource: string, row: FaRow): void {
     if (column.required) base[column.name] = defaultFor(column.kind, nowIso);
   }
   insertRow(runner, def, base);
+  if (resource === "deals") ensureProjectRooms(runner, String(row.id), values.room_id as string, typeof row.short_name === "string" ? row.short_name : "", nowIso);
+}
+
+/**
+ * 同步下来的项目要有自己的房间，否则打开项目报“找不到房间”：
+ * 知识库 rooms 表和界面 context_rooms 表各补一行（同编号，和界面上新建项目一样）。
+ * 已经有的是原文不动（界面上改过的名字、内容不覆盖）；界面上删过的那一行不复活。
+ */
+function ensureProjectRooms(runner: FaDb, dealId: string, roomId: string, title: string, nowIso: string): void {
+  const at = Date.parse(nowIso) || Date.now();
+  if (runner.get(sql`select 1 from rooms where id = ${roomId} and deleted_at is null`) === undefined) {
+    runner.run(sql`insert into rooms (id, title, kind, origin, created_at, updated_at) values (${roomId}, ${title}, ${"项目"}, 'user', ${at}, ${at})
+      on conflict(id) do nothing`);
+  }
+  if (runner.get(sql`select 1 from context_rooms where id = ${roomId}`) === undefined) {
+    const position = (runner.get(sql`select max(position) as top from context_rooms`) as { top: number | null }).top;
+    const data = JSON.stringify(emptyProjectRoom(roomId, title, new Date(at)).data);
+    runner.run(sql`insert into context_rooms (id, title, kind, data, created_at, updated_at, position)
+      values (${roomId}, ${title}, ${"项目"}, ${data}, ${at}, ${at}, ${(position ?? -1) + 1})
+      on conflict(id) do nothing`);
+  }
+  // 项目自己的房间编号一直是原样，只保证行列存在。
+  void dealId;
 }
 
 function defaultFor(kind: string, nowIso: string): unknown {
