@@ -15,7 +15,9 @@ cd "$repo_root"
 read_package() {
   node -e "const p=require('./apps/desktop/package.json');process.stdout.write(String($1))"
 }
-version="$(read_package 'p.version')"
+base_version="$(read_package 'p.version')"
+# 同一天多次打包时用时间戳区分，避免同名文件互相覆盖；要固定版本就设 PKG_VERSION。
+version="${PKG_VERSION:-${base_version}-$(TZ=Asia/Shanghai date +%Y%m%d.%H%M)}"
 product="$(read_package 'p.build.productName')"
 echo "产品名: $product"
 echo "版本:   $version"
@@ -34,6 +36,18 @@ read_dotenv() {
   value="$(printf '%s' "$value" | sed -E 's/^"(.*)"$/\1/; s/^\x27(.*)\x27$/\1/')"
   export "${name}=${value}"
 }
+
+# 本机签名与公证配置放在 .env.signing（已在 .gitignore 里），不进仓库。
+# 有了它，直接跑 ./scripts/package-mac-local.sh 就能出签名并公证的包。
+if [[ -f .env.signing ]]; then
+  while IFS='=' read -r key value; do
+    [[ -z "$key" || "$key" == \#* ]] && continue
+    [[ -n "${!key:-}" ]] && continue
+    value="${value%$'\r'}"
+    value="${value#\"}"; value="${value%\"}"
+    export "$key=$value"
+  done < <(grep -E '^[A-Za-z_][A-Za-z0-9_]*=' .env.signing)
+fi
 
 # 构建期变量：先在 .env 里找，没有就用发布用的默认值。
 dotenv_or_default() {
