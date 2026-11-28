@@ -109,9 +109,6 @@ for script in prepare-open-connector prepare-oo-cli prepare-lark-cli prepare-ntn
 done
 pnpm --filter @nxcore/desktop exec node scripts/generate-packaged-env.mjs
 
-import_certificate_if_given
-trap cleanup_certificate EXIT
-
 echo "打包..."
 rm -rf release
 # 本机缓存里已有对应版本的 Electron 运行时就直接用，避免每次重新下载。
@@ -236,7 +233,9 @@ notarize_if_configured() {
     --prepackaged "$app_path"
 }
 
+import_certificate_if_given
 notarize_if_configured
+cleanup_certificate
 
 echo "产物："
 ls -lh release/*.dmg release/*.zip 2>/dev/null || true
