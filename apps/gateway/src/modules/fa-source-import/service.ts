@@ -6,6 +6,7 @@
  * 2. 镜像表逐行写进去。旧编号照用，所以再导一次不会多出两份。
  * 3. 旧模型的两张表（fa_deals、fa_engagements）各补一行，旧侧栏、对话区和机构页照常能读。
  * 4. 按线上版的触发器补两件规则会自动做的事：分发过了的打勾、排了路演或访谈的跟进状态往前走。
+ * 5. 导进来的项目，成员记的是线上账号。导过备份的库，本地当前用户是全局的超级管理员，什么项目都能改（见 fa-data/actor.ts）。
  *
  * 已经在库里的项目、机构、投资人不再动镜像表里的行；只补缺的。
  */
@@ -13,6 +14,7 @@ import { statSync } from "node:fs";
 import { basename } from "node:path";
 import { sql } from "drizzle-orm";
 import type { GatewayDatabase } from "../../infrastructure/database/client.js";
+import { ensureLocalActor } from "../fa-data/actor.js";
 import { ensureFaPresets } from "../fa-data/options.js";
 import { insertRow, updateRow, type FaDb } from "../fa-data/rows.js";
 import { resourceOf } from "../fa-data/resources.js";
@@ -223,8 +225,8 @@ export class FaSourceImportService {
         }
       }
 
-      // 2. 同事：把线上库的人接到本地用户上。第一个同事就是本地当前用户。
-      const actor = this.localUserId(db, runner, iso)
+      // 2. 同事：本地当前用户是应用自己建的那一行，先有他；导进来的是线上账号。导进来的行都记在本地当前用户名下。
+      const actor = ensureLocalActor(runner, now)
       if (tables.has("profiles")) {
         const table = tables.get("profiles")!
         const get = rowGetter(table)
@@ -610,15 +612,6 @@ export class FaSourceImportService {
     const existing = db.get(sql`select id from rooms where id = ${id}`)
     if (existing) return id
     db.run(sql`insert into rooms (id, title, kind, origin, created_at, updated_at) values (${id}, ${title}, ${kind}, 'user', ${iso}, ${iso})`)
-    return id
-  }
-
-  /** 本地当前用户：记的是这个人的登录账号编号（各处引用的是它）；一个都没有就建一个。 */
-  private localUserId(db: GatewayDatabase, runner: FaDb, iso: string): string {
-    const existing = db.get(sql`select id, user_id from fa_profiles order by created_at, id limit 1`) as { id: string; user_id: string } | undefined
-    if (existing) return existing.user_id
-    const id = crypto.randomUUID()
-    insertRow(runner, resourceOf("profiles"), { id, user_id: id, created_at: iso, updated_at: iso })
     return id
   }
 

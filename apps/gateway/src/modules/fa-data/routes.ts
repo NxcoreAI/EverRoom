@@ -9,6 +9,8 @@ import type { FastifyReply, FastifyRequest } from "fastify";
 import { Type } from "@sinclair/typebox";
 import { sql } from "drizzle-orm";
 import type { GatewayDatabase } from "../../infrastructure/database/client.js";
+import { actorOf } from "./actor.js";
+import type { FaDb } from "./rows.js";
 import { FaDataError, faDataHttpStatus } from "./errors.js";
 import { FaDataService, type FaQuery, type FaWriteContext } from "./service.js";
 import { ensureFaLocalData } from "./backfill.js";
@@ -112,8 +114,7 @@ export function faDataRoutes(db: GatewayDatabase, options: FaDataRouteOptions = 
         if (!room) throw new FaDataError("record_not_found", "这个房间还没有登记", "id");
         const at = options.now?.() ?? new Date();
         const copied = ensureFaLocalData(db, at, [id]);
-        const actor = db.get(sql`select id from fa_profiles order by created_at, id limit 1`) as { id: string } | undefined;
-        db.run(sql`update fa_projects set short_name = ${title}, updated_at = ${at.toISOString()}, updated_by = ${actor?.id ?? null}
+        db.run(sql`update fa_projects set short_name = ${title}, updated_at = ${at.toISOString()}, updated_by = ${actorOf(db as unknown as FaDb).id}
           where room_id = ${id} and short_name <> ${title}`);
         return reply.code(201).send({ data: { id, title, created: copied.projects } });
       } catch (error) {

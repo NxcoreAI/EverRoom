@@ -4,15 +4,11 @@
  * 这里的行一律是接口上的形式（FaRow）。
  */
 import { sql } from "drizzle-orm";
+import type { FaActor } from "./actor.js";
 import { FaDataError } from "./errors.js";
 import { FA_INTERNAL_MEETING_TYPE, FA_MGMT_VISIT_TYPE, FA_ROADSHOW_TYPE, FA_TODO_EVENT_TYPE, isOption } from "./options.js";
 import { resourceOf, tableName, type FaResource, type FaResourceName } from "./resources.js";
 import { deleteRow, insertRow, selectAllWhere, selectById, selectWhere, updateRow, type FaDb, type FaRow } from "./rows.js";
-
-export interface FaActor {
-  readonly id: string;
-  readonly name: string;
-}
 
 /** 写入的来源，三选一。规则产生的写入单独记一类，以后同步时这一类不进出站箱。 */
 export type FaWriteSource = "human" | "agent" | "rule";
@@ -45,22 +41,17 @@ const localDay = (date: Date): string => {
   return `${String(date.getFullYear())}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
 };
 
-/** 本地当前用户。登录接上以前只有一个人；接上以后换成登录的人。 */
-export function actorOf(db: FaDb): FaActor {
-  const row = db.get(sql`select id, chinese_name from fa_profiles order by created_at, id limit 1`) as
-    | { id: string; chinese_name: string | null }
-    | undefined;
-  if (!row) throw new FaDataError("not_ready", "本地当前用户还没有建好，重启应用后再试");
-  return { id: row.id, name: row.chinese_name ?? "" };
-}
-
-/** 不是项目成员不能改这个项目。项目成员，或者创建这个项目的人，才算。不是成员报“权限不足”，和 SaaS 的 403 一致；项目不在才报“不存在”。 */
+/**
+ * 不是项目成员不能改这个项目。项目成员，或者创建这个项目的人，才算；超级管理员都能改（本地导过备份时，本地当前用户就是，见 actor.ts）。
+ * 不是成员报“权限不足”，和 SaaS 的 403 一致；项目不在才报“不存在”。
+ */
 export function assertProjectMember(db: FaDb, dealId: unknown, actor: FaActor): string {
   if (typeof dealId !== "string" || !dealId) throw new FaDataError("invalid_value", "缺项目编号", "deal_id");
   const row = db.get(sql`select team_members, created_by from fa_projects where id = ${dealId}`) as
     | { team_members: string | null; created_by: string | null }
     | undefined;
   if (!row) throw new FaDataError("record_not_found", "项目不存在");
+  if (actor.superAdmin) return dealId;
   const team: string[] = (() => {
     try {
       return list(JSON.parse(row.team_members ?? "[]") as unknown);

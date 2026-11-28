@@ -4,9 +4,9 @@
  */
 import { sql } from "drizzle-orm";
 import type { GatewayDatabase } from "../../infrastructure/database/client.js";
+import { actorOf } from "../fa-data/actor.js";
 import { FaDataError } from "../fa-data/errors.js";
 import { optionLabels } from "../fa-data/options.js";
-import { actorOf } from "../fa-data/rules.js";
 import { resourceOf, type FaResource } from "../fa-data/resources.js";
 import type { FaDb, FaRow } from "../fa-data/rows.js";
 import type { FaDataService } from "../fa-data/service.js";

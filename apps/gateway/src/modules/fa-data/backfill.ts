@@ -14,6 +14,7 @@ import { and, eq, inArray, isNull } from "drizzle-orm";
 import { sql } from "drizzle-orm";
 import type { GatewayDatabase } from "../../infrastructure/database/client.js";
 import { faDeals, faEngagements, faPositions, rooms } from "../../infrastructure/database/schema.js";
+import { ensureLocalActor } from "./actor.js";
 import { ensureFaPresets } from "./options.js";
 import { resourceOf } from "./resources.js";
 import { insertRow, type FaDb } from "./rows.js";
@@ -31,16 +32,6 @@ export interface FaBackfillSummary {
 function localDay(date: Date): string {
   const pad = (value: number): string => String(value).padStart(2, "0");
   return `${String(date.getFullYear())}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
-}
-
-/** 本地当前用户。登录接上以前只有一个人；他的编号是不带前缀的 uuid，登录以后换成 SaaS 的用户编号。 */
-function ensureLocalActor(db: FaDb, now: Date): string {
-  const existing = db.get(sql`select id from fa_profiles order by created_at, id limit 1`) as { id: string } | undefined;
-  const id = existing?.id ?? crypto.randomUUID();
-  if (!existing) {
-    insertRow(db, resourceOf("profiles"), { id, user_id: id, created_at: now.toISOString(), updated_at: now.toISOString() });
-  }
-  return id;
 }
 
 function mappedId(db: FaDb, kind: string, oldId: string): string | null {

@@ -6,7 +6,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { actorOf } from "../src/modules/fa-data/actor.js";
 import { ensureFaLocalData } from "../src/modules/fa-data/backfill.js";
+import type { FaDb } from "../src/modules/fa-data/rows.js";
 import { FaSourceImportService } from "../src/modules/fa-source-import/service.js";
 import { createFaWorkbenchDb, type FaTestDb } from "./fa-workbench-testkit.js";
 
@@ -15,6 +17,7 @@ const FIRM = "22222222-2222-4222-8222-222222222222";
 const CONTACT = "33333333-3333-4333-8333-333333333333";
 const TRACK = "44444444-4444-4444-8444-444444444444";
 const DOC = "55555555-5555-4555-8555-555555555555";
+const CLOSING = "abababab-abab-4bab-8bab-abababababab";
 
 const SQL = `
 --
@@ -73,8 +76,17 @@ INSERT INTO public.custom_options (id, category, label, sort_order, created_at) 
 ('99999999-9999-4999-8999-999999999999', 'meeting_type', '谦恒约见公司', 1, '2026-01-01 00:00:00+08');
 `;
 
+/** 同一份备份多一条交割记录：重导时只有它是新的。 */
+const SQL_WITH_CLOSING = `${SQL}
+COPY public.deal_closings (id, deal_id, firm_id, investor_type, investment_amount, chargeable_amount, fee_rate, created_at, updated_at) FROM stdin;
+${CLOSING}	${PROJECT}	${FIRM}	新股东	1000000	1000000	3	2026-03-01 00:00:00+08	2026-03-01 00:00:00+08
+\\.
+`;
+
 let test: FaTestDb;
 let dir: string;
+/** 应用自己建的本地当前用户：行编号等于账号编号。 */
+let localActorId: string;
 
 beforeAll(() => {
   test = createFaWorkbenchDb();
@@ -86,6 +98,7 @@ afterAll(() => {
 });
 
 const counts = (table: string): number => (test.db.get(sql`select count(*) c from ${sql.identifier(table)}`) as { c: number }).c;
+const raw = (): FaDb => test.db as unknown as FaDb;
 
 describe("数据迁移：从线上库的备份导入", () => {
   it("先看预览，再导入：项目、机构、投资人、对接记录、文件、分发记录都进来了", async () => {
@@ -140,6 +153,30 @@ describe("数据迁移：从线上库的备份导入", () => {
     const again = await new FaSourceImportService(test.db, test.sqlite).run(join(dir, "hkcap.sql"))
     expect(again.profiles).toBe(0)
     expect((test.db.get(sql`select count(*) c from fa_profiles`) as { c: number }).c).toBe(before)
+  })
+
+  it("本地当前用户：导入以后还是应用自己建的那一行，同事表里最早的是线上账号；导进来的行都记在他名下；他是超级管理员", async () => {
+    const profiles = test.db.all(sql`select id, user_id from fa_profiles`) as Array<{ id: string; user_id: string }>
+    const local = profiles.find((row) => row.id === row.user_id)
+    expect(profiles).toHaveLength(3)
+    expect(local).toBeDefined()
+    localActorId = local!.id
+    // 线上账号的创建时间更早（2026-01-01），本地当前用户是导入时建的（2026-11-27）。
+    expect(String((test.db.get(sql`select id from fa_profiles order by created_at, id limit 1`) as { id: string }).id)).not.toBe(localActorId)
+    expect(actorOf(raw()).id).toBe(localActorId)
+    expect(actorOf(raw()).superAdmin).toBe(true)
+    for (const table of ["fa_projects", "fa_investment_firms", "fa_investor_contacts", "fa_deal_tracklog", "fa_deal_progress", "fa_deal_todos"]) {
+      expect(test.db.all(sql`select distinct created_by from ${sql.identifier(table)}`), table).toEqual([{ created_by: localActorId }])
+    }
+  })
+
+  it("重导一次：新进来的行还记在本地当前用户名下，不是记在同事表里最早的那位线上账号名下", async () => {
+    const file = join(dir, "hkcap-with-closing.sql")
+    writeFileSync(file, SQL_WITH_CLOSING)
+    const again = await new FaSourceImportService(test.db, test.sqlite, () => new Date("2026-11-28T03:00:00Z")).run(file)
+    expect(again.closings).toBe(1)
+    expect(test.db.get(sql`select created_by, updated_by from fa_deal_closings where id = ${CLOSING}`)).toEqual({ created_by: localActorId, updated_by: localActorId })
+    expect(actorOf(raw()).id).toBe(localActorId)
   })
 
   it("导入以后再启动：补数据不报错；旧模型里那行接触记录照着对接记录建的，不再抄一份，只把对照记上", () => {

@@ -152,7 +152,7 @@ export const BLANK_PERSON = 'N'
 export const isPerson = (id: string | null | undefined): id is string => Boolean(id) && id !== BLANK_PERSON
 
 /**
- * 这个人是谁：名字还没填时，本地当前用户（表里最早的那个）写“我”。
+ * 这个人是谁：名字还没填时，本地当前用户（同事表里排在最前的那一个）写“我”。
  * 界面上的同事称呼都从这一处取，免得各块写法不一样。
  *
  * 各张表里记的人是登录账号的编号（user_id），和同事表自己那一行的编号（id）不是一个。
@@ -178,7 +178,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu
 /** 选人时存进表里的编号：登录账号的编号，和线上版一致。 */
 export const personKey = (profile: FaProfile): string => profile.user_id || profile.id
 
-/** 本机的当前用户（同事表里最早的那个）存进表里用的编号。 */
+/** 本机的当前用户（同事表里排在最前的那一个）存进表里用的编号。网关列出同事表时把本地当前用户排在最前，这里取第一行。 */
 export const meKey = (rows: FaLibraryRows | null | undefined): string | null => (rows?.profiles[0] ? personKey(rows.profiles[0]) : null)
 
 /** 工作项的名字：签约前三项在先，客户图的十六项在后。选项表里还没有时用一份兜底的，免得整块画不出来。 */

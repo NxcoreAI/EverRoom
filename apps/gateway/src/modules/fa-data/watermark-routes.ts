@@ -6,9 +6,10 @@ import type { FastifyPluginAsyncTypebox } from "@fastify/type-provider-typebox";
 import type { FastifyReply } from "fastify";
 import { Type } from "@sinclair/typebox";
 import type { GatewayDatabase } from "../../infrastructure/database/client.js";
+import { actorOf } from "./actor.js";
 import { FaDataError, faDataHttpStatus } from "./errors.js";
 import { resourceOf } from "./resources.js";
-import { actorOf, assertDocumentAccessible } from "./rules.js";
+import { assertDocumentAccessible } from "./rules.js";
 import { selectById } from "./rows.js";
 import { watermarkPdf, watermarkTextOf } from "./watermark.js";
 

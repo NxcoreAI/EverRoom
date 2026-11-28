@@ -2,14 +2,14 @@
  * FA 内容区的读写接口：每张表一套列出、取一条、新增、修改、删除。
  * 形状照 SaaS 的通用接口（/fa/<表名>），以后把这里的本地实现换成同步的实现，界面不用动。
  *
- * 每次写入都做四件事：按列校验；查权限（项目的表只有项目成员能改）；跑规则；记一条活动记录。
+ * 每次写入都做四件事：按列校验；查权限（项目的表只有项目成员和超级管理员能改）；跑规则；记一条活动记录。
  * “确认”是一个单独的动作，和“存草稿”分开：走这里的写入都是确认过的结果（方案 5.1 第 3、4 条）。
  */
 import { sql, type SQL } from "drizzle-orm";
 import type { GatewayDatabase } from "../../infrastructure/database/client.js";
+import { actorOf, localActorRowOf } from "./actor.js";
 import { FaDataError } from "./errors.js";
 import {
-  actorOf,
   afterCreate,
   afterRemove,
   afterUpdate,
@@ -74,6 +74,8 @@ interface FaListQuery {
   readonly filters: FaRow;
   readonly sort: string;
   readonly order: "asc" | "desc";
+  /** 调用方指定了按哪一列排。 */
+  readonly ordered: boolean;
 }
 
 /** 查询串里同一个键出现多次时取第一个。 */
@@ -121,6 +123,7 @@ function parseListQuery(resource: FaResource, raw: FaQuery): FaListQuery {
     filters,
     sort: sort || defaultColumn,
     order: (order || (sort ? "asc" : defaultOrder)) as "asc" | "desc",
+    ordered: sort !== "",
   };
 }
 
@@ -210,9 +213,12 @@ export class FaDataService {
     const table = identifier(tableName(resource.table));
     const whereSql = where.length > 0 ? sql` where ${sql.join(where, sql` and `)}` : sql.empty();
     const total = (this.db.get(sql`select count(*) as total from ${table}${whereSql}`) as { total: number }).total;
+    // 同事表按默认顺序列出时，本地当前用户排在最前：界面拿第一行当“我”，两边靠这一条对上。调用方指定了按哪一列排，就照他的排。
+    const me = resource.name === "profiles" && !query.ordered ? localActorRowOf(this.db)?.id : undefined;
+    const orderKeys: SQL[] = me ? [sql`(id = ${me}) desc`, identifier(query.sort)] : [identifier(query.sort)];
     const base = this.db.all(
       // 第二关键字用 rowid，不用随机生成的编号：同一时刻的多条记录，倒序时后写的在前，正序时先写的在前。
-      sql`select * from ${table}${whereSql} order by ${identifier(query.sort)} ${sql.raw(query.order)}, rowid ${sql.raw(query.order)} limit ${query.pageSize} offset ${(query.page - 1) * query.pageSize}`,
+      sql`select * from ${table}${whereSql} order by ${sql.join(orderKeys, sql`, `)} ${sql.raw(query.order)}, rowid ${sql.raw(query.order)} limit ${query.pageSize} offset ${(query.page - 1) * query.pageSize}`,
     ) as FaRow[];
     return { items: this.joinExt(resource, base), total, page: query.page, pageSize: query.pageSize };
   }
