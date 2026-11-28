@@ -15,6 +15,7 @@ import { ProductBrand } from '@/components/ui/ProductBrand'
 import { StartupSplash } from '@/components/ui/StartupSplash'
 import { WindowControls } from '@/components/WindowControls'
 import { QrLoginPanel } from '@/components/account/QrLoginPanel'
+import { PasswordLoginPanel } from '@/components/account/PasswordLoginPanel'
 import { useLocale } from '@/i18n/LocaleContext'
 import { useAccount } from '@/state/AccountContext'
 import {
@@ -542,6 +543,12 @@ export function RuntimeConfigGate({ children }: { children: ReactNode }) {
                   {testError ? <p className="runtime-config-gate-error" role="alert"><PlugZap aria-hidden="true" />{testError}</p> : null}
                 </div>
               ) : null}
+
+              <PasswordLoginPanel
+                onAccountChanged={() => undefined}
+                onLoginSucceeded={() => { void completeGateLogin() }}
+                entryDisabled={oidcPending !== null || qrActive}
+              />
 
               <QrLoginPanel
                 account={null}

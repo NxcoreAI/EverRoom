@@ -2922,8 +2922,54 @@ export const faMeetingBriefs = sqliteTable("fa_meeting_briefs", {
   updatedAt: faAt("updated_at").notNull().$defaultFn(() => new Date()),
 }, (table) => [uniqueIndex("fa_meeting_briefs_event_idx").on(table.eventId)]);
 
-/**
- * 写作路线导图（聚焦改版 2026-09）：新文档创建时由 route-planner subAgent 逐层
+/*
+ * FA 云端同步（方案 docs/design/fa-cloud-sync-plan.zh-CN.md）。
+ * 云端是 everroom_fa_saas 的 /api/v1/fa；桌面端的写入进箱，同步任务按箱推、按全量拉。
+ */
+
+/** 出站箱：写入观察点在事务提交前插一行。推成功后推到哪一步记在 pushed_at、attempts、last_error。 */
+export const faSyncOutbox = sqliteTable(
+  "fa_sync_outbox",
+  {
+    id: text("id").primaryKey(),
+    resource: text("resource").notNull(),
+    recordId: text("record_id").notNull(),
+    action: text("action", { enum: ["create", "update", "delete"] }).notNull(),
+    /** 推给云端的行：改后的值，删除时是 null。只存一次合并后的最新值，同一行多次改只留最后一条。 */
+    payload: faObject<Record<string, unknown> | null>("payload"),
+    attempts: integer("attempts").notNull().default(0),
+    lastError: text("last_error"),
+    createdAt: faAt("created_at").notNull().$defaultFn(() => new Date()),
+    pushedAt: faAt("pushed_at"),
+  },
+  (table) => [
+    index("fa_sync_outbox_pending_idx").on(table.pushedAt, table.createdAt),
+    uniqueIndex("fa_sync_outbox_record_idx").on(table.resource, table.recordId),
+  ],
+);
+
+/** 同步状态：每张资源上次拉到的更新时间、整表拉取时间、最近一次错误。 */
+export const faSyncState = sqliteTable("fa_sync_state", {
+  resource: text("resource").primaryKey(),
+  /** 上次拉到的 updated_at（一行的成功拉取游标）；整表全量的表不用。 */
+  cursor: text("cursor"),
+  lastFullSyncAt: faAt("last_full_sync_at"),
+  lastError: text("last_error"),
+});
+
+/** 账号对照：本地人员行对云端 users.id。导入时原编号保留，多数两边相同；试用期新建的本地账号在这里补。 */
+export const faSyncAccountMap = sqliteTable(
+  "fa_sync_account_map",
+  {
+    localId: text("local_id").primaryKey(),
+    remoteId: text("remote_id").notNull(),
+    email: text("email"),
+    createdAt: faAt("created_at").notNull().$defaultFn(() => new Date()),
+  },
+  (table) => [uniqueIndex("fa_sync_account_map_remote_idx").on(table.remoteId)],
+);
+
+/** 写作路线导图（聚焦改版 2026-09）：新文档创建时由 route-planner subAgent 逐层
  * 生成的路线选择图，一行一文档。全图（含未选分支与回退历史）记录在 graph，
  * 展示层按 selectionPath 过滤；拍板（finalize）后锁只读并派 doc-writer 写正文。
  */

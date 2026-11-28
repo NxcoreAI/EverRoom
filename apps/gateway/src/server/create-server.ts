@@ -160,6 +160,8 @@ import { createFaDataPiTools } from "../modules/fa-data-mcp/pi-tools.js";
 import { FaDataService } from "../modules/fa-data/service.js";
 import { FaDataError } from "../modules/fa-data/errors.js";
 import { faDataRoutes } from "../modules/fa-data/routes.js";
+import { faSyncRoutes } from "../modules/fa-sync/routes.js";
+import { FaCloudSession } from "../modules/fa-sync/session.js";
 import { faSourceImportRoutes } from "../modules/fa-source-import/routes.js";
 import { FaSourceImportService } from "../modules/fa-source-import/service.js";
 import { tracklogExportRoutes } from "../modules/fa-data/tracklog-export-routes.js";
@@ -1267,9 +1269,11 @@ export async function createServer(config: GatewayConfig, overrides: ServerOverr
     },
   });
   await app.register(faMeeting.plugin);
+  // 内容区和助手工具共用一个 FA 数据服务：写入观察点（云同步的出站箱）才盖得住两边。
+  const faDataService = new FaDataService(db, undefined, { retireRoom: retireFaRoom });
   const faDataMcpHost = new FaDataMcpHost({
     db,
-    service: new FaDataService(db, undefined, { retireRoom: retireFaRoom }),
+    service: faDataService,
     now: () => new Date(),
     rooms: {
       upsertRoom: (input) => knowledgeService.upsertRoom(input),
@@ -2481,7 +2485,11 @@ export async function createServer(config: GatewayConfig, overrides: ServerOverr
   } catch (error) {
     app.log.error({ err: error }, "fa content area backfill failed");
   }
-  await app.register(faDataRoutes(db, { retireRoom: retireFaRoom }));
+  // 云端同步：设置页的同步状态、立即同步。云端登录态由桌面端主进程推进来（它持有登录令牌）；
+  // 写入观察点挂在同一个服务实例上，人工和助手的写入进箱。
+  const faCloudSession = new FaCloudSession();
+  await app.register(faSyncRoutes(db, { service: faDataService, session: faCloudSession }));
+  await app.register(faDataRoutes(db, { retireRoom: retireFaRoom, service: faDataService }));
   // 数据迁移：从线上 FA 库的备份导入。写的是同一份库，事务用数据库连接本身。
   await app.register(faSourceImportRoutes(db, { sqlite }));
   // 导出机构清单、打水印：写死的路径排在通用的 /v1/fa/:resource/:id 后面也能匹配，但插件必须一起登记。

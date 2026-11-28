@@ -21,6 +21,8 @@ export interface FaDataRouteOptions {
   now?: () => Date;
   /** 删掉带房间的机构、投资人时，房间跟着删。删房间归知识库模块，组合根把它交进来。 */
   retireRoom?: (roomId: string) => void;
+  /** 同一份服务交给别的模块用（同步模块在这里挂写入观察点），不传就自己建一个。 */
+  service?: FaDataService;
 }
 
 const Name = Type.String({ minLength: 1, maxLength: 64 });
@@ -61,7 +63,7 @@ function sendError(reply: FastifyReply, error: unknown): void {
 }
 
 export function faDataRoutes(db: GatewayDatabase, options: FaDataRouteOptions = {}): FastifyPluginAsyncTypebox {
-  const service = new FaDataService(db, options.now, options.retireRoom ? { retireRoom: options.retireRoom } : {});
+  const service = options.service ?? new FaDataService(db, options.now, options.retireRoom ? { retireRoom: options.retireRoom } : {});
   return async function routes(app) {
     // 写死的路径排在通用的 /v1/fa/:resource 前面也能匹配。
     app.get("/v1/fa/actor", { schema: { tags: Tag, response: { 200: Envelope } } }, async () => {
