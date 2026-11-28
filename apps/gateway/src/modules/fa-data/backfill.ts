@@ -7,6 +7,7 @@
  * - 项目：每个项目的房间一行。状态和工作项按旧模型的当前环节换算，见 work-items.ts。
  * - 对接记录：旧的接触记录一行对一行。标了出局的跟进状态记 Pass，其余记“待推荐”；态度、原因、下一步进扩展表。
  *   导入备份时照着对接记录在旧模型里建的接触记录，新表里已经有了同编号的那一行：不再抄，只把对照记上。
+ * - 界面上的房间：项目在界面的房间表里也有一行。备份导进来的项目只在知识库登记了房间，缺的这里补上。
  * - 机构：每个机构的房间一行。投资人：每个人物房间一行，职级和所属机构取第一条任职。
  * 这张对照表只用于本机的旧数据。线上版的旧数据自带三个勾和日期，同步过来时照抄，不用推。
  */
@@ -16,6 +17,7 @@ import type { GatewayDatabase } from "../../infrastructure/database/client.js";
 import { faDeals, faEngagements, faPositions, rooms } from "../../infrastructure/database/schema.js";
 import { ensureLocalActor } from "./actor.js";
 import { ensureFaPresets } from "./options.js";
+import { emptyProjectRoom } from "./project-room.js";
 import { resourceOf } from "./resources.js";
 import { insertRow, type FaDb } from "./rows.js";
 import { progressOfStep, statusOfStep } from "./work-items.js";
@@ -27,6 +29,7 @@ export interface FaBackfillSummary {
   firms: number;
   contacts: number;
   tracklog: number;
+  rooms: number;
 }
 
 function localDay(date: Date): string {
@@ -50,7 +53,7 @@ export function ensureFaLocalData(db: GatewayDatabase, now: Date = new Date(), r
     ensureFaPresets(runner, now);
     const at = now.toISOString();
     const stamps = { created_by: actorId, updated_by: actorId, created_at: at, updated_at: at };
-    const summary: FaBackfillSummary = { projects: 0, progress: 0, firms: 0, contacts: 0, tracklog: 0 };
+    const summary: FaBackfillSummary = { projects: 0, progress: 0, firms: 0, contacts: 0, tracklog: 0, rooms: 0 };
 
     const projectOfRoom = (roomId: string): string | null => (runner.get(sql`select id from fa_projects where room_id = ${roomId}`) as { id: string } | undefined)?.id ?? null;
     const firmOfRoom = (roomId: string): string | null => {
@@ -168,6 +171,25 @@ export function ensureFaLocalData(db: GatewayDatabase, now: Date = new Date(), r
       mapId(runner, "engagement", engagement.id, id);
       summary.tracklog += 1;
     }
+
+    // 界面上的房间。对话和助手写文档认的是界面房间表里的那一行，缺着的时候在项目里发一句话会被拒。
+    // 界面上删过的项目（那一行还在、只是标了删除）不在这里复活。
+    const only = roomsToSync.length
+      ? sql` and r.id in (${sql.join(roomsToSync.map((id) => sql`${id}`), sql`, `)})`
+      : sql``;
+    const withoutUiRoom = runner.all(sql`
+      select r.id, r.title from fa_projects p join rooms r on r.id = p.room_id
+      where r.deleted_at is null and not exists (select 1 from context_rooms c where c.id = r.id)${only}
+      order by r.created_at, r.id`) as Array<{ id: string; title: string }>;
+    if (withoutUiRoom.length > 0) {
+      const top = (runner.get(sql`select max(position) as top from context_rooms`) as { top: number | null }).top;
+      withoutUiRoom.forEach((room, index) => {
+        const data = JSON.stringify(emptyProjectRoom(room.id, room.title, now).data);
+        runner.run(sql`insert into context_rooms (id, title, kind, data, created_at, updated_at, position)
+          values (${room.id}, ${room.title}, ${"项目"}, ${data}, ${now.getTime()}, ${now.getTime()}, ${(top ?? -1) + 1 + index})`);
+      });
+    }
+    summary.rooms = withoutUiRoom.length;
     return summary;
   });
 }

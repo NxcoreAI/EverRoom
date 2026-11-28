@@ -4,11 +4,26 @@
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
+import Fastify from "fastify";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import type { RuntimeCapabilities } from "@nxcore/agent-contract";
+import {
+  AsyncEventQueue,
+  type AgentRuntime,
+  type ResumeRuntimeRunInput,
+  type RuntimeEvent,
+  type RuntimeRun,
+  type StartRuntimeRunInput,
+} from "@nxcore/agent-runtime";
 import { actorOf } from "../src/modules/fa-data/actor.js";
 import { ensureFaLocalData } from "../src/modules/fa-data/backfill.js";
 import type { FaDb } from "../src/modules/fa-data/rows.js";
+import { contextRooms } from "../src/infrastructure/database/schema.js";
+import { AgentEventBroker } from "../src/modules/agent/event-broker.js";
+import { AgentService } from "../src/modules/agent/service.js";
+import { ContextRoomService } from "../src/modules/context-rooms/service.js";
+import { faSourceImportRoutes } from "../src/modules/fa-source-import/routes.js";
 import { FaSourceImportService } from "../src/modules/fa-source-import/service.js";
 import { createFaWorkbenchDb, type FaTestDb } from "./fa-workbench-testkit.js";
 
@@ -99,6 +114,32 @@ afterAll(() => {
 
 const counts = (table: string): number => (test.db.get(sql`select count(*) c from ${sql.identifier(table)}`) as { c: number }).c;
 const raw = (): FaDb => test.db as unknown as FaDb;
+const uiRoom = (db: FaTestDb["db"], id: string) =>
+  db.select().from(contextRooms).where(eq(contextRooms.id, id)).get() as Record<string, unknown> | undefined;
+
+/** 跑完就结束的运行时，只为让一轮运行走得通。 */
+class DoneRuntime implements AgentRuntime {
+  readonly id = "done";
+
+  async getCapabilities(): Promise<RuntimeCapabilities> {
+    return { streaming: true, reasoning: false, tools: true, steering: false, resume: false };
+  }
+
+  async start(input: StartRuntimeRunInput): Promise<RuntimeRun> {
+    const events = new AsyncEventQueue<RuntimeEvent>();
+    events.push({ type: "run.completed", payload: {} });
+    events.end();
+    return { runId: input.runId, runtimeSessionRef: `done-${input.sessionId}`, events };
+  }
+
+  async resume(_input: ResumeRuntimeRunInput): Promise<RuntimeRun> {
+    throw new Error("not supported");
+  }
+  async sendInput(): Promise<void> {}
+  async cancel(_runId: string): Promise<void> {}
+  async deleteSession(): Promise<void> {}
+  async dispose(): Promise<void> {}
+}
 
 describe("数据迁移：从线上库的备份导入", () => {
   it("先看预览，再导入：项目、机构、投资人、对接记录、文件、分发记录都进来了", async () => {
@@ -179,14 +220,62 @@ describe("数据迁移：从线上库的备份导入", () => {
     expect(actorOf(raw()).id).toBe(localActorId)
   })
 
-  it("导入以后再启动：补数据不报错；旧模型里那行接触记录照着对接记录建的，不再抄一份，只把对照记上", () => {
-    expect(() => ensureFaLocalData(test.db, new Date("2026-11-28T03:00:00Z"))).not.toThrow()
-    expect(counts("fa_deal_tracklog")).toBe(1)
-    expect(test.db.all(sql`select old_id, new_id from fa_ext_id_map where kind = 'engagement'`)).toEqual([{ old_id: TRACK, new_id: TRACK }])
+  it("导入以后再启动：导进来的项目在界面的房间表里补上一行；补数据不报错，旧模型里那行接触记录不再抄一份，只把对照记上", () => {
+    // 导入只在知识库登记了房间。界面的房间表里没有这一行，在这个项目里就发不出话。
+    expect(uiRoom(test.db, PROJECT)).toBeUndefined();
+    expect(ensureFaLocalData(test.db, new Date("2026-11-28T03:00:00Z"))).toEqual({ projects: 0, progress: 0, firms: 0, contacts: 0, tracklog: 0, rooms: 1 });
+    expect(uiRoom(test.db, PROJECT)).toMatchObject({ title: "测试项目", kind: "项目", lifecycle: "active", deletedAt: null });
+    expect(counts("fa_deal_tracklog")).toBe(1);
+    expect(test.db.all(sql`select old_id, new_id from fa_ext_id_map where kind = 'engagement'`)).toEqual([{ old_id: TRACK, new_id: TRACK }]);
     // 再启动一次也不变。
-    expect(ensureFaLocalData(test.db, new Date("2026-11-28T03:00:01Z"))).toEqual({ projects: 0, progress: 0, firms: 0, contacts: 0, tracklog: 0 })
-    expect(counts("fa_ext_id_map")).toBe(1)
-  })
+    expect(ensureFaLocalData(test.db, new Date("2026-11-28T03:00:01Z"))).toEqual({ projects: 0, progress: 0, firms: 0, contacts: 0, tracklog: 0, rooms: 0 });
+    expect(counts("fa_ext_id_map")).toBe(1);
+  });
+
+  it("项目对话每一轮都带着项目：界面房间里没有这个项目时被拒，补上以后发得出去", async () => {
+    const fresh = createFaWorkbenchDb();
+    const agent = new AgentService(
+      fresh.db,
+      new DoneRuntime(),
+      new AgentEventBroker(),
+      undefined,
+      new ContextRoomService(fresh.db),
+      { validateActiveDocumentContext: (context) => context },
+    );
+    try {
+      const file = join(dir, "hkcap-rooms.sql");
+      writeFileSync(file, SQL);
+      await new FaSourceImportService(fresh.db, fresh.sqlite).run(file);
+      const before = agent.createSession({ pageLabel: "FA 项目", roomId: PROJECT });
+      await expect(agent.startRun(before.id, { prompt: "帮我做个BP", idempotencyKey: "run-before", context: { selectedRoomId: PROJECT } }))
+        .rejects.toThrow("agent_room_not_available");
+
+      ensureFaLocalData(fresh.db);
+      const session = agent.createSession({ pageLabel: "FA 项目", roomId: PROJECT });
+      const run = await agent.startRun(session.id, { prompt: "帮我做个BP", idempotencyKey: "run-after", context: { selectedRoomId: PROJECT } });
+      expect(run.roomId).toBe(PROJECT);
+      expect(run.status).toBe("accepted");
+    } finally {
+      await agent.dispose();
+      fresh.cleanup();
+    }
+  });
+
+  it("从设置页导入：导完就补上界面房间，不用等重启", async () => {
+    const fresh = createFaWorkbenchDb();
+    const app = Fastify();
+    try {
+      await app.register(faSourceImportRoutes(fresh.db, { sqlite: fresh.sqlite }));
+      const file = join(dir, "hkcap-route.sql");
+      writeFileSync(file, SQL);
+      const response = await app.inject({ method: "POST", url: "/v1/fa/source-import/run", payload: { path: file } });
+      expect(response.statusCode).toBe(200);
+      expect(uiRoom(fresh.db, PROJECT)).toMatchObject({ title: "测试项目", kind: "项目", lifecycle: "active" });
+    } finally {
+      await app.close();
+      fresh.cleanup();
+    }
+  });
 
   it("线上版触发器的事补上了：分发了 Teaser 就打勾，待推荐变了已推荐", async () => {
     const tracklog = test.db.get(sql`select teaser_sent, teaser_sent_at, follow_status from fa_deal_tracklog where id = ${TRACK}`) as

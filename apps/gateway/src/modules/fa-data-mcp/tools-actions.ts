@@ -4,6 +4,7 @@
  * 写入还是走 FaDataService，规则和界面上一样。
  */
 import { optionLabels } from "../fa-data/options.js";
+import { emptyProjectRoom } from "../fa-data/project-room.js";
 import { resourceOf, type FaResource } from "../fa-data/resources.js";
 import type { FaRow } from "../fa-data/rows.js";
 import { validateBody } from "../fa-data/service.js";
@@ -60,24 +61,6 @@ const statusName = (status: unknown): string => {
 
 /* ── 新建项目 ── */
 
-/** 项目房间的状态记录。和界面新建项目时的空记录一样（渲染层 contextRoomFactory.ts）。界面按这个形状认房间。 */
-function emptyRoom(id: string, title: string, now: Date): { id: string; title: string; kind: string; data: Record<string, unknown> } {
-  return {
-    id,
-    title,
-    kind: "项目",
-    data: {
-      id, title, kind: "项目", icon: "项目", tone: "zinc", status: "进行中", starred: false,
-      updatedAt: now.toISOString(), lastViewed: "刚刚", roomCode: id.toUpperCase(),
-      brief: { background: "", goal: "", status: "进行中", risks: [], decisions: [] },
-      stats: { docs: 0, mails: 0, meetings: 0, events: 0, memories: 0, tasks: 0 },
-      riskCount: 0, pendingMemoryCount: 0, people: [], timeline: [], materials: [], actionItems: [], graphEdges: [],
-      pendingMemoryItems: [], memoryItems: [], fileItems: [], nextReverseRecall: "暂无",
-      cloudDoc: { workspaceId: "local-placeholder", docId: `local-${id}`, title },
-    },
-  };
-}
-
 async function createProject(deps: FaDataMcpDeps, caller: FaMcpCaller, args: Record<string, unknown>): Promise<FaMcpResult> {
   const offScope = rejectNonFaRun(caller);
   if (offScope) return offScope;
@@ -115,7 +98,7 @@ async function createProject(deps: FaDataMcpDeps, caller: FaMcpCaller, args: Rec
   }
   const created = { id: row.id, room_id: roomId, short_name: row.short_name, status: row.status, sync: "local" };
   try {
-    deps.rooms.saveRoom(emptyRoom(roomId, title, now));
+    deps.rooms.saveRoom(emptyProjectRoom(roomId, title, now));
   } catch (error) {
     // 项目那一行已经有了。房间状态没存上时界面要重启才看得到，所以照实说，不报成“没建成”。
     return { status: "partial", message: `项目“${title}”建好了，但房间状态没有存上。`, data: { ...created, error: error instanceof Error ? error.message : String(error) } };

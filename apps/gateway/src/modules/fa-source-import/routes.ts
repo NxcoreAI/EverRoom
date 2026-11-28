@@ -9,6 +9,7 @@ import type { FastifyPluginAsyncTypebox } from "@fastify/type-provider-typebox";
 import type { FastifyReply } from "fastify";
 import { Type } from "@sinclair/typebox";
 import type { GatewayDatabase } from "../../infrastructure/database/client.js";
+import { ensureFaLocalData } from "../fa-data/backfill.js";
 import { FaDataError, faDataHttpStatus } from "../fa-data/errors.js";
 import { FaSourceImportService } from "./service.js";
 
@@ -40,7 +41,15 @@ export function faSourceImportRoutes(db: GatewayDatabase, options: FaSourceImpor
     });
     app.post("/v1/fa/source-import/run", { schema: { tags: Tag, body: Body } }, async (request, reply) => {
       try {
-        return { data: await service.run(request.body.path) };
+        const data = await service.run(request.body.path);
+        // 导进来的项目要在界面的房间表里有一行才能对话。这一步下次启动时也会补；这里紧跟导入补上，不用等重启。
+        // 补数据出错不改导入的结果，照旧在启动时再补。
+        try {
+          ensureFaLocalData(db);
+        } catch (error) {
+          request.log.error({ err: error }, "fa content area backfill after import failed");
+        }
+        return { data };
       } catch (error) {
         return sendError(reply, error);
       }
