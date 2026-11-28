@@ -254,9 +254,11 @@ button.fa-g-row, button.fa-g-cal-proj { font: inherit; color: inherit; }
 .fa-g-ev-detail button.fa-g-tag.fa-g-is-firm { background: none; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--fa-live) 45%, transparent); color: var(--fa-live-ink); }
 .fa-g-ev-detail button.fa-g-tag.fa-g-is-firm:hover { background: var(--fa-paper); color: var(--fa-ink); }
 .fa-g-ev-detail button.fa-g-tag:focus-visible { border-radius: 8px; }
-/* 删除确认的那一句：灰色小字。句子和后面的“取消”之间留一点空 */
-.fa-g-ev-acts .fa-cx-confirm-del { color: var(--fa-ink-2); font-size: 12.5px; }
-.fa-g-ev-acts .fa-cx-confirm-del > .fa-cx-link:first-of-type, .fa-g-cal-form .fa-cx-confirm-del > .fa-cx-link:first-of-type { margin-left: 8px; }
+/* 删除确认的那一句（事件、投资人两页）：灰色小字。句子和后面的“取消”之间留一点空 */
+.fa-g-ev-acts .fa-cx-confirm-del, .fa-g-inv-ops .fa-cx-confirm-del { color: var(--fa-ink-2); font-size: 12.5px; }
+/* 窄窗口里放不下时，“取消”“删除”另起一行，还是靠右，挨着原来“删除”的位置。放得下时照旧连在句子后面 */
+.fa-g-ev-acts .fa-cx-confirm-del, .fa-g-inv-ops .fa-cx-confirm-del { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; }
+.fa-g-ev-acts .fa-cx-confirm-del > .fa-cx-link:first-of-type, .fa-g-cal-form .fa-cx-confirm-del > .fa-cx-link:first-of-type, .fa-g-inv-ops .fa-cx-confirm-del > .fa-cx-link:first-of-type { margin-left: 8px; }
 /* 表单的四个格子排成两行两列，窄的时候一列 */
 .fa-g-ev-form .fa-cx-tf-grid { grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); }
 /* 新建公司的表单在清单的最上面 */

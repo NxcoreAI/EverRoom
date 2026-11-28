@@ -49,46 +49,155 @@
   margin: 0;
 }
 
-/* 项目分布：八种状态各一行，条的长短是项目数 */
-.fa-cx-drow {
+/* 项目分布：圆环饼 ＋ 数字 ＋ 颜色说明。颜色见 DistributionDonut.tsx，已过色盲校验 */
+.fa-dist .fa-label {
+  margin: 0 0 8px 0;
+}
+
+/* 高度固定成圆饼的大小：默认态和悬停态换来换去，下面的内容也不会被顶得上下跳 */
+.fa-dist-body {
   display: grid;
-  grid-template-columns: 64px minmax(0, 1fr) 22px;
-  align-items: center;
-  gap: 10px;
-  min-height: 34px;
-  padding: 0 18px;
-  border-radius: 8px;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 24px;
+  height: 168px;
+  align-items: stretch;
 }
 
-.fa-cx-dname {
-  font-size: 13px;
+.fa-dist-info {
+  min-width: 0;
+  height: 100%;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  /* 悬停时换成项目名，内容长短不一样；超出就让这一列自己收住，不把圆饼的位置带偏 */
+  overflow: hidden;
 }
 
-.fa-cx-dbar i {
+.fa-dist-pie {
   display: block;
-  height: 8px;
-  min-width: 8px;
-  border-radius: 999px;
-  background: var(--fa-ink);
+  justify-self: end;
+  align-self: center;
 }
 
-.fa-cx-drow.fa-cx-is-paused .fa-cx-dbar i {
-  background: #8a8a94;
+.fa-dist-pie {
+  display: block;
+  justify-self: end;
 }
 
-.fa-cx-drow.fa-cx-is-ended .fa-cx-dbar i {
-  background: #d6d6dc;
+/* 左上位置的数字：指到哪一段就换成那一段的个数 */
+.fa-dist-num {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-height: 36px;
 }
 
-.fa-cx-drow.fa-cx-is-ended .fa-cx-dname,
-.fa-cx-drow.fa-cx-is-ended .fa-cx-dn {
+.fa-dist-count {
+  color: var(--fa-ink);
+  font-size: 32px;
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: -0.01em;
+}
+
+.fa-dist-unit {
+  color: var(--fa-ink-3);
+  font-size: 12.5px;
+}
+
+.fa-dist-state {
+  margin-left: 4px;
+  color: var(--fa-ink-2);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.fa-dist-sub {
+  margin: 4px 0 0;
+  color: var(--fa-ink-2);
+  font-size: 12.5px;
+  line-height: 20px;
+  font-variant-numeric: tabular-nums;
+}
+
+.fa-dist-sub.is-quiet {
   color: var(--fa-ink-3);
 }
 
-.fa-cx-dn {
+/* 颜色说明：两列，色点、状态名，个数紧跟在名字后面 */
+.fa-dist-legend {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px 18px;
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.fa-dist-legend li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  height: 22px;
+  font-size: 12.5px;
+}
+
+.fa-dist-legend i {
+  display: block;
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  flex: none;
+}
+
+.fa-dist-legend-name {
   color: var(--fa-ink-2);
-  font: 500 12px/1 var(--fa-mono);
-  text-align: right;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.fa-dist-legend-n {
+  color: var(--fa-ink-3);
+  font: 500 11.5px/1 var(--fa-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.fa-dist-names {
+  margin: 10px 0 0;
+  color: var(--fa-ink-2);
+  font-size: 12.5px;
+  line-height: 19px;
+}
+
+.fa-dist-pie {
+  display: block;
+}
+
+.fa-dist-pie path {
+  transition: opacity var(--shell-motion-duration) ease;
+}
+
+.fa-dist-pie path:hover {
+  opacity: .82;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fa-dist-pie path {
+    transition: none;
+  }
+}
+
+@media (max-width: 720px) {
+  .fa-dist-body {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
+  }
+  .fa-dist-pie {
+    justify-self: start;
+  }
 }
 
 /* 等你处理：一行一个项目，右边一句近况 */
@@ -191,4 +300,162 @@
   height: 30px;
   padding: 0 13px;
   white-space: nowrap;
+}
+
+/* ===== 概览块（content/OverviewBlock.tsx）=====
+ * 一屏两列看全：左边简介与目标、当前状态，中间建议下一步、关联对象（有 Wiki 再多一张），右边资料、日程、待办。
+ * 卡片沿用 fa-sheet / fa-cx-item，这里只补内容区自己用的几条。 */
+/* 列数按内容区实际剩下的宽度排：够宽两列，窄了一列，不再挤成一行两个字 */
+.fa-cx-ov-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 4px 24px;
+  align-items: start;
+}
+
+.fa-cx-ov-col {
+  min-width: 0;
+}
+
+/* 名目和值：名目一列窄，值占满剩下的宽度，长的能折行 */
+.fa-cx-ov-kv {
+  display: grid;
+  grid-template-columns: 76px minmax(0, 1fr);
+  gap: 6px 12px;
+  align-items: baseline;
+  margin-bottom: 8px;
+  font-size: 13.5px;
+  line-height: 1.6;
+}
+
+.fa-cx-ov-kv:last-child {
+  margin-bottom: 0;
+}
+
+.fa-cx-ov-kv > span {
+  color: var(--fa-ink-3);
+  font-size: 12.5px;
+}
+
+.fa-cx-ov-kv > b {
+  min-width: 0;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.fa-cx-ov-para {
+  margin: 0 0 10px;
+  color: var(--fa-ink-2);
+  font-size: 13.5px;
+  line-height: 1.65;
+}
+
+.fa-cx-ov-muted {
+  color: var(--fa-ink-3);
+}
+
+.fa-cx-ov-red {
+  color: var(--fa-alert-ink);
+  font-weight: 500;
+}
+
+.fa-cx-ov-note {
+  margin: 4px 0 0;
+  font-size: 12.5px;
+  line-height: 1.55;
+}
+
+/* 一行建议、一家机构、一场会：左边是文字，右边是补充。右边放不下时整块换到下一行 */
+.fa-cx-ov-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 16px;
+  min-width: 0;
+}
+
+.fa-cx-ov-row-text {
+  display: flex;
+  flex: 1 1 auto;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+  font-size: 13.5px;
+  line-height: 1.55;
+  overflow-wrap: normal;
+}
+
+.fa-cx-ov-row-text > b {
+  white-space: nowrap;
+}
+
+.fa-cx-ov-row-side {
+  display: inline-flex;
+  flex: none;
+  align-items: baseline;
+  gap: 10px;
+  margin-left: auto;
+  color: var(--fa-ink-2);
+  font-size: 12.5px;
+  white-space: nowrap;
+}
+
+.fa-cx-ov-is-late .fa-cx-ov-row-side {
+  color: var(--fa-alert-ink);
+}
+
+/* 最新资料的一行：类别、名称、日期 */
+.fa-cx-ov-mat {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr) max-content;
+  align-items: baseline;
+  gap: 10px;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.fa-cx-ov-mat:hover .fa-cx-ov-mat-t {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.fa-cx-ov-mat-k {
+  color: var(--fa-ink-3);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.fa-cx-ov-mat-t {
+  min-width: 0;
+  font-size: 13.5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Wiki 的几条要点 */
+.fa-cx-ov-list {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: var(--fa-ink-2);
+  font-size: 13.5px;
+  line-height: 1.6;
+}
+
+/* 等你确认的那一句：只报数量，处理去进展 */
+.fa-cx-ov-pending {
+  margin: 0 0 4px 4px;
+  color: var(--fa-ink-3);
+  font-size: 12.5px;
+  line-height: 1.5;
 }

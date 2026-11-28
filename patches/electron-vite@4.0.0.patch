@@ -1,0 +1,17 @@
+diff --git a/dist/chunks/lib-DI8hz120.js b/dist/chunks/lib-DI8hz120.js
+index 3c617f3c2..988dc0057 100644
+--- a/dist/chunks/lib-DI8hz120.js
++++ b/dist/chunks/lib-DI8hz120.js
+@@ -849,7 +849,11 @@ function esmShimPlugin() {
+                 if (code.includes(CJSShim) || !CJSyntaxRe.test(code)) {
+                     return null;
+                 }
+-                const lastESMImport = findStaticImports(code).pop();
++                // 本地补丁（2026-11-27）：原来的写法把中文词条里的一串文字误认成 import 语句，
++                // 把兼容代码插进了字符串中间，构建报“Unterminated string literal”。
++                // 现在只在文件开头那段 import 里找，遇到第一条不是 import 的语句就停。
++                const imports = findStaticImports(code).filter((item) => item.end <= (code.search(/\n(?!\s*(import|\/\/|\/\*|\s*$))/u) + 1 || code.length));
++                const lastESMImport = imports.pop();
+                 const indexToAppend = lastESMImport ? lastESMImport.end : 0;
+                 const s = new MagicString(code);
+                 s.appendRight(indexToAppend, CJSShim);

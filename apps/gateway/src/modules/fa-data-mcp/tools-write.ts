@@ -23,8 +23,8 @@ import { defineTool, enumeration, flag, list, object, resourceArg, text, uuid } 
 /** 删除要连带删别的记录，或者别处还引用着它的，要先确认。 */
 const DELETE_NEEDS_CONFIRM: Readonly<Record<string, string>> = {
   deals: "删除项目会连带删除它下面的全部记录，删了不能恢复。",
-  investment_firms: "删除机构以后不能恢复，对接记录和交割记录还引用着它。",
-  investor_contacts: "删除投资人以后不能恢复，对接记录还引用着它。",
+  investment_firms: "删除机构以后不能恢复：它在各项目里的对接记录和它的机构页会一起删掉。",
+  investor_contacts: "删除投资人以后不能恢复：对接记录和会议里不再带着这位联系人。",
   investment_events: "删除投资事件会连带删除它的融资记录，删了不能恢复。",
 };
 

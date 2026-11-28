@@ -1,17 +1,38 @@
 /**
  * 今日页：待确认、今天的会、今天到期、已自动入库、已处理。
+ *
+ * “今天的会”读新表的会议（我参与的、还没结束的项目上的），“今天到期”读新表的待办。
+ * 导入的会议和待办都在新表里；旧模型的任务表里现在没有东西。
  */
-import { and, eq, isNull } from "drizzle-orm";
+import { sql } from "drizzle-orm";
 import type { GatewayDatabase } from "../../infrastructure/database/client.js";
-import { faEngagements, rooms } from "../../infrastructure/database/schema.js";
+import { resourceOf } from "../fa-data/resources.js";
+import { selectAllWhere } from "../fa-data/rows.js";
+import { eventInfos, meetingTitle, myMeetings, openMyDeals, personNames } from "../fa-meeting/data.js";
 import type { FaInboxKind, FaInboxStatus, FaInboxTier } from "./inbox-types.js";
 import { FaInboxService } from "./inbox.js";
-import { openTasksByRoom, schedulesBetween, type FaOpenTask } from "./queries.js";
-import { dayNumber, dayRange, listRoomsByKind, type FaWorkbenchEnv } from "./shared.js";
+import type { FaOpenTask } from "./queries.js";
+import { dayNumber, dayRange, type FaWorkbenchEnv } from "./shared.js";
 import { inboxItemViews, type FaInboxItemView } from "./view-items.js";
+
+/** 一场会在会议自动化里到了哪一步。形状见 fa-meeting 的 FaMeetingState。 */
+export interface FaMeetingStateOf {
+  /** 没有会议记录、只出过简报的会，是空的。 */
+  recordId: string | null;
+  state: string;
+  inboxItemId: string | null;
+  documentId: string | null;
+  error: string | null;
+  briefReady: boolean;
+}
+
+/** 这几场会各自的会议记录到了哪一步。由会议模块提供；没有挂那个模块时都是空。 */
+export type FaMeetingStatesOf = (eventIds: readonly string[]) => Map<string, FaMeetingStateOf>;
 
 export interface FaTodayMeeting {
   id: string;
+  /** 新表里项目的编号。 */
+  dealId: string;
   projectRoomId: string;
   projectTitle: string;
   title: string;
@@ -19,13 +40,24 @@ export interface FaTodayMeeting {
   location: string | null;
   startedAt: string;
   endAt: string | null;
-  allDay: boolean | null;
+  meetingType: string;
+  /** 机构的房间。新表的机构多数没有房间，所以常常是空的。 */
   institutionRoomId: string | null;
+  /** 新表里机构的编号和名字。 */
+  firmId: string | null;
   institutionTitle: string | null;
+  contactId: string | null;
+  contactTitle: string | null;
+  /** 我方参会人的名字。 */
+  attendeeNames: string[];
   state: "ended" | "ongoing" | "upcoming";
-  /** 与这场会关联的会后反馈条目。 */
+  /** 这场会在“等你确认”里的那一条（会后整理）。 */
   feedbackItemId: string | null;
   feedbackStatus: FaInboxStatus | null;
+  /** 会议自动化里这场会的记录到了哪一步；没有记录是 null。 */
+  record: null | { id: string; state: string; documentId: string | null; error: string | null };
+  /** 会前简报的要点写出来了。 */
+  briefReady: boolean;
 }
 
 export interface FaTodayTask extends FaOpenTask {
@@ -60,18 +92,9 @@ export interface FaTodayView {
   handled: FaHandledItem[];
 }
 
-/** 会议开始前后三小时内整理出的反馈，视为这场会的反馈。 */
-const FEEDBACK_WINDOW_MS = 3 * 3_600_000;
-/** 没有结束时间的会，按两小时计。 */
-const DEFAULT_MEETING_MS = 2 * 3_600_000;
+const strings = (value: unknown): string[] => (Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : []);
 
-function parseFeedbackTime(text: string | null): number | null {
-  if (!text) return null;
-  const time = new Date(text.replace(" ", "T")).getTime();
-  return Number.isNaN(time) ? null : time;
-}
-
-export function buildToday(db: GatewayDatabase, env: FaWorkbenchEnv): FaTodayView {
+export function buildToday(db: GatewayDatabase, env: FaWorkbenchEnv, options: { meetingStates?: FaMeetingStatesOf } = {}): FaTodayView {
   const now = env.now();
   const today = dayRange(now, env.timezone);
   const inbox = new FaInboxService(db, env);
@@ -95,81 +118,66 @@ export function buildToday(db: GatewayDatabase, env: FaWorkbenchEnv): FaTodayVie
     writes: view.writes,
   }));
 
-  const projects = listRoomsByKind(db, "项目");
-  const projectIds = projects.map((project) => project.id);
-  const projectTitle = new Map(projects.map((project) => [project.id, project.title]));
-
-  // 认会议对应的机构：先在这个项目接触过的机构里按名称找，找不到再在全部机构里找——
-  // 初次见面的机构还没有接触记录。
-  const ANY_PROJECT = "*";
-  const institutionCandidates = new Map<string, Array<{ institutionRoomId: string; title: string }>>();
-  const addCandidate = (projectRoomId: string | null, institution: { institutionRoomId: string; title: string }) => {
-    const key = projectRoomId ?? ANY_PROJECT;
-    const list = institutionCandidates.get(key);
-    if (list) list.push(institution);
-    else institutionCandidates.set(key, [institution]);
-  };
-  const engagementRows = db.select({
-    projectRoomId: faEngagements.projectRoomId,
-    institutionRoomId: faEngagements.institutionRoomId,
-    title: rooms.title,
-  }).from(faEngagements).innerJoin(rooms, eq(rooms.id, faEngagements.institutionRoomId))
-    .where(and(isNull(faEngagements.deletedAt), isNull(rooms.deletedAt))).all();
-  for (const { projectRoomId, ...institution } of engagementRows) addCandidate(projectRoomId, institution);
-  for (const institution of listRoomsByKind(db, "机构")) {
-    addCandidate(null, { institutionRoomId: institution.id, title: institution.title });
-  }
-
-  // 会议与反馈的关联：优先按条目记的日程行；没有记录时按会后三小时的时间窗。
-  const feedbackItems = [...single, ...batch].filter((view) => view.kind === "feedback");
-  const meetings = schedulesBetween(db, projectIds, today.start, today.end).map((schedule): FaTodayMeeting => {
-    const start = schedule.startedAt.getTime();
-    const end = schedule.endAt?.getTime() ?? start + DEFAULT_MEETING_MS;
-    const linked = feedbackItems.find((view) =>
-      view.projectRoomId === schedule.roomId && view.proposal.scheduleActionId === schedule.id)
-      ?? feedbackItems.find((view) => {
-        if (view.projectRoomId !== schedule.roomId) return false;
-        const time = parseFeedbackTime(view.feedback?.meetingAt ?? null);
-        return time !== null && time >= start - FEEDBACK_WINDOW_MS && time <= end + FEEDBACK_WINDOW_MS;
-      });
-    const matched = linked ? null : [
-      ...(institutionCandidates.get(schedule.roomId) ?? []),
-      ...(institutionCandidates.get(ANY_PROJECT) ?? []),
-    ].find((institution) => schedule.title.includes(institution.title)) ?? null;
+  // 今天的会：和今天有交集的、挂在还没结束的项目上的会议，不要待办自动占的那一小时。
+  const events = myMeetings(db, sql`start_time < ${today.end.getTime()} and end_time > ${today.start.getTime()}`);
+  const infos = eventInfos(db, events);
+  const states = options.meetingStates ? options.meetingStates(events.map((event) => String(event.id))) : new Map<string, FaMeetingStateOf>();
+  const meetings: FaTodayMeeting[] = events.map((event, index) => {
+    const info = infos[index]!;
+    const start = new Date(String(event.start_time)).getTime();
+    const end = new Date(String(event.end_time)).getTime();
+    const state = states.get(String(event.id)) ?? null;
+    const firm = typeof event.firm_id === "string" ? selectAllWhere(db, resourceOf("investment_firms"), sql`id = ${event.firm_id}`)[0] ?? null : null;
+    const contact = typeof event.contact_id === "string" ? selectAllWhere(db, resourceOf("investor_contacts"), sql`id = ${event.contact_id}`)[0] ?? null : null;
+    const attendeeNames = personNames(db, strings(event.attendees)).split("、").filter(Boolean);
     return {
-      id: schedule.id,
-      projectRoomId: schedule.roomId,
-      projectTitle: projectTitle.get(schedule.roomId) ?? schedule.roomId,
-      title: schedule.title,
-      notes: schedule.notes,
-      location: schedule.location,
-      startedAt: schedule.startedAt.toISOString(),
-      endAt: schedule.endAt?.toISOString() ?? null,
-      allDay: schedule.allDay,
-      institutionRoomId: linked?.institutionRoomId ?? matched?.institutionRoomId ?? null,
-      institutionTitle: linked?.institutionTitle ?? matched?.title ?? null,
+      id: String(event.id),
+      dealId: String(event.deal_id),
+      projectRoomId: info.dealRoomId,
+      projectTitle: info.dealTitle || info.dealRoomId,
+      title: meetingTitle(event),
+      notes: typeof event.notes === "string" && event.notes.trim() ? event.notes : null,
+      location: [typeof event.location_type === "string" ? event.location_type.trim() : "", typeof event.location_address === "string" ? event.location_address.trim() : ""].filter(Boolean).join(" · ") || null,
+      startedAt: new Date(start).toISOString(),
+      endAt: Number.isNaN(end) ? null : new Date(end).toISOString(),
+      meetingType: String(event.meeting_type ?? ""),
+      institutionRoomId: typeof firm?.room_id === "string" ? firm.room_id : null,
+      firmId: firm ? String(firm.id) : null,
+      institutionTitle: firm ? String(firm.org_name ?? "") || null : null,
+      contactId: contact ? String(contact.id) : null,
+      contactTitle: contact ? [String(contact.name ?? ""), String(contact.title ?? "")].filter(Boolean).join("，") || null : null,
+      attendeeNames,
       state: end <= now.getTime() ? "ended" : start <= now.getTime() ? "ongoing" : "upcoming",
-      feedbackItemId: linked?.id ?? null,
-      feedbackStatus: linked?.status ?? null,
+      feedbackItemId: state?.inboxItemId ?? null,
+      feedbackStatus: state?.inboxItemId ? "pending" : state && (state.state === "confirmed" || state.state === "rejected") ? state.state as FaInboxStatus : null,
+      record: state?.recordId ? { id: state.recordId, state: state.state, documentId: state.documentId, error: state.error } : null,
+      briefReady: state?.briefReady ?? false,
     };
   });
 
-  // 今天到期：截止时间在今天结束之前的未完成任务。
+  // 今天到期：截止在今天结束以前、还没做完的待办，只看我参与的项目。
+  const openDeals = new Map(openMyDeals(db).map((deal) => [String(deal.id), deal]));
   const dueTasks: FaTodayTask[] = [];
-  for (const [roomId, list] of openTasksByRoom(db, projectIds)) {
-    for (const task of list) {
-      if (task.dueAt === null || task.dueAt.getTime() >= today.end.getTime()) continue;
-      const overdueDays = today.dayNumber - dayNumber(task.dueAt, env.timezone);
-      dueTasks.push({
-        ...task,
-        projectTitle: projectTitle.get(roomId) ?? roomId,
-        state: overdueDays > 0 ? "overdue" : "today",
-        overdueDays,
-      });
-    }
+  for (const todo of selectAllWhere(db, resourceOf("deal_todos"), sql`completed = 0 and deadline < ${today.end.getTime()}`)) {
+    const deal = typeof todo.deal_id === "string" ? openDeals.get(todo.deal_id) : undefined;
+    if (!deal) continue;
+    const dueAt = new Date(String(todo.deadline));
+    if (Number.isNaN(dueAt.getTime())) continue;
+    dueTasks.push({
+      id: String(todo.id),
+      roomId: String(deal.room_id ?? ""),
+      title: String(todo.title ?? ""),
+      notes: typeof todo.description === "string" && todo.description.trim() ? todo.description : null,
+      priority: null,
+      dueAt,
+      assignee: personNames(db, strings(todo.assignees)) || null,
+      createdAt: new Date(String(todo.created_at ?? "")),
+      projectTitle: String(deal.short_name ?? ""),
+      state: dueAt.getTime() < today.start.getTime() ? "overdue" : "today",
+      overdueDays: dueAt.getTime() < today.start.getTime() ? today.dayNumber - dayNumber(dueAt, env.timezone) : 0,
+    });
   }
-  dueTasks.sort((a, b) =>
-    (a.dueAt?.getTime() ?? 0) - (b.dueAt?.getTime() ?? 0) || a.title.localeCompare(b.title));
+  dueTasks.sort((a, b) => (a.dueAt?.getTime() ?? 0) - (b.dueAt?.getTime() ?? 0) || a.title.localeCompare(b.title));
 
   return { date: today.date, timezone: env.timezone, single, batch, meetings, dueTasks, autoWrites, handled };
 }

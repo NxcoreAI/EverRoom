@@ -40,11 +40,17 @@ export function isLocalSuperAdmin(db: FaDb): boolean {
   return db.get(sql`select 1 from fa_source_imports limit 1`) !== undefined;
 }
 
+/** 现在的本地当前用户和他的角色；还没建好是 null。只读的地方用它：读不该报“还没建好”。 */
+export function actorOrNullOf(db: FaDb): FaActor | null {
+  const row = localActorRowOf(db);
+  return row ? { id: row.id, name: row.chinese_name ?? "", superAdmin: isLocalSuperAdmin(db) } : null;
+}
+
 /** 现在的本地当前用户和他的角色。没建好就报“还没建好”。 */
 export function actorOf(db: FaDb): FaActor {
-  const row = localActorRowOf(db);
-  if (!row) throw new FaDataError("not_ready", "本地当前用户还没有建好，重启应用后再试");
-  return { id: row.id, name: row.chinese_name ?? "", superAdmin: isLocalSuperAdmin(db) };
+  const actor = actorOrNullOf(db);
+  if (!actor) throw new FaDataError("not_ready", "本地当前用户还没有建好，重启应用后再试");
+  return actor;
 }
 
 /** 本地当前用户的行编号。没有就建一行，并把“是他”记下来。重复执行不会多建。 */

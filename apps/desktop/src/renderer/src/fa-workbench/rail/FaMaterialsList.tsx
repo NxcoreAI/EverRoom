@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { useEffect, type ReactNode } from 'react'
 import type { FaMaterialItem, FaMaterialKind } from '../../../../shared/fa-workbench'
 import { useLocale } from '@/i18n/LocaleContext'
 import { FA_DAY_LABEL, FA_MATERIAL_ICONS, type FaMaterialFilter } from '../config'
@@ -37,11 +37,14 @@ export function FaMaterialsList({
   filter,
   onFilterChange,
   onOpenDocument,
+  head,
 }: {
   roomId: string
   filter: FaMaterialFilter
   onFilterChange: (filter: FaMaterialFilter) => void
   onOpenDocument: (target: { roomId: string; documentId: string }) => void
+  /** 清单最上面的标题行：拿到清单里有几样，画标题和右边的操作。不给就没有这一行。 */
+  head?: (count: number) => ReactNode
 }) {
   const { t, locale } = useLocale()
   const { data, error, refresh } = useFaMaterials(roomId)
@@ -68,6 +71,7 @@ export function FaMaterialsList({
   return (
     <div className="fa-rail-body">
       {error ? <p className="fa-error">{t('faWorkbench:loadFailed', { message: error })}</p> : null}
+      {head ? head(all.length) : null}
       {kinds.length > 1 ? (
         <div className="fa-filters">
           {(['all', ...kinds] as const).map((option) => (

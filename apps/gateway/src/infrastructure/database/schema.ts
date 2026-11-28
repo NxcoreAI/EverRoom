@@ -2842,6 +2842,86 @@ export const faExtIdMap = sqliteTable(
   (table) => [uniqueIndex("fa_ext_id_map_old_idx").on(table.kind, table.oldId)],
 );
 
+/* ── FA 会议前后自动化：工作过程的表 ──
+   只在本机，不进同步。内容的长相由 modules/fa-meeting 管，这里只存 JSON 文本。 */
+
+/** 会议记录：一行是一次录制或一份转写。平台上的一个编号在这里只有一行，所以同一场会不会整理两次。 */
+export const faMeetingRecords = sqliteTable(
+  "fa_meeting_records",
+  {
+    id: text("id").primaryKey(),
+    provider: text("provider", { enum: ["tencent-meeting", "feishu"] }).notNull(),
+    remoteId: text("remote_id").notNull(),
+    remoteUrl: text("remote_url"),
+    title: text("title").notNull().default(""),
+    startTime: faAt("start_time"),
+    endTime: faAt("end_time"),
+    participants: faStrings("participants"),
+    /** 对上的项目、机构、联系人和日历里的那一场。对不上时都是空。 */
+    dealId: text("deal_id"),
+    firmId: text("firm_id"),
+    contactId: text("contact_id"),
+    eventId: text("event_id"),
+    /** 怎么对上的：自动对上的带分数和证据，人选的记人。 */
+    match: faObject<Record<string, unknown>>("match"),
+    state: text("state", {
+      enum: [
+        "unmatched", // 对不上项目，等人选
+        "ready", // 对上了，等取转写或等整理
+        "drafting", // 正在整理
+        "drafted", // 草稿已经进了待确认
+        "confirmed", // 人确认了，已经写进新表
+        "rejected", // 人驳回了
+        "no_transcript", // 平台上没有可读的转写
+        "failed", // 整理失败，重试过还不行
+        "ignored", // 人说这一条不要了
+      ],
+    }).notNull().default("unmatched"),
+    inboxItemId: text("inbox_item_id"),
+    documentId: text("document_id"),
+    contentHash: text("content_hash"),
+    segmentCount: integer("segment_count").notNull().default(0),
+    /** 转写，按段：第几段、第几秒、谁、说了什么。 */
+    transcript: faObject<unknown[]>("transcript"),
+    platformMinutes: text("platform_minutes"),
+    platformTodos: faStrings("platform_todos"),
+    /** 助手整理出来、核对过的草稿。 */
+    draft: faObject<Record<string, unknown>>("draft"),
+    /** 确认或驳回的结果：写了哪些行。 */
+    result: faObject<Record<string, unknown>>("result"),
+    attempts: integer("attempts").notNull().default(0),
+    nextAttemptAt: faAt("next_attempt_at"),
+    error: text("error"),
+    createdAt: faAt("created_at").notNull().$defaultFn(() => new Date()),
+    updatedAt: faAt("updated_at").notNull().$defaultFn(() => new Date()),
+  },
+  (table) => [
+    uniqueIndex("fa_meeting_records_remote_idx").on(table.provider, table.remoteId),
+    index("fa_meeting_records_deal_idx").on(table.dealId, table.startTime),
+    index("fa_meeting_records_event_idx").on(table.eventId),
+    index("fa_meeting_records_state_idx").on(table.state, table.nextAttemptAt),
+  ],
+);
+
+/** 会前简报：一场会一行。正文打开时现算，这里只存助手写的要点和数据指纹。 */
+export const faMeetingBriefs = sqliteTable("fa_meeting_briefs", {
+  id: text("id").primaryKey(),
+  eventId: text("event_id").notNull(),
+  dealId: text("deal_id"),
+  firmId: text("firm_id"),
+  contactId: text("contact_id"),
+  /** 生成要点时底下数据的指纹。数据变了，要点重写。 */
+  inputHash: text("input_hash"),
+  points: faObject<unknown[]>("points"),
+  state: text("state", { enum: ["pending", "ready", "failed"] }).notNull().default("pending"),
+  attempts: integer("attempts").notNull().default(0),
+  nextAttemptAt: faAt("next_attempt_at"),
+  generatedAt: faAt("generated_at"),
+  error: text("error"),
+  createdAt: faAt("created_at").notNull().$defaultFn(() => new Date()),
+  updatedAt: faAt("updated_at").notNull().$defaultFn(() => new Date()),
+}, (table) => [uniqueIndex("fa_meeting_briefs_event_idx").on(table.eventId)]);
+
 /**
  * 写作路线导图（聚焦改版 2026-09）：新文档创建时由 route-planner subAgent 逐层
  * 生成的路线选择图，一行一文档。全图（含未选分支与回退历史）记录在 graph，

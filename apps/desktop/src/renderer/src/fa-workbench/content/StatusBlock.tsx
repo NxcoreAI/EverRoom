@@ -201,12 +201,9 @@ export function StatusBlock({
   // 名单里给这个项目的那一句话是“状态 · 说明”，说明里写了在等谁、暂停于哪一项、立项的日子
   const rest = project.note.split(' · ').slice(1)
   const reviewOpen = life === 'won' && !!reviewItem && !reviewItem.ended
-  // 现在是第几项：第一项没做完的（在做、要重做，或者还没开始）
-  const names = [...project.plan.pre, ...project.plan.items, ...(project.plan.review ? [REVIEW_ITEM] : [])]
-  const current = Math.max(0, names.findIndex((phase) => itemState(progressOf(project.progress, phase)) !== 'done'))
-  // 标题是正在做的工作：在做或要重做的那一项，没有就是第 current 项。已交割、复盘还没确认时，要做的是复盘
+  // 标题是正在做的工作：在做或要重做的那一项，没有就是第一项没做完的。已交割、复盘还没确认时，要做的是复盘
   const work = workingItems(project.plan, project.progress)[0] ?? null
-  const step = reviewOpen ? t('faWorkbench:ov.review') : work ?? names[current] ?? project.status
+  const step = reviewOpen ? t('faWorkbench:ov.review') : work ?? project.plan.pre.concat(project.plan.items).find((phase) => itemState(progressOf(project.progress, phase)) !== 'done') ?? project.status
   // 标题下面的一句：执行中写这一项做了几天、有没有关口（都从工作项的记录里算，和甘特图是同一份数据）；
   // 其余照名单里那句话的说明，只是说明里要是已经写了标题那一项，就不重复；已结束写日期和原因
   const started = work ? progressOf(project.progress, work)?.started_at : null
@@ -217,7 +214,8 @@ export function StatusBlock({
     : life === 'run' || life === 'won'
       ? [days ? t('faWorkbench:ov.dayN', { n: days }) : '', gate ? t('faWorkbench:ov.gate', { gate }) : ''].filter(Boolean)
       : rest.filter((part) => part !== step)
-  const meta = [...sub, t('faWorkbench:ov.itemOf', { n: current + 1, total: names.length })].join(' · ')
+  // 不再拼“第几项 / 共几项”：用户 2026-11-28 说这个计数不要留
+  const meta = sub.join(' · ')
   const needsEvaluation = picker === null && !ready && (life === 'leads' || (life === 'pitch' && !approved))
 
   return (

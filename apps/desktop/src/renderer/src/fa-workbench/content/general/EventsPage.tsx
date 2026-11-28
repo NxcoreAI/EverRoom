@@ -37,7 +37,7 @@ import {
   type FaCompanyView,
   type FaRoundDraft,
 } from './eventsModel'
-import { ChipPick, GTags, PICK_FILTER_AFTER, PickFilter, formKeys, nextFrame } from './formBits'
+import { ChipPick, Confirm, GTags, PICK_FILTER_AFTER, PickFilter, formKeys, nextFrame } from './formBits'
 import { setFaGeneralBack } from './generalState'
 import { filterOptions, firmsOf, peopleOf, topTracks } from './investorsModel'
 import { createStore, useStore } from './store'
@@ -67,18 +67,6 @@ const evStore = createStore<FaEventState>({ q: '', open: [], form: null, del: nu
 const companyKey = (id: string): string => `e:${id}`
 const formCompany = (form: FaEventForm | null): string | null => (form?.kind === 'company' ? form.id : form?.kind === 'round' ? form.company : null)
 const deleteCompany = (del: FaEventDelete | null): string | null => (del ? (del.kind === 'company' ? del.id : del.company) : null)
-
-/** 一句话加“删除”“取消”。 */
-function Confirm({ text, onCancel, onDelete, marks }: { text: ReactNode; onCancel: () => void; onDelete: () => void; marks: Record<string, string> }) {
-  const { t } = useLocale()
-  return (
-    <span className="fa-cx-confirm-del" role="alert">
-      {text}
-      <FaLink {...marks} data-act="del-cancel" onClick={onCancel}>{t('faWorkbench:content.cancel')}</FaLink>
-      <FaLink danger onClick={onDelete}>{t('faWorkbench:content.delete')}</FaLink>
-    </span>
-  )
-}
 
 interface CompanyFormProps {
   /** 改的那一家；新建是 null。 */

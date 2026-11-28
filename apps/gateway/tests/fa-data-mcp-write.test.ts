@@ -129,16 +129,46 @@ describe("FA 数据 MCP：写", () => {
     expect(test.service.get("deals", String(deal.id))).toBeTruthy();
     const firmFirst = await test.call("fa_delete", { resource: "investment_firms", id: firmId });
     expect(firmFirst.status).toBe("needs_confirm");
+    expect(firmFirst.message).toContain("对接记录和它的机构页会一起删掉");
 
     const todoGone = await test.call("fa_delete", { resource: "deal_todos", id: todoId });
     expect(todoGone.status).toBe("ok");
     expect((todoGone.data as { sync: string }).sync).toBe("local");
 
-    const firmGone = await test.call("fa_delete", { resource: "investment_firms", id: firmId, confirm: true });
-    expect(firmGone.status).toBe("ok");
     const projectGone = await test.call("fa_delete", { resource: "deals", id: deal.id, confirm: true });
     expect(projectGone.status).toBe("ok");
     expect(() => test.service.get("deals", String(deal.id))).toThrow();
+  });
+
+  it("机构和投资人只有超级管理员能删：不是的话先确认，再听到“权限不足”，记录还在；是的话确认以后删掉", async () => {
+    const firmId = idOf(await firm("不是超级管理员时删的机构"));
+    const contactId = idOf(await test.call("fa_create", { resource: "investor_contacts", fields: { name: "赵五", firm_id: firmId } }));
+
+    const denied = await test.call("fa_delete", { resource: "investment_firms", id: firmId, confirm: true });
+    expect(denied.status).toBe("scope_blocked");
+    expect(denied.message).toBe("只有超级管理员能删除投资机构和投资人。");
+    // 这不是项目成员的事，下一步里不说“你不是这个项目的成员”。
+    expect(denied.hint).not.toContain("成员");
+    expect((await test.call("fa_delete", { resource: "investor_contacts", id: contactId, confirm: true })).status).toBe("scope_blocked");
+    expect(test.service.get("investment_firms", firmId).org_name).toBe("不是超级管理员时删的机构");
+
+    // 导过备份的库：本地当前用户是超级管理员。
+    const admin = createMcpDb();
+    try {
+      admin.db.run(sql`insert into fa_source_imports (id, file_name, file_size, tables, result, created_at) values ('import-write', 'backup.sql', 1, '["deals"]', '{}', 1)`);
+      const superFirm = randomUUID();
+      admin.service.create("investment_firms", { id: superFirm, org_name: "超级管理员删的机构" });
+      const superContact = randomUUID();
+      admin.service.create("investor_contacts", { id: superContact, name: "赵五", firm_id: superFirm });
+      expect((await admin.call("fa_delete", { resource: "investor_contacts", id: superContact })).status).toBe("needs_confirm");
+      const removedFirm = await admin.call("fa_delete", { resource: "investment_firms", id: superFirm, confirm: true });
+      expect(removedFirm.status).toBe("ok");
+      expect(removedFirm.message).toBe("已删除机构。");
+      expect(admin.service.get("investor_contacts", superContact).firm_id).toBeNull();
+      expect(() => admin.service.get("investment_firms", superFirm)).toThrow();
+    } finally {
+      admin.cleanup();
+    }
   });
 
   it("项目对话里：新增的记录自动归到当前项目。碰别的项目会被拦下", async () => {

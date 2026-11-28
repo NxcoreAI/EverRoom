@@ -11,12 +11,12 @@ export interface FaBlockRequest {
   block: FaContentBlock
 }
 
-/** 每个项目上次看的那一块。头一回打开是“进展”。 */
+/** 每个项目上次看的那一块。头一回打开是“概览”。 */
 const seen = new Map<string, FaContentBlock>()
 const store = createStore<{ request: FaBlockRequest | null }>({ request: null })
 
 export function faBlockOf(roomId: string): FaContentBlock {
-  return seen.get(roomId) ?? 'progress'
+  return seen.get(roomId) ?? 'overview'
 }
 
 export function faRememberBlock(roomId: string, block: FaContentBlock): void {

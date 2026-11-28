@@ -1,7 +1,8 @@
 /**
  * 总助手的四个标签页（投资人、事件、日历、通讯录）、标签栏和机构页的“返回”。
  * 前半是纯逻辑（怎么列、怎么筛、哪些日程看得到）。后半把页面画出来点一遍：搜、筛、展开、打字后点保存和按回车、
- * 联系方式的打码和点开、加和删一轮融资、新建和删一家公司、翻月、改一场会、删一场会、从机构页回到原来那一页。
+ * 联系方式的打码和点开、超级管理员删机构和投资人（不是超级管理员的没有这个入口）、加和删一轮融资、新建和删一家公司、翻月、改一场会、删一场会、
+ * 从机构页回到原来那一页。
  * 测试环境没有 DOM，用的是 react-test-renderer：找不到元素时直接报错。
  */
 import TestRenderer, { act } from 'react-test-renderer'
@@ -22,6 +23,7 @@ import type {
   FaRow,
 } from '../src/shared/fa-data'
 import type { FaWorkbenchClient } from '../src/renderer/src/fa-workbench/api'
+import { faDataFailureMessage } from '../src/shared/fa-data'
 import { at, day } from '../src/renderer/src/mock-fa-data'
 
 // 新建项目的弹窗要读房间状态；这里给一个最小的状态仓。
@@ -181,6 +183,9 @@ const chooseIn = async (renderer: TestRenderer, cls: string, index: number, valu
   await flush()
 }
 const rowOf = (renderer: TestRenderer, key: string): Node | undefined => byClass(renderer, 'fa-g-row').find((node) => node.props['data-key'] === key)
+/** 确认框里的两个按钮：取消在左，删除在右。 */
+const confirmLinks = (renderer: TestRenderer): Node[] => byClass(renderer, 'fa-cx-confirm-del')[0]!.findAll((node) => node.type === 'button')
+const rowKeys = (renderer: TestRenderer): string[] => byClass(renderer, 'fa-g-row').map((node) => String(node.props['data-key']))
 const keysOf = (renderer: TestRenderer, type: string, cls: string): string[] =>
   byClass(renderer, cls).map((node) => String(node.props[type] ?? ''))
 const openRows = (renderer: TestRenderer): Node[] => byClass(renderer, 'fa-g-row').filter((node) => node.props['aria-expanded'] === true)
@@ -249,6 +254,19 @@ const people = [
   person('c-free', null, '温荇', { title: '' }),
 ]
 const invRows = { profiles, investment_firms: firms, investor_contacts: people, custom_options: options, track_categories: tracks } as unknown as FaLibraryRows
+
+/** 本地当前用户和他的角色（数据底座里的 actor）：导过备份的库才是超级管理员。 */
+const superAdmin = [{ id: 'p-me', name: '李展萍', super_admin: true }]
+const notAdmin = [{ id: 'p-me', name: '李展萍', super_admin: false }]
+/** 澜峰资本在两个项目里有对接记录（带着机构页），峰瑞远帆在一个项目里有；恒曜资本没有。 */
+const withTracklogs = {
+  ...invRows, actor: superAdmin,
+  deal_tracklog: [
+    { id: 'log-1', deal_id: 'd-1', firm_id: 'firm-lanfeng', contact_id: 'c-wang', contact_ids: ['c-wang'] },
+    { id: 'log-2', deal_id: 'd-2', firm_id: 'firm-lanfeng', contact_id: null, contact_ids: [] },
+    { id: 'log-3', deal_id: 'd-1', firm_id: 'firm-fengrui', contact_id: 'c-chen', contact_ids: ['c-chen'] },
+  ],
+} as unknown as FaLibraryRows
 
 const company = (id: string, name: string, extra: Partial<FaInvestmentEvent> = {}): FaInvestmentEvent => ({
   id, deal_id: null, short_name: name, company_full_name: '', primary_track: '', secondary_track: '', description: '',
@@ -322,7 +340,7 @@ function apiOf(rows: Partial<FaLibraryRows>): FaDataApi & Spies {
     return { id }
   })
   return {
-    list: async <K extends FaResourceName>(resource: K) => ({ items: of(resource).map((row) => ({ ...row })), total: 0, page: 1, pageSize: 2000 }),
+    list: vi.fn(async <K extends FaResourceName>(resource: K) => ({ items: of(resource).map((row) => ({ ...row })), total: 0, page: 1, pageSize: 2000 })),
     get: vi.fn(), create, update, remove, save: vi.fn(), confirmInbox: vi.fn(), registerRoom: vi.fn(),
   }
 }
@@ -747,6 +765,136 @@ describe('总助手“投资人”页', () => {
     expect(textOf(renderer.root)).toContain('FA 数据通道不可用，重启应用后生效')
     expect(inForm(renderer, FIRM_FORM, 'input')[0]!.props.value).toBe('松屿资本')
   })
+
+  it('超级管理员：展开块里有“删除”；点一下换成一句确认，说了会一起删掉机构页和几个项目里的对接记录；取消就收回', async () => {
+    const m = await load()
+    const data = apiOf(withTracklogs)
+    const renderer = await mount(m, data, <m.InvestorsPage onOpenInstitution={vi.fn()} />)
+    await clickNode(rowOf(renderer, LANFENG), '澜峰资本这一行')
+    // 删除排在操作的最右边，样子和事件页的一样：红字链接。
+    const del = () => buttonOf(renderer, '删除')
+    expect(del()).toBeDefined()
+    expect(hasClass(del()!, 'fa-cx-is-danger')).toBe(true)
+    expect(del()!.props['data-act']).toBe('inv-del')
+
+    await click(renderer, '删除')
+    expect(textOf(renderer.root)).toContain('会一起删掉它的机构页和它在 2 个项目里的对接记录，删除以后不能恢复')
+    // 问着的时候，这一条的编辑和机构页换成了一句确认。
+    expect(buttonOf(renderer, '编辑')).toBeUndefined()
+    expect(buttonOf(renderer, '机构页')).toBeUndefined()
+    expect(confirmLinks(renderer).map(textOf)).toEqual(['取消', '删除'])
+    expect(data.remove).not.toHaveBeenCalled()
+
+    await clickNode(confirmLinks(renderer)[0], '确认框里的“取消”')
+    expect(byClass(renderer, 'fa-cx-confirm-del')).toEqual([])
+    expect(buttonOf(renderer, '编辑')).toBeDefined()
+    expect(buttonOf(renderer, '机构页')).toBeDefined()
+    expect(data.remove).not.toHaveBeenCalled()
+  })
+
+  it('超级管理员：确认才删。这一行从清单里消失，别处连带改的也重取了；提示“已删除”', async () => {
+    const m = await load()
+    const data = apiOf(withTracklogs)
+    const renderer = await mount(m, data, <m.InvestorsPage onOpenInstitution={vi.fn()} />)
+    await clickNode(rowOf(renderer, LANFENG), '澜峰资本这一行')
+    await click(renderer, '删除')
+    const loaded = vi.mocked(data.list).mock.calls.length
+
+    await clickNode(confirmLinks(renderer)[1], '确认框里的“删除”')
+    expect(data.remove).toHaveBeenCalledTimes(1)
+    expect(data.remove).toHaveBeenCalledWith('investment_firms', 'firm-lanfeng')
+    expect(rowKeys(renderer)).toEqual(['f:firm-fengrui', 'f:firm-hengyao'])
+    expect(textOf(renderer.root)).not.toContain('删除以后不能恢复')
+    // 对接记录、机构下的人是网关连带改的：整份重取一次。
+    expect(vi.mocked(data.list).mock.calls.length).toBeGreaterThan(loaded)
+    expect(vi.mocked(window.dispatchEvent).mock.calls.at(-1)?.[0]).toMatchObject({ type: 'everroom:toast', detail: { title: '已删除' } })
+  })
+
+  it('确认那一句按实际情况说：没带房间的不说机构页，没有对接记录的不说对接记录；投资人只说不能恢复', async () => {
+    const m = await load()
+    const renderer = await mount(m, apiOf(withTracklogs), <m.InvestorsPage onOpenInstitution={vi.fn()} />)
+    await clickNode(rowOf(renderer, 'f:firm-fengrui'), '峰瑞远帆这一行')
+    await click(renderer, '删除')
+    expect(textOf(renderer.root)).toContain('会一起删掉它在 1 个项目里的对接记录，删除以后不能恢复')
+    expect(textOf(renderer.root)).not.toContain('机构页')
+
+    await clickNode(rowOf(renderer, 'f:firm-hengyao'), '恒曜资本这一行')
+    await click(renderer, '删除')
+    expect(textOf(renderer.root)).not.toContain('会一起删掉')
+    expect(textOf(renderer.root)).toContain('删除以后不能恢复')
+
+    await click(renderer, '投资人')
+    await clickNode(rowOf(renderer, 'p:c-wang'), '王珉这一行')
+    expect(buttonOf(renderer, '删除')).toBeDefined()
+    await click(renderer, '删除')
+    expect(textOf(renderer.root)).toContain('删除以后不能恢复')
+    expect(textOf(renderer.root)).not.toContain('会一起删掉')
+  })
+
+  it('不是超级管理员：机构和投资人的展开块里都没有“删除”，也不留位置', async () => {
+    // 两种都试：网关说了不是超级管理员；数据底座里还没有这一行（本地当前用户没建好）。
+    for (const actor of [notAdmin, []]) {
+      const m = await load()
+      const data = apiOf({ ...invRows, actor } as unknown as FaLibraryRows)
+      const renderer = await mount(m, data, <m.InvestorsPage onOpenInstitution={vi.fn()} />)
+      await clickNode(rowOf(renderer, LANFENG), '澜峰资本这一行')
+      expect(buttonOf(renderer, '编辑')).toBeDefined()
+      expect(buttonOf(renderer, '机构页')).toBeDefined()
+      expect(buttonOf(renderer, '删除')).toBeUndefined()
+      expect(textOf(renderer.root)).not.toContain('删除')
+      await click(renderer, '投资人')
+      await clickNode(rowOf(renderer, 'p:c-wang'), '王珉这一行')
+      expect(buttonOf(renderer, '删除')).toBeUndefined()
+      expect(textOf(renderer.root)).not.toContain('删除')
+      await act(async () => { renderer.unmount() })
+    }
+  })
+
+  it('网关拦下时（有交割记录记着这家机构）：把网关的话显示在确认那一句的下面，确认还开着，没有删', async () => {
+    const m = await load()
+    const data = apiOf(withTracklogs)
+    const blocked = '有 1 条交割记录记着这家机构，先删掉那些交割记录'
+    data.remove.mockImplementationOnce(async () => { throw new Error(faDataFailureMessage({ code: 'rule_blocked', message: blocked, field: 'deal_closings' })) })
+    const renderer = await mount(m, data, <m.InvestorsPage onOpenInstitution={vi.fn()} />)
+    await clickNode(rowOf(renderer, LANFENG), '澜峰资本这一行')
+    await click(renderer, '删除')
+
+    await clickNode(confirmLinks(renderer)[1], '确认框里的“删除”')
+    expect(textOf(renderer.root)).toContain(blocked)
+    expect(byClass(renderer, 'fa-cx-err')[0]!.props.role).toBe('alert')
+    // 记录还在，确认还开着：看了原因可以取消。
+    expect(rowKeys(renderer)).toContain(LANFENG)
+    expect(confirmLinks(renderer).map(textOf)).toEqual(['取消', '删除'])
+    expect(vi.mocked(window.dispatchEvent).mock.calls.some(([event]) => (event as { type?: string }).type === 'everroom:toast')).toBe(false)
+    await clickNode(confirmLinks(renderer)[0], '确认框里的“取消”')
+    expect(textOf(renderer.root)).not.toContain(blocked)
+    expect(buttonOf(renderer, '编辑')).toBeDefined()
+  })
+
+  it('确认开着的时候点别的行、换到另一栏：确认跟着收掉，没有删', async () => {
+    const m = await load()
+    const data = apiOf(withTracklogs)
+    const renderer = await mount(m, data, <m.InvestorsPage onOpenInstitution={vi.fn()} />)
+    await clickNode(rowOf(renderer, LANFENG), '澜峰资本这一行')
+    await click(renderer, '删除')
+
+    await clickNode(rowOf(renderer, 'f:firm-fengrui'), '峰瑞远帆这一行')
+    expect(byClass(renderer, 'fa-cx-confirm-del')).toEqual([])
+    // 再点开澜峰资本，不会还停在确认上。
+    await clickNode(rowOf(renderer, 'f:firm-fengrui'), '峰瑞远帆这一行')
+    await clickNode(rowOf(renderer, LANFENG), '澜峰资本这一行')
+    expect(buttonOf(renderer, '删除')).toBeDefined()
+    expect(byClass(renderer, 'fa-cx-confirm-del')).toEqual([])
+
+    await click(renderer, '删除')
+    await click(renderer, '投资人')
+    expect(byClass(renderer, 'fa-cx-confirm-del')).toEqual([])
+    await click(renderer, '投资机构')
+    expect(byClass(renderer, 'fa-cx-confirm-del')).toEqual([])
+    await clickNode(rowOf(renderer, LANFENG), '澜峰资本这一行')
+    expect(buttonOf(renderer, '编辑')).toBeDefined()
+    expect(data.remove).not.toHaveBeenCalled()
+  })
 })
 
 describe('总助手“日历”页', () => {
@@ -1137,8 +1285,6 @@ describe('总助手“事件”页', () => {
   const FORM = 'fa-g-ev-form'
   const rowTexts = (renderer: TestRenderer): string[] => byClass(renderer, 'fa-g-row').map((node) => textOf(node))
   const roundTexts = (renderer: TestRenderer): string[] => byClass(renderer, 'fa-g-ev-round').map(textOf)
-  /** 确认框里的两个按钮：取消在左，删除在右。 */
-  const confirmLinks = (renderer: TestRenderer): Node[] => byClass(renderer, 'fa-cx-confirm-del')[0]!.findAll((node) => node.type === 'button')
   const saveIn = async (renderer: TestRenderer): Promise<void> => {
     await clickNode(inForm(renderer, FORM, 'button').find((node) => textOf(node) === '保存'), '表单里的“保存”')
   }

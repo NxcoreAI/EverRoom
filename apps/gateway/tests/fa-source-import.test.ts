@@ -18,6 +18,7 @@ import {
 } from "@nxcore/agent-runtime";
 import { actorOf } from "../src/modules/fa-data/actor.js";
 import { ensureFaLocalData } from "../src/modules/fa-data/backfill.js";
+import { FaDataService } from "../src/modules/fa-data/service.js";
 import type { FaDb } from "../src/modules/fa-data/rows.js";
 import { contextRooms } from "../src/infrastructure/database/schema.js";
 import { AgentEventBroker } from "../src/modules/agent/event-broker.js";
@@ -33,6 +34,9 @@ const CONTACT = "33333333-3333-4333-8333-333333333333";
 const TRACK = "44444444-4444-4444-8444-444444444444";
 const DOC = "55555555-5555-4555-8555-555555555555";
 const CLOSING = "abababab-abab-4bab-8bab-abababababab";
+/** 多出来的一家机构和一位投资人：谁都没引用他们，能删。 */
+const EXTRA_FIRM = "21212121-2121-4121-8121-212121212121";
+const EXTRA_CONTACT = "31313131-3131-4131-8131-313131313131";
 
 const SQL = `
 --
@@ -90,6 +94,13 @@ ffffffff-ffff-4fff-8fff-ffffffffffff	12121212-1212-4212-8212-121212121212	\N	\N	
 INSERT INTO public.custom_options (id, category, label, sort_order, created_at) VALUES
 ('99999999-9999-4999-8999-999999999999', 'meeting_type', '谦恒约见公司', 1, '2026-01-01 00:00:00+08');
 `;
+
+const firmLine = SQL.split("\n").find((line) => line.startsWith(`${FIRM}\t`))!;
+const contactLine = SQL.split("\n").find((line) => line.startsWith(`${CONTACT}\t`))!;
+/** 同一份备份多一家机构、一位投资人。 */
+const SQL_WITH_EXTRA = SQL
+  .replace(firmLine, `${firmLine}\n${firmLine.replace(FIRM, EXTRA_FIRM).replace("测试资本", "备选资本")}`)
+  .replace(contactLine, `${contactLine}\n${contactLine.replace(CONTACT, EXTRA_CONTACT).replace(FIRM, EXTRA_FIRM).replace("某投资人", "另一位投资人")}`);
 
 /** 同一份备份多一条交割记录：重导时只有它是新的。 */
 const SQL_WITH_CLOSING = `${SQL}
@@ -308,6 +319,32 @@ describe("数据迁移：从线上库的备份导入", () => {
     const flows = test.db.all(sql`select result from fa_source_imports`) as Array<{ result: string }>
     expect(flows.some((row) => (JSON.parse(row.result) as { projects: number }).projects === 1)).toBe(true);
     expect(service.lastImport()?.fileName).toBe("hkcap.sql");
+  });
+
+  it("删掉的机构、投资人重导时会补回来，但不连已经跟着收起的房间；没删过的照旧连着", async () => {
+    const file = join(dir, "hkcap-extra.sql");
+    writeFileSync(file, SQL_WITH_EXTRA);
+    const service = new FaSourceImportService(test.db, test.sqlite, () => new Date("2026-11-27T03:00:00Z"));
+    const data = new FaDataService(test.db, () => new Date("2026-11-27T03:00:00Z"));
+    expect((await service.run(file)).firms).toBe(1);
+    expect(data.get("investment_firms", EXTRA_FIRM).room_id).toBe(EXTRA_FIRM);
+    expect(data.get("investor_contacts", EXTRA_CONTACT).room_id).toBe(EXTRA_CONTACT);
+
+    // 导过备份，本地当前用户是超级管理员：删得掉。房间跟着收起。
+    data.remove("investment_firms", EXTRA_FIRM);
+    data.remove("investor_contacts", EXTRA_CONTACT);
+    const retired = (id: string): boolean => (test.db.get(sql`select deleted_at from rooms where id = ${id}`) as { deleted_at: number | null }).deleted_at !== null;
+    expect(retired(EXTRA_FIRM) && retired(EXTRA_CONTACT)).toBe(true);
+
+    // 重导：删掉的两行补回来。房间还是收起的，所以不再连房间，界面上不会出现点不开的“机构页”。
+    const again = await service.run(file);
+    expect(again.firms).toBe(1);
+    expect(again.contacts).toBe(1);
+    expect(data.get("investment_firms", EXTRA_FIRM)).toMatchObject({ org_name: "备选资本", room_id: null });
+    expect(data.get("investor_contacts", EXTRA_CONTACT)).toMatchObject({ name: "另一位投资人", firm_id: EXTRA_FIRM, room_id: null });
+    expect(retired(EXTRA_FIRM) && retired(EXTRA_CONTACT)).toBe(true);
+    // 没删过的那家照旧连着它的房间。
+    expect(data.get("investment_firms", FIRM).room_id).toBe(FIRM);
   });
 
   it("不是备份的文件：如实报错，不写数据", async () => {

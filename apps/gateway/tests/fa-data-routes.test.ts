@@ -3,8 +3,11 @@ import type { TypeBoxTypeProvider } from "@fastify/type-provider-typebox";
 import type { AddressInfo } from "node:net";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { sql } from "drizzle-orm";
+import { actorOf } from "../src/modules/fa-data/actor.js";
+import { ensureFaLocalData } from "../src/modules/fa-data/backfill.js";
+import type { FaDb } from "../src/modules/fa-data/rows.js";
 import { faDataRoutes } from "../src/modules/fa-data/routes.js";
-import { seedRoom } from "./fa-workbench-testkit.js";
+import { createFaWorkbenchDb, seedRoom } from "./fa-workbench-testkit.js";
 import { createFaDataDb, createProject, type FaDataDb } from "./fa-data-testkit.js";
 
 let test: FaDataDb;
@@ -191,5 +194,52 @@ describe("FA 内容区接口：项目登记以后同步新表", () => {
     expect(missing.statusCode).toBe(404);
     expect(body(missing)).toMatchObject({ error: "record_not_found", field: "id" });
     expect((await sync({ id: "proj-sync", title: "" })).statusCode).toBe(400);
+  });
+});
+
+describe("FA 内容区接口：本地当前用户（/v1/fa/actor）", () => {
+  const actor = () => app.inject({ method: "GET", url: "/v1/fa/actor" });
+
+  it("列出来只有本地当前用户一行，带着他的角色：导过备份才是超级管理员", async () => {
+    const me = actorOf(test.db as unknown as FaDb).id;
+    expect(body(await actor()).data).toEqual({ items: [{ id: me, name: "", super_admin: false }], total: 1, page: 1, pageSize: 1 });
+
+    test.db.run(sql`insert into fa_source_imports (id, file_name, file_size, tables, result, created_at) values ('import-http', 'backup.sql', 1, '["deals"]', '{}', 1)`);
+    expect(body(await actor()).data).toMatchObject({ items: [{ id: me, super_admin: true }], total: 1 });
+    test.db.run(sql`delete from fa_source_imports`);
+    expect(body(await actor()).data).toMatchObject({ items: [{ id: me, super_admin: false }] });
+  });
+
+  it("角色不靠同事表的排序：同事表里最早的是线上账号，读出来的还是本地当前用户", async () => {
+    const me = actorOf(test.db as unknown as FaDb).id;
+    test.db.run(sql`insert into fa_profiles (id, user_id, chinese_name, english_name, title, created_at, updated_at)
+      values ('profile-online-http', 'user-online-http', '线上同事', '', '合伙人', ${new Date("2026-01-01T00:00:00Z").getTime()}, 1)`);
+    // 界面照旧拿默认顺序的第一行当“我”。
+    expect((body(await app.inject({ method: "GET", url: "/v1/fa/profiles" })).data as { items: Array<{ id: string }> }).items[0]!.id).toBe(me);
+    expect((body(await app.inject({ method: "GET", url: "/v1/fa/profiles?sort=created_at" })).data as { items: Array<{ id: string }> }).items.at(-1)!.id).toBe(me);
+    expect((body(await actor()).data as { items: Array<{ id: string }> }).items[0]!.id).toBe(me);
+  });
+
+  it("本地当前用户还没建好：一行都没有，不报错；建好就有了", async () => {
+    const fresh = createFaWorkbenchDb();
+    const bare = build();
+    try {
+      await bare.register(faDataRoutes(fresh.db));
+      await bare.ready();
+      expect(body(await bare.inject({ method: "GET", url: "/v1/fa/actor" })).data).toEqual({ items: [], total: 0, page: 1, pageSize: 1 });
+      ensureFaLocalData(fresh.db, new Date("2026-11-27T03:00:00Z"));
+      expect((body(await bare.inject({ method: "GET", url: "/v1/fa/actor" })).data as { items: unknown[] }).items).toHaveLength(1);
+    } finally {
+      await bare.close();
+      fresh.cleanup();
+    }
+  });
+
+  it("只能读：往它上面写，照“没有这个资源”拦下；带查询参数也能读", async () => {
+    expect((body(await actor()).data as { items: unknown[] }).items).toHaveLength(1);
+    expect(body(await app.inject({ method: "GET", url: "/v1/fa/actor?pageSize=2000" })).data).toMatchObject({ total: 1 });
+    const written = await app.inject({ method: "POST", url: "/v1/fa/actor", payload: { super_admin: true } });
+    expect(written.statusCode).toBe(404);
+    expect(body(written)).toMatchObject({ error: "resource_not_found" });
   });
 });

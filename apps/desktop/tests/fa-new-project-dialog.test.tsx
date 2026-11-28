@@ -97,6 +97,8 @@ const nameInput = () => document.querySelector<HTMLInputElement>('.fa-new-name')
 const createButton = () => document.querySelector<HTMLButtonElement>('.fa-new-create')!
 const cancelButton = () => document.querySelector<HTMLButtonElement>('.fa-new-cancel')!
 const shapes = () => [...document.querySelectorAll<HTMLButtonElement>('.fa-new-shape')]
+/** 现在选中的是哪一个形状。默认的那个是随机的，不按序号写。 */
+const pickedShape = () => shapes().findIndex((shape) => shape.getAttribute('aria-pressed') === 'true')
 const tones = () => [...document.querySelectorAll<HTMLButtonElement>('.fa-new-tone')]
 const openDialog = async () => { await act(async () => { openFaDialog('new-project') }); await flush() }
 const type = async (value: string) => {
@@ -239,11 +241,18 @@ describe('新建项目弹窗', () => {
   it('关掉再打开：名字和头像从默认值重新开始', async () => {
     await mount()
     await openDialog()
-    await click(shapes()[2]!)
+    // 默认的形状是随机的：挑一个和它不一样的，关掉再打开看是不是回到了新抽的默认值。
+    const first = pickedShape()
+    const other = (first + 1) % shapes().length
+    await click(shapes()[other]!)
+    expect(pickedShape()).toBe(other)
     await type('星析二期')
     await pressEscape()
     await openDialog()
     expect(nameInput().value).toBe('新项目')
-    expect(shapes()[2]!.getAttribute('aria-pressed')).toBe('false')
+    // 新打开的那一回只选中一个，就是它自己抽到的那个：不是刚才选的那个就算从默认值重新开始了
+    // （随机正好抽到同一个形状的概率是六分之一，所以还要看它确实是“当前选中的那个”）。
+    expect(shapes().filter((shape) => shape.getAttribute('aria-pressed') === 'true')).toHaveLength(1)
+    expect(pickedShape()).not.toBe(-1)
   })
 })

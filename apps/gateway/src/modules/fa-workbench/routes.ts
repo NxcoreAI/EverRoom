@@ -16,7 +16,7 @@ import { buildInstitutionProfile } from "./view-institution.js";
 import { buildProjectMaterials, type FaRoomFileLister } from "./view-materials.js";
 import { buildProjectTimeline, buildProjectWorkbench } from "./view-project.js";
 import { buildSidebar } from "./view-sidebar.js";
-import { buildToday } from "./view-today.js";
+import { buildToday, type FaMeetingStatesOf } from "./view-today.js";
 import { inboxItemViews } from "./view-items.js";
 
 export interface FaWorkbenchRouteOptions {
@@ -24,6 +24,8 @@ export interface FaWorkbenchRouteOptions {
   listRoomFiles?: FaRoomFileLister;
   /** 别的模块登记的条目种类（例如会议的会后整理），确认和驳回由它们自己处理。 */
   inboxHandlers?: readonly FaInboxKindHandler[];
+  /** 这几场会各自的会议记录到了哪一步。由会议模块提供。 */
+  meetingStates?: FaMeetingStatesOf;
 }
 
 const RoomIdParams = Type.Object({ roomId: Type.String({ minLength: 1, maxLength: 128 }) });
@@ -100,7 +102,7 @@ export function faWorkbenchRoutes(
 
     app.get("/v1/fa-workbench/today", {
       schema: { tags: Tag, querystring: TimezoneQuery, response: ReadOnlyResponse },
-    }, async (request) => buildToday(db, envOf(request.query.timezone)));
+    }, async (request) => buildToday(db, envOf(request.query.timezone), options.meetingStates ? { meetingStates: options.meetingStates } : {}));
 
     app.get("/v1/fa-workbench/projects/:roomId", {
       schema: { tags: Tag, params: RoomIdParams, querystring: TimezoneQuery, response: ReadOnlyResponse },

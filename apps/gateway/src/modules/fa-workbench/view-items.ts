@@ -14,6 +14,7 @@ import {
   taskOf,
   type FaInboxTask,
 } from "./inbox-payload.js";
+import { FA_MEETING_UNASSIGNED } from "../fa-meeting/types.js";
 import type { FaInboxKind, FaInboxRow, FaInboxStatus, FaInboxTier } from "./inbox-types.js";
 import { faPairKey } from "./queries.js";
 import { iso, roomRefsById, type FaRoomRef } from "./shared.js";
@@ -217,7 +218,7 @@ export function inboxItemViews(db: GatewayDatabase, items: FaInboxRow[]): FaInbo
       occurredAt: item.occurredAt.toISOString(),
       resolvedAt: iso(item.resolvedAt),
       projectRoomId: item.projectRoomId,
-      projectTitle: titleOf(rooms, item.projectRoomId) ?? item.projectRoomId,
+      projectTitle: item.projectRoomId === FA_MEETING_UNASSIGNED ? "" : titleOf(rooms, item.projectRoomId) ?? item.projectRoomId,
       institutionRoomId: item.institutionRoomId,
       institutionTitle: titleOf(rooms, item.institutionRoomId),
       personRoomId: item.personRoomId,

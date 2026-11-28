@@ -83,6 +83,14 @@ import { AgentSchedulerGatewayBridge } from './gateway/agent-scheduler-gateway-b
 import { FaWorkbenchGatewayBridge, isFaWorkbenchRoomId } from './gateway/fa-workbench-gateway-bridge'
 import type { FaDataFailure, FaFields, FaListQuery, FaResourceName, FaSaveRequest, FaSaveResult } from '../shared/fa-data'
 import { FaDataGatewayBridge, FaDataRequestError, isFaDataFields, isFaDataQuery, isFaDataRecordId, isFaDataResource } from './gateway/fa-data-gateway-bridge'
+import {
+  FaMeetingGatewayBridge,
+  FaMeetingRequestError,
+  isFaMeetingId,
+  isFaMeetingImportText,
+  meetingConfirmBodyOf,
+} from './gateway/fa-meeting-gateway-bridge'
+import type { FaMeetingFailure } from '../shared/fa-meeting'
 import { ConnectorGatewayBridge } from './gateway/connector-gateway-bridge'
 import { providerOfService, SaasConnectorBridge } from './gateway/saas-connector-bridge'
 import { createConnectorTombstoneStore } from './core/connector-tombstone-store'
@@ -760,6 +768,18 @@ const FA_DATA_CHANNELS = {
   importLast: 'fa-data:import-last',
 } as const
 
+/** FA 会议：会前简报、会议条目的确认和驳回、按链接导入、项目里的会议。 */
+const FA_MEETING_CHANNELS = {
+  brief: 'fa-meeting:brief',
+  refreshBrief: 'fa-meeting:brief-refresh',
+  inboxItem: 'fa-meeting:inbox-item',
+  confirm: 'fa-meeting:confirm',
+  reject: 'fa-meeting:reject',
+  importMeeting: 'fa-meeting:import',
+  projectMeetings: 'fa-meeting:project-meetings',
+  status: 'fa-meeting:status',
+} as const
+
 /** slides 配图过目卡：后台逐张生成期间的会话快照轮询。 */
 const SLIDES_CHANNELS = {
   pageImagesStatus: 'slides:page-images-status',
@@ -873,6 +893,7 @@ function installIpcRouters(): void {
     DIARY_CHANNELS,
     FA_WORKBENCH_CHANNELS,
     FA_DATA_CHANNELS,
+    FA_MEETING_CHANNELS,
     AGENT_SCHEDULER_CHANNELS,
     AGENT_ACCESS_CHANNELS,
     WRITING_STYLE_CHANNELS,
@@ -960,6 +981,7 @@ let perceptionGatewayBridge: PerceptionGatewayBridge | null = null
 let diaryGatewayBridge: DiaryGatewayBridge | null = null
 let faWorkbenchGatewayBridge: FaWorkbenchGatewayBridge | null = null
 let faDataGatewayBridge: FaDataGatewayBridge | null = null
+let faMeetingGatewayBridge: FaMeetingGatewayBridge | null = null
 let writingStyleGatewayBridge: WritingStyleGatewayBridge | null = null
 let agentSchedulerGatewayBridge: AgentSchedulerGatewayBridge | null = null
 let agentAccessGatewayBridge: AgentAccessGatewayBridge | null = null
@@ -4251,6 +4273,40 @@ function registerFaDataHandlers(): void {
   })
 }
 
+/** FA 会议的通道。网关没办成的事带着代码和说明交回去，不靠抛错过通道。 */
+function registerFaMeetingHandlers(): void {
+  const call = async <T>(step: (bridge: FaMeetingGatewayBridge) => Promise<T>): Promise<T | FaMeetingFailure> => {
+    if (!faMeetingGatewayBridge) throw new Error('FA 会议服务尚未就绪。')
+    try {
+      return await step(faMeetingGatewayBridge)
+    } catch (error) {
+      if (error instanceof FaMeetingRequestError) return { __faMeetingError: { code: error.code, message: error.message } }
+      throw error
+    }
+  }
+  const id = (value: unknown): string => {
+    if (!isFaMeetingId(value)) throw new Error('FA 会议接口的编号参数无效。')
+    return value
+  }
+  handleGroup(FA_MEETING_CHANNELS, {
+    brief: (_event, eventId: unknown) => call((bridge) => bridge.brief(id(eventId))),
+    refreshBrief: (_event, eventId: unknown) => call((bridge) => bridge.refreshBrief(id(eventId))),
+    inboxItem: (_event, itemId: unknown) => call((bridge) => bridge.inboxItem(id(itemId))),
+    confirm: (_event, itemId: unknown, input: unknown) => call((bridge) => bridge.confirmInbox(id(itemId), meetingConfirmBodyOf(input))),
+    reject: (_event, itemId: unknown) => call((bridge) => bridge.rejectInbox(id(itemId))),
+    importMeeting: (_event, input: unknown) => {
+      const value = input as { text?: unknown; dealId?: unknown } | null
+      if (!value || !isFaMeetingImportText(value.text)) throw new Error('FA 会议接口的导入内容无效。')
+      const text = value.text
+      const dealId = value.dealId
+      if (dealId !== undefined && dealId !== null && !isFaMeetingId(dealId)) throw new Error('FA 会议接口的项目编号参数无效。')
+      return call((bridge) => bridge.importMeeting({ text, dealId: dealId ?? null }))
+    },
+    projectMeetings: (_event, dealId: unknown) => call((bridge) => bridge.projectMeetings(id(dealId))),
+    status: () => call((bridge) => bridge.status()),
+  })
+}
+
 function registerPerceptionAndDiaryHandlers(): void {
   handle(PERCEPTION_CHANNELS.settings, () => {
     if (!perceptionGatewayBridge) throw new Error('现实感知服务尚未就绪。')
@@ -5072,6 +5128,8 @@ if (hasSingleInstanceLock) app.whenReady().then(async () => {
     registerFaWorkbenchHandlers()
     faDataGatewayBridge = new FaDataGatewayBridge(gatewaySupervisor)
     registerFaDataHandlers()
+    faMeetingGatewayBridge = new FaMeetingGatewayBridge(gatewaySupervisor)
+    registerFaMeetingHandlers()
     registerPerceptionAndDiaryHandlers()
     const perceptionSettings = await perceptionGatewayBridge.getSettings().catch(() => null)
     if (perceptionSettings?.captureEnabled) {
@@ -5592,6 +5650,7 @@ app.on('before-quit', (event) => {
   diaryGatewayBridge = null
   faWorkbenchGatewayBridge = null
   faDataGatewayBridge = null
+  faMeetingGatewayBridge = null
   agentSchedulerGatewayBridge = null
   connectorGatewayBridge = null
   clipperAssetBridge = null

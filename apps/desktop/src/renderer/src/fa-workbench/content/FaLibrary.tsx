@@ -1,7 +1,8 @@
 /**
  * 内容区的数据底座：一份取数的客户端，一份全量的数据，一个写入的小钩子。
  *
- * 数据都在本机，量很小，所以一次把十九种资源全取回来放在内存里，各块自己按项目筛。
+ * 数据都在本机，量很小，所以一次把全部资源取回来放在内存里，各块自己按项目筛。
+ * 其中 actor 是本地当前用户和他的角色（最多一行）。页面从它知道是不是超级管理员，不看同事表的排序。
  * 底座挂在工作台的最外层：名单、内容区、对话区用同一份数据，一处改了处处跟着变。
  * 写入以后用接口返回的那一行就地替换；会带动别的表的写入（改状态、排会、分发）再整体重取一次。
  */
@@ -39,16 +40,19 @@ const LIBRARY_RESOURCES: readonly FaResourceName[] = [
   'deals', 'deal_progress', 'deal_tracklog', 'deal_call_reports', 'deal_closings', 'deal_todos', 'calendar_events',
   'deal_documents', 'watermark_logs', 'deal_roadshow_summaries', 'investment_firms', 'investor_contacts', 'investment_events',
   'investment_event_rounds', 'custom_options',
-  'track_categories', 'profiles', 'deal_state_changes', 'activity_log',
+  'track_categories', 'profiles', 'deal_state_changes', 'activity_log', 'actor',
 ]
 /** 活动记录只取最近这么多条。 */
 const ACTIVITY_PAGE = 500
+
+/** 列表一页取多少条。actor 只有一行，不带分页。 */
+const pageSizeOf = (resource: FaResourceName): number | undefined => (resource === 'activity_log' ? ACTIVITY_PAGE : resource === 'actor' ? undefined : 2000)
 
 export type FaLibraryRows = { [K in FaResourceName]: FaRow<K>[] }
 
 async function loadLibrary(data: FaDataApi): Promise<FaLibraryRows> {
   const entries = await Promise.all(LIBRARY_RESOURCES.map(async (resource) => {
-    const page = await data.list(resource, { pageSize: resource === 'activity_log' ? ACTIVITY_PAGE : 2000 })
+    const page = await data.list(resource, { pageSize: pageSizeOf(resource) })
     return [resource, page.items] as const
   }))
   return Object.fromEntries(entries) as FaLibraryRows
@@ -180,6 +184,9 @@ export const personKey = (profile: FaProfile): string => profile.user_id || prof
 
 /** 本机的当前用户（同事表里排在最前的那一个）存进表里用的编号。网关列出同事表时把本地当前用户排在最前，这里取第一行。 */
 export const meKey = (rows: FaLibraryRows | null | undefined): string | null => (rows?.profiles[0] ? personKey(rows.profiles[0]) : null)
+
+/** 本地当前用户是不是超级管理员：导过备份的库才是。网关在 actor 里说明，这里不看同事表的排序。超级管理员能删除投资机构和投资人。 */
+export const faSuperAdmin = (rows: FaLibraryRows | null | undefined): boolean => rows?.actor?.[0]?.super_admin === true
 
 /** 工作项的名字：签约前三项在先，客户图的十六项在后。选项表里还没有时用一份兜底的，免得整块画不出来。 */
 export const FALLBACK_WORK_ITEMS: readonly string[] = [

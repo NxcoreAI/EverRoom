@@ -283,7 +283,7 @@ export class FaSourceImportService {
           if (!id || !name) continue
           firmNames.set(id, name)
           const exists = db.get(sql`select id from fa_investment_firms where id = ${id}`)
-          const roomId = exists ? asText(db.get(sql`select room_id from fa_investment_firms where id = ${id}`)) : this.room(db, id, name, "机构", iso)
+          const roomId = exists ? asText(db.get(sql`select room_id from fa_investment_firms where id = ${id}`)) : this.room(db, id, name, "机构", iso, true)
           if (!exists) {
             insertRow(runner, resourceOf("investment_firms"), {
               id, room_id: roomId, org_name: name, org_english_name: asTrim(get(row, "org_english_name")),
@@ -306,7 +306,7 @@ export class FaSourceImportService {
           const name = asTrim(get(row, "name"))
           if (!id || !name) continue
           const exists = db.get(sql`select id from fa_investor_contacts where id = ${id}`)
-          const roomId = exists ? null : this.room(db, id, name, "人物", iso)
+          const roomId = exists ? null : this.room(db, id, name, "人物", iso, true)
           if (!exists) {
             insertRow(runner, resourceOf("investor_contacts"), {
               id, room_id: roomId, firm_id: asText(get(row, "firm_id")), name, english_name: asTrim(get(row, "english_name")),
@@ -607,10 +607,10 @@ export class FaSourceImportService {
     return count
   }
 
-  /** 房间：已经有同名同类的就用它，没有就建一个。 */
-  private room(db: GatewayDatabase, id: string, title: string, kind: string, iso: string): string {
-    const existing = db.get(sql`select id from rooms where id = ${id}`)
-    if (existing) return id
+  /** 房间：已经有同名同类的就用它，没有就建一个。skipRetired：这间房收起过的就不连，返回 null。 */
+  private room(db: GatewayDatabase, id: string, title: string, kind: string, iso: string, skipRetired = false): string | null {
+    const existing = db.get(sql`select deleted_at from rooms where id = ${id}`) as { deleted_at: number | null } | undefined;
+    if (existing) return existing.deleted_at === null || !skipRetired ? id : null;
     db.run(sql`insert into rooms (id, title, kind, origin, created_at, updated_at) values (${id}, ${title}, ${kind}, 'user', ${iso}, ${iso})`)
     return id
   }

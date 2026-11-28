@@ -84,6 +84,7 @@ import {
   createWritingStyleRuntime,
   isPiRuntimeConfigured,
   registerDiaryAgent,
+  registerFaMeetingAgent,
   registerLiteAgentIfMissing,
   registerModelTierAgents,
   registerPrimaryAgent,
@@ -166,12 +167,13 @@ import { tracklogExportRoutes } from "../modules/fa-data/tracklog-export-routes.
 import { watermarkRoutes } from "../modules/fa-data/watermark-routes.js";
 import { FaInboxService } from "../modules/fa-workbench/inbox.js";
 import { faWorkbenchRoutes } from "../modules/fa-workbench/routes.js";
+import { invokeAgent } from "../modules/agent/invoke.js";
+import { createFaMeetingModule } from "../modules/fa-meeting/mount.js";
 import { FaMaterialsService } from "../modules/fa-materials/service.js";
 import { MaterialsInboxHandler } from "../modules/fa-materials/inbox.js";
 import { faMaterialsRoutes } from "../modules/fa-materials/routes.js";
 import { createLabelRecogniser } from "../modules/fa-materials/label.js";
 import { createFaMaterialsPiTools } from "../modules/fa-materials/pi-tools.js";
-import { invokeAgent } from "../modules/agent/invoke.js";
 import { KnowledgeService } from "../modules/knowledge/service.js";
 import { KnowledgePreferences } from "../modules/knowledge/preferences.js";
 import { KnowledgeLlm } from "../modules/knowledge/llm.js";
@@ -1247,9 +1249,34 @@ export async function createServer(config: GatewayConfig, overrides: ServerOverr
     if (!content) throw new FaDataError("record_not_found", "文件不存在");
     return content.buffer;
   };
+// 机构、投资人带着房间时，删掉它们要连房间一起删。删房间是知识库的事，这里把那个做法交给 FA 的读写接口和助手工具。
+  const retireFaRoom = (roomId: string): void => {
+    knowledgeService.deleteRoom(roomId);
+  };
+  // 会议前后自动化：会前简报、会后整理进“等你确认”。模型走 AgentResolver 上的 fa-meeting 入口，
+  // 腾讯会议和飞书走桌面注入的两个命令行。先于下面两处建好：它们确认会议条目时要同一个处理器。
+  const faMeeting = createFaMeetingModule({
+    db,
+    documents: documentService,
+    larkCli: config.larkCli ?? null,
+    tmeetCli: config.tmeetCli ?? null,
+    dataDir: config.dataDir,
+    // fake runtime（测试）下不调模型：没有要点，也不出草稿。
+    generate: config.agentRuntime === "fake" ? null : (prompt) => invokeAgent(agentResolver, BUILTIN_AGENT_IDS.faMeeting, prompt, {
+      pageLabel: "Meeting automation internal workflow",
+      timeoutMs: 5 * 60_000,
+    }),
+    modelAvailable: () => config.agentRuntime !== "fake" && isPiRuntimeConfigured(config.backgroundPi),
+    logger: {
+      info: (obj, msg) => app.log.info(obj, msg),
+      warn: (obj, msg) => app.log.warn(obj, msg),
+      error: (obj, msg) => app.log.error(obj, msg),
+    },
+  });
+  await app.register(faMeeting.plugin);
   const faDataMcpHost = new FaDataMcpHost({
     db,
-    service: new FaDataService(db),
+    service: new FaDataService(db, undefined, { retireRoom: retireFaRoom }),
     now: () => new Date(),
     rooms: {
       upsertRoom: (input) => knowledgeService.upsertRoom(input),
@@ -1277,7 +1304,7 @@ export async function createServer(config: GatewayConfig, overrides: ServerOverr
     },
     exportsDir: join(config.dataDir, "fa-exports"),
     backup: new FaSourceImportService(db, sqlite),
-    inbox: new FaInboxService(db),
+    inbox: new FaInboxService(db, undefined, undefined, faMeeting.inboxHandlers),
   });
   const primaryIntegrations: AgentRuntimeIntegrationOptions = {
     externalCalls,
@@ -1620,6 +1647,11 @@ export async function createServer(config: GatewayConfig, overrides: ServerOverr
         const lite = agentResolver.reload(BUILTIN_AGENT_IDS.lite);
         await lite.previous?.dispose();
       }
+      // 会议自动化用的后台 runtime 跟着后台模型档热替换；没配置时工厂给占位。
+      if (agentResolver.has(BUILTIN_AGENT_IDS.faMeeting)) {
+        const meeting = agentResolver.reload(BUILTIN_AGENT_IDS.faMeeting);
+        await meeting.previous?.dispose();
+      }
       const background = agentResolver.reload(BUILTIN_AGENT_IDS.transcriptionSummary);
       await transcriptionSummaryService.replaceRuntime(background.current);
       for (const agentId of [BUILTIN_AGENT_IDS.cursorCompletion, BUILTIN_AGENT_IDS.webSearch, BUILTIN_AGENT_IDS.knowledge]) {
@@ -1779,6 +1811,7 @@ export async function createServer(config: GatewayConfig, overrides: ServerOverr
     registerDiaryAgent(agentResolver, config, diaryGenerator);
     diaryGenerator.attachRuntime(agentResolver.resolve(BUILTIN_AGENT_IDS.diary));
   }
+  registerFaMeetingAgent(agentResolver, config);
   const diaryMemory = {
     query: async ({ start, end }: { start: Date; end: Date }): Promise<DiarySource[]> => {
       if (!memoryService.enabled) return [];
@@ -2474,7 +2507,7 @@ export async function createServer(config: GatewayConfig, overrides: ServerOverr
   } catch (error) {
     app.log.error({ err: error }, "fa content area backfill failed");
   }
-  await app.register(faDataRoutes(db));
+  await app.register(faDataRoutes(db, { retireRoom: retireFaRoom }));
   // 数据迁移：从线上 FA 库的备份导入。写的是同一份库，事务用数据库连接本身。
   await app.register(faSourceImportRoutes(db, { sqlite }));
   // 导出机构清单、打水印：写死的路径排在通用的 /v1/fa/:resource/:id 后面也能匹配，但插件必须一起登记。
@@ -2511,7 +2544,10 @@ export async function createServer(config: GatewayConfig, overrides: ServerOverr
   // 资料清单里的文件取自 knowledge 模块的本地表，不依赖外部 knowledge 服务，不做门控。
   await app.register(faWorkbenchRoutes(db, {
     listRoomFiles: (roomId) => knowledgeService.listRoomFiles(roomId),
-    inboxHandlers: [materialsInboxHandler],
+    // 会议的条目（会后整理、对不上项目的录制）由会议模块确认；“今天的会”带上会议记录到了哪一步。
+    // 资料整理的条目（冲突、要定的数）由资料模块确认。
+    inboxHandlers: [...faMeeting.inboxHandlers, materialsInboxHandler],
+    meetingStates: faMeeting.service.statesOf,
   }));
 
   return app;

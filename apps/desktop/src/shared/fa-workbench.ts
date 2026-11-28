@@ -122,6 +122,11 @@ export interface FaInboxItemView {
   }
   engagement: FaEngagementView | null
   writes: Record<string, unknown> | null
+  /**
+   * 别的模块登记的条目种类（会议的会后整理等）的专属内容，原样给界面，形状由那个模块定。
+   * 会后反馈和机构信号这两种没有。
+   */
+  detail?: Record<string, unknown> | null
 }
 
 export interface FaOpenTask {
@@ -137,6 +142,8 @@ export interface FaOpenTask {
 
 export interface FaTodayMeeting {
   id: string
+  /** 项目在新表里的编号。 */
+  dealId: string
   projectRoomId: string
   projectTitle: string
   title: string
@@ -145,11 +152,24 @@ export interface FaTodayMeeting {
   startedAt: string
   endAt: string | null
   allDay: boolean | null
+  meetingType: string
+  /** 机构在新表里的房间。新表的机构多数没有房间，所以常常是空的。 */
   institutionRoomId: string | null
   institutionTitle: string | null
+  firmId: string | null
+  contactId: string | null
+  /** 投资人的名字和职位，中间用逗号连着。 */
+  contactTitle: string | null
+  /** 我方参会人的名字。 */
+  attendeeNames: string[]
   state: 'ended' | 'ongoing' | 'upcoming'
+  /** 和这场会连着的待确认条目（会后整理，或旧的会后反馈）。 */
   feedbackItemId: string | null
   feedbackStatus: FaInboxStatus | null
+  /** 会议自动化里这场会的记录到了哪一步。没有记录是 null。 */
+  record: { id: string; state: string; documentId: string | null; error: string | null } | null
+  /** 会前简报的要点写出来了。 */
+  briefReady: boolean
 }
 
 export interface FaTodayTask extends FaOpenTask {

@@ -1,0 +1,117 @@
+#!/usr/bin/env bash
+# 本机打 macOS 安装包。发布不再走 GitHub Actions，所有产物在本机生成。
+#
+# 用法：
+#   scripts/package-mac-local.sh                    # 自动找本机 Developer ID Application 证书签名
+#   CSC_IDENTITY="Developer ID Application: ..." scripts/package-mac-local.sh
+#   SKIP_SIGN=1 scripts/package-mac-local.sh        # 不签名
+#
+# 打包参数与 release-desktop.yml 的 macOS 任务一致：arm64，dmg + zip，不发布到任何远端。
+set -euo pipefail
+
+repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$repo_root"
+
+read_package() {
+  node -e "const p=require('./apps/desktop/package.json');process.stdout.write(String($1))"
+}
+version="$(read_package 'p.version')"
+product="$(read_package 'p.build.productName')"
+echo "产品名: $product"
+echo "版本:   $version"
+
+# 从 .env 读一行。去掉值两端的引号和行尾注释；同名环境变量已存在时以环境变量为准。
+read_dotenv() {
+  local name="$1"
+  if [[ -n "${!name:-}" ]]; then return 0; fi
+  if [[ ! -f .env ]]; then return 1; fi
+  local line
+  line="$(grep -E "^${name}=" .env | head -1 || true)"
+  [[ -z "$line" ]] && return 1
+  local value="${line#*=}"
+  value="${value%$'\r'}"
+  value="$(printf '%s' "$value" | sed -E 's/[[:space:]]+#.*$//')"
+  value="$(printf '%s' "$value" | sed -E 's/^"(.*)"$/\1/; s/^\x27(.*)\x27$/\1/')"
+  export "${name}=${value}"
+}
+
+# 构建期变量：先在 .env 里找，没有就用发布用的默认值。
+dotenv_or_default() {
+  local name="$1" fallback="$2"
+  if ! read_dotenv "$name"; then export "${name}=${fallback}"; fi
+}
+
+dotenv_or_default NXCORE_AGENT_RUNTIME pi
+dotenv_or_default NXCORE_SAAS_API_URL https://api.perago.vyitec.com
+dotenv_or_default NXCORE_KNOWLEDGE_ROUTER_ENABLED true
+dotenv_or_default NXCORE_KNOWLEDGE_INGEST_DEBOUNCE_MS 5000
+dotenv_or_default NXCORE_CONNECTOR_POLL_MS 300000
+dotenv_or_default NXCORE_INGEST_FILTER_ENABLED true
+dotenv_or_default NXCORE_INGEST_FILTER_MODE enforce
+dotenv_or_default NXCORE_BROWSER_EXTENSION_STORE_URL https://chromewebstore.google.com/
+dotenv_or_default NXCORE_BROWSER_EXTENSION_ID 123456
+dotenv_or_default NXCORE_UPDATE_CHANNEL stable
+dotenv_or_default NXCORE_UPDATE_FALLBACK_URL https://everroom-hu.oss-cn-beijing.aliyuncs.com/stable/
+
+# 密钥只从 .env 读，不要默认值；缺了直接失败，免得打出连不上服务的包。
+missing=()
+for name in NXCORE_NANGO_URL NXCORE_NANGO_SECRET NXCORE_NANGO_GMAIL_CONFIG_KEY \
+  NXCORE_NANGO_GOOGLE_CLIENT_ID NXCORE_NANGO_GOOGLE_CLIENT_SECRET \
+  NXCORE_NANGO_NOTION_CLIENT_ID NXCORE_NANGO_NOTION_CLIENT_SECRET \
+  NXCORE_NANGO_OUTLOOK_CLIENT_ID NXCORE_NANGO_OUTLOOK_CLIENT_SECRET \
+  NXCORE_NANGO_OUTLOOK_CONFIG_KEY; do
+  read_dotenv "$name" || missing+=("$name")
+done
+if (( ${#missing[@]} )); then
+  echo "缺少构建变量：${missing[*]}。先在仓库根的 .env 里补上。" >&2
+  exit 1
+fi
+
+echo "NXCORE_INGEST_FILTER_MODE=$NXCORE_INGEST_FILTER_MODE"
+
+# 签名身份：优先用显式传入的，否则找本机钥匙串里的 Developer ID Application 证书。
+if [[ "${SKIP_SIGN:-0}" == "1" ]]; then
+  echo "签名: 跳过"
+  export CSC_IDENTITY_AUTO_DISCOVERY=false
+elif [[ -n "${CSC_IDENTITY:-}" ]]; then
+  echo "签名: $CSC_IDENTITY"
+  export CSC_IDENTITY CSC_IDENTITY_AUTO_DISCOVERY=true
+else
+  found="$(security find-identity -v -p codesigning 2>/dev/null |
+    sed -nE 's/^ *[0-9]+\) [0-9A-F]+ "(Developer ID Application: [^"]+)"$/\1/p' | head -1)"
+  if [[ -n "$found" ]]; then
+    echo "签名: $found"
+    export CSC_IDENTITY="$found" CSC_IDENTITY_AUTO_DISCOVERY=true
+  else
+    echo "签名: 本机没有 Developer ID Application 证书，产出未签名版本。" >&2
+    export CSC_IDENTITY_AUTO_DISCOVERY=false
+  fi
+fi
+
+echo "构建 gateway 与桌面端..."
+pnpm build
+for script in prepare-open-connector prepare-oo-cli prepare-lark-cli prepare-ntn prepare-acp-adapters; do
+  pnpm --filter @nxcore/desktop exec node "scripts/${script}.mjs"
+done
+pnpm --filter @nxcore/desktop exec node scripts/generate-packaged-env.mjs
+
+echo "打包..."
+rm -rf release
+# 本机缓存里已有对应版本的 Electron 运行时就直接用，避免每次重新下载。
+electron_version="$(node -p "require('./apps/desktop/node_modules/electron/package.json').version")"
+electron_dist=""
+for candidate in "$HOME"/Library/Caches/electron/*/electron-v"$electron_version"-darwin-arm64.zip; do
+  if [[ -f "$candidate" ]]; then electron_dist="$candidate"; fi
+done
+extra_args=()
+if [[ -n "$electron_dist" ]]; then
+  echo "Electron 运行时: $electron_dist"
+  extra_args+=(--config.electronDist="$electron_dist")
+fi
+pnpm --filter @nxcore/desktop exec electron-builder --mac dmg zip --arm64 --publish never \
+  "${extra_args[@]}" \
+  --config.mac.artifactName="\${productName}-${version}-\${arch}.\${ext}"
+
+echo
+echo "产物："
+ls -lh release/*.dmg release/*.zip 2>/dev/null || true

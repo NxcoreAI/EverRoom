@@ -289,8 +289,10 @@ export function FaChat({
   const pendingProjectRequest = busy || !onHandOff
     ? null
     : findPendingProjectRequest(tools, messages, dismissedSelections, projects)
+  // 这一轮还没有助手消息时才画“等回复”的占位行。消息开始以后那一条自己画“正在想”（字可能要等模型想完才来），
+  // 这里再画一行就成了两个回复。
   const awaitingReply = busy && !messages.some((message) => (
-    message.runId === activeRunId && message.role === 'assistant' && message.content.trim()
+    message.runId === activeRunId && message.role === 'assistant'
   ))
   // 最后一条还不是助手的话（刚发出，或停在出字以前）：这一轮生成的东西跟着末尾走。
   const tailMessage = messages[messages.length - 1]
