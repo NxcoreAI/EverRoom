@@ -6,7 +6,7 @@
  */
 import { useEffect } from 'react'
 import { useLocale } from '@/i18n/LocaleContext'
-import type { FaInboxItemView, FaProjectWorkbenchView, FaSidebarView, FaTimelineEntry } from '../../../../shared/fa-workbench'
+import type { FaInboxItemView, FaProjectWorkbenchView, FaSidebarView } from '../../../../shared/fa-workbench'
 import { useFaLibrary } from './FaLibrary'
 import { ensureDealRow, useFaProjectList, type FaListedProject } from './FaProjectList'
 import { bundleOf } from './bundle'
@@ -23,10 +23,8 @@ import { ProfileBlock } from './ProfileBlock'
 import { MaterialsBlock } from './MaterialsBlock'
 import { ActivityBlock } from './ActivityBlock'
 import { FaCxError } from './atoms'
-import { MeetingSection } from '../meeting/MeetingSection'
 import { FaMeetingBriefView } from '../meeting/FaMeetingBriefView'
 import { useBriefOpener } from '../meeting/hooks'
-import { LegacyActivityList } from './LegacyActivityList'
 
 export type FaContentBlock = 'overview' | 'progress' | 'investors' | 'profile' | 'materials' | 'activity'
 export const FA_CONTENT_BLOCKS: ReadonlyArray<{ id: FaContentBlock; label: string }> = [
@@ -46,10 +44,9 @@ const JUMP_IDS: Record<FaContentJump['target'], string> = { confirm: 'fa-sec-con
 export interface FaProjectContentProps {
   roomId: string
   title: string
-  /** 旧的项目详情和时间线：动态那一段还在用。 */
+  /** 旧的项目详情：概览里的计划那一句还在用。 */
   legacyView: FaProjectWorkbenchView | null
   steps: FaSidebarView['steps']
-  timeline: FaTimelineEntry[] | null
   pendingItems: FaInboxItemView[]
   block: FaContentBlock
   jump: FaContentJump | null
@@ -67,7 +64,7 @@ export interface FaProjectContentProps {
 }
 
 export function FaProjectContent({
-  roomId, title, legacyView, steps, timeline, pendingItems, block, jump,
+  roomId, title, legacyView, steps, pendingItems, block, jump,
   onOpenInstitution, onOpenDocument, onConfirm, onReject, onSettle, confirmBusy, confirmError, onJumpHandled, onOpenBlock,
 }: FaProjectContentProps) {
   const { t } = useLocale()
@@ -171,11 +168,13 @@ export function FaProjectContent({
       {block === 'profile' ? <ProfileBlock project={project} /> : null}
       {block === 'materials' ? <MaterialsBlock project={project} onOpenDocument={onOpenDocument} /> : null}
       {block === 'activity' ? (
-        <>
-          <LegacyActivityList view={legacyView} timeline={timeline} steps={steps} />
-          <ActivityBlock project={project} />
-          <MeetingSection project={project} onOpenDocument={onOpenDocument} onOpenBrief={brief.open} />
-        </>
+        <ActivityBlock
+          project={project}
+          onOpenMeeting={(entry) => {
+            if (entry.kind === 'brief' && entry.eventId) brief.open(entry.eventId)
+            else if (entry.kind === 'record' && entry.documentId) onOpenDocument({ roomId: project.roomId, documentId: entry.documentId })
+          }}
+        />
       ) : null}
     </div>
   )

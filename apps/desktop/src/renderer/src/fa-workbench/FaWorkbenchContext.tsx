@@ -16,7 +16,6 @@ import type {
   FaMaterialItem,
   FaProjectWorkbenchView,
   FaSidebarView,
-  FaTimelineEntry,
   FaTodayView,
 } from '../../../shared/fa-workbench'
 import type { FaDataApi } from '../../../shared/fa-data'
@@ -339,13 +338,10 @@ export function useFaProject(roomId: string) {
   // 名单里的名字变了（比如刚起完名）就重新取，主区跟着换成新名字。
   const listedTitle = sidebar?.projects.find((project) => project.projectRoomId === roomId)?.title
   const loadProject = useCallback(() => client.project(roomId), [client, roomId])
-  const loadTimeline = useCallback(() => client.timeline(roomId), [client, roomId])
   const project = useFaResource<FaProjectWorkbenchView>(`project:${roomId}`, loadProject, listedTitle)
-  const timeline = useFaResource<{ items: FaTimelineEntry[] }>(`timeline:${roomId}`, loadTimeline)
   return {
     data: project.data,
     error: project.error,
-    timeline: timeline.data?.items ?? null,
   }
 }
 

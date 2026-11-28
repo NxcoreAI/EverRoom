@@ -74,11 +74,12 @@ export function TodoSection({ project }: { project: FaListedProject }) {
   }
 
   const row = (todo: FaDealTodo) => {
-    const due = new Date(todo.deadline)
-    const late = !todo.completed && due.getTime() < now.getTime()
-    const dueToday = !todo.completed && !late && faDayBucket(todo.deadline) === 'today'
+    // 到期看哪一天，不看到期那一刻：今天 14:00 的待办，三点看还是“今天到期”，过完今天才算超期
+    const dueDay = faDayBucket(todo.deadline)
+    const late = !todo.completed && dueDay === 'earlier'
+    const dueToday = !todo.completed && dueDay === 'today'
     const when = todo.completed ? '' : late
-      ? ` · ${t('faWorkbench:todo.overdue', { n: Math.floor((now.getTime() - due.getTime()) / 86_400_000) })}`
+      ? ` · ${t('faWorkbench:todo.overdue', { n: Math.max(1, Math.ceil((now.getTime() - new Date(todo.deadline).getTime()) / 86_400_000)) })}`
       : dueToday ? ` · ${t('faWorkbench:todo.dueToday')}` : ''
     return (
       <div key={todo.id} className={`fa-cx-trow2${late ? ' fa-cx-is-late' : ''}${todo.completed ? ' fa-cx-is-done' : ''}`} data-fa-todo={todo.id}>

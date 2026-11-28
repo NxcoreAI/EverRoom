@@ -2,7 +2,7 @@
  * 内容区的顶层：取全量数据，画总助手或某个项目。
  * 数据底座挂在工作台的最外层（FaWorkbenchProvider），这里不再自己包一层，免得同一份数据取两遍。
  */
-import type { FaInboxItemView, FaProjectWorkbenchView, FaSidebarView, FaTimelineEntry, FaTodayView } from '../../../../shared/fa-workbench'
+import type { FaInboxItemView, FaProjectWorkbenchView, FaSidebarView, FaTodayView } from '../../../../shared/fa-workbench'
 // 会议的条目种类在它自己的模块里登记进“等你确认”；内容区是这些清单都经过的地方，从这里带上它。
 import '../meeting/register'
 import '../materials/register'
@@ -15,7 +15,6 @@ import { useLocale } from '@/i18n/LocaleContext'
 export interface FaContentAreaProps {
   view: { kind: 'general' } | { kind: 'project'; roomId: string; title: string }
   today: FaTodayView | null
-  timeline: FaTimelineEntry[] | null
   /** 项目原来的详情（动态那一段的上半部分还在用）。 */
   legacyView?: FaProjectWorkbenchView | null
   steps?: FaSidebarView['steps']
@@ -56,7 +55,6 @@ export function FaContentArea(props: FaContentAreaProps) {
         title={view.title}
         legacyView={props.legacyView ?? null}
         steps={props.steps ?? []}
-        timeline={props.timeline}
         pendingItems={pendingItems.filter((item) => item.projectRoomId === view.roomId)}
         block={props.block}
         jump={props.jump ?? null}

@@ -1,84 +1,267 @@
 /**
- * 动态块：状态变更、工作项的变化、会议和接触、人工做的修改。每条带人和时间，按今天、昨天、更早分组。
- * 时间线和原来的活动清单在上面（由 LegacyActivityList 画），这里接在后面补新表的记录。
+ * 动态块：项目里发生过的事，新的在前，按今天、昨天、更早分组。
+ * 记录从新表里算：状态变更、工作项的变化、会议、对接反馈、材料发出、文件、交割、待办、分发。
+ * 明细够写一句话的（对接反馈、分发给了谁）就写出来；一行一条，一条只讲一件事。
+ *
+ * 旧的“时间线”只给一条“进入环节 1”，每个项目都一样，已经不用了；原因见
+ * docs/design/fa-progress-activity-review.zh-CN.md。
  */
-import { useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
+import { CalendarDays, Check, FileText, Flag, Inbox, Link2, Mic } from 'lucide-react'
 import { useLocale } from '@/i18n/LocaleContext'
-import type { FaActivityEntry } from '../../../../shared/fa-data'
+import type { FaDealTracklog } from '../../../../shared/fa-data'
 import type { FaListedProject } from './FaProjectList'
-import { personName, useFaLibrary } from './FaLibrary'
-import { faDayBucket, faMonthDay, faClock } from '../format'
+import type { FaProjectBundleRows } from './bundle'
+import { personName, useFaLibrary, type FaLibraryRows } from './FaLibrary'
+import { bundleOf } from './bundle'
+import { faClock, faDayBucket, faMonthDay, type FaDayBucket } from '../format'
+import { FA_TICKS, itemMoves, tickDateOf } from './model'
+import { useFaMeeting } from '../meeting/api'
 import { FaSection } from './atoms'
+import { useFaResource } from '../FaWorkbenchContext'
+import type { FaMeetingProjectEntry } from '../../../../shared/fa-meeting'
 
-type ActFilter = 'all' | 'status' | 'item' | 'meeting' | 'edit' | 'log'
+/** 一类记录：决定图标、归到哪个筛选项。 */
+type ActKind = 'status' | 'item' | 'meeting' | 'contact' | 'file' | 'todo' | 'log'
+
+type ActFilter = 'all' | 'status' | 'item' | 'meeting' | 'log'
 
 const FILTER_LABEL: Record<ActFilter, string> = {
   all: 'faWorkbench:act.all',
   status: 'faWorkbench:act.status',
   item: 'faWorkbench:act.item',
   meeting: 'faWorkbench:act.meeting',
-  edit: 'faWorkbench:act.edit',
   log: 'faWorkbench:act.log',
 }
 
-function groupOf(entry: FaActivityEntry): ActFilter {
-  if (entry.resource === 'deals') return 'status'
-  if (entry.resource === 'deal_progress') return 'item'
-  if (entry.resource === 'calendar_events' || entry.resource === 'deal_roadshow_summaries') return 'meeting'
-  if (entry.resource === 'deal_tracklog' || entry.resource === 'watermark_logs') return 'log'
-  return 'edit'
+const GROUP_OF: Record<ActKind, ActFilter> = {
+  status: 'status',
+  item: 'item',
+  meeting: 'meeting',
+  contact: 'log',
+  file: 'log',
+  todo: 'log',
+  log: 'log',
 }
 
-const GROUP_LABEL: Record<'today' | 'yesterday' | 'earlier', string> = {
+const ICON_OF: Record<ActKind, typeof Mic> = {
+  status: Flag,
+  item: Check,
+  meeting: Mic,
+  contact: Inbox,
+  file: FileText,
+  todo: CalendarDays,
+  log: Link2,
+}
+
+interface Act {
+  id: string
+  kind: ActKind
+  at: string
+  title: string
+  /** 一行小字：谁做的、或一句明细。 */
+  sub: string | null
+  /** 能点开看的：开会前简报，或会议记录写好的原文。 */
+  open?: { entry: FaMeetingProjectEntry }
+}
+
+const GROUP_LABEL: Record<FaDayBucket, string> = {
   today: 'faWorkbench:act.today',
   yesterday: 'faWorkbench:act.yesterday',
   earlier: 'faWorkbench:act.earlier',
 }
 
-const RESOURCE_LABEL: Record<string, string> = {
-  deals: 'faWorkbench:act.whatDeal', deal_progress: 'faWorkbench:act.whatItem', deal_tracklog: 'faWorkbench:act.whatTracklog',
-  calendar_events: 'faWorkbench:act.whatMeeting', watermark_logs: 'faWorkbench:act.whatDistribution', deal_documents: 'faWorkbench:act.whatDocument',
-  deal_todos: 'faWorkbench:act.whatTodo', deal_call_reports: 'faWorkbench:act.whatReport', deal_closings: 'faWorkbench:act.whatClosing',
-  deal_roadshow_summaries: 'faWorkbench:act.whatSummary',
+/** 一句话里的名字：机构名去重靠它。 */
+type Translate = (key: string, params?: Record<string, string | number>) => string
+
+function firmName(rows: FaLibraryRows | null, id: string | null | undefined): string {
+  return rows?.investment_firms.find((row) => row.id === id)?.org_name ?? ''
 }
 
-/** 一条记录的说法。状态变更讲从什么到什么；其余的讲对什么做了什么。 */
-function sentenceOf(entry: FaActivityEntry, t: (key: string, params?: Record<string, string | number>) => string): string {
-  const changes = entry.changes ?? []
-  if (entry.resource === 'deals' && changes.some((change) => change.field === 'status')) {
-    const change = changes.find((item) => item.field === 'status')!
-    return String(change.before)
-      ? t('faWorkbench:act.statusChange', { from: String(change.before), to: String(change.after) })
-      : t('faWorkbench:act.statusChangeFrom', { to: String(change.after) })
+/** 对接记录这一条说的是哪一段：没有反馈就讲状态，有反馈就讲反馈这一句。 */
+function contactAct(rows: FaLibraryRows | null, t: Translate, row: FaDealTracklog): Act | null {
+  const firm = firmName(rows, row.firm_id)
+  const who = row.contact_id ? personName(rows, row.contact_id, t) : ''
+  const name = firm || who
+  const feedback = (row.investor_feedback ?? '').trim()
+  if (feedback && row.feedback_updated_at) {
+    // 反馈常写成好几行（一天一行）；动态里只写最后一段，全文在投资人那一块
+    const last = feedback.split('\n').map((line) => line.trim()).filter(Boolean).pop() ?? feedback
+    return {
+      id: `fb-${row.id}`,
+      kind: 'contact',
+      at: row.feedback_updated_at,
+      title: name ? t('faWorkbench:act.feedbackOf', { firm: name }) : t('faWorkbench:act.feedback'),
+      sub: [row.follow_status, last].filter(Boolean).join(' · '),
+    }
   }
-  const what = RESOURCE_LABEL[entry.resource] ? t(RESOURCE_LABEL[entry.resource]!) : entry.resource
-  return t(entry.action === 'create' ? 'faWorkbench:act.createdWhat' : entry.action === 'delete' ? 'faWorkbench:act.deletedWhat' : 'faWorkbench:act.editedWhat', { what })
+  if (!row.updated_at) return null
+  return {
+    id: `st-${row.id}`,
+    kind: 'contact',
+    at: row.updated_at,
+    title: name ? t('faWorkbench:act.followOf', { firm: name }) : t('faWorkbench:act.follow'),
+    sub: row.follow_status || null,
+  }
 }
 
-export function ActivityBlock({ project }: { project: FaListedProject }) {
+/** 一个项目里发生过的事。反馈、会议、文件这些新表的记录都在这里。 */
+function actsOf(project: FaListedProject, bundle: FaProjectBundleRows, rows: FaLibraryRows | null, meetings: FaMeetingProjectEntry[], t: Translate): Act[] {
+  const out: Act[] = []
+  const items = [...project.plan.pre, ...project.plan.items]
+
+  // 状态变更：转成现在这一种（网关记的那一笔）
+  const change = bundle.changes.filter((row) => row.to_status === project.status).pop()
+  if (change) {
+    out.push({
+      id: `sh-${change.id}`,
+      kind: 'status',
+      at: change.created_at,
+      title: change.from_status
+        ? t('faWorkbench:act.statusChange', { from: change.from_status, to: change.to_status })
+        : t('faWorkbench:act.statusChangeFrom', { to: change.to_status }),
+      sub: change.reason || null,
+    })
+  }
+
+  // 工作项的变化：改动的日子晚于打勾日子的才算（见 model 的 itemMoves）
+  const labelOf: Record<string, string> = {
+    done: 'faWorkbench:act.itemDone', doing: 'faWorkbench:act.itemStart', na: 'faWorkbench:act.itemNa', redo: 'faWorkbench:act.itemRedo',
+  }
+  for (const move of itemMoves(project.progress, items)) {
+    const key = labelOf[move.next]
+    out.push({ id: `mv-${move.phase}`, kind: 'item', at: move.at, title: key ? t(key, { item: move.phase }) : move.phase, sub: null })
+  }
+
+  // 会议：开过的会（只列到这个月为止），会前简报不算“发生了什么”
+  const now = Date.now()
+  for (const event of bundle.events) {
+    if (new Date(event.start_time).getTime() > now) continue
+    out.push({
+      id: `mt-${event.id}`,
+      kind: 'meeting',
+      at: event.start_time,
+      title: event.meeting_name || event.meeting_type,
+      sub: [event.meeting_type, firmName(rows, event.firm_id)].filter(Boolean).join(' · ') || null,
+    })
+  }
+
+  // 会前简报和会议记录：一个项目出一份简报就是一件事，会前做完了；记录写好了也列出来，能点开看原文
+  for (const entry of meetings) {
+    if (!entry.at) continue
+    // 简报占满内容区；会议记录如果有原文，点开是那份文档。只有简报能点
+    const openable = entry.kind === 'brief' && Boolean(entry.eventId)
+    out.push({
+      id: `me-${entry.id}`,
+      kind: 'meeting',
+      at: entry.at,
+      title: entry.title,
+      sub: entry.kind === 'brief' ? t('faWorkbench:mtg.brief') : null,
+      ...(openable ? { open: { entry } } : {}),
+    })
+  }
+
+  // 对接记录：每家有反馈的记一条，没有反馈的按跟进状态记一条
+  for (const row of project.tracklog) {
+    const act = contactAct(rows, t, row)
+    if (act) out.push(act)
+  }
+
+  // 材料发出去：十一个勾，每个勾一条
+  const tickLabel = new Map(FA_TICKS.map((tick) => [tick.key, tick.label]))
+  for (const row of project.tracklog) {
+    const firm = firmName(rows, row.firm_id)
+    for (const tick of FA_TICKS) {
+      const at = tickDateOf(row, tick.key)
+      if (!at) continue
+      out.push({
+        id: `tk-${row.id}-${tick.key}`,
+        kind: 'file',
+        at,
+        title: t('faWorkbench:act.sentTo', { what: t(tickLabel.get(tick.key)!), firm: firm || t('faWorkbench:act.aFirm') }),
+        sub: null,
+      })
+    }
+  }
+
+  // 文件：上传的日子
+  for (const document of bundle.documents) {
+    out.push({
+      id: `dc-${document.id}`,
+      kind: 'file',
+      at: document.created_at,
+      title: t('faWorkbench:act.fileAdded', { name: document.file_name }),
+      sub: null,
+    })
+  }
+
+  // 交割：一家一条
+  for (const closing of bundle.closings) {
+    out.push({
+      id: `cl-${closing.id}`,
+      kind: 'log',
+      at: closing.created_at,
+      title: t('faWorkbench:act.closingOf', { firm: firmName(rows, closing.firm_id) || t('faWorkbench:act.aFirm') }),
+      sub: closing.investment_amount ? `¥${Number(closing.investment_amount).toLocaleString()}` : null,
+    })
+  }
+
+  // 待办：新建的记“建立”，做完的记“完成”；已经做完的只记完成这一条
+  for (const todo of project.todos) {
+    if (todo.completed) {
+      out.push({ id: `td-${todo.id}`, kind: 'todo', at: todo.updated_at ?? todo.created_at, title: todo.title, sub: t('faWorkbench:act.todoDone') })
+    } else {
+      out.push({ id: `tn-${todo.id}`, kind: 'todo', at: todo.created_at, title: todo.title, sub: t('faWorkbench:act.todoNew') })
+    }
+  }
+
+  // 分发：发给了谁，留痕表里有水印的文字
+  for (const log of rows?.watermark_logs ?? []) {
+    if (!bundle.documents.some((document) => document.id === log.document_id)) continue
+    const name = firmName(rows, log.firm_id) || (log.contact_id ? personName(rows, log.contact_id, t) : '')
+    out.push({
+      id: `wm-${log.id}`,
+      kind: 'log',
+      at: log.created_at,
+      title: t('faWorkbench:act.distributed', { firm: name || t('faWorkbench:act.aFirm') }),
+      sub: log.watermark_text || null,
+    })
+  }
+
+  return out
+    .filter((act) => Boolean(act.at))
+    .sort((a, b) => b.at.localeCompare(a.at))
+    .slice(0, LIMIT)
+}
+
+/** 动态留最近这么多条。再往前的用不上，也不拖慢这一页。 */
+const LIMIT = 120
+
+export function ActivityBlock({ project, onOpenMeeting }: { project: FaListedProject; onOpenMeeting: (entry: FaMeetingProjectEntry) => void }) {
   const { t, locale } = useLocale()
   const { rows } = useFaLibrary()
   const [filter, setFilter] = useState<ActFilter>('all')
-  const entries = (rows?.activity_log ?? [])
-    .filter((entry) => entry.deal_id === project.dealId)
-    .sort((a, b) => b.created_at.localeCompare(a.created_at))
-  const shown = entries.filter((entry) => filter === 'all' || groupOf(entry) === filter)
-  const sourceLabel = (entry: FaActivityEntry): string =>
-    entry.source === 'agent' ? t('faWorkbench:act.agent') : entry.source === 'rule' ? t('faWorkbench:act.rule') : personName(rows, entry.actor_id, t) || t('faWorkbench:act.me')
-  const has = new Set(entries.map(groupOf))
-  // 分组照原来的：今天、昨天、更早。
-  const groups: Array<{ key: 'today' | 'yesterday' | 'earlier'; items: FaActivityEntry[] }> = []
-  for (const entry of shown) {
-    const key = faDayBucket(entry.created_at)
+  const t2 = t as Translate
+  const bundle = useMemo(() => bundleOf(rows ?? ({} as FaLibraryRows), project.dealId), [rows, project.dealId])
+  const meetingApi = useFaMeeting()
+  const loadMeetings = useCallback(() => meetingApi.projectMeetings(project.dealId), [meetingApi, project.dealId])
+  const { data: meetingData } = useFaResource<{ items: FaMeetingProjectEntry[] }>(`fa-meeting-entries:${project.dealId}`, loadMeetings)
+  const meetings = useMemo(() => meetingData?.items ?? [], [meetingData])
+  const acts = useMemo(() => actsOf(project, bundle, rows, meetings, t2), [project, bundle, rows, meetings, t2])
+  const shown = acts.filter((act) => filter === 'all' || GROUP_OF[act.kind] === filter)
+  const has = new Set(acts.map((act) => GROUP_OF[act.kind]))
+  const groups: Array<{ key: FaDayBucket; items: Act[] }> = []
+  for (const act of shown) {
+    const key = faDayBucket(act.at)
     const last = groups[groups.length - 1]
-    if (last && last.key === key) last.items.push(entry)
-    else groups.push({ key, items: [entry] })
+    if (last && last.key === key) last.items.push(act)
+    else groups.push({ key, items: [act] })
   }
 
   return (
-    <FaSection title={t('faWorkbench:act.count', { n: entries.length })}>
+    <FaSection title={t('faWorkbench:act.count', { n: acts.length })}>
       <div className="fa-filters">
-        {(['all', 'status', 'item', 'meeting', 'edit', 'log'] as ActFilter[])
+        {(['all', 'status', 'item', 'meeting', 'log'] as ActFilter[])
           .filter((kind) => kind === 'all' || has.has(kind))
           .map((kind) => (
             <button key={kind} type="button" className="fa-flt" aria-pressed={filter === kind} onClick={() => { setFilter(kind) }}>{t(FILTER_LABEL[kind])}</button>
@@ -87,17 +270,38 @@ export function ActivityBlock({ project }: { project: FaListedProject }) {
       {shown.length ? groups.map((group) => (
         <div key={group.key}>
           <div className="fa-ghead">{t(GROUP_LABEL[group.key])}</div>
-          {group.items.map((entry) => (
-            <div key={entry.id} className="fa-rowitem-static">
-              <span className="fa-ri-text">
-                <span className="fa-ri-title">{sentenceOf(entry, t)}</span>
-                <span className="fa-ri-sub">{sourceLabel(entry)}</span>
-              </span>
-              <span className="fa-ri-time">{faMonthDay(entry.created_at)} {faClock(entry.created_at, locale)}</span>
-            </div>
-          ))}
+          {group.items.map((act) => {
+            const Icon = ICON_OF[act.kind]
+            const inner = (
+              <>
+                <Icon strokeWidth={1.8} aria-hidden="true" />
+                <span className="fa-ri-text">
+                  <span className="fa-ri-title">{act.title}</span>
+                  {act.sub ? <span className="fa-ri-sub">{act.sub}</span> : null}
+                </span>
+                <span className="fa-ri-time">
+                  {group.key === 'earlier' ? faMonthDay(act.at) : faClock(act.at, locale)}
+                </span>
+              </>
+            )
+            return act.open ? (
+              <button
+                key={act.id}
+                type="button"
+                className="fa-rowitem"
+                data-kind={act.kind}
+                data-fa-brief={act.open.entry.kind === 'brief' ? act.open.entry.eventId : undefined}
+                onClick={() => { if (act.open) onOpenMeeting(act.open.entry) }}
+              >
+                {inner}
+              </button>
+            ) : (
+              <div key={act.id} className="fa-rowitem-static" data-kind={act.kind}>{inner}</div>
+            )
+          })}
         </div>
       )) : <p className="fa-empty">{t('faWorkbench:act.empty')}</p>}
     </FaSection>
   )
 }
+

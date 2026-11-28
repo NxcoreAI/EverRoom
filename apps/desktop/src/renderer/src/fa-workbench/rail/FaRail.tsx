@@ -10,7 +10,6 @@ import type {
   FaProjectWorkbenchView,
   FaSidebarProject,
   FaSidebarView,
-  FaTimelineEntry,
   FaTodayView,
 } from '../../../../shared/fa-workbench'
 import { useEffect, useRef, useState } from 'react'
@@ -175,7 +174,6 @@ export function FaGeneralRail({
         <FaContentArea
           view={{ kind: 'general' }}
           today={today}
-          timeline={null}
           block="progress"
           onBlockChange={() => { /* 总助手没有分块 */ }}
           onOpenInstitution={() => { /* 概览里不跳机构 */ }}
@@ -216,7 +214,6 @@ export function jumpOf(project: FaListedProject): JumpTarget | null {
 export function FaProjectRail({
   project,
   view,
-  timeline,
   block,
   onBlockChange,
   onOpenDocument,
@@ -228,7 +225,6 @@ export function FaProjectRail({
   /** 名单里的这个项目：项目详情还没到之前，头部先用它的数据。 */
   project: FaSidebarProject
   view: FaProjectWorkbenchView | null
-  timeline: FaTimelineEntry[] | null
   block: FaContentBlock
   onBlockChange: (block: FaContentBlock) => void
   onOpenDocument: (target: { roomId: string; documentId: string }) => void
@@ -323,7 +319,6 @@ export function FaProjectRail({
         <FaContentArea
           view={{ kind: 'project', roomId: project.projectRoomId, title: project.title }}
           today={today}
-          timeline={timeline}
           legacyView={view}
           steps={current?.plan ? (view?.step ? [view.step] : []) : []}
           block={block}

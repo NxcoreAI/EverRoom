@@ -63,7 +63,7 @@ function ProjectWorkbench({
 }) {
   const { sidebar, openProject, confirmInbox } = useFaWorkbench()
   const { data: today } = useFaToday()
-  const { data: project, error, timeline } = useFaProject(roomId)
+  const { data: project, error } = useFaProject(roomId)
   const requested = useFaBlockRequest()
   const [ownBlock, setOwnBlock] = useState<FaContentBlock>(() => faBlockOf(roomId))
   // 别的地方（搜索）要把这个项目打开到某一块时它说了算；在这个项目里换一块，就不再听它的。
@@ -81,7 +81,6 @@ function ProjectWorkbench({
         <FaProjectRail
           project={listed}
           view={project}
-          timeline={timeline}
           block={block}
           onBlockChange={change}
           onOpenDocument={onOpenDocument}

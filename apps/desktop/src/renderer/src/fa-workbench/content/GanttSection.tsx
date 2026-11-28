@@ -45,8 +45,14 @@ export function GanttSection({ project }: { project: FaListedProject }) {
   const progress = project.progress
   const today = faDay(new Date())
   const canEdit = project.life !== 'lose' && project.life !== 'pass'
-  const all = [...(plan.folded ? plan.pre : []), ...plan.items, ...(plan.review ? [REVIEW_ITEM] : [])]
-  const tally = t('faWorkbench:item.count', { n: all.length, tally: tallyOf(all, progress, (state) => t(FA_ITEM_STATE_LABEL[state])) })
+  // 合计按这一屏列出来的项算：收起的那一组没列，不并进来（不然 Pitch 下面写着 0 项）
+  const all = [...(plan.folded ? plan.items : plan.pre), ...(plan.review ? [REVIEW_ITEM] : [])]
+  // 合计：分状态的几项，加上“没记录”的几项。没记录的不算进未开始
+  const tallyOfRows = (phases: readonly string[]): string => {
+    const { parts, unrecorded } = tallyOf(phases, progress, (state) => t(FA_ITEM_STATE_LABEL[state]))
+    return [parts, unrecorded ? t('faWorkbench:item.unrecorded', { n: unrecorded }) : ''].filter(Boolean).join(' · ')
+  }
+  const tally = t('faWorkbench:item.count', { n: all.length, tally: tallyOfRows(all) })
   const body = plan.folded ? plan.items : plan.pre
   // 这一帧画出来的行。没存成的那一行被收起来了（签约前那一组）时，报错退到表尾。
   const shown = new Set([...body, ...(plan.folded && openPre ? plan.pre : []), ...(plan.review ? [REVIEW_ITEM] : [])])
@@ -62,14 +68,16 @@ export function GanttSection({ project }: { project: FaListedProject }) {
     const state = stateOf(row, isReview)
     return { phase, label: isReview ? t('faWorkbench:item.review') : phase, state, row, late: lateOf(state, row, today), isReview }
   }
+  const reviewRow = plan.review ? rowOf(REVIEW_ITEM, true) : null
 
   /** 写改动的统一入口：写成功就刷新整个工作台。没写成的，记住是哪一步工作，报错画在它那一行下面。 */
-  const save = async (phase: string, row: FaDealProgress | undefined, fields: Record<string, unknown>) => {
-    setFailed(phase)
+  const save = async (node: NodeRow, fields: Record<string, unknown>) => {
+    setFailed(node.phase)
     const ok = await write.run(async (data, rowsApi) => {
-      const saved = row
-        ? await data.update('deal_progress', row.id, fields)
-        : await data.create('deal_progress', { deal_id: project.dealId, phase, ...fields })
+      // 记录上是导进来的老叫法（“某某管理层访谈”）时，改的也是那一行，不另起一行
+      const saved = node.row
+        ? await data.update('deal_progress', node.row.id, fields)
+        : await data.create('deal_progress', { deal_id: project.dealId, phase: node.phase, ...fields })
       rowsApi.apply('deal_progress', saved)
     })
     if (ok) {
@@ -83,7 +91,10 @@ export function GanttSection({ project }: { project: FaListedProject }) {
 
   const clearRedo = { redo_at: null, redo_reason: null }
 
-  /** 点一个状态圆点：重做和不适用要先填原因，别的当场改。 */
+  /** 记重做：正在做、已经做完的项改回未开始以后，记成重做，别把做过的事抹掉。 */
+  const redoFields = (node: NodeRow, note: string | null): Record<string, unknown> | null =>
+    (node.state === 'doing' || node.state === 'done') ? { redo_at: today, redo_reason: note } : null
+  /** 点一个状态圆点：重做和不适用要先填原因，别的当场改。改状态的日子当时就记上，动态里能看出哪一天改的。 */
   const pick = (node: NodeRow, next: FaItemState) => {
     if (!canEdit || node.isReview || next === node.state) return
     if (next === 'redo' || next === 'na') {
@@ -91,31 +102,35 @@ export function GanttSection({ project }: { project: FaListedProject }) {
       setReason('')
       return
     }
+    // 正在做、已经做完的项改回未开始：记成重做，要一句为什么（已经做完的把做完的日子留着）
+    const back = next === 'todo' ? redoFields(node, null) : null
+    if (back) {
+      setAsking({ phase: node.phase, mode: 'redo' })
+      setReason('')
+      return
+    }
     const fields: Record<string, unknown> =
-      next === 'done' ? { started: true, ended: true, not_applicable: false, not_applicable_reason: null, ...clearRedo }
-        : next === 'doing' ? { started: true, ended: false, ended_at: null, not_applicable: false, not_applicable_reason: null, ...clearRedo }
+      next === 'done' ? { started: true, started_at: node.row?.started_at ?? today, ended: true, ended_at: today, not_applicable: false, not_applicable_reason: null, ...clearRedo }
+        : next === 'doing' ? { started: true, started_at: node.row?.started_at ?? today, ended: false, ended_at: null, not_applicable: false, not_applicable_reason: null, ...clearRedo }
           : { started: false, started_at: null, ended: false, ended_at: null, not_applicable: false, not_applicable_reason: null, ...clearRedo }
-    void save(node.phase, node.row, fields)
+    void save(node, fields)
   }
 
   const submitReason = (node: NodeRow) => {
     const note = reason.trim()
     if (!note || asking?.phase !== node.phase) return
-    void save(node.phase, node.row, asking.mode === 'redo'
-      ? { started: true, redo_at: today, redo_reason: note, ended: false, ended_at: null }
+    // 重做：没有记录的点重做算刚启动；已经做完的选重做，做完的日子留着，看得出做完过
+    const keepEnd = node.state === 'done'
+    void save(node, asking.mode === 'redo'
+      ? { started: true, started_at: node.row?.started_at ?? today, redo_at: today, redo_reason: note, ...(keepEnd ? {} : { ended: false, ended_at: null }) }
       : { not_applicable: true, not_applicable_reason: note })
   }
 
   /** 确认复盘：把“复盘”这一项记完成。 */
   const confirmReview = async () => {
-    const row = progressOf(progress, REVIEW_ITEM)
-    if (!row) return
-    setFailed(REVIEW_ITEM)
-    const ok = await write.run(async (data, rowsApi) => {
-      const saved = await data.update('deal_progress', row.id, { ended: true })
-      rowsApi.apply('deal_progress', saved)
-    })
-    if (ok) reload()
+    const node = reviewRow
+    if (!node) return
+    void save(node, { ended: true, ended_at: today })
   }
 
   /** 行下面那条：填原因，或者改计划完成日。两样不会同时开。 */
@@ -151,7 +166,7 @@ export function GanttSection({ project }: { project: FaListedProject }) {
             autoFocus
             onKeyDown={(event) => {
               if (event.key === 'Escape') setPlanEditing(null)
-              if (event.key === 'Enter') void save(node.phase, node.row, { planned_date: event.currentTarget.value || null })
+              if (event.key === 'Enter') void save(node, { planned_date: event.currentTarget.value || null })
             }}
           />
           <FaButton
@@ -159,7 +174,7 @@ export function GanttSection({ project }: { project: FaListedProject }) {
             disabled={write.busy}
             onClick={(event) => {
               const input = event.currentTarget.parentElement?.querySelector('input')
-              void save(node.phase, node.row, { planned_date: input?.value || null })
+              void save(node, { planned_date: input?.value || null })
             }}
           >
             {t('faWorkbench:content.save')}
@@ -175,15 +190,32 @@ export function GanttSection({ project }: { project: FaListedProject }) {
   const row = (node: NodeRow) => {
     const sub: string[] = []
     if (node.late > 0) sub.push(t('faWorkbench:item.late', { n: node.late }))
+    // 带启动日、结束日：做过的项要能看出来哪天动的
+    if (node.state === 'done' && node.row?.ended_at) sub.push(t('faWorkbench:item.doneOn', { date: faShortDay(node.row.ended_at) }))
+    else if (node.row?.started_at && (node.state === 'doing' || node.state === 'redo')) sub.push(t('faWorkbench:item.since', { date: faShortDay(node.row.started_at) }))
     if (node.row?.redo_reason) sub.push(node.row.redo_reason)
     if (node.row?.not_applicable_reason) sub.push(node.row.not_applicable_reason)
     const planned = node.row?.planned_date
     const canPlan = canEdit && !node.isReview && needsPlan(node.state)
+    // 上下键在两行之间走：落在圆点上的时候，跳过整行、跳到相邻的那一行对应的圆点（键盘一行一行看）
+    const pickKey = (event: React.KeyboardEvent<HTMLButtonElement>) => {
+      if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return
+      event.preventDefault()
+      const group = (event.currentTarget as HTMLElement).closest('.fa-gantt')
+      if (!group) return
+      const buttons = [...group.querySelectorAll<HTMLButtonElement>('.fa-gantt-row .fa-gantt-pick button:not(:disabled)')]
+      const here = buttons.indexOf(event.currentTarget)
+      const target = buttons[here + (event.key === 'ArrowDown' ? PICK_ORDER.length : -PICK_ORDER.length)]
+      if (target) target.focus()
+      // 到表尾还往下：焦点交给表后面那个能点的东西，不出表
+      else if (event.key === 'ArrowDown') group.querySelector<HTMLElement>('.fa-gantt-more button, .fa-gantt-fold')?.focus()
+    }
     return (
       <div className="fa-gantt-block" key={node.phase}>
         <div className="fa-gantt-row" data-phase={node.phase}>
           <span className="fa-gantt-nm">
             <span className="fa-gantt-t">{node.label}</span>
+            {node.row ? null : <span className="fa-gantt-sub">{t('faWorkbench:item.noRecord')}</span>}
             {sub.length ? <span className={`fa-gantt-sub${node.late > 0 ? ' fa-gantt-is-late' : ''}`}>{sub.join(' · ')}</span> : null}
           </span>
           {canPlan ? (
@@ -202,6 +234,7 @@ export function GanttSection({ project }: { project: FaListedProject }) {
                 title={t(FA_ITEM_STATE_LABEL[state])}
                 disabled={!canEdit || node.isReview || write.busy}
                 onClick={() => { pick(node, state) }}
+                onKeyDown={pickKey}
               ><i /></button>
             </span>
           ))}
@@ -214,7 +247,6 @@ export function GanttSection({ project }: { project: FaListedProject }) {
     )
   }
 
-  const reviewRow = plan.review ? rowOf(REVIEW_ITEM, true) : null
   return (
     <FaSection title={t('faWorkbench:item.title')} trailing={<span className="fa-cx-item-meta">{tally}</span>}>
       <div className="fa-gantt" data-can-edit={canEdit}>
@@ -237,7 +269,7 @@ export function GanttSection({ project }: { project: FaListedProject }) {
           ) : (
             <button type="button" className="fa-gantt-fold" aria-expanded="false" onClick={() => { setOpenPre(true) }}>
               <span aria-hidden="true">▸</span>{t('faWorkbench:item.preSigning')}
-              <span className="fa-gantt-fold-n">{tallyOf(plan.pre, progress, (state) => t(FA_ITEM_STATE_LABEL[state]))}</span>
+              {tallyOf(plan.pre, progress, (state) => t(FA_ITEM_STATE_LABEL[state])).parts ? <span className="fa-gantt-fold-n">{tallyOfRows(plan.pre)}</span> : null}
             </button>
           )
         ) : null}

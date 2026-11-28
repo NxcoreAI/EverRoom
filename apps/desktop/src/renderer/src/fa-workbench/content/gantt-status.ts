@@ -24,11 +24,22 @@ export function lateOf(state: FaItemState, row: FaDealProgress | undefined, toda
 /** 计划完成日只在未开始、进行中、重做中这三种状态下能改。 */
 export const needsPlan = (state: FaItemState): boolean => state === 'doing' || state === 'redo' || state === 'todo'
 
-/** 几项工作的合计：已完成几项、进行中几项……按五个圆点的先后写，没有的不写。 */
-export function tallyOf(phases: readonly string[], progress: readonly FaDealProgress[], label: (state: FaItemState) => string): string {
-  return PICK_ORDER
-    .map((state) => ({ state, count: phases.filter((phase) => itemState(progressOf(progress, phase)) === state).length }))
-    .filter((entry) => entry.count > 0)
-    .map((entry) => `${label(entry.state)} ${String(entry.count)}`)
+/** 几项工作的合计：已完成几项、进行中几项……按五个圆点的先后写，没有的不写。
+ *  一行记录都没有的项不算“未开始”，单独说“没记录几项”：导入的数据只带一部分工作，
+ *  把没记录说成没开始，就等于替项目编了一句没发生过的话。 */
+export function tallyOf(phases: readonly string[], progress: readonly FaDealProgress[], label: (state: FaItemState) => string): { parts: string; unrecorded: number } {
+  const counts = new Map<FaItemState, number>()
+  const untold = new Set<string>()
+  for (const phase of phases) {
+    const row = progressOf(progress, phase)
+    if (!row) { untold.add(phase); continue }
+    const state = itemState(row)
+    counts.set(state, (counts.get(state) ?? 0) + 1)
+  }
+  const unrecorded = untold.size
+  const parts = PICK_ORDER
+    .filter((state) => (counts.get(state) ?? 0) > 0)
+    .map((state) => `${label(state)} ${String(counts.get(state))}`)
     .join(' · ')
+  return { parts, unrecorded }
 }

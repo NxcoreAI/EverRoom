@@ -11,6 +11,7 @@ import {
   stateOf,
   tallyOf,
 } from '../src/renderer/src/fa-workbench/content/gantt-status'
+import { progressOf } from '../src/renderer/src/fa-workbench/content/model'
 
 const row = (values: Record<string, unknown> = {}) => ({
   id: 'p-1', deal_id: 'deal', phase: '正式启动', started: false, started_at: null, ended: false, ended_at: null,
@@ -40,15 +41,22 @@ describe('甘特图的节点状态', () => {
     expect(lateOf('doing', row({}), today)).toBe(0)
   })
 
-  it('合计照五个状态的先后写，没有的不写', () => {
+  it('合计照五个状态的先后写，没有的不写；一行记录都没有的项算“没记录”，不算未开始', () => {
     const progress = [
       row({ phase: 'a', ended: true }),
       row({ phase: 'b', started: true }),
       row({ phase: 'c', ended: true, redo_at: '2026-10-05' }),
     ]
     const label = (state: FaItemState) => ({ todo: '未开始', doing: '进行中', redo: '重做中', done: '已完成', na: '不适用' })[state]
-    expect(tallyOf(['a', 'b', 'c', 'd'], progress, label)).toBe('未开始 1 · 进行中 1 · 重做中 1 · 已完成 1')
-    expect(tallyOf([], [], label)).toBe('')
+    expect(tallyOf(['a', 'b', 'c', 'd'], progress, label)).toEqual({ parts: '进行中 1 · 重做中 1 · 已完成 1', unrecorded: 1 })
+    expect(tallyOf([], [], label)).toEqual({ parts: '', unrecorded: 0 })
+  })
+
+  it('记录上是导进来的老叫法（某某管理层访谈）时，对到产品里的“管理层访谈”', () => {
+    const progress = [row({ phase: '谦恒管理层访谈', ended: true })]
+    const label = (state: FaItemState) => ({ todo: '未开始', doing: '进行中', redo: '重做中', done: '已完成', na: '不适用' })[state]
+    expect(tallyOf(['管理层访谈', '行业研究'], progress, label)).toEqual({ parts: '已完成 1', unrecorded: 1 })
+    expect(progressOf(progress, '管理层访谈')?.phase).toBe('谦恒管理层访谈')
   })
 
   it('计划完成日只在未开始、进行中、重做中这三种状态下能改', () => {

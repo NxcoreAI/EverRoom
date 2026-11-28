@@ -10,7 +10,7 @@ import { useLocale } from '@/i18n/LocaleContext'
 import type { FaInboxItemView } from '../../../../shared/fa-workbench'
 import type { FaListedProject } from './FaProjectList'
 import { isPerson, optionsOf, personName, useFaLibrary, useFaWrite } from './FaLibrary'
-import { faDay, openTodos } from './model'
+import { faDay, FA_FOLLOWING_AFTER_ROADSHOW, openTodos, tickIsOn } from './model'
 import { FaDash } from '../primitives'
 import { FaCxError, FaInline } from './atoms'
 
@@ -61,7 +61,9 @@ export function OverviewFigures({
   const { save, error } = useDealSave(project.dealId)
   const deal = project.deal
   const options = optionsOf(rows)
-  const ts = project.tracklog.filter((row) => row.ts_issued_at).length
+  const ts = project.tracklog.filter((row) => tickIsOn(row, 'ts_issued')).length
+  // 在接触 = 投资人那一块的“路演后跟进中”：路演以后还在跟的，再加上已经拿到 TS 的（TS 在路演之后才出）
+  const inPlay = project.tracklog.filter((row) => FA_FOLLOWING_AFTER_ROADSHOW.includes(row.follow_status) || tickIsOn(row, 'ts_issued')).length
   const single = pending.filter((item) => item.tier === 'single').length
   const open = openTodos(project.todos)
   const completed = project.todos.length - open.length
@@ -100,7 +102,7 @@ export function OverviewFigures({
           // 没东西可看的时候也留着这个数字：投资人那一块在那里，点过去至少能看到“还没有收到 TS”
           <button type="button" className="fa-cx-ov-stat fa-cx-ov-stat-go" {...go(t('faWorkbench:ov.go'), () => { onOpen('investors') })}>
             <span className="fa-cx-ov-stat-k">{t('faWorkbench:ov.inPlay')}</span>
-            <b>{project.tracklog.length}</b>
+            <b>{inPlay}</b>
             <span className="fa-cx-ov-stat-n">{ts ? t('faWorkbench:ov.tsValue', { n: ts }) : t('faWorkbench:ov.noTs')}</span>
           </button>
         )}

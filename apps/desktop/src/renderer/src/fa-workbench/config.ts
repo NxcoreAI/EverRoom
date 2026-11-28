@@ -1,34 +1,10 @@
 import type { LucideIcon } from 'lucide-react'
-import { AlertCircle, Check, FileText, Flag, Globe2, Inbox, Mic, Table2 } from 'lucide-react'
+import { FileText, Globe2, Table2 } from 'lucide-react'
 import type { FaEngagementDisposition, FaMaterialKind } from '../../../shared/fa-workbench'
 
-export type FaRailTab = 'act' | 'files'
-export type FaActivityType = 'stage' | 'meeting' | 'todo' | 'note' | 'contact' | 'log'
-export type FaActivityFilter = 'all' | 'meeting' | 'todo' | 'log'
 export type FaMaterialFilter = 'all' | FaMaterialKind
 export type FaShape = 'round' | 'square' | 'pill' | 'drop' | 'tri' | 'diamond'
 export type FaTone = 'ink' | 'slate' | 'clay' | 'moss' | 'plum' | 'teal'
-
-export const FA_RAIL_TABS: ReadonlyArray<{ id: FaRailTab; label: string }> = [
-  { id: 'act', label: 'faWorkbench:rail.tab.act' },
-  { id: 'files', label: 'faWorkbench:rail.tab.files' },
-]
-
-export const FA_ACTIVITY_FILTERS: ReadonlyArray<{ id: FaActivityFilter; label: string }> = [
-  { id: 'all', label: 'faWorkbench:rail.filter.all' },
-  { id: 'meeting', label: 'faWorkbench:rail.filter.meeting' },
-  { id: 'todo', label: 'faWorkbench:rail.filter.todo' },
-  { id: 'log', label: 'faWorkbench:rail.filter.log' },
-]
-
-export const FA_ACTIVITY_ICONS: Record<FaActivityType, LucideIcon> = {
-  stage: Flag,
-  meeting: Mic,
-  todo: AlertCircle,
-  note: FileText,
-  contact: Inbox,
-  log: Check,
-}
 
 export const FA_MATERIAL_ICONS: Record<FaMaterialKind, LucideIcon> = {
   doc: FileText,
