@@ -1,0 +1,85 @@
+# 本机打签名并公证的 macOS 包
+
+发布不再走 GitHub Actions，签名和公证都在本机做。
+
+## 需要准备什么
+
+1. **签名证书**：Developer ID Application 证书（团队 `SS33VDS3A4`），导入本机钥匙串。
+   从苹果开发者后台导出 `.p12` 时记下密码。
+   导入命令：
+
+   ```bash
+   security import devid.p12 -k ~/Library/Keychains/login.keychain-db -P '<p12 密码>' -T /usr/bin/codesign
+   ```
+
+   导入后用 `security find-identity -v -p codesigning` 确认能看到
+   `Developer ID Application: Guangzhou Vyi Technology Co., Ltd (SS33VDS3A4)`。
+
+2. **公证凭据**：苹果 API 密钥（`.p8` 文件）、密钥编号、发行方编号。
+   现在用的是：
+
+   | 项 | 值 |
+   | --- | --- |
+   | 密钥文件 | `AuthKey_<KeyID>.p8`，放在本机任意位置 |
+   | 密钥编号（Key ID） | `H89JG247G6` |
+   | 发行方编号（Issuer） | `68e9a314-bc22-4ad0-b096-314b37f4d5d2` |
+
+   这三项已经验证可用（`notarytool history` 能读到历史提交）。
+
+3. **一次性把公证凭据存进钥匙串**（可选，省得每次传参）：
+
+   ```bash
+   xcrun notarytool store-credentials everroom-notary \
+     --key AuthKey.p8 --key-id H89JG247G6 --issuer 68e9a314-bc22-4ad0-b096-314b37f4d5d2
+   ```
+
+   用 `--keychain-profile` 时把脚本里的三个 `NOTARY_*` 换成 `notarytool submit --keychain-profile everroom-notary`。
+
+## 一条命令出包
+
+在 FA 分支的工作树里执行：
+
+```bash
+CSC_IDENTITY="Developer ID Application: Guangzhou Vyi Technology Co., Ltd (SS33VDS3A4)" \
+NOTARY_KEY=/path/to/AuthKey.p8 \
+NOTARY_KEY_ID=H89JG247G6 \
+NOTARY_ISSUER=68e9a314-bc22-4ad0-b096-314b37f4d5d2 \
+./scripts/package-mac-local.sh
+```
+
+脚本会依次做：
+
+1. 装变量、构建 gateway 和桌面端（复用本机 Electron 缓存，不重新下载）。
+2. electron-builder 打 arm64 的 dmg 和 zip。
+3. 有证书时用 `codesign --options runtime --timestamp` 签名并校验。
+4. 有三项公证凭据时打临时 zip，提交公证并等结果，再把公证票据 staple 进 app。
+5. 用公证过的 app 重新生成 dmg 和 zip。
+
+不设 `CSC_IDENTITY` 就出未签名包；设了证书但没设公证变量就只签名不公证。
+
+## 手动补做公证
+
+脚本跑完仍想单独公证时：
+
+```bash
+ditto -c -k --keepParent "release/mac-arm64/Perago.app" Perago-notarize.zip
+xcrun notarytool submit Perago-notarize.zip \
+  --key AuthKey.p8 --key-id H89JG247G6 --issuer 68e9a314-bc22-4ad0-b096-314b37f4d5d2 --wait
+xcrun stapler staple "release/mac-arm64/Perago.app"
+xcrun stapler validate "release/mac-arm64/Perago.app"
+```
+
+## 验证
+
+```bash
+codesign -dv --verbose=2 release/mac-arm64/Perago.app     # Authority 应是 Developer ID Application
+spctl -a -vvv release/mac-arm64/Perago.app                 # 应输出 accepted，source=Notarized Developer ID
+xcrun stapler validate release/mac-arm64/Perago.app        # 应输出 The validate action worked
+```
+
+## 注意
+
+- 公证只对 zip、dmg、pkg 这类容器提交，不接受单独的 `.app`。
+- 公证要求 app 开了 hardened runtime，且所有签名都带安全时间戳；脚本已经处理。
+- 忘记签名的包公证会被拒，报「The signature of the binary is invalid」。
+- 证书过期时间：这份 Developer ID Application 到期日是 2031-08-28。
