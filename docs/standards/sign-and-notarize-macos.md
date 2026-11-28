@@ -121,3 +121,24 @@ xcrun notarytool log <提交 ID> --key AuthKey.p8 --key-id H89JG247G6 \
 5. 产物：`release/Perago-0.1.9-arm64.dmg`（667M）和 `.zip`（673M）；从 dmg 安装出来的应用实测能启动。
 
 以后再出包，把上面「一条命令出包（直接给证书文件）」那条命令原样跑一遍即可。
+
+## 最短用法（配置一次，之后一条命令）
+
+把下面几行写进仓库根目录的 `.env.signing`（这个文件已被 `.gitignore` 忽略，不进仓库）：
+
+```text
+CSC_CERT_P12=/Users/<你>/Downloads/appl.p12
+CSC_CERT_PASSWORD=<p12 密码>
+NOTARY_KEY=/Users/<你>/build-everroomfa/certs/AuthKey.p8
+NOTARY_KEY_ID=H89JG247G6
+NOTARY_ISSUER=68e9a314-bc22-4ad0-b096-314b37f4d5d2
+```
+
+之后在 FA 分支的工作树里只要：
+
+```bash
+./scripts/package-mac-local.sh
+```
+
+脚本自动读取上面的配置，构建、逐文件签名、提交公证、钉票据、重出 dmg 和 zip。
+版本号默认带上北京时间戳，同一天多次打包不会互相覆盖；要固定版本就加 `PKG_VERSION=0.1.9`。
