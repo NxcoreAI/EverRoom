@@ -64,7 +64,6 @@ const ENGLISH_SCALE_TAIL = /^\s*(mn|bn|MM|[KMB])(?![A-Za-z])/u;
 const APPROX_BEFORE = /(?:大约|约|超过|超|逾|近|接近|至少|不低于|以上|不到|不足|低于|以下|roughly|about|~)\s*$/iu;
 const APPROX_AFTER = /^\s*(?:以上|左右|余|多|上下|不等)/u;
 const RANGE_AFTER = /^\s*[-~–—至到]\s*(?:\d|[一二两三四五六七八九]十?[几]?)/u;
-const CURRENCY_PREFIX = /(?:US\$|HK\$|[$¥￥€£]|RMB|CNY|USD|HKD|EUR|JPY|人民币|美元|港元|港币|欧元|日元|美金)\s*$/iu;
 
 const CHINESE_DIGITS: Readonly<Record<string, number>> = { 零: 0, 一: 1, 二: 2, 两: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9 };
 const CHINESE_UNITS: Readonly<Record<string, number>> = { 十: 10, 百: 100, 千: 1000 };

@@ -76,7 +76,7 @@ export class MaterialsInboxHandler implements FaInboxKindHandler {
     let unit: string | null = null;
     let currency: string | null = null;
     let chosenEvidenceId: string | null = null;
-    let display = "";
+    let display: string;
     if (evidenceId) {
       const evidence = this.db.select().from(faMaterialEvidences)
         .where(and(eq(faMaterialEvidences.id, evidenceId), eq(faMaterialEvidences.roomId, item.projectRoomId))).get();

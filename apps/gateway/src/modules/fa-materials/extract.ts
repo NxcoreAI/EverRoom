@@ -419,7 +419,7 @@ function evidenceOf(token: NumberToken, around: Around, position: Position, prev
     groupKey = faDataItem(growth.key)?.group ?? "other";
     matchedKind = "percent";
     confidence = 0.9;
-  } else if (item && kindCompatible(item, token.kind) && !useOfProceeds(rest)
+  } else if (item && kindCompatible(item, token.kind) && !isUseOfProceeds(rest)
     && !(item.kind === "money" && (item.key === "finance.revenue" || item.key === "finance.cost") && isSplitItem(rest.slice(0, matched?.index ?? 0)))) {
     itemKey = item.key;
     itemName = item.name;
@@ -624,7 +624,7 @@ function isSplitItem(rest: string): boolean {
 }
 
 /** 募集资金的用途：“募集资金用途：研发投入 8,000 万元”说的是钱怎么花，不是研发费用的数。 */ 
-function useOfProceeds(before: string): boolean {
+function isUseOfProceeds(before: string): boolean {
   return /(?:募集资金|募资|融资|资金)\s*(?:用途|投向|使用)|用于/u.test(before) && !/费用|支出|开支/u.test(before);
 }
 

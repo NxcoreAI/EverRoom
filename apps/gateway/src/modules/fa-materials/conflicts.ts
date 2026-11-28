@@ -35,8 +35,6 @@ const MONEY_TOLERANCE = 0.005;
 const PERCENT_TOLERANCE = 0.1;
 /** 数量差这么多以内算一致。 */
 const COUNT_TOLERANCE = 0;
-/** 只出现在表头、图里这类位置上、又没写单位的数信不过。 */
-const WEAK_PROVENANCE = new Set(["table", "image", "chart"]);
 
 function numbersClose(left: number, right: number, kind: string): boolean {
   const scale = Math.max(Math.abs(left), Math.abs(right));
@@ -98,12 +96,6 @@ function filesOf(evidences: PlacedEvidence[]): number {
 
 function basisWord(basis: string): string {
   return basis === "forecast" ? "预测" : basis === "target" ? "目标" : basis === "actual" ? "实际" : "";
-}
-
-function whereOf(evidences: PlacedEvidence[]): string {
-  const files = [...new Set(evidences.map((evidence) => evidence.fileName))];
-  const shown = files.slice(0, 3).map((name) => name.replace(/\.[^.]+$/u, ""));
-  return `${shown.join("、")}${files.length > 3 ? ` 等 ${String(files.length)} 份` : ""}${evidences[0]?.place ? `（${evidences[0].place}）` : ""}`;
 }
 
 /**
@@ -439,25 +431,6 @@ function periodConflicts(groups: ValueGroup[]): FoundConflict[] {
 /** 取值用它做比较：一组里同一个值的几处，取那一处最可信的出处。 */
 function representative(variant: ValueVariant): PlacedEvidence {
   return [...variant.evidences].sort((left, right) => (right.confidence - left.confidence) || (right.part === "text" ? 1 : 0) - (left.part === "text" ? 1 : 0))[0]!;
-}
-
-interface ArithmeticResult {
-  ok: boolean;
-  /** 能算的时候，按其它几项算出来的数。 */
-  expected: number | null;
-  reason: string;
-}
-
-function sumOf(groups: ValueGroup[], keys: string[], period: string, basis: string): number | null {
-  const values = keys.map((key) => {
-    const group = groups.find((item) => item.itemKey === key && item.period === period && (item.basis === basis || item.basis === "unknown"));
-    if (!group) return null;
-    const variant = group.variants.filter((item) => item.value !== null && !item.approx).sort((left, right) => right.evidences.length - left.evidences.length)[0]
-      ?? group.variants.filter((item) => item.value !== null)[0];
-    return variant?.value ?? null;
-  });
-  if (values.some((value) => value === null)) return null;
-  return values.reduce<number>((total, value) => total + (value ?? 0), 0);
 }
 
 function accountingYear(period: string): string {

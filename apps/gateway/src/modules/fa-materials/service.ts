@@ -15,7 +15,6 @@ import {
   faMaterialEvidences,
   faMaterialRuns,
   fileEntries,
-  fileVersions,
   jobs,
 } from "../../infrastructure/database/schema.js";
 import type { DocumentUnderstandingService } from "../document-understanding/service.js";

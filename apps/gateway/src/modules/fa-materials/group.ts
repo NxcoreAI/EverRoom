@@ -43,7 +43,7 @@ export interface ValueGroup {
 }
 
 /** 数值按有效的位数比：金额到元，百分比到 0.1，数量到个。 */
-export function valueKeyOf(kind: EvidenceKind, value: number | null, unit: string | null): string {
+export function valueKeyOf(kind: EvidenceKind, value: number | null, _unit: string | null): string {
   if (value === null) return "";
   if (kind === "percent") return value.toFixed(3);
   if (kind === "money") return String(Math.round(value));

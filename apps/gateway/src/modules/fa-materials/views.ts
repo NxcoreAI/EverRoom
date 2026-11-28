@@ -10,7 +10,6 @@ import {
   faDealDocuments,
   faDeals,
   faInboxItems,
-  faInvestmentEvents,
   faMaterialConflicts,
   faMaterialDecisions,
   faMaterialEvidences,
@@ -20,7 +19,7 @@ import {
   fileEntries,
   rooms,
 } from "../../infrastructure/database/schema.js";
-import { FA_DATA_ITEMS, faDataItem, faGroupName, type FaDataItem, type FaStage } from "./catalog.js";
+import { FA_DATA_ITEMS, faDataItem, faGroupName, type FaStage } from "./catalog.js";
 import { groupEvidences, type PlacedEvidence, type ValueGroup } from "./group.js";
 import type { ConflictView, DataItemView, GapView, MaterialsSummary, RunStats, WebCheckView } from "./types.js";
 
