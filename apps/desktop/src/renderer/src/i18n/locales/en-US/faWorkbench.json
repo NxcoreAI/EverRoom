@@ -953,5 +953,18 @@
   "decide.reject": "Skip for now",
   "decide.basis": "Basis",
   "decide.needChoice": "Pick one side or enter a value.",
-  "decide.noConflict": "Confirm this figure."
+  "decide.noConflict": "Confirm this figure.",
+  "prof.ask": "Funding sought",
+  "prof.askFrom": "Min",
+  "prof.askTo": "Max",
+  "prof.missing": "Still missing",
+  "prof.missingAgreement": "No agreement signed",
+  "prof.missingExpired": "Agreement expired {n} days ago",
+  "prof.missingExpiring": "Agreement expires in {n} days",
+  "prof.missingOwner": "No owner set",
+  "prof.missingPhone": "Founder's phone number is missing",
+  "prof.missingEval": "Evaluation not done",
+  "prof.missingScores": "{n} of 5 scores still blank",
+  "eval.notesToggle": "Notes",
+  "eval.oursMissing": "None"
 }

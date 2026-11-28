@@ -75,8 +75,8 @@ button.fa-cx-ov-stat-go:hover { color: var(--fa-ink); }
 /* 能点开改的值（按钮）换行以后默认是居中的，这里靠左 */
 .fa-cx-ov-facts .fa-cx-fval { text-align: left; }
 .fa-cx-ov-plan { margin-top: 6px; color: var(--fa-ink-2); font-size: 13px; line-height: 1.6; overflow-wrap: anywhere; }
-/* 写得长的计划只画两行，点了展开 */
-button.fa-cx-ov-plan { display: -webkit-box; width: 100%; padding: 6px 0 0; border: 0; background: none; font: inherit; text-align: left; cursor: pointer; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+/* 写得长的计划只画三行，点了展开 */
+button.fa-cx-ov-plan { display: -webkit-box; width: 100%; padding: 0; border: 0; background: none; font: inherit; text-align: left; cursor: pointer; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
 button.fa-cx-ov-plan[aria-expanded='true'] { -webkit-line-clamp: none; }
 .fa-cx-life > .fa-cx-reasons, .fa-cx-life > .fa-cx-tf, .fa-cx-life > .fa-cx-acts, .fa-cx-life > .fa-cx-inp, .fa-cx-life > .fa-cx-err { margin-top: 12px; }
 .fa-cx-tag-need { color: var(--fa-need-ink); }
@@ -150,6 +150,12 @@ button.fa-cx-tick.fa-cx-is-on:hover { box-shadow: inset 0 0 0 1px var(--fa-ink-3
 .fa-cx-scores { display: flex; flex-wrap: wrap; gap: 6px 16px; margin-top: 10px; }
 .fa-cx-score { color: var(--fa-ink-2); font-size: 13px; white-space: nowrap; }
 .fa-cx-score b { margin-right: 2px; color: var(--fa-ink); font-weight: 600; }
+.fa-cx-score-k { margin-right: 4px; }
+.fa-cx-score .fa-cx-fval { font-weight: 600; text-decoration-color: transparent; }
+.fa-cx-score .fa-cx-fval:hover { text-decoration-color: var(--fa-ink); }
+.fa-cx-score-pick { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-left: 6px; }
+.fa-cx-score-pick .fa-cx-pill { height: 22px; padding: 0 8px; font-size: 12px; }
+.fa-cx-scores > .fa-cx-link { margin-left: 2px; }
 .fa-cx-closing .fa-cx-g { --fa-cx-cols: minmax(110px, 1.4fr) 92px 96px 52px 96px; --fa-cx-min: 0; padding: 8px 0; }
 .fa-cx-closing .fa-cx-g.fa-cx-head { padding-top: 0; }
 .fa-cx-was { margin-right: 8px; color: var(--fa-ink-3); text-decoration: line-through; }

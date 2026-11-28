@@ -1,6 +1,6 @@
 /**
  * 项目的内容区：按选中的那一块画。顶部（头像、名称、状态、六块的切换）在外面的 FaProjectRail。
- * 概览 = 原来 Room 页的概览按 FA 的数据重做，一屏看全（简介与目标、状态、建议、关联对象、资料、日程、待办）；
+ * 概览 = 打开项目先看的一页：建议下一步、在接触的机构、最新资料，加一行今天要办的；
  * 进展 = 概览带（状态、正在做的工作、四个关键数字、负责人）、等你确认、项目甘特图、待办、交割合计；
  * 投资人 = 七个数字、机构清单、分发、按周的安排；档案 = 分组的字段、立项评估、交割；资料 = 文档和文件、项目文件；动态 = 时间线加记录。
  */
@@ -140,7 +140,6 @@ export function FaProjectContent({
       {block === 'overview' ? (
         <OverviewBlock
           project={project}
-          pending={pendingItems}
           report={callReport.report}
           plan={legacyView?.deal?.plan ?? null}
           onOpen={fromOverview}

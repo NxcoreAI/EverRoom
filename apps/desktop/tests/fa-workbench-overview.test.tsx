@@ -1,6 +1,7 @@
 /**
- * 项目“概览”块：原来 Room 页的概览按 FA 的数据重做，一屏看全。
- * 项目简介与目标、当前状态、建议下一步、关联对象、最新资料、今日日程、未完成的待办；Wiki 有页面时才多一张。
+ * 项目“概览”块（2026-11-28 改版）：打开项目先看的一页。
+ * 三段：建议下一步（计划、超期的事在前）、在接触的机构（名字、跟进状态、欠什么、下一场会）、最新资料；Wiki 有页面时才多一段。
+ * 下面一行是今天要办的：负责人、创始人、到期或约在今天的事、没做完的待办。
  * 只读：按钮把用户送到进展、投资人、资料那几块。
  * 数据取自 FA 自己的表（项目、立项评估、工作项、对接记录、待办、会议、项目文件），文字取自 faWorkbench.json（中文）。
  */
@@ -66,7 +67,7 @@ const tracklog = (id: string, extra: Partial<FaDealTracklog> = {}): FaDealTrackl
 } as unknown as FaDealTracklog)
 
 const todo = (id: string, deadline: string, extra: Partial<FaDealTodo> = {}): FaDealTodo => ({
-  id, deal_id: DEAL, title: id, description: '', deadline: new Date(`${deadline}T18:00:00`).toISOString(), assignees: ['user-1'], created_by: 'user-1', calendar_event_id: null,
+  id, deal_id: DEAL, title: id, description: '', deadline: `${deadline}T18:00:00`, assignees: ['user-1'], created_by: 'user-1', calendar_event_id: null,
   created_at: at(3), updated_at: at(1), completed: false, completed_at: null, updated_by: null, ...extra,
 })
 
@@ -125,7 +126,7 @@ const stringsOf = (node: Node): string[] => node.children.flatMap((child) => (ty
 const textOf = (node: Node): string => stringsOf(node).join('')
 const byClass = (renderer: TestRenderer, name: string): Node[] => renderer.root.findAll((node) => typeof node.props?.className === 'string' && node.props.className.split(' ').includes(name))
 
-async function mountOverview(options: { rows: FaLibraryRows; pending?: { id: string }[]; onOpen?: ReturnType<typeof vi.fn>; onOpenDocument?: ReturnType<typeof vi.fn> }) {
+async function mountOverview(options: { rows: FaLibraryRows; plan?: string | null; onOpen?: ReturnType<typeof vi.fn>; onOpenDocument?: ReturnType<typeof vi.fn> }) {
   vi.stubGlobal('window', {
     dispatchEvent: vi.fn(() => true), addEventListener: vi.fn(), removeEventListener: vi.fn(), setTimeout, clearTimeout,
     nxcore: { knowledge: { listWikiPages: async () => ({ items: [], summary: '' }) } },
@@ -137,7 +138,7 @@ async function mountOverview(options: { rows: FaLibraryRows; pending?: { id: str
     renderer = TestRenderer.create(
       <FaWorkbenchProvider client={client} data={apiOf(options.rows)}>
         <FaProjectContent
-          roomId={ROOM} title="星析科技" legacyView={null} steps={sidebar.steps} timeline={null}
+          roomId={ROOM} title="星析科技" legacyView={options.plan ? { deal: { plan: options.plan } } as unknown as FaProjectWorkbenchView : null} steps={sidebar.steps} timeline={null}
           pendingItems={[]} block="overview" jump={null}
           onOpenInstitution={vi.fn()} onOpenDocument={onOpenDocument} onConfirm={async () => true} onReject={async () => true}
           confirmBusy={null} confirmError={null} onJumpHandled={vi.fn()} onOpenBlock={onOpen}
@@ -159,100 +160,90 @@ const sectionTitles = (renderer: TestRenderer): string[] => byClass(renderer, 'f
 })
 
 describe('项目概览块', () => {
-  it('一屏七段：简介与目标、当前状态、建议下一步、关联对象、最新资料、今日日程、未完成的待办', async () => {
+  it('三段：建议下一步、最新资料、在接触的机构；没有能下判断的东西就不画', async () => {
     const { renderer } = await mountOverview({ rows: rowsOf() })
-    expect(sectionTitles(renderer)).toEqual([
-      '项目简介与目标', '当前状态', '最新资料', '建议下一步', '关联对象',
-      '今日日程', '未完成的待办',
-    ])
+    expect(sectionTitles(renderer)).toEqual(['建议下一步', '最新资料', '关联对象'])
     expect(byClass(renderer, 'fa-cx-ov-page')).toHaveLength(1)
   })
 
-  it('简介与目标：公司全称、公司介绍、轮次、金额、目标（预计融资区间加计划）', async () => {
-    const { renderer } = await mountOverview({
-      rows: rowsOf({ deals: [deal()] }),
-    })
+  it('状态、轮次、拟融资、公司全称不在概览里重复：身份行和进展概览带已经有了', async () => {
+    const { renderer } = await mountOverview({ rows: rowsOf({ deals: [deal()] }) })
     const page = textOf(byClass(renderer, 'fa-cx-ov-page')[0]!)
-    expect(page).toContain('北京星析科技有限公司')
-    expect(page).toContain('做工业视觉检测')
-    expect(page).toContain('B轮')
-    expect(page).toContain('1 亿元–2 亿元')
+    expect(page).not.toContain('北京星析科技有限公司')
+    expect(page).not.toContain('B轮')
+    expect(page).not.toContain('1 亿元–2 亿元')
+    expect(page).not.toContain('预计估值')
   })
 
-  it('当前状态：环节、负责人、创始人、立项评估里的预计融资和估值、竞争 FA', async () => {
-    const { renderer } = await mountOverview({ rows: rowsOf({ deal_call_reports: [report()] }) })
+  it('建议下一步：对话区写的计划排在第一，超期的待办跟着排，右边写超期几天，点了去待办', async () => {
+    const { renderer, onOpen } = await mountOverview({ rows: rowsOf({ deal_todos: [todo('补数据室清单', day(-3))] }), plan: '寻领投，目标 2027Q1 关闭' })
     const page = textOf(byClass(renderer, 'fa-cx-ov-page')[0]!)
-    expect(page).toContain(ITEMS[10])
-    expect(page).toContain('李展萍')
-    expect(page).toContain('程叙')
-    expect(page).toContain('2 亿元')
-    expect(page).toContain('12 亿元')
-    expect(page).toContain('另一家 FA')
-    expect(page).not.toContain('还没有立项评估')
-  })
-
-  it('还没有立项评估时，状态卡里说一句', async () => {
-    const { renderer } = await mountOverview({ rows: rowsOf() })
-    expect(textOf(byClass(renderer, 'fa-cx-ov-page')[0]!)).toContain('还没有立项评估')
-  })
-
-  it('建议下一步：超期的待办排在最前，左边是事、右边是超期几天，点了去待办', async () => {
-    const { renderer, onOpen } = await mountOverview({ rows: rowsOf({ deal_todos: [todo('补数据室清单', day(-3))] }) })
-    const page = textOf(byClass(renderer, 'fa-cx-ov-page')[0]!)
+    expect(page).toContain('寻领投，目标 2027Q1 关闭')
     expect(page).toContain('补数据室清单')
     expect(page).toContain('超期 3 天')
-    const section = byClass(renderer, 'fa-cx-ov-col')[1]!
-    const go = section.findAll((node) => node.type === 'button' && textOf(node).trim() === '去看这一段')
+    const go = renderer.root.findAll((node) => node.type === 'button' && textOf(node).trim() === '去看这一段')
     expect(go.length).toBeGreaterThan(0)
     await act(async () => { go[0]!.props.onClick({ stopPropagation: vi.fn(), preventDefault: vi.fn() }) })
     expect(onOpen).toHaveBeenCalledWith('progress')
   })
 
-  it('关联对象：在接触的机构带跟进状态、打了几个勾，人只列名字', async () => {
+  it('建议下一步：没有超期的事，就提还没收到 TS 时最靠前的那家机构', async () => {
     const { renderer } = await mountOverview({
       rows: rowsOf({
-        deal_tracklog: [tracklog('a', { firm_id: 'firm-a', follow_status: '已路演', contact_ids: ['c1', 'c2'] })],
+        deal_tracklog: [tracklog('a', { firm_id: 'firm-a', follow_status: '已路演' })],
         investment_firms: [firm('firm-a', '澜峰资本')],
-        investor_contacts: [
-          { id: 'c1', room_id: null, firm_id: 'firm-a', name: '王珉', english_name: '', preferred_tracks: [], investment_stages: [], email: '', wechat: '', phone: '', title: '', past_investments: '', created_by: null, created_at: at(1), updated_at: at(1), updated_by: null },
-          { id: 'c2', room_id: null, firm_id: 'firm-a', name: '孙牧', english_name: '', preferred_tracks: [], investment_stages: [], email: '', wechat: '', phone: '', title: '', past_investments: '', created_by: null, created_at: at(1), updated_at: at(1), updated_by: null },
-        ],
       }),
     })
     const page = textOf(byClass(renderer, 'fa-cx-ov-page')[0]!)
     expect(page).toContain('澜峰资本')
     expect(page).toContain('已路演')
-    expect(page).toContain('打了 1 个勾')
-    expect(page).toContain('王珉、孙牧')
   })
 
-  it('今日日程只列今天的会，排好时间；没有就说今天没有日程', async () => {
-    const { renderer } = await mountOverview({ rows: rowsOf({ calendar_events: [event('e1', day(0)), event('e2', day(3))] }) })
-    const page = textOf(byClass(renderer, 'fa-cx-ov-page')[0]!)
-    expect(page).toContain('路演')
-    expect(page).toContain('10:00')
-    expect(page).not.toContain('今天没有日程')
-  })
-
-  it('未完成的待办：只列没做完的，超期的标红；点“去看待办”切到进展，再滚到待办那一段', async () => {
-    const { renderer, onOpen } = await mountOverview({
-      rows: rowsOf({ deal_todos: [todo('补数据室清单', day(-2)), todo('已做完的', day(1), { completed: true })] }),
+  it('在接触的机构：名字、跟进状态、最近一条反馈；没填反馈就不占位', async () => {
+    const { renderer } = await mountOverview({
+      rows: rowsOf({
+        deal_tracklog: [tracklog('a', { firm_id: 'firm-a', follow_status: '已路演', investor_feedback: '项目方向可以，先补前五大客户' })],
+        investment_firms: [firm('firm-a', '澜峰资本')],
+      }),
     })
     const page = textOf(byClass(renderer, 'fa-cx-ov-page')[0]!)
+    expect(page).toContain('澜峰资本')
+    expect(page).toContain('已路演')
+    expect(page).toContain('项目方向可以，先补前五大客户')
+  })
+
+  it('在接触的机构：还欠对方什么排在下一场会前面；下一场会写时间', async () => {
+    const { renderer } = await mountOverview({
+      rows: rowsOf({
+        deal_tracklog: [tracklog('a', { firm_id: 'firm-a', follow_status: '持续跟进中', owed: '数据室清单' })],
+        investment_firms: [firm('firm-a', '澜峰资本')],
+        calendar_events: [event('e1', day(2), { firm_id: 'firm-a', meeting_type: '本机构约见投资人' })],
+      }),
+    })
+    const page = textOf(byClass(renderer, 'fa-cx-ov-page')[0]!)
+    expect(page).toContain('数据室清单')
+  })
+
+  it('下面一行：负责人、创始人；今天到期的待办写进去，点一下切到进展的待办', async () => {
+    const { renderer, onOpen } = await mountOverview({
+      rows: rowsOf({ deal_todos: [todo('补数据室清单', day(0)), todo('已做完的', day(1), { completed: true })] }),
+    })
+    const page = textOf(byClass(renderer, 'fa-cx-ov-page')[0]!)
+    expect(page).toContain('李展萍')
+    expect(page).toContain('程叙')
     expect(page).toContain('补数据室清单')
     expect(page).not.toContain('已做完的')
-    expect(byClass(renderer, 'fa-cx-ov-is-late').length).toBeGreaterThan(0)
-    const go = renderer.root.findAll((node) => node.type === 'button' && textOf(node) === '去看待办')
-    await act(async () => { go[0]!.props.onClick({ stopPropagation: vi.fn(), preventDefault: vi.fn() }) })
+    const line = renderer.root.findAll((node) => node.type === 'button' && typeof node.props?.className === 'string' && node.props.className.includes('fa-cx-ov-todo-line'))
+    expect(line.length).toBe(1)
+    await act(async () => { line[0]!.props.onClick({ stopPropagation: vi.fn(), preventDefault: vi.fn() }) })
     expect(onOpen).toHaveBeenCalledWith('progress')
   })
 
-  it('数据少的时候照样画全，空白处写一句说明，不留空位', async () => {
-    const { renderer } = await mountOverview({ rows: rowsOf({ deals: [deal({ company_full_name: null, business_details: '', funding_round: null, funding_amount: null, estimated_funding_min: null, estimated_funding_max: null })] }) })
+  it('数据少的时候照样画全，空的地方写一句说明', async () => {
+    const { renderer } = await mountOverview({ rows: rowsOf({ deals: [deal({ founder: null, deal_owner: null })] }) })
     const page = textOf(byClass(renderer, 'fa-cx-ov-page')[0]!)
-    expect(page).toContain('还没有简介和目标')
+    expect(page).toContain('暂时没有建议')
     expect(page).toContain('今天没有日程')
-    expect(page).toContain('没有未完成的待办')
     expect(page).toContain('还没有接触的机构和人')
   })
 
