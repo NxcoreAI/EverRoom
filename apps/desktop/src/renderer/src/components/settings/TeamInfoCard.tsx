@@ -11,12 +11,13 @@ import './TeamInfoCard.css'
 
 type Team = NonNullable<CloudAccountStatus['team']>
 
-/** 管理端地址：与 API 同一台服务器，换主机名；本机开发时给空，不显示入口。 */
+/** 管理端地址：与 API 同一台服务器，换主机名；本机地址和 IP 地址给空，不显示入口。 */
+const IPV4 = /^\d{1,3}(\.\d{1,3}){3}$/u
 function adminUrlOf(apiBaseUrl: string | undefined): string | null {
   if (!apiBaseUrl) return null
   try {
     const url = new URL(apiBaseUrl)
-    if (!url.hostname.includes('.')) return null
+    if (url.protocol !== 'https:' || IPV4.test(url.hostname)) return null
     url.hostname = `admin.${url.hostname.replace(/^api\./u, '')}`
     url.pathname = ''
     url.search = ''
@@ -35,6 +36,14 @@ function planStateOf(planEnd: string | null): 'none' | 'ok' | 'soon' | 'expired'
   return 'ok'
 }
 
+/** 套餐名加到期日；已到期或 30 天内到期时整行给状态，和旁边的小字提醒配套。 */
+function planLineOf(team: Team, t: (key: string, values?: Record<string, string | number>) => string): string {
+  if (!team.planName) return t('surface:settings.teamPlanUnlimited')
+  const state = planStateOf(team.planEnd)
+  if (state === 'none') return team.planName
+  return `${team.planName} · ${t('surface:settings.teamPlanEnd', { date: new Date(team.planEnd ?? '').toLocaleDateString() })}`
+}
+
 export function TeamInfoCard({ team, apiBaseUrl }: { team: Team; apiBaseUrl?: string }) {
   const { t } = useLocale()
   const roleLabel = team.role === 'super_admin' ? t('surface:settings.teamRoleSuperAdmin')
@@ -47,11 +56,7 @@ export function TeamInfoCard({ team, apiBaseUrl }: { team: Team; apiBaseUrl?: st
   const showManage = team.role !== 'user'
   const adminUrl = showManage ? adminUrlOf(apiBaseUrl) : null
 
-  const planLine = !team.planName
-    ? t('surface:settings.teamPlanUnlimited')
-    : planState === 'none'
-      ? team.planName
-      : t('surface:settings.teamPlanEnd', { date: new Date(team.planEnd ?? '').toLocaleDateString() })
+  const planLine = planLineOf(team, t)
 
   return (
     <div className="team-info-card">
