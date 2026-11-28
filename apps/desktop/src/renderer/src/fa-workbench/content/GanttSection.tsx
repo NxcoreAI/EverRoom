@@ -4,7 +4,7 @@
  * 点别的圆点直接改状态；改成重做或不适用要先填一句原因，填在行下面。点计划日能原地改日期。
  * 签约前三项收成一行放在最上面，点开逐项列出。已交割多一项“复盘”，确认后算完成。
  */
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useLocale } from '@/i18n/LocaleContext'
 import type { FaDealProgress } from '../../../../shared/fa-data'
 import type { FaListedProject } from './FaProjectList'
@@ -38,12 +38,24 @@ export function GanttSection({ project }: { project: FaListedProject }) {
   const [asking, setAsking] = useState<{ phase: string; mode: 'redo' | 'na' } | null>(null)
   const [planEditing, setPlanEditing] = useState<string | null>(null)
   const [reason, setReason] = useState('')
+  /** 最近一次保存没成的那一行。报错画在这一行下面：表有十几行，画在表尾等于没画。 */
+  const [failed, setFailed] = useState<string | null>(null)
+  const failedNote = useRef<HTMLDivElement>(null)
   const plan = project.plan
   const progress = project.progress
   const today = faDay(new Date())
   const canEdit = project.life !== 'lose' && project.life !== 'pass'
   const all = [...(plan.folded ? plan.pre : []), ...plan.items, ...(plan.review ? [REVIEW_ITEM] : [])]
   const tally = t('faWorkbench:item.count', { n: all.length, tally: tallyOf(all, progress, (state) => t(FA_ITEM_STATE_LABEL[state])) })
+  const body = plan.folded ? plan.items : plan.pre
+  // 这一帧画出来的行。没存成的那一行被收起来了（签约前那一组）时，报错退到表尾。
+  const shown = new Set([...body, ...(plan.folded && openPre ? plan.pre : []), ...(plan.review ? [REVIEW_ITEM] : [])])
+  const atTail = write.error !== null && !(failed !== null && shown.has(failed))
+
+  // 点的是贴着窗口下沿的那一行，或者报错刚从行下面挪到表尾时，报错会落在窗口外，滚进来一点。
+  useEffect(() => {
+    if (write.error) failedNote.current?.scrollIntoView({ block: 'nearest' })
+  }, [write.error, atTail])
 
   const rowOf = (phase: string, isReview: boolean): NodeRow => {
     const row = progressOf(progress, phase)
@@ -51,8 +63,9 @@ export function GanttSection({ project }: { project: FaListedProject }) {
     return { phase, label: isReview ? t('faWorkbench:item.review') : phase, state, row, late: lateOf(state, row, today), isReview }
   }
 
-  /** 写改动的统一入口：写成功就刷新整个工作台。 */
+  /** 写改动的统一入口：写成功就刷新整个工作台。没写成的，记住是哪一步工作，报错画在它那一行下面。 */
   const save = async (phase: string, row: FaDealProgress | undefined, fields: Record<string, unknown>) => {
+    setFailed(phase)
     const ok = await write.run(async (data, rowsApi) => {
       const saved = row
         ? await data.update('deal_progress', row.id, fields)
@@ -60,6 +73,7 @@ export function GanttSection({ project }: { project: FaListedProject }) {
       rowsApi.apply('deal_progress', saved)
     })
     if (ok) {
+      setFailed(null)
       setAsking(null)
       setPlanEditing(null)
       setReason('')
@@ -96,6 +110,7 @@ export function GanttSection({ project }: { project: FaListedProject }) {
   const confirmReview = async () => {
     const row = progressOf(progress, REVIEW_ITEM)
     if (!row) return
+    setFailed(REVIEW_ITEM)
     const ok = await write.run(async (data, rowsApi) => {
       const saved = await data.update('deal_progress', row.id, { ended: true })
       rowsApi.apply('deal_progress', saved)
@@ -192,11 +207,13 @@ export function GanttSection({ project }: { project: FaListedProject }) {
           ))}
         </div>
         {underRow(node)}
+        {write.error && failed === node.phase ? (
+          <div className="fa-gantt-fail" ref={failedNote}><FaCxError>{write.error.message}</FaCxError></div>
+        ) : null}
       </div>
     )
   }
 
-  const body = plan.folded ? plan.items : plan.pre
   const reviewRow = plan.review ? rowOf(REVIEW_ITEM, true) : null
   return (
     <FaSection title={t('faWorkbench:item.title')} trailing={<span className="fa-cx-item-meta">{tally}</span>}>
@@ -237,7 +254,9 @@ export function GanttSection({ project }: { project: FaListedProject }) {
             ) : null}
           </>
         ) : null}
-        {write.error ? <FaCxError>{write.error.message}</FaCxError> : null}
+        {write.error && atTail ? (
+          <div className="fa-gantt-fail fa-gantt-fail-tail" ref={failedNote}><FaCxError>{write.error.message}</FaCxError></div>
+        ) : null}
       </div>
     </FaSection>
   )

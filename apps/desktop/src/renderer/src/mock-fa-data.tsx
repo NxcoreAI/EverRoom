@@ -29,6 +29,7 @@ import type {
   FaTrackCategory,
   FaWatermarkLog,
 } from '../../shared/fa-data'
+import { faDataFailureMessage } from '../../shared/fa-data'
 
 const DAY = 86_400_000
 const midnight = new Date()
@@ -494,8 +495,12 @@ const store: { [K in FaResourceName]: FaRow<K>[] } = {
   track_categories: trackCategories, profiles, deal_state_changes: stateChanges, activity_log: activity,
 }
 
-/** 假接口：数据在内存里，写法照网关的同形接口。用户取消保存时 saved 是空的。 */
-export function mockFaData(): FaDataApi {
+/** 假接口：数据在内存里，写法照网关的同形接口。用户取消保存时 saved 是空的。
+ *  deny 里的资源一写就报“权限不足”，照网关对不是项目成员的人的报法，用来走查被拦下时的界面。 */
+export function mockFaData(options: { deny?: readonly FaResourceName[] } = {}): FaDataApi {
+  const deny = (resource: FaResourceName): void => {
+    if (options.deny?.includes(resource)) throw new Error(faDataFailureMessage({ code: 'forbidden', message: '权限不足', field: null }))
+  }
   const api: FaDataApi = {
     list: async <K extends FaResourceName>(resource: K, query?: FaListQuery): Promise<FaPage<FaRow<K>>> => {
       let rows = [...(store[resource] as FaRow<K>[])]
@@ -512,11 +517,13 @@ export function mockFaData(): FaDataApi {
       return row
     },
     create: async <K extends FaResourceName>(resource: K, fields: FaFields<K>): Promise<FaRow<K>> => {
+      deny(resource)
       const row = { id: `${resource}-${crypto.randomUUID()}`, created_at: NOW, updated_at: NOW, ...fields } as unknown as FaRow<K>
       ;(store[resource] as FaRow<K>[]).unshift(row)
       return row
     },
     update: async <K extends FaResourceName>(resource: K, id: string, fields: FaFields<K>): Promise<FaRow<K>> => {
+      deny(resource)
       const list = store[resource] as FaRow<K>[]
       const at = list.findIndex((item) => item.id === id)
       if (at < 0) throw new Error('record_not_found')
@@ -525,6 +532,7 @@ export function mockFaData(): FaDataApi {
       return row
     },
     remove: async (resource: FaResourceName, id: string): Promise<{ id: string }> => {
+      deny(resource)
       // 删一家公司，它的融资记录跟着删（照网关的规则）
       if (resource === 'investment_events') store.investment_event_rounds = store.investment_event_rounds.filter((row) => row.event_id !== id)
       const list = store[resource] as FaRow<FaResourceName>[]

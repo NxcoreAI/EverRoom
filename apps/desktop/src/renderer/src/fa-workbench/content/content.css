@@ -399,6 +399,10 @@ button.fa-gantt-plan:hover { background: var(--fa-well-2); color: var(--fa-ink);
 .fa-gantt-more .fa-cx-inp { flex: 1 1 120px; min-width: 0; max-width: 340px; height: 30px; border-radius: 999px; }
 .fa-gantt-quiet { padding: 6px 8px; border: 0; border-radius: 999px; background: none; color: var(--fa-ink-3); font: 500 12.5px/1 var(--fa-font); cursor: pointer; }
 .fa-gantt-quiet:hover { background: var(--fa-line); color: var(--fa-ink); }
+/* 没存成的报错贴在点过的那一行下面，和上面那条一样是浅底。 */
+.fa-gantt-fail { padding: 0 var(--fa-gantt-pad) 10px; background: var(--fa-well); }
+.fa-gantt-fail .fa-cx-err { margin: 0; text-align: left; }
+.fa-gantt-fail-tail { padding-top: 10px; }
 
 /* 签约前三项：一行小字，点了展开 */
 .fa-gantt-fold {
