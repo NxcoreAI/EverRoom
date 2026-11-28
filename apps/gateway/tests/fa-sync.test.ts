@@ -155,22 +155,27 @@ describe("FA 云端同步：拉取", () => {
     expect(test.connection.prepare("select 1 from fa_projects where id = ?").get(project.id)).toBeDefined();
   });
 
-  it("在职目录清掉离职成员的档案行；一个都对不上时不动", async () => {
+  it("在职目录把离职成员标成不在职，档案行留着；一个都对不上时不动", () => {
     const insert = (id: string, userId: string): void => {
       test.connection.prepare("insert into fa_profiles (id, user_id, chinese_name, created_at, updated_at) values (?, ?, '同事', 0, 0)").run(id, userId);
     };
+    const inDirectory = (id: string): number | undefined => (test.connection.prepare("select in_directory from fa_profiles where id = ?").get(id) as { in_directory: number } | undefined)?.in_directory;
     insert("profile-active", "user-active");
     insert("profile-gone", "user-gone");
-    // 云端还没导入成员（空目录）：什么都不删。
+    // 云端还没导入成员（空目录）：什么都不改。
     expect(pruneOffboardedProfiles(test.db as never, [])).toBe(0);
-    expect(test.connection.prepare("select 1 from fa_profiles where id = 'profile-gone'").get()).toBeDefined();
-    // 目录一个都对不上：也不删，不猜。
+    expect(inDirectory("profile-gone")).toBe(1);
+    // 目录一个都对不上：也不改，不猜。
     expect(pruneOffboardedProfiles(test.db as never, [{ userId: "user-other" }])).toBe(0);
-    expect(test.connection.prepare("select 1 from fa_profiles where id = 'profile-gone'").get()).toBeDefined();
-    // 对得上：名单以外的删掉。
-    expect(pruneOffboardedProfiles(test.db as never, [{ userId: "user-active" }])).toBe(1);
-    expect(test.connection.prepare("select 1 from fa_profiles where id = 'profile-gone'").get()).toBeUndefined();
-    expect(test.connection.prepare("select 1 from fa_profiles where id = 'profile-active'").get()).toBeDefined();
+    expect(inDirectory("profile-gone")).toBe(1);
+    // 对得上：名单以外的人标成不在职，行照留，名字还查得到。
+    expect(pruneOffboardedProfiles(test.db as never, [{ userId: "user-active" }])).toBe(2);
+    expect(inDirectory("profile-gone")).toBe(0);
+    expect(inDirectory("profile-active")).toBe(1);
+    expect(test.connection.prepare("select chinese_name from fa_profiles where id = 'profile-gone'").get()).toBeDefined();
+    // 再次录用：目录里又出现，标记恢复。
+    expect(pruneOffboardedProfiles(test.db as never, [{ userId: "user-active" }, { userId: "user-gone" }])).toBe(2);
+    expect(inDirectory("profile-gone")).toBe(1);
   });
 });
 describe("FA 云端同步：人员编号换成云端编号", () => {

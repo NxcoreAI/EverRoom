@@ -169,7 +169,8 @@ export function personName(
   t: (key: string) => string,
 ): string {
   if (!isPerson(id)) return ''
-  const first = rows?.profiles[0]
+  // 排序让本地当前用户在最前，但离职的行也还在，第一行不一定是我。
+  const first = rows?.profiles.find((row) => row.in_directory !== false)
   const profile = rows?.profiles.find((row) => row.id === id || row.user_id === id)
   if (!profile) return UUID.test(id) ? t('faWorkbench:prof.unknown') : id
   const name = profile.chinese_name || profile.english_name
@@ -183,7 +184,10 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu
 export const personKey = (profile: FaProfile): string => profile.user_id || profile.id
 
 /** 本机的当前用户（同事表里排在最前的那一个）存进表里用的编号。网关列出同事表时把本地当前用户排在最前，这里取第一行。 */
-export const meKey = (rows: FaLibraryRows | null | undefined): string | null => (rows?.profiles[0] ? personKey(rows.profiles[0]) : null)
+export const meKey = (rows: FaLibraryRows | null | undefined): string | null => {
+  const me = rows?.profiles.find((profile) => profile.in_directory !== false) ?? rows?.profiles[0]
+  return me ? personKey(me) : null
+}
 
 /** 本地当前用户是不是超级管理员：导过备份的库才是。网关在 actor 里说明，这里不看同事表的排序。超级管理员能删除投资机构和投资人。 */
 export const faSuperAdmin = (rows: FaLibraryRows | null | undefined): boolean => rows?.actor?.[0]?.super_admin === true
