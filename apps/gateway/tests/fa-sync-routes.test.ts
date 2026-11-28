@@ -128,10 +128,11 @@ describe("FA 云端同步接口", () => {
     expect(cloud.seen.some((call) => call === "POST /deals")).toBe(true);
     expect([...cloud.tables.get("deals")!.keys()]).toContain("cloud-deal");
 
-    // 云端那条拉下来了；离职同事的档案没留下。
+    // 云端那条拉下来了；离职同事的档案行留着（标记不在职），名字还查得到。
     expect(test.connection.prepare("select 1 from fa_projects where id = 'cloud-deal'").get()).toBeDefined();
-    expect(test.connection.prepare("select 1 from fa_profiles where id = 'remote-gone'").get()).toBeUndefined();
-    expect(test.connection.prepare("select 1 from fa_profiles where id = 'remote-me'").get()).toBeDefined();
+    expect(test.connection.prepare("select in_directory from fa_profiles where id = 'remote-gone'").get()).toEqual({ in_directory: 0 });
+    expect(test.connection.prepare("select chinese_name from fa_profiles where id = 'remote-gone'").get()).toEqual({ chinese_name: "离职的同事" });
+    expect(test.connection.prepare("select in_directory from fa_profiles where id = 'remote-me'").get()).toEqual({ in_directory: 1 });
     // 当前用户指到了云端那一行。
     const self = (test.connection.prepare("select value from gateway_metadata where key = 'fa_local_actor'").get() as { value: string }).value;
     expect(self).toBe("remote-me");

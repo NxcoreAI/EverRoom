@@ -301,7 +301,7 @@ const NOTES: Readonly<Record<FaResourceName, Readonly<Record<string, string>>>> 
   },
   custom_options: { id: "编号", category: "分类", label: "选项", sort_order: "排序" },
   track_categories: { id: "编号", name: "赛道名字", parent_id: "上级赛道的编号。一级赛道是 null 或 N", sort_order: "排序" },
-  profiles: { id: "同事编号", user_id: "登录账号的编号", chinese_name: "中文名", english_name: "英文名", title: "职位", joined_at: "入职日期" },
+  profiles: { id: "同事编号", user_id: "登录账号的编号", chinese_name: "中文名", english_name: "英文名", title: "职位", joined_at: "入职日期", in_directory: "在职：在职同事目录里有这一行。离职的人也留行，历史记录还要靠它显示姓名" },
   deal_state_changes: { id: "编号", deal_id: DEAL, from_status: "原来的状态", to_status: "改成的状态", reason: "原因", actor_id: "谁改的。同事的编号" },
   activity_log: {
     id: "编号",
