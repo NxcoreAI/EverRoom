@@ -44,7 +44,14 @@ import {
 } from "../src/modules/ingest/policy.js";
 import { truncateUtf8 } from "../src/modules/ingest/normalizers.js";
 import { IngestError } from "../src/modules/ingest/types.js";
-import { converterOfExtension } from "@nxcore/connectors-module/converters.js";
+import {
+  converterOfExtension,
+  csvToMarkdown,
+  docxToMarkdown,
+  htmlToMarkdown,
+  pptxToMarkdown,
+  xlsxToMarkdown,
+} from "@nxcore/connectors-module/converters.js";
 
 const temporaryDirectories: string[] = [];
 
@@ -1078,7 +1085,91 @@ describe("U2 格式扩展：确定性转换器", () => {
       "pdf",
     ];
     for (const extension of extensions) expect(converterOfExtension(extension), extension).not.toBeNull();
-    expect(converterOfExtension("odt")).toBeNull();
+  });
+
+  it("邮件、网页存档、XML、压缩包、ODT 也有转换器；不认识的仍是 null", () => {
+    for (const extension of ["eml", "mht", "mhtml", "tsv", "xml", "zip", "rar", "7z", "odt"]) {
+      expect(converterOfExtension(extension), extension).not.toBeNull();
+    }
+    expect(converterOfExtension("exe")).toBeNull();
+    expect(converterOfExtension("mp4")).toBeNull();
+  });
+
+  it("docx → md：表格保留行列，内嵌的图片不进正文", async () => {
+    const zip = new JSZip();
+    zip.file("[Content_Types].xml", '<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="xml" ContentType="application/xml"/><Default Extension="png" ContentType="image/png"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>');
+    zip.file("word/_rels/document.xml.rels", '<Relationships><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/image1.png"/></Relationships>');
+    zip.file("word/media/image1.png", Buffer.from("fake-png"));
+    zip.file("word/document.xml", [
+      '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><w:body>',
+      '<w:p><w:r><w:t>收入如下。</w:t></w:r></w:p>',
+      '<w:p><w:r><w:drawing><wp:inline><wp:extent cx="914400" cy="914400"/><wp:docPr descr=""/><a:graphic><a:graphicData><a:blip r:embed="rId1"/></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>',
+      '<w:tbl><w:tr><w:tc><w:p><w:r><w:t>指标</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>2024 年</w:t></w:r></w:p></w:tc></w:tr>',
+      '<w:tr><w:tc><w:p><w:r><w:t>营业收入</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>9,870</w:t></w:r></w:p></w:tc></w:tr></w:tbl>',
+      '</w:body></w:document>',
+    ].join(""));
+    const markdown = await docxToMarkdown(Buffer.from(await zip.generateAsync({ type: "nodebuffer" })));
+    expect(markdown).toContain("收入如下。");
+    expect(markdown).toContain("| 指标 | 2024 年 |");
+    expect(markdown).toContain("| --- | --- |");
+    expect(markdown).toContain("| 营业收入 | 9,870 |");
+    expect(markdown).not.toContain("data:image");
+  });
+
+  it("html → md：样式表和脚本里的字不进正文，表格保留行列", () => {
+    const html = [
+      "<html><head><title>页签</title><style>body{color:red}.hidden{display:none}</style>",
+      "<script>var a=1;function track(){}</script></head><body><h1>示例</h1><p>付费客户 87 家。</p>",
+      "<table><tr><th>年度</th><th>收入</th></tr><tr><td>2024</td><td>9,870</td></tr></table></body></html>",
+    ].join("");
+    const markdown = htmlToMarkdown(Buffer.from(html, "utf8"));
+    expect(markdown).toContain("# 示例");
+    expect(markdown).toContain("| 年度 | 收入 |");
+    expect(markdown).toContain("| 2024 | 9,870 |");
+    expect(markdown).not.toContain("color:red");
+    expect(markdown).not.toContain("track");
+    expect(markdown).not.toContain("页签");
+  });
+
+  it("csv：GBK 编码和制表符分隔的中文表也读得出", () => {
+    // “客户,金额\n甲公司,120\n” 的 GBK 字节。
+    const gbk = Buffer.from("bf cd bb a7 2c bd f0 b6 ee 0a bc d7 b9 ab cb be 2c 31 32 30 0a".replaceAll(" ", ""), "hex");
+    expect(csvToMarkdown(gbk)).toContain("| 客户 | 金额 |");
+    expect(csvToMarkdown(Buffer.from("客户\t金额\n甲公司\t120\n", "utf8"))).toContain("| 客户 | 金额 |");
+    expect(csvToMarkdown(Buffer.from("客户\t金额\n甲公司\t120\n", "utf8"))).toContain("| 甲公司 | 120 |");
+  });
+
+  it("xlsx：按显示的格式取数，58.3% 不写成 0.583", async () => {
+    const workbook = new ExcelJS.Workbook();
+    const sheet = workbook.addWorksheet("指标");
+    sheet.addRow(["指标", "数值"]);
+    sheet.getCell("A2").value = "毛利率";
+    const percent = sheet.getCell("B2");
+    percent.value = 0.583;
+    percent.numFmt = "0.0%";
+    const markdown = await xlsxToMarkdown(Buffer.from(await workbook.xlsx.writeBuffer() as ArrayBuffer));
+    expect(markdown).toContain("| 毛利率 | 58.3% |");
+    expect(markdown).not.toContain("0.583");
+  });
+
+  it("pptx：表格拼成表，表里的字不再当要点重复，备注接在后面", async () => {
+    const zip = new JSZip();
+    zip.file("ppt/slides/slide1.xml", [
+      "<p:sld><p:cSld><p:spTree>",
+      "<p:sp><p:txBody><a:p><a:r><a:t>核心数据</a:t></a:r></a:p></p:txBody></p:sp>",
+      "<p:sp><p:txBody><a:p><a:r><a:t>要点一</a:t></a:r></a:p></p:txBody></p:sp>",
+      '<p:graphicFrame><a:graphic><a:graphicData><a:tbl><a:tr h="1"><a:tc><a:txBody><a:p><a:r><a:t>指标</a:t></a:r></a:p></a:txBody></a:tc><a:tc><a:txBody><a:p><a:r><a:t>2025</a:t></a:r></a:p></a:txBody></a:tc></a:tr>',
+      '<a:tr h="1"><a:tc><a:txBody><a:p><a:r><a:t>付费客户</a:t></a:r></a:p></a:txBody></a:tc><a:tc><a:txBody><a:p><a:r><a:t>87</a:t></a:r></a:p></a:txBody></a:tc></a:tr></a:tbl></a:graphicData></a:graphic></p:graphicFrame>',
+      "</p:spTree></p:cSld></p:sld>",
+    ].join(""));
+    zip.file("ppt/notesSlides/notesSlide1.xml", "<p:notes><p:cSld><p:spTree><p:sp><p:nvSpPr><p:nvPr><p:ph type=\"body\"/></p:nvPr></p:nvSpPr><p:txBody><a:p><a:r><a:t>对外不要说客户超百家</a:t></a:r></a:p></p:txBody></p:sp></p:spTree></p:cSld></p:notes>");
+    const markdown = await pptxToMarkdown(Buffer.from(await zip.generateAsync({ type: "nodebuffer" })));
+    expect(markdown).toContain("## 第 1 页：核心数据");
+    expect(markdown).toContain("- 要点一");
+    expect(markdown).toContain("| 指标 | 2025 |");
+    expect(markdown).toContain("| 付费客户 | 87 |");
+    expect(markdown).not.toContain("- 付费客户");
+    expect(markdown).toContain("备注：对外不要说客户超百家");
   });
 
   it("pdf → 按页保留边界的 md", async () => {

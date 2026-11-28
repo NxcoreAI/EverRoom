@@ -1,6 +1,7 @@
 import type { TiptapJsonContent } from "@nxcore/agent-contract";
 import { tiptapToMarkdown } from "../knowledge/tiptap-markdown.js";
 import { titleOfFilename } from "../knowledge/file-convert.js";
+import { decodeText } from "../document-understanding/readers/html.js";
 import { dataTypeByExtension, dataTypeByJsonType, IngestError } from "./types.js";
 
 /**
@@ -25,7 +26,8 @@ export interface NormalizedContent {
 // ───────────────────────── md 直通 ─────────────────────────
 
 export function normalizeMarkdown(filename: string, buffer: Buffer): NormalizedContent {
-  const markdown = buffer.toString("utf8");
+  // 只认 UTF-8 的话，Windows 上导出的中文文本是乱码。
+  const markdown = decodeText(buffer);
   if (!markdown.trim()) throw new IngestError("文件内容为空", "empty_content");
   return { title: titleOfFilename(filename), markdown };
 }

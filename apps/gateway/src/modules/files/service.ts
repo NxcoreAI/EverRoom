@@ -49,9 +49,14 @@ export { ARTIFACT_SOURCE_KINDS, type FileSourceKind };
 /** file_search / files.list 的范围口径：all = 整个文件库。 */
 export type FileCatalogScope = "all" | "library" | "artifacts";
 
+/**
+ * 这几种只走统一文件库的导入（/v1/file-imports，那里有解析），不走旧的上传接口。
+ * 旧接口只存字节、不解析，存进去也读不出内容。
+ */
+const LIBRARY_ONLY_EXTENSIONS = new Set([".json", ".jsonl", ".xml", ".zip", ".rar", ".7z", ".mht", ".mhtml", ".eml"]);
+
 export const SUPPORTED_UPLOAD_EXTENSIONS = new Set([
-  ...FILE_FORMAT_CAPABILITIES.map((item) => item.extension),
-  ".gif", ".jpeg", ".jpg", ".png", ".webp",
+  ...FILE_FORMAT_CAPABILITIES.map((item) => item.extension).filter((extension) => !LIBRARY_ONLY_EXTENSIONS.has(extension)),
 ]);
 
 export function isSupportedUploadFilename(filename: string): boolean {
@@ -317,11 +322,7 @@ export class FilesService {
 
   private validateImport(input: Omit<FileImportInput, "buffer"> | FileImportInput) {
     const capability = fileFormatCapability(input.originalName);
-    if (!capability) {
-      throw new Error(input.originalName.toLowerCase().endsWith(".json")
-        ? "JSON 文件不会进入文件库"
-        : `不支持的文件格式：${input.originalName}`);
-    }
+    if (!capability) throw new Error(`不支持的文件格式：${input.originalName}`);
     if (!input.sourceKey.trim()) throw new Error("sourceKey 不能为空");
     return capability;
   }

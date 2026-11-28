@@ -376,6 +376,8 @@ export interface GatewayConfig {
   tmeetCli?: { executable: string; configDirectory: string | null } | null;
   /** Notion 导出用官方 ntn CLI（macOS 随包；桌面注入 NXCORE_NTN_CLI_PATH）。 */
   notionCli?: { executable: string } | null;
+  /** 本机文字识别 vision-ocr（macOS 随包；桌面注入 NXCORE_VISION_OCR_PATH）。扫描件和图片靠它读字。 */
+  visionOcrExecutable?: string | null;
   /** 桌面文档资产本地桥（loopback）；飞书导出时本地图改写为该 URL 前缀由 lark-cli 下载。 */
   documentAssetBridgeUrl?: string | null;
   notificationBridge?: { baseUrl: string; token: string } | null;
@@ -1261,6 +1263,7 @@ export function loadConfig(
     notionCli: firstEnvValue(env, "NXCORE_NTN_CLI_PATH")?.trim()
       ? { executable: firstEnvValue(env, "NXCORE_NTN_CLI_PATH")!.trim() }
       : null,
+    visionOcrExecutable: firstEnvValue(env, "NXCORE_VISION_OCR_PATH")?.trim() || null,
     pi,
     cursorCompletionPi,
     backgroundPi: pi

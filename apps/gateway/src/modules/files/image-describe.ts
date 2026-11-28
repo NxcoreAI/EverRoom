@@ -17,9 +17,12 @@ export interface ImageDescriber {
 
 const DESCRIBE_TIMEOUT_MS = 45_000;
 
+/** 还没有视觉模型描述时放在正文里的那句话。别处靠它认出“这张图只有占位”。 */
+export const IMAGE_DESCRIPTION_PENDING = "> 暂无 AI 描述（视觉模型不可用或调用失败）。";
+
 function placeholderOutcome(filename: string): ImageDescribeOutcome {
   const title = filename.replace(/\.[^.]+$/, "") || filename;
-  return { dataType: "image", title, markdown: `# ${filename}\n\n> 暂无 AI 描述（视觉模型不可用或调用失败）。` };
+  return { dataType: "image", title, markdown: `# ${filename}\n\n${IMAGE_DESCRIPTION_PENDING}` };
 }
 
 export class ImageDescribeService implements ImageDescriber {

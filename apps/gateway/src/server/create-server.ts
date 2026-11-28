@@ -136,6 +136,7 @@ import { MaterialsService } from "../modules/materials/service.js";
 import { FilesService } from "../modules/files/service.js";
 import { ARTIFACT_SOURCE_KINDS } from "../modules/files/file-kind.js";
 import { ImageDescribeService } from "../modules/files/image-describe.js";
+import { withLocalOcrDescriber } from "../modules/files/image-ocr-describer.js";
 import { FileClusteringService } from "../modules/files/clustering-service.js";
 import { ClipperService } from "../modules/clipper/service.js";
 import { clipperRoutes } from "../modules/clipper/routes.js";
@@ -187,6 +188,7 @@ import { screenMemoryRoutes } from "../modules/screen-memory/routes.js";
 import { ScreenMemoryService } from "../modules/screen-memory/service.js";
 import { createScreenMemorySearchPiTools } from "../modules/screen-memory/agent-tool.js";
 import { DocumentUnderstandingService } from "../modules/document-understanding/service.js";
+import { LocalOcr } from "../infrastructure/local-ocr.js";
 import { documentUnderstandingRoutes } from "../modules/document-understanding/routes.js";
 import { renderPdfPage } from "../modules/document-understanding/pdf.js";
 import { setPdfVlmOcr } from "@nxcore/connectors-module/converters.js";
@@ -1715,11 +1717,14 @@ export async function createServer(config: GatewayConfig, overrides: ServerOverr
   agentService.setFilesService(filesService);
   const clipperService = new ClipperService(db, filesService, config.dataDir, createVlmProvider(config));
   await clipperService.initialize();
+  // 随包的本机文字识别：扫描页、图片、文档里的图靠它读字，不联网。
+  const localOcr = config.visionOcrExecutable ? new LocalOcr(config.visionOcrExecutable) : null;
   const documentUnderstandingService = new DocumentUnderstandingService(
     db,
     filesService,
     createVlmProvider(config),
     config.dataDir,
+    localOcr,
   );
   documentUnderstandingRef.current = documentUnderstandingService;
   resolveFileMarkdown = async (fileId) => {
@@ -2109,7 +2114,11 @@ export async function createServer(config: GatewayConfig, overrides: ServerOverr
     );
   }
   // 图片描述器：VLM 结果同时喂文件链路（markdown 解析产物）与视觉库（素材检索）。
-  const imageDescribeService = new ImageDescribeService(filesService, perceptionService, app.log);
+  // 视觉模型没开时，图片的正文改用本机文字识别。
+  const imageDescribeService = withLocalOcrDescriber(
+    new ImageDescribeService(filesService, perceptionService, app.log),
+    localOcr,
+  );
   const ingestService = new IngestService(
     db,
     filesService,

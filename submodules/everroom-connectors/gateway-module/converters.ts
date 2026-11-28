@@ -2,8 +2,12 @@ import mammoth from "mammoth";
 import TurndownService from "turndown";
 import ExcelJS from "exceljs";
 import JSZip from "jszip";
-import { extractText } from "unpdf";
-import { destroyPdfDocument, openPdfDocument } from "../../../apps/gateway/src/modules/document-understanding/pdf.js";
+import { simpleParser } from "mailparser";
+import { destroyPdfDocument, openPdfDocument, parsePdfNative } from "../../../apps/gateway/src/modules/document-understanding/pdf.js";
+import { ReaderBuilder } from "../../../apps/gateway/src/modules/document-understanding/readers/builder.js";
+import { decodeText } from "../../../apps/gateway/src/modules/document-understanding/readers/html.js";
+import { readArchive } from "../../../apps/gateway/src/modules/document-understanding/readers/archive.js";
+import { detectDelimiter, parseDelimited } from "../../../apps/gateway/src/modules/document-understanding/readers/text.js";
 import { execFile } from "node:child_process";
 import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -24,10 +28,59 @@ const turndown = new TurndownService({
   codeBlockStyle: "fenced",
   bulletListMarker: "-",
 });
-// 表格降级保底：GFM 表由 mammoth 输出 <table>，turndown 需显式开启规则
+// 样式表、脚本、页眉里的东西不是正文。不摘掉的话，里面的文字会被当成正文输出。
+turndown.remove(["script", "style", "head", "noscript", "template", "title"]);
 turndown.keep(["sub", "sup"]);
+// turndown 默认不认表格，会把每个格子拆成一行。这里拼成 GFM 的表，行列都留着。
+turndown.addRule("gfmTable", {
+  filter: ["table"],
+  replacement: (_content: string, node: TurndownService.Node) => `\n\n${htmlTableToMarkdown(node as unknown as HtmlTableLike)}\n\n`,
+});
 
 const execFileAsync = promisify(execFile);
+
+interface HtmlCellLike {
+  rowSpan: number;
+  colSpan: number;
+  textContent: string | null;
+}
+
+interface HtmlTableLike {
+  rows: ArrayLike<{ cells: ArrayLike<HtmlCellLike> }>;
+}
+
+/** HTML 的表格 → GFM 的表。合并的格子按跨的行列铺开。 */
+function htmlTableToMarkdown(table: HtmlTableLike): string {
+  const grid: string[][] = [];
+  const occupied = new Set<string>();
+  Array.from(table.rows ?? []).forEach((row, rowIndex) => {
+    let column = 0;
+    for (const cell of Array.from(row.cells)) {
+      while (occupied.has(`${String(rowIndex)}:${String(column)}`)) column += 1;
+      const rowSpan = cell.rowSpan || 1;
+      const columnSpan = cell.colSpan || 1;
+      const text = (cell.textContent ?? "").replace(/\s+/g, " ").replace(/\|/g, "\\|").trim();
+      for (let r = 0; r < rowSpan; r += 1) {
+        for (let c = 0; c < columnSpan; c += 1) {
+          occupied.add(`${String(rowIndex + r)}:${String(column + c)}`);
+          const line = (grid[rowIndex + r] ??= []);
+          if (line[column + c] === undefined) line[column + c] = "";
+        }
+      }
+      (grid[rowIndex] ??= [])[column] = text;
+      column += columnSpan;
+    }
+  });
+  const rows = grid.map((cells) => cells.map((cell) => cell ?? ""));
+  const width = Math.max(0, ...rows.map((cells) => cells.length));
+  if (rows.length === 0 || width === 0) return "";
+  const line = (cells: string[]) => `| ${cells.join(" | ")} |`;
+  return [
+    line(rows[0]!),
+    `|${" --- |".repeat(width)}`,
+    ...rows.slice(1).map((cells) => line(cells)),
+  ].join("\n");
+}
 
 /**
  * LibreOffice is only used for formats whose payload is not OOXML (or whose
@@ -38,7 +91,7 @@ const execFileAsync = promisify(execFile);
 async function convertWithSoffice(
   buffer: Buffer,
   filename: string,
-  targetExtension: "html" | "xlsx" | "pptx",
+  targetExtension: "html" | "xlsx" | "pptx" | "docx",
 ): Promise<Buffer> {
   const workDirectory = await mkdtemp(join(tmpdir(), "everroom-office-"));
   const inputPath = join(workDirectory, `input${extname(filename).toLowerCase() || ".bin"}`);
@@ -106,11 +159,24 @@ async function convertWithSoffice(
   }
 }
 
+/**
+ * 旧版 Office 和 ODF 文件转成新版格式（docx、xlsx、pptx），交给按结构读的读取器。
+ * 靠本机装的 LibreOffice，应用不随包带。没装时报错，说明要装。
+ */
+export async function convertLegacyOffice(
+  buffer: Buffer,
+  filename: string,
+  target: "docx" | "xlsx" | "pptx" | "html",
+): Promise<Buffer> {
+  return convertWithSoffice(buffer, filename, target);
+}
+
 /** docx → md：mammoth 半结构化 HTML → turndown。 */
 export async function docxToMarkdown(buffer: Buffer): Promise<string> {
   try {
     const { value: html } = await mammoth.convertToHtml({ buffer });
-    const markdown = turndown.turndown(html ?? "");
+    // mammoth 默认把图片内嵌成一长串 base64，对读文字没有用，还会把正文挤没了。
+    const markdown = turndown.turndown((html ?? "").replace(/<img\b[^>]*src="data:[^"]*"[^>]*>/g, ""));
     if (!markdown.trim()) throw new IngestError("docx 无可提取文本", "empty_content");
     return markdown;
   } catch (error) {
@@ -133,7 +199,7 @@ export async function legacyWordToMarkdown(buffer: Buffer, filename: string): Pr
 /** html → md：同一条 turndown 管线。 */
 export function htmlToMarkdown(buffer: Buffer): string {
   try {
-    const markdown = turndown.turndown(buffer.toString("utf8"));
+    const markdown = turndown.turndown(decodeText(buffer, declaredCharset(buffer.subarray(0, 4096).toString("latin1"))));
     if (!markdown.trim()) throw new IngestError("html 无可提取文本", "empty_content");
     return markdown;
   } catch (error) {
@@ -154,20 +220,38 @@ export async function emlToMarkdown(buffer: Buffer): Promise<string> {
   }
 }
 
-/** 单元格 → GFM 安全文本（竖线/换行转义，空值占位）。 */
-function cellText(value: ExcelJS.CellValue): string {
+/** 网页头部声明的编码。 */
+function declaredCharset(head: string): string | null {
+  return /charset\s*=\s*["']?([\w-]+)/i.exec(head)?.[1] ?? null;
+}
+
+/** 单元格 → GFM 安全文本（竖线/换行转义，空值占位）。按显示的格式取数：58.3% 不写成 0.583。 */
+function cellText(cell: ExcelJS.Cell): string {
+  const value: unknown = cell.value;
   if (value === null || value === undefined) return " ";
+  const percentFormat = /^([^%]*%)$/.exec(cell.numFmt ?? "")?.[1];
+  const number = (amount: number): string => percentFormat
+    ? `${(amount * 100).toFixed((percentFormat.split(".")[1]?.match(/0+/)?.[0] ?? "").length)}%`
+    : String(amount);
+  const date = (day: Date): string => day.toISOString().replace(/\.\d+Z$/, "").replace(/T00:00:00$/, "");
   let text: string;
-  if (typeof value === "object") {
-    if ("richText" in value && Array.isArray(value.richText)) {
-      text = value.richText.map((part) => part.text).join("");
-    } else if ("text" in value && value.text !== null && value.text !== undefined) text = String(value.text);
-    else if ("result" in value && value.result !== null && value.result !== undefined) text = String(value.result);
-    else if (value instanceof Date) text = value.toISOString();
-    else text = " ";
-  } else {
-    text = String(value);
-  }
+  if (typeof value === "number") text = number(value);
+  else if (typeof value === "string") text = value;
+  else if (value instanceof Date) text = date(value);
+  else if (cell.type === ExcelJS.ValueType.Formula) {
+    // 公式没有存结果的是空白（Excel 和 WPS 存盘时会存，程序生成的不一定有）。
+    const result: unknown = cell.result;
+    text = typeof result === "number" ? number(result)
+      : result instanceof Date ? date(result)
+        : typeof result === "string" ? result : "";
+  } else if (value && typeof value === "object") {
+    const object = value as Record<string, unknown>;
+    if (Array.isArray(object.richText)) text = object.richText.map((part) => String((part as { text?: unknown }).text ?? "")).join("");
+    else if (typeof object.text === "string") text = object.text;
+    else if (typeof object.error === "string") text = object.error;
+    else if (typeof object.result === "number") text = number(object.result);
+    else text = "";
+  } else text = String(value);
   return text.replace(/\|/g, "\\|").replace(/\r?\n/g, " ").trim() || " ";
 }
 
@@ -225,7 +309,7 @@ export async function xlsxToMarkdown(buffer: Buffer): Promise<string> {
       const rows: string[] = [];
       sheet.eachRow({ includeEmpty: false }, (row) => {
         const cells = Array.from({ length: Math.max(row.cellCount, 1) }, (_, index) =>
-          cellText(row.getCell(index + 1).value));
+          cellText(row.getCell(index + 1)));
         rows.push(`| ${cells.join(" | ")} |`);
       });
       if (rows.length === 0) return;
@@ -253,8 +337,9 @@ export async function legacySpreadsheetToMarkdown(buffer: Buffer, filename: stri
 
 /** csv → md：首行当表头，RFC4180 引号规则解析。 */
 export function csvToMarkdown(buffer: Buffer): string {
-  const text = buffer.toString("utf8");
-  const rows = parseCsv(text);
+  // Windows 上导出的中文 CSV 多半是 GBK，分隔符也不一定是逗号。
+  const text = decodeText(buffer);
+  const rows = parseDelimited(text, detectDelimiter(text));
   if (rows.length === 0) throw new IngestError("csv 无数据行", "empty_content");
   const width = Math.max(...rows.map((row) => row.length));
   const padded = rows.map((row) => {
@@ -270,53 +355,44 @@ export function csvToMarkdown(buffer: Buffer): string {
   ].join("\n");
 }
 
-function parseCsv(text: string): string[][] {
-  const rows: string[][] = [];
-  let row: string[] = [];
-  let cell = "";
-  let quoted = false;
-  const source = text.replace(/^﻿/, ""); // BOM
-  for (let index = 0; index < source.length; index += 1) {
-    const char = source[index]!;
-    if (quoted) {
-      if (char === '"') {
-        if (source[index + 1] === '"') { cell += '"'; index += 1; }
-        else quoted = false;
-      } else cell += char;
-      continue;
-    }
-    if (char === '"') { quoted = true; continue; }
-    if (char === ",") { row.push(cell); cell = ""; continue; }
-    if (char === "\n") { row.push(cell); rows.push(row); row = []; cell = ""; continue; }
-    if (char === "\r") continue;
-    cell += char;
-  }
-  if (cell.length > 0 || row.length > 0) { row.push(cell); rows.push(row); }
-  return rows.filter((line) => line.some((value) => value.trim().length > 0));
-}
-
 /**
  * pptx → md：jszip 解 slideN.xml，`<a:t>` 文本聚合为页级列表。
  * 首段文本当页标题（PPT 结构事实：占位符文本顺序即阅读顺序）。
+ * 表格拼成 GFM 的表（表里的字不再当要点重复一遍），备注接在这一页的后面。
  */
 export async function pptxToMarkdown(buffer: Buffer): Promise<string> {
   try {
     const zip = await JSZip.loadAsync(buffer);
     const slideNames = Object.keys(zip.files)
       .filter((name) => /^ppt\/slides\/slide\d+\.xml$/.test(name))
-      .sort((a, b) => slideNumberOf(a) - slideNumberOf(b));
+      .sort((left, right) => slideNumberOf(left) - slideNumberOf(right));
     if (slideNames.length === 0) throw new IngestError("pptx 无幻灯片", "empty_content");
     const parts: string[] = [];
     for (const name of slideNames) {
       const xml = await zip.files[name]!.async("string");
-      const texts = [...xml.matchAll(/<a:t(?:\s[^>]*)?>([\s\S]*?)<\/a:t>/g)]
+      const tables: string[] = [];
+      const withoutTables = xml.replace(/<a:tbl\b[\s\S]*?<\/a:tbl>/g, (whole: string) => {
+        const table = slideTableToMarkdown(whole);
+        if (table) tables.push(table);
+        return "";
+      });
+      const texts = [...withoutTables.matchAll(/<a:t(?:\s[^>]*)?>([\s\S]*?)<\/a:t>/g)]
         .map((match) => decodeXmlEntities(match[1] ?? "").trim())
         .filter((value) => value.length > 0);
-      if (texts.length === 0) continue;
-      const [heading, ...bullets] = texts;
+      if (texts.length === 0 && tables.length === 0) continue;
+      const [heading = "", ...bullets] = texts;
+      const notes = await zip.file(`ppt/notesSlides/notesSlide${String(slideNumberOf(name))}.xml`)?.async("string");
+      const notesText = notes
+        ? [...notes.matchAll(/<a:t(?:\s[^>]*)?>([\s\S]*?)<\/a:t>/g)]
+          .map((match) => decodeXmlEntities(match[1] ?? "").trim())
+          .filter((value) => value.length > 0 && !/^\d+$/.test(value))
+          .join("；")
+        : "";
       parts.push([
         `## 第 ${slideNumberOf(name)} 页：${heading}`,
         ...(bullets.length > 0 ? ["", ...bullets.map((bullet) => `- ${bullet}`)] : []),
+        ...tables.flatMap((table) => ["", table]),
+        ...(notesText ? ["", `备注：${notesText}`] : []),
       ].join("\n"));
     }
     if (parts.length === 0) throw new IngestError("pptx 无可提取文本", "empty_content");
@@ -325,6 +401,27 @@ export async function pptxToMarkdown(buffer: Buffer): Promise<string> {
     if (error instanceof IngestError) throw error;
     throw new IngestError(`pptx 转换失败：${(error as Error).message}`, "convert_failed");
   }
+}
+
+/** 幻灯片里的一张表（a:tbl）→ GFM。 */
+function slideTableToMarkdown(table: string): string {
+  const rows = [...table.matchAll(/<a:tr\b[\s\S]*?<\/a:tr>/g)].map((row) =>
+    [...row[0].matchAll(/<a:tc\b[\s\S]*?<\/a:tc>/g)].flatMap((cell) => {
+      // 被合并掉的那一半（hMerge、vMerge）不单独出。
+      if (/(?:hMerge|vMerge)="1"/.test(cell[0])) return [];
+      const span = Number(/gridSpan="(\d+)"/.exec(cell[0])?.[1] ?? 1) || 1;
+      const text = [...cell[0].matchAll(/<a:t(?:\s[^>]*)?>([\s\S]*?)<\/a:t>/g)]
+        .map((match) => decodeXmlEntities(match[1] ?? ""))
+        .join("")
+        .replace(/\s+/g, " ")
+        .replace(/\|/g, "\\|")
+        .trim();
+      return [text, ...Array.from({ length: span - 1 }, () => "")];
+    }));
+  if (rows.length === 0) return "";
+  const width = Math.max(...rows.map((cells) => cells.length));
+  const line = (cells: string[]) => `| ${cells.join(" | ")} |`;
+  return [line(rows[0]!), `|${" --- |".repeat(width)}`, ...rows.slice(1).map((cells) => line(cells))].join("\n");
 }
 
 /** PowerPoint files stored in the legacy binary or ODF container format. */
@@ -339,10 +436,9 @@ export async function legacySlidesToMarkdown(buffer: Buffer, filename: string): 
 }
 
 /**
- * 扫描件 PDF 的 VLM OCR 通道（2026-11-23 排障引入）：文字层为空时逐页
- * 渲染成图交给视觉模型（SaaS 下发的 vlm 槽位，如 qwen3-vl-flash）。
- * 模块级注入点——create-server 装配时 setPdfVlmOcr(client)，
- * null/未注入时保持旧行为（empty_content 报错）。
+ * 云端视觉模型的 OCR 通道（2026-11-23 排障引入）：PDF 的某一页没有文字层时，
+ * 把这一页渲染成图交给视觉模型（SaaS 下发的 vlm 槽位，如 qwen3-vl-flash）。
+ * 模块级注入点——create-server 装配时 setPdfVlmOcr(client)。
  */
 export interface PdfVlmOcrChannel {
   readonly model: string;
@@ -358,51 +454,42 @@ export function setPdfVlmOcr(channel: PdfVlmOcrChannel | null): void {
 /** VLM OCR 页数上限：盖章合同/NDA 通常 ≤30 页，超出按混合文档截断保护预算。 */
 const PDF_VLM_MAX_PAGES = 30;
 
-/** PDF -> md: retain page boundaries so citations can refer back to the source. */
+/**
+ * PDF → md：按页保留边界，引用能回到第几页。文字层里排成行列的文字拼成 GFM 的表。
+ * 没有文字层的页（扫描页、贴进来的图）交给视觉模型；没有视觉模型时这些页只有页码。
+ */
 export async function pdfToMarkdown(buffer: Buffer): Promise<string> {
-  // extractText 不透传文档参数，先带 CJK 静态资源开文档再传 proxy，
-  // 否则 CJK 非嵌入字体的文本抽取为空。
-  const pdf = await openPdfDocument(new Uint8Array(buffer));
   try {
-    const { text } = await extractText(pdf, { mergePages: false });
-    const pages = Array.isArray(text) ? text : [text];
-    const textPages = pages.map((page, index) => ({ page: index + 1, text: page.trim() }));
-    const markdown = textPages
-      .filter((page) => page.text.length > 0)
-      .map((page) => `## 第 ${page.page} 页\n\n${page.text}`)
-      .join("\n\n");
-    if (markdown.trim()) return markdown;
-
-    // 文字层为空 → 扫描件：VLM 通道可用时逐页 OCR，否则保持旧报错。
+    const native = await parsePdfNative(buffer);
+    const parts = [...native.pageMarkdown];
+    const missing = native.pages.filter((page) => page.textLayerStatus !== "present");
+    const wholeDocumentScanned = missing.length > 0 && missing.length === native.pages.length;
+    if (missing.length === 0) return parts.join("\n\n");
     if (!pdfVlmOcr) {
-      throw new IngestError("PDF 无可提取文本，扫描件请先执行 OCR", "empty_content");
+      if (wholeDocumentScanned) throw new IngestError("PDF 无可提取文本，扫描件请先执行 OCR", "empty_content");
+      return parts.join("\n\n");
     }
-    const total = Math.min(pages.length, PDF_VLM_MAX_PAGES);
-    if (total === 0) throw new IngestError("PDF 无页面", "empty_content");
-    const ocrParts: string[] = [];
-    let ocrFailures = 0;
-    for (let pageNo = 1; pageNo <= total; pageNo += 1) {
+    let recoveredPages = 0;
+    for (const page of missing.slice(0, PDF_VLM_MAX_PAGES)) {
       try {
-        const pageText = await pdfVlmOcr.ocrPage(buffer, pageNo, total);
-        ocrParts.push(`## 第 ${pageNo} 页${pageText.trim() ? `\n\n${pageText.trim()}` : ""}`);
+        const pageText = (await pdfVlmOcr.ocrPage(buffer, page.pageNo, missing.length)).trim();
+        parts[page.pageNo - 1] = `## 第 ${page.pageNo} 页${pageText ? `\n\n${pageText}` : ""}`;
+        recoveredPages += 1;
       } catch {
-        ocrFailures += 1;
-        ocrParts.push(`## 第 ${pageNo} 页\n\n<!-- VLM OCR 失败，本页内容缺失 -->`);
+        // 这一页没读出来，保留页码。
       }
     }
-    const recovered = ocrParts.join("\n\n");
-    if (ocrFailures === total) {
+    if (recoveredPages === 0 && wholeDocumentScanned) {
       throw new IngestError(`PDF 无可提取文本，且 VLM OCR 全部失败（${pdfVlmOcr.model}）`, "empty_content");
     }
-    if (pages.length > PDF_VLM_MAX_PAGES) {
-      return `${recovered}\n\n<!-- 超过 ${PDF_VLM_MAX_PAGES} 页，后续 ${pages.length - PDF_VLM_MAX_PAGES} 页未 OCR -->`;
+    const recovered = parts.join("\n\n");
+    if (missing.length > PDF_VLM_MAX_PAGES) {
+      return `${recovered}\n\n<!-- 没有文字层的页超过 ${PDF_VLM_MAX_PAGES} 页，后面 ${missing.length - PDF_VLM_MAX_PAGES} 页没有做识别 -->`;
     }
     return recovered;
   } catch (error) {
     if (error instanceof IngestError) throw error;
     throw new IngestError(`PDF 转换失败：${(error as Error).message}`, "convert_failed");
-  } finally {
-    await destroyPdfDocument(pdf);
   }
 }
 
@@ -416,21 +503,82 @@ function decodeXmlEntities(text: string): string {
     .replace(/&gt;/g, ">")
     .replace(/&quot;/g, '"')
     .replace(/&apos;/g, "'")
+    .replace(/&#(x[0-9a-fA-F]+|\d+);/g, (whole, code: string) => {
+      const point = Number.parseInt(code.startsWith("x") ? code.slice(1) : code, code.startsWith("x") ? 16 : 10);
+      try {
+        return String.fromCodePoint(point);
+      } catch {
+        return whole;
+      }
+    })
     .replace(/&amp;/g, "&");
+}
+
+/** XML 导出的数据 → md：带文字的元素一行一个，写成“元素名：文字”。 */
+export function xmlToMarkdown(buffer: Buffer): string {
+  const text = decodeText(buffer, /encoding=["']([\w-]+)["']/i.exec(buffer.subarray(0, 2048).toString("latin1"))?.[1] ?? null);
+  const lines: string[] = [];
+  const stack: string[] = [];
+  const pushLeaf = (raw: string): void => {
+    const content = raw.replace(/\s+/g, " ").trim();
+    const name = stack.at(-1);
+    if (content && name) lines.push(`${name}：${content}`);
+  };
+  for (const match of text.matchAll(/<\?[\s\S]*?\?>|<!--[\s\S]*?-->|<!\[CDATA\[([\s\S]*?)\]\]>|<\/([\w.:-]+)\s*>|<([\w.:-]+)([^<>]*?)(\/?)>|([^<]+)/g)) {
+    if (match[1] !== undefined) pushLeaf(decodeXmlEntities(match[1] ?? ""));
+    else if (match[2]) stack.pop();
+    else if (match[3]) {
+      if (match[5] !== "/") stack.push(match[3].split(":").pop()!);
+    } else if (match[6]) pushLeaf(decodeXmlEntities(match[6]));
+  }
+  if (lines.length === 0) throw new IngestError("xml 无可提取文字", "empty_content");
+  return lines.join("\n\n");
+}
+
+/** 压缩包 → md：包里的文件清单。文件本身由按结构读的读取器交回，由调用方逐个入库。 */
+export async function archiveToMarkdown(filename: string, buffer: Buffer): Promise<string> {
+  try {
+    const builder = new ReaderBuilder();
+    await readArchive(filename, buffer, builder);
+    const { markdown } = builder.finalize();
+    if (!markdown.trim()) throw new IngestError("压缩包里没有文件", "empty_content");
+    return markdown;
+  } catch (error) {
+    if (error instanceof IngestError) throw error;
+    throw new IngestError(`${filename} 转换失败：${(error as Error).message}`, "convert_failed");
+  }
+}
+
+/** 单文件网页（mht、mhtml）其实是一封 MIME 邮件，正文是 HTML。 */
+export async function webArchiveToMarkdown(buffer: Buffer): Promise<string> {
+  try {
+    const mail = await simpleParser(buffer);
+    const html = typeof mail.html === "string" ? mail.html : mail.html ? Buffer.from(mail.html).toString("utf8") : "";
+    const markdown = html ? htmlToMarkdown(Buffer.from(html, "utf8")) : (mail.text ?? "");
+    if (!markdown.trim()) throw new IngestError("mht 无可提取正文", "empty_content");
+    return markdown;
+  } catch (error) {
+    if (error instanceof IngestError) throw error;
+    throw new IngestError(`mht 转换失败：${(error as Error).message}`, "convert_failed");
+  }
 }
 
 /** 扩展名 -> 转换器（U2 注册点：加一行 case 即新格式）。 */
 export function converterOfExtension(
   extension: string,
 ): ((buffer: Buffer, filename?: string) => string | Promise<string>) | null {
-  switch (extension.trim().toLowerCase()) {
+  const name = extension.trim().toLowerCase();
+  const withName = (convert: (buffer: Buffer, filename: string) => Promise<string>) =>
+    (buffer: Buffer, filename = `input.${name}`) => convert(buffer, filename);
+  switch (name) {
     case "docx":
     case "docm":
     case "dotx":
     case "dotm": return docxToMarkdown;
     case "doc":
     case "dot":
-    case "rtf": return (buffer, filename = `input.${extension.trim().toLowerCase()}`) => legacyWordToMarkdown(buffer, filename);
+    case "rtf": return withName(legacyWordToMarkdown);
+    case "odt": return async (buffer, filename = `input.${name}`) => docxToMarkdown(await convertWithSoffice(buffer, filename, "docx"));
     case "xlsx":
     case "xlsm":
     case "xltx":
@@ -440,7 +588,7 @@ export function converterOfExtension(
     case "xlsb":
     case "xlt":
     case "xla":
-    case "ods": return (buffer, filename = `input.${extension.trim().toLowerCase()}`) => legacySpreadsheetToMarkdown(buffer, filename);
+    case "ods": return withName(legacySpreadsheetToMarkdown);
     case "pptx":
     case "pptm":
     case "potx":
@@ -452,12 +600,19 @@ export function converterOfExtension(
     case "ppt":
     case "pot":
     case "pps":
-    case "odp": return (buffer, filename = `input.${extension.trim().toLowerCase()}`) => legacySlidesToMarkdown(buffer, filename);
+    case "odp": return withName(legacySlidesToMarkdown);
     case "pdf": return pdfToMarkdown;
-    case "csv": return csvToMarkdown;
+    case "csv":
+    case "tsv": return csvToMarkdown;
     case "eml": return emlToMarkdown;
     case "html":
     case "htm": return htmlToMarkdown;
+    case "mht":
+    case "mhtml": return webArchiveToMarkdown;
+    case "xml": return xmlToMarkdown;
+    case "zip":
+    case "rar":
+    case "7z": return (buffer, filename = `input.${name}`) => archiveToMarkdown(filename, buffer);
     default: return null;
   }
 }

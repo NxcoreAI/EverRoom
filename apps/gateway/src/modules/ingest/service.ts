@@ -1537,10 +1537,13 @@ async function normalizeFileBytes(
   const extension = extensionOf(filename);
   const mdFamily = ["md", "markdown", "mdx", "txt", "text"];
 
-  if (extension === "json") {
+  if (extension === "json" || extension === "jsonl") {
     let payload: unknown;
     try {
-      payload = JSON.parse(buffer.toString("utf8")) as unknown;
+      // jsonl 是一行一个对象的导出文件，并成一个数组再读。
+      payload = extension === "jsonl"
+        ? JSON.parse(`[${buffer.toString("utf8").split(/\r?\n/).map((line) => line.trim()).filter(Boolean).join(",")}]`) as unknown
+        : JSON.parse(buffer.toString("utf8")) as unknown;
     } catch {
       throw new IngestError("JSON 文件解析失败", "convert_failed");
     }

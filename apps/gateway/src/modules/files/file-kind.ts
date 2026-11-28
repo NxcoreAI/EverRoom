@@ -33,13 +33,20 @@ export const FILE_KIND_BY_EXTENSION: Record<string, string> = {
   ".jpeg": "image",
   ".webp": "image",
   ".gif": "image",
+  ".bmp": "image",
+  ".tif": "image",
+  ".tiff": "image",
+  ".heic": "image",
+  ".html": "html",
+  ".htm": "html",
+  ".eml": "email",
 };
 
 /**
  * 正文能被 file_read 读出来的类型：Office/PDF 走 document-understanding 解析，
- * 纯文本类靠入库时落下的 Markdown。图片只有字节，读不出正文。
+ * 其余靠入库时落下的 Markdown。图片只有字节，读不出正文。
  */
-const READABLE_KINDS = new Set(["word", "excel", "slides", "pdf", "markdown", "text", "csv"]);
+const READABLE_KINDS = new Set(["word", "excel", "slides", "pdf", "markdown", "text", "csv", "html", "email"]);
 
 /** 取小写扩展名（带点）与该用哪种工具读它——file_search 与 library_browse 共用一份口径。 */
 export function describeFileKind(originalName: string): { extension: string; kind: string; readable: boolean } {

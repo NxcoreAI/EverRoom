@@ -4,177 +4,18 @@ import { extname } from "node:path";
 import { and, eq } from "drizzle-orm";
 import type { GatewayDatabase } from "../../infrastructure/database/client.js";
 import { fileEntries, parsedDocuments } from "../../infrastructure/database/schema.js";
+import type { LocalOcr } from "../../infrastructure/local-ocr.js";
 import type { FilesService } from "../files/service.js";
-import { converterOfExtension } from "@nxcore/connectors-module/converters.js";
 import type { DocumentOcrClient } from "../perception/vlm-client.js";
-import { extractOoxmlAssets } from "./assets.js";
-import { extractPdfAssets, parsePdfNative, renderPdfPage, storePageAsset } from "./pdf.js";
+import { renderPdfPage, storePageAsset } from "./pdf.js";
+import { readDocument } from "./readers/index.js";
+import { supportedExtension } from "./readers/kinds.js";
 import {
   DOCUMENT_ARTIFACT_SCHEMA_VERSION,
   DOCUMENT_PARSER_REVISION,
   type CanonicalDocumentArtifact,
-  type CanonicalDocumentBlock,
-  type CanonicalDocumentFormat,
-  type CanonicalDocumentPage,
-  type CanonicalDocumentTable,
   type ParsedDocumentResult,
 } from "./types.js";
-
-const SUPPORTED_EXTENSIONS = new Set([
-  "pdf",
-  "doc", "docx", "docm", "dot", "dotx", "dotm", "rtf",
-  "xls", "xlsx", "xlsm", "xlsb", "xlt", "xltx", "xltm", "xla", "xlam", "ods",
-  "ppt", "pptx", "pptm", "pot", "potx", "potm", "pps", "ppsx", "ppsm", "sldx", "sldm", "odp",
-]);
-
-function extensionOf(filename: string): string {
-  return extname(filename).slice(1).toLowerCase();
-}
-
-function formatOf(extension: string): CanonicalDocumentFormat {
-  if (extension === "pdf") return "pdf";
-  if (["docx", "docm", "dotx", "dotm"].includes(extension)) return "docx";
-  if (["xlsx", "xlsm", "xltx", "xltm", "xlam"].includes(extension)) return "xlsx";
-  if (["pptx", "pptm", "potx", "potm", "ppsx", "ppsm", "sldx", "sldm"].includes(extension)) return "pptx";
-  return "legacy-office";
-}
-
-function pageSections(markdown: string): Array<{ pageNo: number; title: string | null; content: string }> {
-  const matches = [...markdown.matchAll(/^## 第 (\d+) 页(?:：([^\n]*))?\s*$/gm)];
-  if (matches.length === 0) return [];
-  return matches.map((match, index) => ({
-    pageNo: Number(match[1]),
-    title: match[2]?.trim() || null,
-    content: markdown.slice(match.index! + match[0].length, matches[index + 1]?.index ?? markdown.length).trim(),
-  }));
-}
-
-function isSpreadsheet(extension: string): boolean {
-  return ["xls", "xlsx", "xlsm", "xlsb", "xlt", "xltx", "xltm", "xla", "xlam", "ods"].includes(extension);
-}
-
-function logicalPages(format: CanonicalDocumentFormat, markdown: string, extension: string): CanonicalDocumentPage[] {
-  const sections = pageSections(markdown);
-  if (sections.length > 0) {
-    return sections.map(({ pageNo, content }) => ({
-      pageNo,
-      width: null,
-      height: null,
-      imageAssetId: null,
-      renderStatus: "not-run",
-      textLayerStatus: content ? "present" : "absent",
-      ocrStatus: content ? "not-needed" : "not-run",
-    }));
-  }
-  if (isSpreadsheet(extension)) return [];
-  return [{
-    pageNo: 1,
-    width: null,
-    height: null,
-    imageAssetId: null,
-    renderStatus: "not-run",
-    textLayerStatus: "not-applicable",
-    ocrStatus: "not-run",
-  }];
-}
-
-function blocksOf(markdown: string, format: CanonicalDocumentFormat, extension: string): CanonicalDocumentBlock[] {
-  const sections = pageSections(markdown);
-  const sources = sections.length > 0
-    ? sections.map((section) => ({ pageNo: section.pageNo, title: section.title, content: section.content }))
-    : [{ pageNo: isSpreadsheet(extension) ? null : 1, title: null, content: markdown }];
-  const blocks: CanonicalDocumentBlock[] = [];
-  let readingOrder = 0;
-  for (const source of sources) {
-    if (source.title) {
-      readingOrder += 1;
-      blocks.push({
-        id: `block-${readingOrder}`,
-        type: "heading",
-        pageNo: source.pageNo,
-        bbox: null,
-        readingOrder,
-        content: source.title,
-        confidence: 1,
-        source: { method: "native", nativeRef: `${format}:page:${source.pageNo}:title` },
-      });
-    }
-    for (const raw of source.content.split(/\n{2,}/)) {
-      const content = raw.trim();
-      if (!content) continue;
-      const heading = /^(#{1,6})\s+(.+)$/.exec(content);
-      const listItem = /^[-*]\s+/.test(content);
-      const table = /^\|.+\|$/m.test(content) && /\n\|(?:\s*:?-+:?\s*\|)+/m.test(content);
-      readingOrder += 1;
-      blocks.push({
-        id: `block-${readingOrder}`,
-        type: table ? "table" : heading ? "heading" : listItem ? "list-item" : "paragraph",
-        pageNo: source.pageNo,
-        bbox: null,
-        readingOrder,
-        content: heading?.[2]?.trim() ?? content,
-        confidence: 1,
-        source: {
-          method: format === "pdf" ? "text-layer" : "native",
-          nativeRef: `${format}:block:${readingOrder}`,
-        },
-      });
-    }
-  }
-  return blocks;
-}
-
-function markdownCells(line: string): string[] {
-  const cells: string[] = [];
-  let value = "";
-  for (let index = 1; index < line.length - 1; index += 1) {
-    const char = line[index]!;
-    if (char === "\\" && line[index + 1] === "|") {
-      value += "|";
-      index += 1;
-    } else if (char === "|") {
-      cells.push(value.trim());
-      value = "";
-    } else {
-      value += char;
-    }
-  }
-  cells.push(value.trim());
-  return cells;
-}
-
-function tablesOf(blocks: CanonicalDocumentBlock[], format: CanonicalDocumentFormat): CanonicalDocumentTable[] {
-  const tables: CanonicalDocumentTable[] = [];
-  let lastHeading: string | undefined;
-  for (const block of blocks) {
-    if (block.type === "heading") {
-      lastHeading = block.content;
-      continue;
-    }
-    if (block.type !== "table") continue;
-    const index = tables.length;
-    const rows = block.content.split("\n")
-      .filter((line) => /^\|.+\|$/.test(line.trim()))
-      .filter((line) => !/^\|(?:\s*:?-+:?\s*\|)+$/.test(line.trim()));
-    tables.push({
-      id: `table-${index + 1}`,
-      pageNo: block.pageNo,
-      ...(format === "xlsx" && lastHeading ? { sheetName: lastHeading } : {}),
-      bbox: null,
-      cells: rows.flatMap((line, row) => markdownCells(line).map((value, column) => ({
-        row,
-        column,
-        rowSpan: 1,
-        columnSpan: 1,
-        content: value,
-        nativeRef: `${format}:table:${index + 1}:r${row + 1}c${column + 1}`,
-      }))),
-      confidence: 0.9,
-      source: { method: "native", nativeRef: `${format}:table:${index + 1}` },
-    });
-  }
-  return tables;
-}
 
 function dtoOf(row: typeof parsedDocuments.$inferSelect, deduplicated: boolean): ParsedDocumentResult {
   return {
@@ -195,6 +36,8 @@ export class DocumentUnderstandingService {
     private readonly files: FilesService,
     private visual: DocumentOcrClient | null = null,
     private readonly dataDir: string | null = null,
+    /** 随包的本机文字识别。图和扫描页靠它读字，不联网。 */
+    private readonly localOcr: LocalOcr | null = null,
   ) {}
 
   replaceVisualProvider(visual: DocumentOcrClient | null): void {
@@ -202,7 +45,7 @@ export class DocumentUnderstandingService {
   }
 
   supports(filename: string): boolean {
-    return SUPPORTED_EXTENSIONS.has(extensionOf(filename));
+    return supportedExtension(extname(filename).slice(1));
   }
 
   get(fileVersionId: string): ParsedDocumentResult | null {
@@ -246,55 +89,28 @@ export class DocumentUnderstandingService {
     }
   }
 
+  /**
+   * 读一份文件：页、块、表、图、整份文字。各种格式的读法在 readers/ 里。
+   * 邮件的附件和压缩包里的文件不在这里入库，读的时候列在块里。
+   */
   private async parseVersionOnce(
     fileEntryId: string,
     fileVersionId: string,
     context: NonNullable<ReturnType<FilesService["getVersionContext"]>>,
   ): Promise<ParsedDocumentResult> {
-    const extension = extensionOf(context.entry.originalName);
     const buffer = await readFile(context.storagePath);
-    const format = formatOf(extension);
-    let markdown: string;
-    let pages: CanonicalDocumentPage[];
-    let blocks: CanonicalDocumentBlock[];
-    let assets = [] as CanonicalDocumentArtifact["assets"];
-    let assetExtractionStatus: "completed" | "failed" | "not-run" = "not-run";
-    if (format === "pdf") {
-      const nativePdf = await parsePdfNative(buffer);
-      markdown = nativePdf.markdown;
-      pages = nativePdf.pages;
-      blocks = nativePdf.blocks;
-      if (this.dataDir) {
-        try {
-          assets = await extractPdfAssets(buffer, this.dataDir);
-          assetExtractionStatus = "completed";
-        } catch {
-          assetExtractionStatus = "failed";
-        }
-      }
-    } else {
-      const converter = converterOfExtension(extension);
-      if (!converter) throw new Error("document_format_not_supported");
-      markdown = await converter(buffer, context.entry.originalName);
-      pages = logicalPages(format, markdown, extension);
-      blocks = blocksOf(markdown, format, extension);
-      if (this.dataDir && ["docx", "xlsx", "pptx"].includes(format)) {
-        try {
-          assets = await extractOoxmlAssets(buffer, format as "docx" | "xlsx" | "pptx", this.dataDir);
-          assetExtractionStatus = "completed";
-        } catch {
-          assetExtractionStatus = "failed";
-        }
-      }
-    }
-    const tables = tablesOf(blocks, format);
+    const reading = await readDocument({
+      filename: context.entry.originalName,
+      buffer,
+      dataDir: this.dataDir,
+      ocr: this.localOcr,
+    });
     const warnings = [
       "page-rendering-not-run",
-      format === "pdf" ? "advanced-layout-analysis-not-run" : "layout-coordinates-not-available",
-      ...(assetExtractionStatus === "failed" ? ["embedded-assets-extraction-failed"] : []),
-      ...(assetExtractionStatus === "not-run" ? ["embedded-assets-not-extracted"] : []),
+      reading.format === "pdf" ? "advanced-layout-analysis-not-run" : "layout-coordinates-not-available",
       "visual-analysis-not-run",
-      ...(format === "pdf" ? ["ocr-not-run"] : []),
+      ...(reading.format === "pdf" ? ["ocr-not-run"] : []),
+      ...reading.warnings,
     ];
     const artifact: CanonicalDocumentArtifact = {
       schemaVersion: DOCUMENT_ARTIFACT_SCHEMA_VERSION,
@@ -303,22 +119,24 @@ export class DocumentUnderstandingService {
         fileVersionId,
         contentHash: context.version.contentHash,
         filename: context.entry.originalName,
-        format,
+        format: reading.format,
         parserRevision: DOCUMENT_PARSER_REVISION,
         visualRevision: null,
         visualModel: null,
       },
-      pages,
-      blocks,
-      tables,
-      assets,
+      pages: reading.pages,
+      blocks: reading.blocks,
+      tables: reading.tables,
+      assets: reading.assets,
       warnings,
       quality: {
         status: "partial",
-        nativeTextCoverage: pages.length > 0
-          ? pages.filter((page) => page.textLayerStatus === "present").length / pages.length
-          : blocks.length > 0 ? 1 : 0,
-        ocrCoverage: 0,
+        nativeTextCoverage: reading.pages.length > 0
+          ? reading.pages.filter((page) => page.textLayerStatus === "present").length / reading.pages.length
+          : reading.blocks.length > 0 ? 1 : 0,
+        ocrCoverage: reading.pages.length > 0
+          ? reading.pages.filter((page) => page.ocrStatus === "completed").length / reading.pages.length
+          : 0,
         visualCoverage: 0,
         requiresReview: true,
       },
@@ -329,9 +147,9 @@ export class DocumentUnderstandingService {
       id,
       fileVersionId,
       parserRevision: DOCUMENT_PARSER_REVISION,
-      format,
+      format: reading.format,
       artifact: artifact as unknown as Record<string, unknown>,
-      markdown,
+      markdown: reading.markdown,
       quality: artifact.quality as unknown as Record<string, unknown>,
       createdAt: now,
       updatedAt: now,

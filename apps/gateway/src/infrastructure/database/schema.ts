@@ -3183,8 +3183,9 @@ export const parsedDocuments = sqliteTable(
     id: text("id").primaryKey(),
     fileVersionId: text("file_version_id").notNull().references(() => fileVersions.id, { onDelete: "cascade" }),
     parserRevision: text("parser_revision").notNull(),
+    // 这一列只是文字，没有约束。新格式只加在这里，不用迁移。
     format: text("format", {
-      enum: ["pdf", "docx", "xlsx", "pptx", "legacy-office"],
+      enum: ["pdf", "docx", "xlsx", "pptx", "legacy-office", "html", "eml", "text", "csv", "json", "image"],
     }).notNull(),
     artifact: text("artifact", { mode: "json" }).$type<Record<string, unknown>>().notNull(),
     markdown: text("markdown").notNull(),

@@ -132,7 +132,7 @@ import {
   type ScreenMemoryController,
   type ScreenMemoryIntervalPersistence,
 } from './screen-memory/screen-memory-controller'
-import { VisionOcrClient } from './vision-ocr/vision-ocr-client'
+import { VisionOcrClient, resolveVisionOcrExecutable } from './vision-ocr/vision-ocr-client'
 import { ScreenMemoryGatewayBridge } from './screen-memory/screen-memory-gateway-bridge'
 import { getScreenCapturePermission } from './screen-memory/capture-current-screen'
 import { getScreenMemoryDirectory } from './screen-memory/screen-memory-settings'
@@ -4983,6 +4983,7 @@ if (hasSingleInstanceLock) app.whenReady().then(async () => {
       return null
     })
     agentAccessSettingsStore = new AgentAccessSettingsStore(dataDirectory)
+    const visionOcrExecutable = resolveVisionOcrExecutable()
     gatewaySupervisor = new GatewaySupervisor(
       dataDirectory,
       () => ({
@@ -5027,6 +5028,8 @@ if (hasSingleInstanceLock) app.whenReady().then(async () => {
             NXCORE_KNOWLEDGE_ROOM_WIKIS_ENABLED: 'true',
           }
           : {}),
+        // 本机文字识别：把可执行文件的路径给网关。扫描件、图片、文档里的图在网关里读字。
+        ...(visionOcrExecutable ? { NXCORE_VISION_OCR_PATH: visionOcrExecutable } : {}),
       }),
       {
         // 外部 Agent 访问（PRD 第 7 章）固定端口：连接页可设置；设置后安装到

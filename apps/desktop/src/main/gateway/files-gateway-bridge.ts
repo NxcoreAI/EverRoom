@@ -41,14 +41,14 @@ export interface ImportCandidate {
 }
 
 const DOCUMENT_IMPORT_EXTENSIONS = new Set([
-  '.csv', '.doc', '.docx', '.docm', '.dot', '.dotx', '.dotm', '.html', '.htm', '.md', '.markdown',
-  '.mdx', '.ods', '.odp', '.pdf', '.pot', '.potx', '.potm', '.pps', '.ppsx', '.ppsm', '.ppt',
-  '.pptx', '.pptm', '.rtf', '.sldx', '.sldm', '.text', '.txt', '.xls', '.xla', '.xlam', '.xlsb',
-  '.xlsx', '.xlsm', '.xlt', '.xltx', '.xltm',
+  '.7z', '.csv', '.doc', '.docx', '.docm', '.dot', '.dotx', '.dotm', '.eml', '.html', '.htm', '.json',
+  '.jsonl', '.md', '.markdown', '.mht', '.mhtml', '.mdx', '.ods', '.odp', '.pdf', '.pot', '.potx',
+  '.potm', '.pps', '.ppsx', '.ppsm', '.ppt', '.pptx', '.pptm', '.rar', '.rtf', '.sldx', '.sldm', '.tsv',
+  '.text', '.txt', '.xls', '.xla', '.xlam', '.xlsb', '.xlsx', '.xlsm', '.xlt', '.xltx', '.xltm', '.xml', '.zip',
 ])
-/** 手动导入图片；heic 仅 macOS（导入时 sips 转 jpg 后再上传，网关不收裸 heic）。 */
+/** 手动导入图片；heic 仅 macOS（导入时 sips 转成 jpg 再上传，因为应用里显示不了 heic）。 */
 const IMAGE_FILE_EXTENSIONS = new Set([
-  '.bmp', '.gif', '.jpeg', '.jpg', '.png', '.webp',
+  '.bmp', '.gif', '.jpeg', '.jpg', '.png', '.tif', '.tiff', '.webp',
   ...(process.platform === 'darwin' ? ['.heic'] : []),
 ])
 const HEIC_EXTENSION = '.heic'
@@ -64,7 +64,7 @@ function imageMime(extension: string): string {
         : extension === '.bmp' ? 'image/bmp' : 'image/webp'
 }
 
-/** heic 转 jpg（临时文件）：网关识别与应用内显示都不收 heic。 */
+/** heic 转 jpg（临时文件）：应用里显示不了 heic。 */
 async function convertHeicToJpg(filePath: string): Promise<{ filePath: string; filename: string }> {
   const base = basename(filePath).replace(/\.heic$/i, '')
   const directory = await mkdtemp(join(tmpdir(), 'everroom-heic-'))
@@ -587,7 +587,7 @@ export class FilesGatewayBridge {
    *  截图管线会注册 observation——vault 图片附件走记忆同步入库后需补注册，
    *  PPT 素材检索才能按中文描述搜到。同一 fileId 重复注册幂等（服务端命中
    *  既有 observation 直接返回）。 */
-  /** 网关 manualImport 集；darwin 下补 heic（导入前转 jpg，网关能力表不登记 heic）。 */
+  /** 网关 manualImport 集；darwin 下补 heic（导入前转成 jpg）。 */
   private async manualImportExtensions(): Promise<Set<string>> {
     const extensions = new Set((await this.capabilities()).items
       .filter((item) => item.manualImport).map((item) => item.extension))

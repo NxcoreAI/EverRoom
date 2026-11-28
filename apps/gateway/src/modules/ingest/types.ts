@@ -31,7 +31,7 @@ export const DATA_TYPES: DataTypeDef[] = [
   {
     key: "document",
     label: "文档",
-    matchExtensions: ["md", "markdown", "txt", "pdf"],
+    matchExtensions: ["md", "markdown", "txt", "pdf", "json", "jsonl", "xml", "zip", "rar", "7z"],
     defaults: { room: true, wiki: true, memory: false },
   },
   {
@@ -68,7 +68,7 @@ export const DATA_TYPES: DataTypeDef[] = [
   {
     key: "html",
     label: "网页",
-    matchExtensions: ["html", "htm"],
+    matchExtensions: ["html", "htm", "mht", "mhtml"],
     defaults: { room: true, wiki: true, memory: false },
   },
   {
