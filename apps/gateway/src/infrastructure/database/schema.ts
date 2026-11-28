@@ -2533,7 +2533,7 @@ export const faDealCallReports = sqliteTable(
     updatedAt: faAt("updated_at").notNull().$defaultFn(() => new Date()),
     updatedBy: text("updated_by"),
   },
-  (table) => [uniqueIndex("fa_deal_call_reports_deal_idx").on(table.dealId)],
+  (table) => [index("fa_deal_call_reports_deal_idx").on(table.dealId)],
 );
 
 /** 交割：一行一家投资机构。顾问费不存，读的时候按“投资额 × 费率 ÷ 100”算。 */

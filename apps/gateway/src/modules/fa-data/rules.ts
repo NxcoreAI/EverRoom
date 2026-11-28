@@ -132,7 +132,8 @@ const SCORES: ReadonlyArray<readonly [score: string, notApplicable: string]> = [
 ];
 
 function callReportOf(db: FaDb, dealId: string): FaRow | null {
-  return selectWhere(db, resourceOf("deal_call_reports"), sql`deal_id = ${dealId}`);
+  // 云端允许一个项目多份；本地只认最新的一份（界面上那份“立项评估”）。
+  return selectWhere(db, resourceOf("deal_call_reports"), sql`deal_id = ${dealId} order by created_at desc, id desc limit 1`);
 }
 
 /** 立项评估还差什么。线上版从线索往下走时查四样（V1），预期融资、估值、纪要不查。 */
@@ -506,6 +507,10 @@ export function prepareCreate(ctx: FaRuleContext, resource: FaResource, values: 
     case "deal_call_reports":
       // 会议日期默认是当天（线上版 C4）。
       if (!values.meeting_date) values.meeting_date = localDay(ctx.now);
+      // 一个项目一份：以前靠表上的唯一约束，云端允许一份以上的项目同步下来以后表上不能再有。
+      if (typeof values.deal_id === "string" && selectWhere(ctx.db, resourceOf("deal_call_reports"), sql`deal_id = ${values.deal_id} limit 1`)) {
+        throw new FaDataError("duplicate", "这个项目已经有立项评估了");
+      }
       break;
     case "investment_event_rounds":
       assertEventExists(ctx, values.event_id);

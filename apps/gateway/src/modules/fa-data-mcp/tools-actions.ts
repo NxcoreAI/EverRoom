@@ -111,7 +111,7 @@ async function createProject(deps: FaDataMcpDeps, caller: FaMcpCaller, args: Rec
 /** 记下竞争 FA：立项评估里还没有时先补上，没有这一份就建一份。 */
 function ensureCompetingFa(deps: FaDataMcpDeps, caller: FaMcpCaller, dealId: string, competingFa: string): FaMcpResult | null {
   const context = writeContextOf(caller);
-  const report = deps.service.list("deal_call_reports", { deal_id: dealId }).items[0];
+  const report = deps.service.list("deal_call_reports", { deal_id: dealId, sort: "created_at", order: "desc" }).items[0];
   try {
     if (!report) deps.service.create("deal_call_reports", { deal_id: dealId, competing_fa: competingFa }, context);
     else if (!String(report.competing_fa ?? "").trim()) deps.service.update("deal_call_reports", String(report.id), { competing_fa: competingFa }, context);
