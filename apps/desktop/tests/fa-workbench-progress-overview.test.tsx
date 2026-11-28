@@ -15,7 +15,6 @@ import type {
   FaDealProgress,
   FaDealTodo,
   FaDealTracklog,
-  FaLibraryRows,
   FaProfile,
   FaResourceName,
   FaRow,
@@ -29,7 +28,7 @@ vi.mock('../src/renderer/src/components/context-room/ContextRoomStateProvider', 
   useContextRoomState: () => ({ state: { rooms: [], deletedRooms: [] }, setState: vi.fn(), backendReady: true, refreshFromBackend: async () => null }),
 }))
 
-import { FALLBACK_WORK_ITEMS } from '../src/renderer/src/fa-workbench/content/FaLibrary'
+import { FALLBACK_WORK_ITEMS, type FaLibraryRows } from '../src/renderer/src/fa-workbench/content/FaLibrary'
 import { FaProjectContent } from '../src/renderer/src/fa-workbench/content/FaProjectContent'
 import { FaWorkbenchProvider } from '../src/renderer/src/fa-workbench/FaWorkbenchContext'
 
