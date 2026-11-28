@@ -111,3 +111,13 @@ xcrun notarytool log <提交 ID> --key AuthKey.p8 --key-id H89JG247G6 \
 
 注意：包里 `better-sqlite3/prebuilds` 下的 linux/windows `.node` 不是 Mach-O，
 公证不检查，不需要签名。
+
+## 已完成的一次真实构建（2026-11-28）
+
+1. 证书来自 `~/Downloads/appl.p12`（密码 123456），导入临时钥匙串 `~/build-everroomfa/certs/signing.keychain-db`。
+2. 第一次公证被拒（34 个嵌套 `.node` 未签名），改用逐文件签名后通过。
+3. 公证提交 ID `6a0846a6-b22f-4408-bb38-1d7461acd88e`，状态 Accepted。
+4. staple 后 `spctl` 输出 `accepted`、`source=Notarized Developer ID`。
+5. 产物：`release/Perago-0.1.9-arm64.dmg`（667M）和 `.zip`（673M）；从 dmg 安装出来的应用实测能启动。
+
+以后再出包，把上面「一条命令出包（直接给证书文件）」那条命令原样跑一遍即可。
