@@ -13,6 +13,7 @@ patchedDependencies:
   '@oomol-lab/open-connector@0.0.0-development': f90e970ad42a7c6736648c3bb490efc5c9b507f7470746c62236ee7d6dbb9418
   '@tencentdb-agent-memory/knowledge-service@0.1.0-everroom.1': 72ec217ec3103c2023a4df142f8d84bec94528bb20df2d49214506925cfdd883
   '@tencentdb-agent-memory/memory-tencentdb-v2@2.0.0-beta.1-everroom.8': 657cc56317b99ecad2247d27859b242080418d97d494444ad9943fa49d878c1c
+  electron-vite@4.0.0: a15e969e0af4ace566d4a4ad7d00c50e2fd9ab7123b761a19c774292286acf8a
   pi-mcp-adapter@2.26.1: 804b624646c5ea098dc6653717b1bb35999d334dcc89b6d019fe44e8842966e6
   sqlite-vec@0.1.7-alpha.2: dc66b136208f29f8a7f31c0053a98bbdcb16cfbc4f88028da689fd9b66f776ac
 
@@ -266,7 +267,7 @@ importers:
         version: 26.15.3(electron-builder-squirrel-windows@26.15.3)(supports-color@8.1.1)
       electron-vite:
         specifier: ^4.0.0
-        version: 4.0.0(supports-color@8.1.1)(vite@6.4.3(@types/node@22.20.1)(jiti@2.7.0)(sass-embedded@1.102.0)(sass@1.102.0)(tsx@4.23.12)(yaml@2.9.0))
+        version: 4.0.0(patch_hash=a15e969e0af4ace566d4a4ad7d00c50e2fd9ab7123b761a19c774292286acf8a)(supports-color@8.1.1)(vite@6.4.3(@types/node@22.20.1)(jiti@2.7.0)(sass-embedded@1.102.0)(sass@1.102.0)(tsx@4.23.12)(yaml@2.9.0))
       react-test-renderer:
         specifier: 18.3.1
         version: 18.3.1(react@18.3.1)
@@ -15645,7 +15646,7 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  electron-vite@4.0.0(supports-color@8.1.1)(vite@6.4.3(@types/node@22.20.1)(jiti@2.7.0)(sass-embedded@1.102.0)(sass@1.102.0)(tsx@4.23.12)(yaml@2.9.0)):
+  electron-vite@4.0.0(patch_hash=a15e969e0af4ace566d4a4ad7d00c50e2fd9ab7123b761a19c774292286acf8a)(supports-color@8.1.1)(vite@6.4.3(@types/node@22.20.1)(jiti@2.7.0)(sass-embedded@1.102.0)(sass@1.102.0)(tsx@4.23.12)(yaml@2.9.0)):
     dependencies:
       '@babel/core': 7.29.7(supports-color@8.1.1)
       '@babel/plugin-transform-arrow-functions': 7.29.7(@babel/core@7.29.7(supports-color@8.1.1))
