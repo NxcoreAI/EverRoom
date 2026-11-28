@@ -1104,6 +1104,7 @@
   "settings.teamPlanEnd": "Plan ends {{date}}",
   "settings.teamPlanExpired": "The team plan has expired. Contact an administrator.",
   "settings.teamPlanExpiringSoon": "The plan ends within 30 days",
+  "settings.teamPlanToday": "The plan ends today",
   "settings.teamManage": "Manage team in admin console",
   "settings.changePassword": "Change password",
   "settings.changePasswordCurrent": "Current password",

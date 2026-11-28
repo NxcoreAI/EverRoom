@@ -27,12 +27,16 @@ function adminUrlOf(apiBaseUrl: string | undefined): string | null {
   }
 }
 
-function planStateOf(planEnd: string | null): 'none' | 'ok' | 'soon' | 'expired' {
+/** 按整天算：今天零点到到期日的天数差，同一天里上午和晚上一致；今天到期算「今天到期」。 */
+function planStateOf(planEnd: string | null): 'none' | 'ok' | 'soon' | 'expired' | 'today' {
   if (!planEnd) return 'none'
   const end = new Date(planEnd).getTime()
   if (!Number.isFinite(end)) return 'none'
-  if (end < Date.now()) return 'expired'
-  if (end - Date.now() < 30 * 24 * 60 * 60_000) return 'soon'
+  const startOf = (value: Date) => Date.UTC(value.getFullYear(), value.getMonth(), value.getDate())
+  const days = Math.round((startOf(new Date(end)) - startOf(new Date())) / 86_400_000)
+  if (days < 0) return 'expired'
+  if (days === 0) return 'today'
+  if (days < 30) return 'soon'
   return 'ok'
 }
 
@@ -73,6 +77,8 @@ export function TeamInfoCard({ team, apiBaseUrl }: { team: Team; apiBaseUrl?: st
         </div>
         {planState === 'expired' ? (
           <small className="team-info-warning">{t('surface:settings.teamPlanExpired')}</small>
+        ) : planState === 'today' ? (
+          <small className="team-info-soon">{t('surface:settings.teamPlanToday')}</small>
         ) : planState === 'soon' ? (
           <small className="team-info-soon">{t('surface:settings.teamPlanExpiringSoon')}</small>
         ) : null}

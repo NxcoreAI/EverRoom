@@ -1104,6 +1104,7 @@
   "settings.teamPlanEnd": "套餐到期 {{date}}",
   "settings.teamPlanExpired": "团队套餐已到期，请联系管理员",
   "settings.teamPlanExpiringSoon": "套餐 30 天内到期",
+  "settings.teamPlanToday": "套餐今天到期",
   "settings.teamManage": "在管理端管理团队",
   "settings.changePassword": "修改密码",
   "settings.changePasswordCurrent": "当前密码",
