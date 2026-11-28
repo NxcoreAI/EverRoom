@@ -227,10 +227,15 @@ notarize_if_configured() {
   xcrun stapler staple "$app_path"
   rm -f "$zip_path"
 
-  # 重新打成带公证票据的 dmg / zip
-  rm -f release/*.dmg release/*.zip
-  pnpm --filter @nxcore/desktop exec electron-builder --mac dmg zip --arm64 --publish never \
-    --prepackaged "$app_path"
+  # 重新打成带公证票据的 dmg / zip。
+  # 用 app 的父目录做工作目录，并显式指定输出目录，避免 electron-builder 到 apps/desktop 下找文件。
+  local out_dir; out_dir="$(pwd)/release"
+  local app_dir; app_dir="$(cd "$(dirname "$app_path")" && pwd)"
+  rm -f release/*.dmg release/*.zip release/*.blockmap
+  ( cd "$app_dir" && pnpm --filter @nxcore/desktop exec electron-builder \
+      --mac dmg zip --arm64 --publish never \
+      --prepackaged "$app_path" \
+      --config.directories.output="$out_dir" )
 }
 
 import_certificate_if_given
