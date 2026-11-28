@@ -38,6 +38,18 @@ export class FaCloudSession {
     return httpClient(session);
   }
 
+  /** 登录人在云端团队里的角色（user / admin / super_admin），`/fa/me` 拿。读不到返回 null，界面按普通成员处理。 */
+  async role(): Promise<string | null> {
+    const session = this.current;
+    if (!session) return null;
+    try {
+      const me = await request<{ role?: unknown; userId?: unknown }>(session, "/me");
+      return typeof me?.role === "string" ? me.role : null;
+    } catch {
+      return null;
+    }
+  }
+
   /**
    * 在职同事目录（姓名、英文名、职级、入职日期、账号编号）。全体在职成员都能调；
    * 同步用它定通讯录里留哪几行：人员档案表不区分在职，离职的档案行会一直在。

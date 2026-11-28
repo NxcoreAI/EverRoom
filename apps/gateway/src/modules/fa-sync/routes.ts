@@ -15,6 +15,7 @@ import type { FaCloudSession } from "./session.js";
 import {
   FA_SYNC_RESOURCES,
   adoptRemoteSelfRow,
+  rememberRemoteRole,
   cloudIdsOf,
   createFaSyncObserver,
   localToRemotePeople,
@@ -94,8 +95,12 @@ async function runSync(db: GatewayDatabase, options: FaSyncRouteOptions): Promis
     const summary = await pullResource(db, cloud, resource);
     pulled += summary.upserted;
   }
-  // 云端的人员档案下来以后，把本地当前用户指到云端的那一行。
-  if (actor) adoptRemoteSelfRow(db, actor);
+  // 云端的人员档案下来以后，把本地当前用户指到云端的那一行，并记下他在云端的角色。
+  if (actor) {
+    adoptRemoteSelfRow(db, actor);
+    const role = await options.session.role();
+    if (role) rememberRemoteRole(db, actor, role);
+  }
   // 人员档案表不区分在职：按在职同事目录把离职的档案行清掉，通讯录才不混进离职的人。
   const directory = await options.session.directory().catch(() => []);
   if (directory.length > 0) pruneOffboardedProfiles(runner, directory);

@@ -3,7 +3,7 @@
  * 数据是数据底座里的 investment_firms、investor_contacts；写入走同一份底座，别处立刻跟着变。
  * 摆法、交互、每种状态的样子照原型 demo 的投资人标签（.claude/fa-demo-src/g-inv.js）和线上版的投资人库。
  *
- * 删除只给超级管理员（线上版只给管理员；导过备份的库里本地当前用户才是）。是不是超级管理员看数据底座里的 actor（faSuperAdmin），
+ * 删除只给管理员以上（导过备份的本地库，或者连着云端团队的角色是 admin / super_admin）。能不能删看数据底座里的 actor（faCanDelete），
  * 不看同事表的排序。不是超级管理员就没有这个入口，也不留位置。别处指着它的编号怎么处理在网关里；确认那一句说了会一起删掉什么。
  *
  * 没做的一样，等数据底座补上再接：
@@ -14,7 +14,7 @@ import { ChevronRight, Plus } from 'lucide-react'
 import { useLocale } from '@/i18n/LocaleContext'
 import { showToast } from '@/state/toast'
 import type { FaInvestmentFirm, FaInvestorContact } from '../../../../../shared/fa-data'
-import { faSuperAdmin, optionsOf, useFaLibrary, useFaWrite, type FaLibraryRows } from '../FaLibrary'
+import { faCanDelete, optionsOf, useFaLibrary, useFaWrite, type FaLibraryRows } from '../FaLibrary'
 import { FaDash } from '../../primitives'
 import { FaButton, FaCxError, FaField, FaInput, FaLink, FaPill, FaSelect, FaTextarea } from '../atoms'
 import { recordContactView } from './contactViews'
@@ -472,7 +472,7 @@ function InvestorsList({ rows, onOpenInstitution }: { rows: FaLibraryRows; onOpe
   const { reload } = useFaLibrary()
   const write = useFaWrite()
   // 导过备份的库里本地当前用户才是超级管理员，才有删除。
-  const canDelete = faSuperAdmin(rows)
+  const canDelete = faCanDelete(rows)
   const toolRef = useRef<HTMLDivElement>(null)
   // 会滚动的那一层是工具行的上一层。挂载的副作用里只有从自己的节点往上找才拿得到它
   const bodyOf = (): HTMLElement | null => toolRef.current?.parentElement ?? null

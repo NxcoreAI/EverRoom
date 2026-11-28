@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { sql } from "drizzle-orm";
 import type { FaRow } from "../src/modules/fa-data/rows.js";
+import { actorOf } from "../src/modules/fa-data/actor.js";
 import { codeOf, createFaDataDb, createProject, fieldOf, type FaDataDb } from "./fa-data-testkit.js";
 
 let test: FaDataDb;
@@ -130,7 +131,7 @@ describe("FA 内容区规则：不是项目成员不能改这个项目", () => {
     const item = test.service.create("deal_progress", { deal_id: id, phase: "管理层访谈" });
     // 把当前用户移出团队，创建人也换成别人。
     test.service.update("deals", id, { team_members: [OTHER] });
-    test.db.run(sql`update fa_projects set created_by = ${OTHER}, updated_by = ${OTHER} where id = ${id}`);
+    test.db.run(sql`update fa_projects set deal_owner = ${OTHER}, created_by = ${OTHER}, updated_by = ${OTHER} where id = ${id}`);
 
     // 最后一项就是用户点状态圆点的那一下：改一条已经有了的工作项。
     const writes = [
@@ -157,7 +158,17 @@ describe("FA 内容区规则：不是项目成员不能改这个项目", () => {
     expect(test.service.update("deal_progress", String(item.id), { started: true }).started).toBe(true);
   });
 
-  it("创建人即使被移出团队，仍然能改这个项目。项目成员或者创建人，算一个（和 SaaS 的判法一致）", () => {
+  it("负责人即使不在团队里，仍然能改这个项目和它下面的记录（线上版负责人是一等身份，导入的数据里负责人不一定写在团队里）", () => {
+    const deal = createProject(test, "proj-owner", "我负责");
+    const id = String(deal.id);
+    const me = String(actorOf(test.db as never).personId);
+    test.service.update("deals", id, { team_members: [OTHER] });
+    test.db.run(sql`update fa_projects set deal_owner = ${me}, created_by = ${OTHER}, updated_by = ${OTHER} where id = ${id}`);
+    expect(test.service.update("deal_progress", String(test.service.create("deal_progress", { deal_id: id, phase: "管理层访谈" }).id), { started: true }).started).toBe(true);
+    expect(test.service.update("deals", id, { highlights: "负责人改的" }).highlights).toBe("负责人改的");
+  });
+
+  it("创建人即使被移出团队，仍然能改这个项目。项目成员、负责人或者创建人，算一个", () => {
     const deal = createProject(test, "proj-creator", "我建的");
     const id = String(deal.id);
     test.service.update("deals", id, { team_members: [OTHER] });
@@ -170,7 +181,7 @@ describe("FA 内容区规则：不是项目成员不能改这个项目", () => {
     const id = String(deal.id);
     const document = test.service.create("deal_documents", { deal_id: id, doc_type: "teaser", file_name: "t.pdf", file_url: "fa-file://t" });
     test.service.update("deals", id, { team_members: [OTHER] });
-    test.db.run(sql`update fa_projects set created_by = ${OTHER}, updated_by = ${OTHER} where id = ${id}`);
+    test.db.run(sql`update fa_projects set deal_owner = ${OTHER}, created_by = ${OTHER}, updated_by = ${OTHER} where id = ${id}`);
 
     const denied = attempt(() => test.service.create("watermark_logs", { document_id: String(document.id), watermark_text: "x", recipient_type: "firm", firm_id: FIRM_A }));
     expect(codeOf(denied)).toBe("forbidden");

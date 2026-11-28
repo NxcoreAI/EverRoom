@@ -50,12 +50,30 @@ const pageSizeOf = (resource: FaResourceName): number | undefined => (resource =
 
 export type FaLibraryRows = { [K in FaResourceName]: FaRow<K>[] }
 
+/** 一张表取这一页。 */
+const pageOf = async (data: FaDataApi, resource: FaResourceName): Promise<FaRow<FaResourceName>[]> =>
+  (await data.list(resource, { pageSize: pageSizeOf(resource) })).items
+
+/**
+ * 一次取全部。先取项目、同事这些主表；它们没取到就整页报错（没有项目和同事，别的页也没法看）。
+ * 其余表一个一个补：哪张失败哪张空着，不把整页卡住；打不开的功能会按空数据画，页面上不谎报“还没有”。
+ */
 async function loadLibrary(data: FaDataApi): Promise<FaLibraryRows> {
-  const entries = await Promise.all(LIBRARY_RESOURCES.map(async (resource) => {
-    const page = await data.list(resource, { pageSize: pageSizeOf(resource) })
-    return [resource, page.items] as const
+  const rows = {} as FaLibraryRows
+  const primary = ['deals', 'profiles', 'actor', 'custom_options', 'track_categories'] as const
+  await Promise.all(primary.map(async (resource) => {
+    ;(rows as Record<string, unknown>)[resource] = await pageOf(data, resource)
   }))
-  return Object.fromEntries(entries) as FaLibraryRows
+  const rest = LIBRARY_RESOURCES.filter((resource) => !primary.includes(resource as never))
+  await Promise.all(rest.map(async (resource) => {
+    try {
+      ;(rows as Record<string, unknown>)[resource] = await pageOf(data, resource)
+    } catch (error) {
+      console.warn(`FA 数据：${resource} 没取到`, error)
+      ;(rows as Record<string, unknown>)[resource] = []
+    }
+  }))
+  return rows
 }
 
 interface FaLibraryValue {
@@ -187,6 +205,9 @@ export const meKey = (rows: FaLibraryRows | null | undefined): string | null => 
 
 /** 本地当前用户是不是超级管理员：导过备份的库才是。网关在 actor 里说明，这里不看同事表的排序。超级管理员能删除投资机构和投资人。 */
 export const faSuperAdmin = (rows: FaLibraryRows | null | undefined): boolean => rows?.actor?.[0]?.super_admin === true
+
+/** 能不能删机构和投资人：导过备份的本地库，或连着云端团队的角色是管理员以上。 */
+export const faCanDelete = (rows: FaLibraryRows | null | undefined): boolean => rows?.actor?.[0]?.can_delete === true
 
 /** 工作项的名字：签约前三项在先，客户图的十六项在后。选项表里还没有时用一份兜底的，免得整块画不出来。 */
 export const FALLBACK_WORK_ITEMS: readonly string[] = [

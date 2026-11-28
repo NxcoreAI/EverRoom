@@ -47,8 +47,8 @@ const localDay = (date: Date): string => {
  */
 export function assertProjectMember(db: FaDb, dealId: unknown, actor: FaActor): string {
   if (typeof dealId !== "string" || !dealId) throw new FaDataError("invalid_value", "缺项目编号", "deal_id");
-  const row = db.get(sql`select team_members, created_by from fa_projects where id = ${dealId}`) as
-    | { team_members: string | null; created_by: string | null }
+  const row = db.get(sql`select team_members, deal_owner, created_by from fa_projects where id = ${dealId}`) as
+    | { team_members: string | null; deal_owner: string | null; created_by: string | null }
     | undefined;
   if (!row) throw new FaDataError("record_not_found", "项目不存在");
   if (actor.superAdmin) return dealId;
@@ -59,7 +59,12 @@ export function assertProjectMember(db: FaDb, dealId: unknown, actor: FaActor): 
       return [];
     }
   })();
-  if (!team.includes(actor.id) && row.created_by !== actor.id) throw new FaDataError("forbidden", "权限不足");
+  // 团队、负责人和创建人都认：线上版的负责人是一等身份，导入的数据里负责人不一定写在团队成员里。
+  // 团队成员和负责人记的是账号编号（personId），创建人记的是同事表行编号（id）；本地自建的两种一样。
+  const mine = [actor.personId, actor.id];
+  if (!mine.some((id) => team.includes(id) || row.deal_owner === id || row.created_by === id)) {
+    throw new FaDataError("forbidden", "权限不足");
+  }
   return dealId;
 }
 
@@ -119,8 +124,8 @@ function prepareDealCreate(ctx: FaRuleContext, values: FaRow): void {
   const status = text(values.status) || "Leads";
   requireOption(ctx.db, "deal_status", status, "status");
   values.status = status;
-  values.team_members = unique([...list(values.team_members), ctx.actor.id]);
-  if (!text(values.deal_owner)) values.deal_owner = ctx.actor.id;
+  values.team_members = unique([...list(values.team_members), ctx.actor.personId]);
+  if (!text(values.deal_owner)) values.deal_owner = ctx.actor.personId;
 }
 
 const SCORES: ReadonlyArray<readonly [score: string, notApplicable: string]> = [
@@ -337,7 +342,8 @@ function todoEventValues(ctx: FaRuleContext, todo: FaRow, dealName: string): FaR
     end_time: at(new Date(deadline)),
     location_type: "线上",
     location_address: "",
-    attendees: unique([...list(todo.assignees), text(todo.created_by) || ctx.actor.id]),
+    // 参会人记账号编号：待办的指派人和创建人记的都是账号编号，本地当前用户也换成他的账号编号。
+    attendees: unique([...list(todo.assignees), text(todo.created_by) || ctx.actor.personId]),
     notes: "",
   };
 }

@@ -457,7 +457,36 @@ export function adoptRemoteSelfRow(db: GatewayDatabase, remoteUserId: string, no
     runner.run(sql`insert into gateway_metadata (key, value, updated_at) values (${actorKey}, ${remote.id}, ${now().getTime()})`);
   }
   if (self) removeLocalRow(runner, "profiles", self.id, now());
+  // 人员档案不区分角色：账号对照表里标上这台机器是谁，界面按这个认登录人。
+  runner.run(sql`delete from fa_sync_account_map where local_id <> ${remote.id} and remote_id = ${remoteUserId}`);
+  runner.run(sql`insert into fa_sync_account_map (local_id, remote_id, email, created_at) values (${remote.id}, ${remoteUserId}, null, ${now().getTime()})
+    on conflict(local_id) do update set remote_id = ${remoteUserId}`);
   return true;
+}
+
+/**
+ * 登录人是谁、在云端是什么角色（user / admin / super_admin）。同步每轮调一次。
+ * 角色写进人员档案的 title 旁边的私有标记（gateway_metadata），不混进业务字段。
+ */
+export function rememberRemoteRole(db: GatewayDatabase, userId: string, role: string, now: () => Date = () => new Date()): void {
+  const runner = db as unknown as FaDb;
+  runner.run(sql`insert into gateway_metadata (key, value, updated_at) values (${REMOTE_ROLE_KEY}, ${JSON.stringify({ userId, role })}, ${now().getTime()})
+    on conflict(key) do update set value = ${JSON.stringify({ userId, role })}, updated_at = ${now().getTime()}`);
+}
+
+const REMOTE_ROLE_KEY = "fa_sync.remote_role";
+
+/** 登录人在云端的角色；没同步过或读不到时 null。 */
+export function remoteRoleOf(db: GatewayDatabase): string | null {
+  const runner = db as unknown as FaDb;
+  const row = runner.get(sql`select value from gateway_metadata where key = ${REMOTE_ROLE_KEY}`) as { value: string } | undefined;
+  if (!row) return null;
+  try {
+    const parsed = JSON.parse(row.value) as { role?: unknown };
+    return typeof parsed.role === "string" ? parsed.role : null;
+  } catch {
+    return null;
+  }
 }
 
 /** 账号对照：本地人员行对云端 users.id。导入时原编号保留，两边相同的直接记下来。 */

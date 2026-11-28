@@ -255,9 +255,9 @@ const people = [
 ]
 const invRows = { profiles, investment_firms: firms, investor_contacts: people, custom_options: options, track_categories: tracks } as unknown as FaLibraryRows
 
-/** 本地当前用户和他的角色（数据底座里的 actor）：导过备份的库才是超级管理员。 */
-const superAdmin = [{ id: 'p-me', name: '李展萍', super_admin: true }]
-const notAdmin = [{ id: 'p-me', name: '李展萍', super_admin: false }]
+/** 本地当前用户和他的角色（数据底座里的 actor）：导过备份的库、或连云端团队的管理员以上才能删。 */
+const superAdmin = [{ id: 'p-me', name: '李展萍', super_admin: true, role: 'super_admin' as const, can_delete: true }]
+const notAdmin = [{ id: 'p-me', name: '李展萍', super_admin: false, role: 'user' as const, can_delete: false }]
 /** 澜峰资本在两个项目里有对接记录（带着机构页），峰瑞远帆在一个项目里有；恒曜资本没有。 */
 const withTracklogs = {
   ...invRows, actor: superAdmin,
