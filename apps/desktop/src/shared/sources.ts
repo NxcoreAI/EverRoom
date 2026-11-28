@@ -1272,6 +1272,7 @@ export interface NxcoreDesktopApi {
     pageImagesStatus(documentId: string): Promise<import('./slides').SlidesPageImagesStatus | null>
   }
   faWorkbench: import('./fa-workbench').FaWorkbenchApi
+  faMaterials: import('./fa-materials').FaMaterialsApi
   faData: import('./fa-data').FaDataApi
   faMeeting: import('./fa-meeting').FaMeetingApi
   contextRooms: {

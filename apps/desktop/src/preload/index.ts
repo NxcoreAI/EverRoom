@@ -2,6 +2,10 @@ import '@sentry/electron/preload'
 
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
 
+import type {
+  FaMaterialsEvidenceDetail,
+  FaMaterialsSummary,
+} from '../shared/fa-materials'
 import type { KnowledgeAttachInput, KnowledgeEntityStatus } from '../shared/knowledge'
 import type {
   FaInstitutionProfileView,
@@ -608,6 +612,17 @@ const api: NxcoreDesktopApi = {
     pageImagesStatus: (documentId: string) =>
       invokeQuietly<SlidesPageImagesStatus | null>('slides:page-images-status', documentId),
   },
+  faMaterials: {
+    summary: (roomId: string) => invoke<FaMaterialsSummary>('fa-materials:summary', roomId),
+    run: (roomId: string, trigger: 'manual' | 'agent' = 'manual') =>
+      invoke<{ runId: string }>('fa-materials:run', roomId, trigger),
+    evidence: (roomId: string, evidenceId: string) =>
+      invoke<FaMaterialsEvidenceDetail>('fa-materials:evidence', roomId, evidenceId),
+    markGap: (roomId: string, key: string, note?: string) =>
+      invoke<{ ok: true }>('fa-materials:mark-gap', roomId, key, note),
+    confirm: (itemId: string, edits: Record<string, unknown>) =>
+      invoke<{ id: string }>('fa-materials:confirm', itemId, edits),
+  },
   faWorkbench: {
     sidebar: (timezone?: string) => invoke<FaSidebarView>('fa-workbench:sidebar', timezone),
     today: (timezone?: string) => invoke<FaTodayView>('fa-workbench:today', timezone),
@@ -633,6 +648,8 @@ const api: NxcoreDesktopApi = {
       invokeFaData<{ id: string }>('fa-data:remove', resource, id),
     save: (requests: FaSaveRequest[]) =>
       invokeFaData<FaSaveResult>('fa-data:save', requests),
+    confirmWithEdits: (itemId: string, edits: Record<string, unknown>) =>
+      invokeFaData<{ id: string }>('fa-data:confirm-with-edits', itemId, edits),
     confirmInbox: (itemId: string, reject?: boolean) =>
       invokeFaDataSilently<{ id: string }>('fa-data:confirm', itemId, reject),
     registerRoom: (input: { id: string; title: string }) =>

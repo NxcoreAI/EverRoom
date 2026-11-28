@@ -5,6 +5,7 @@
 import type { FaInboxItemView, FaProjectWorkbenchView, FaSidebarView, FaTimelineEntry, FaTodayView } from '../../../../shared/fa-workbench'
 // 会议的条目种类在它自己的模块里登记进“等你确认”；内容区是这些清单都经过的地方，从这里带上它。
 import '../meeting/register'
+import '../materials/register'
 import { FaGeneralContent } from './FaGeneralContent'
 import { FaProjectContent, type FaContentBlock, type FaContentJump } from './FaProjectContent'
 import { useFaLibrary } from './FaLibrary'

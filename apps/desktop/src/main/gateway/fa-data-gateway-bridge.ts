@@ -114,6 +114,16 @@ export class FaDataGatewayBridge {
     return response.data ?? { id: itemId }
   }
 
+  /** 确认时带修订：资料整理选哪一处、自己填的值都走这里。 */
+  async confirmWithEdits(itemId: string, edits: Record<string, unknown>): Promise<{ id: string }> {
+    const response = await this.request<{ data: { id: string } }>(`/v1/fa-workbench/inbox/${encodeURIComponent(itemId)}/confirm`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ edits }),
+    })
+    return response.data ?? { id: itemId }
+  }
+
   /** 数据迁移：看一份备份里有什么。 */
   async importPreview(path: string): Promise<unknown> {
     const response = await this.request<{ data: unknown }>('/v1/fa/source-import/preview', {

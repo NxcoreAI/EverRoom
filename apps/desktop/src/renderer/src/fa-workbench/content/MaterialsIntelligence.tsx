@@ -1,0 +1,261 @@
+/**
+ * 项目“资料”里的整理结果：关键数据（每个数带出处）、冲突、缺口、联网核对。
+ * 没有的功能不出入口；数据没有的时候照实写。
+ */
+import { useMemo, useState } from 'react'
+import { AlertTriangle, CircleDashed, Globe, Hash } from 'lucide-react'
+import { useLocale } from '@/i18n/LocaleContext'
+import type {
+  FaMaterialsConflict,
+  FaMaterialsGap,
+  FaMaterialsItem,
+  FaMaterialsSource,
+} from '../../../../shared/fa-materials'
+import { FaButton, FaCxError, FaCxSub, FaLink, FaSection } from './atoms'
+import { faMaterialValue, faMoneyText, useFaMaterialsData } from './faMaterialsData'
+
+const CONFLICT_KIND = {
+  value: 'faWorkbench:matx.kindValue',
+  caliber: 'faWorkbench:matx.kindCaliber',
+  period: 'faWorkbench:matx.kindPeriod',
+  unit: 'faWorkbench:matx.kindUnit',
+  text_table: 'faWorkbench:matx.kindTextTable',
+  image_text: 'faWorkbench:matx.kindImageText',
+  arithmetic: 'faWorkbench:matx.kindArithmetic',
+} as const
+
+const WEB_CLASS = {
+  match: 'faWorkbench:webx.match',
+  mismatch: 'faWorkbench:webx.mismatch',
+  web_only: 'faWorkbench:webx.webOnly',
+  internal_only: 'faWorkbench:webx.internalOnly',
+} as const
+
+const BASIS = {
+  actual: 'faWorkbench:matx.basisActual',
+  forecast: 'faWorkbench:matx.basisForecast',
+  target: 'faWorkbench:matx.basisTarget',
+  unknown: '',
+} as const
+
+function shownValueFor(item: FaMaterialsItem): string {
+  return item.kind === 'money' ? faMoneyText(item.value, item.currency) : faMaterialValue(item.value, item.text, item.unit, item.currency, item.approx)
+}
+
+function sourceText(source: FaMaterialsSource): string {
+  return [source.fileName, source.place].filter(Boolean).join(' · ')
+}
+
+/** 一处的值按它自己的种类写。 */
+function sideValue(side: Record<string, unknown>): string {
+  const value = typeof side.value === 'number' ? side.value : null
+  const text = typeof side.text === 'string' ? side.text : null
+  const unit = typeof side.unit === 'string' ? side.unit : null
+  const currency = typeof side.currency === 'string' ? side.currency : null
+  const approx = side.approx === true
+  if (typeof side.fileName === 'string' && unit !== null) return faMaterialValue(value, text, unit, currency, approx)
+  return faMaterialValue(value, text, unit, currency, approx)
+}
+
+export function MaterialsIntelligence({ roomId, onOpenDocument }: {
+  roomId: string
+  onOpenDocument: (target: { roomId: string; documentId: string }) => void
+}) {
+  const { t } = useLocale()
+  const { data, error, loading, run, markGap, polling } = useFaMaterialsData(roomId)
+  const [busy, setBusy] = useState<string | null>(null)
+  const [notice, setNotice] = useState<string | null>(null)
+  const [onlyDecided, setOnlyDecided] = useState(false)
+  const [openItem, setOpenItem] = useState<string | null>(null)
+
+  const items = useMemo(() => {
+    if (!data) return []
+    return onlyDecided ? data.items.filter((item) => item.decided) : data.items
+  }, [data, onlyDecided])
+
+  const start = async () => {
+    setNotice(null)
+    try {
+      await run()
+    } catch (reason: unknown) {
+      setNotice(reason instanceof Error ? reason.message : String(reason))
+    }
+  }
+
+  if (error) return <FaSection title={t('faWorkbench:matx.title')}><FaCxError>{t('faWorkbench:loadFailed', { message: error })}</FaCxError></FaSection>
+  if (loading && !data) return <FaSection title={t('faWorkbench:matx.title')}><p className="fa-empty">{t('faWorkbench:content.loading')}</p></FaSection>
+  if (!data) return null
+
+  if (data.state === 'never') {
+    return (
+      <FaSection title={t('faWorkbench:matx.title')}>
+        <p className="fa-empty">{t('faWorkbench:matx.never')}</p>
+        <FaButton size="sm" variant="primary" onClick={() => { void start() }}>{t('faWorkbench:matx.run')}</FaButton>
+        {notice ? <p className="fa-cx-item-meta" role="status">{notice}</p> : null}
+      </FaSection>
+    )
+  }
+
+  const openConflicts = data.conflicts.filter((conflict) => conflict.status === 'open')
+  return (
+    <>
+      <FaSection title={t('faWorkbench:matx.title')} count={data.counts.evidences}>
+        <p className="fa-cx-item-meta">
+          {t('faWorkbench:matx.counts', {
+            files: data.counts.files,
+            conflicts: data.conflicts.filter((conflict) => conflict.status === 'open').length,
+            gaps: data.gaps.length,
+          })}
+          {polling ? ` · ${t('faWorkbench:matx.running')}` : ''}
+          {data.lastRun?.status === 'failed' ? ` · ${t('faWorkbench:matx.failed', { message: data.lastRun.error ?? '' })}` : ''}
+        </p>
+        <div className="fa-cx-item-acts">
+          <FaButton size="sm" disabled={polling} onClick={() => { void start() }}>{t('faWorkbench:matx.runAgain')}</FaButton>
+        </div>
+        {notice ? <p className="fa-cx-item-meta" role="status">{notice}</p> : null}
+      </FaSection>
+
+      <FaSection title={t('faWorkbench:matx.items')} count={data.items.length} trailing={(
+        <label className="fa-cx-item-meta">
+          <input type="checkbox" checked={onlyDecided} onChange={(event) => { setOnlyDecided(event.currentTarget.checked) }} />
+          {' '}{t('faWorkbench:matx.onlyDecided')}
+        </label>
+      )}>
+        <div className="fa-sheet">
+          {items.length ? items.map((item) => {
+            const key = `${item.itemKey}:${item.period}`
+            const open = openItem === key
+            return (
+              <div key={key} className="fa-cx-pfrow" data-fa-item={key}>
+                <span className="fa-cx-ico" aria-hidden="true"><Hash size={15} strokeWidth={1.8} /></span>
+                <span className="fa-cx-pf-main">
+                  <span className="fa-cx-pf-name">{item.itemName}{item.period ? ` · ${item.period}` : ''}</span>
+                  <span className="fa-cx-c-sub">
+                    {shownValueFor(item)}
+                    {item.basis !== 'unknown' ? ` · ${t(BASIS[item.basis])}` : ''}
+                    {item.decided ? ` · ${t('faWorkbench:matx.decided')}` : item.hasConflict ? ` · ${t('faWorkbench:matx.undecided')}` : ''}
+                  </span>
+                </span>
+                <span className="fa-cx-pf-acts">
+                  <FaLink onClick={() => { setOpenItem(open ? null : key) }}>{t('faWorkbench:matx.sources', { n: item.sources.length })}</FaLink>
+                </span>
+                {open ? (
+                  <div className="fa-cx-pf-recs">
+                    {item.sources.map((source) => (
+                      <div key={source.evidenceId} className="fa-cx-ed-fb">
+                        <FaLink onClick={() => { onOpenDocument({ roomId, documentId: source.fileId }) }}>{sourceText(source)}</FaLink>
+                        <FaCxSub>{source.quote}</FaCxSub>
+                      </div>
+                    ))}
+                  </div>
+                ) : null}
+              </div>
+            )
+          }) : <p className="fa-empty">{t('faWorkbench:matx.noItems')}</p>}
+        </div>
+      </FaSection>
+
+      <FaSection title={t('faWorkbench:matx.conflicts')} count={openConflicts.length}>
+        {openConflicts.length ? (
+          <div className="fa-sheet">
+            {openConflicts.map((conflict) => (
+              <ConflictRow key={conflict.id} conflict={conflict} openDocument={(fileId) => { onOpenDocument({ roomId, documentId: fileId }) }} />
+            ))}
+          </div>
+        ) : <p className="fa-empty">{t('faWorkbench:matx.noConflicts')}</p>}
+      </FaSection>
+
+      <FaSection title={t('faWorkbench:matx.gaps')} count={data.gaps.length}>
+        {data.gaps.length ? (
+          <div className="fa-sheet">
+            {data.gaps.map((gap) => (
+              <GapRow key={gap.key} gap={gap} busy={busy === gap.key} onMark={async () => {
+                setBusy(gap.key)
+                try { await markGap(gap.key) } catch (reason: unknown) { setNotice(reason instanceof Error ? reason.message : String(reason)) }
+                setBusy(null)
+              }} />
+            ))}
+          </div>
+        ) : <p className="fa-empty">{t('faWorkbench:matx.noGaps')}</p>}
+      </FaSection>
+
+      {data.web.length > 0 ? (
+        <FaSection title={t('faWorkbench:matx.web')} count={data.web.length}>
+          <div className="fa-sheet">
+            {data.web.map((check) => (
+              <div key={check.id} className="fa-cx-pfrow">
+                <span className="fa-cx-ico" aria-hidden="true"><Globe size={15} strokeWidth={1.8} /></span>
+                <span className="fa-cx-pf-main">
+                  <span className="fa-cx-pf-name">{check.itemName} · {t(WEB_CLASS[check.class])}</span>
+                  <span className="fa-cx-c-sub">
+                    {check.internalValue ? `${t('faWorkbench:webx.internal')} ${check.internalValue}` : ''}
+                    {check.webValue ? ` · ${t('faWorkbench:webx.web')} ${check.webValue}` : ''}
+                  </span>
+                </span>
+                <span className="fa-cx-pf-acts">
+                  {check.url ? <FaLink onClick={() => { window.open(check.url!, '_blank') }}>{check.siteName ?? check.title ?? check.url}</FaLink> : null}
+                </span>
+                <FaCxSub>{check.retrievedAt.slice(0, 10)}</FaCxSub>
+              </div>
+            ))}
+          </div>
+        </FaSection>
+      ) : null}
+    </>
+  )
+}
+
+/** 冲突行下面那一行：标题里已经写着种类的就不重复。 */
+function conflictDetailText(conflict: FaMaterialsConflict, t: (key: string) => string): string {
+  const kind = t(CONFLICT_KIND[conflict.kind])
+  const prefix = conflict.title.startsWith(kind) ? '' : `${kind} · `
+  return `${prefix}${conflict.summary}`.trim()
+}
+
+function ConflictRow({ conflict, openDocument }: { conflict: FaMaterialsConflict; openDocument: (fileId: string) => void }) {
+  const { t } = useLocale()
+  const [open, setOpen] = useState(false)
+  const sides = conflict.sides
+  return (
+    <div className="fa-cx-pfrow" data-fa-conflict={conflict.id}>
+      <span className="fa-cx-ico" aria-hidden="true"><AlertTriangle size={15} strokeWidth={1.8} /></span>
+      <span className="fa-cx-pf-main">
+        <span className="fa-cx-pf-name">{conflict.title}</span>
+        <span className="fa-cx-c-sub">{conflictDetailText(conflict, t)}</span>
+      </span>
+      <span className="fa-cx-pf-acts">
+        <FaLink onClick={() => { setOpen(!open) }}>{t(open ? 'faWorkbench:matx.hide' : 'faWorkbench:matx.detail')}</FaLink>
+      </span>
+      {open ? (
+        <div className="fa-cx-pf-recs">
+          {sides.map((side, index) => (
+            <div key={index} className="fa-cx-ed-fb">
+              <span>{sideValue(side)}</span>
+              <FaCxSub>
+                {[side.fileName, side.place].filter(Boolean).join(' · ')}
+                {typeof side.quote === 'string' && side.quote ? ` — ${side.quote}` : ''}
+              </FaCxSub>
+              {typeof side.fileId === 'string' ? <FaLink onClick={() => { openDocument(side.fileId as string) }}>{t('faWorkbench:matx.openSource')}</FaLink> : null}
+            </div>
+          ))}
+        </div>
+      ) : null}
+    </div>
+  )
+}
+
+function GapRow({ gap, busy, onMark }: { gap: FaMaterialsGap; busy: boolean; onMark: () => Promise<void> }) {
+  const { t } = useLocale()
+  return (
+    <div className="fa-cx-pfrow" data-fa-gap={gap.key}>
+      <span className="fa-cx-ico" aria-hidden="true"><CircleDashed size={15} strokeWidth={1.8} /></span>
+      <span className="fa-cx-pf-main">
+        <span className="fa-cx-pf-name">{gap.title}</span>
+        <span className="fa-cx-c-sub">{gap.detail}</span>
+      </span>
+      <span className="fa-cx-pf-acts">
+        <FaLink disabled={busy} onClick={() => { void onMark() }}>{t('faWorkbench:matx.gapNone')}</FaLink>
+      </span>
+    </div>
+  )
+}

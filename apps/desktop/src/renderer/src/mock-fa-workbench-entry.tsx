@@ -23,6 +23,7 @@ import { useState } from 'react'
 import { FaSidebar } from './fa-workbench/FaSidebar'
 import { FaDialogs, openFaDialog } from './fa-workbench/dialogs/FaDialogs'
 import { withSettingsMocks } from './mock-nxcore-settings'
+import { mockFaMaterials } from './mock-fa-materials'
 import { mockFaData } from './mock-fa-data'
 import { addMeetingsToCalendar, mockMeetings, type MockMeetingScenario } from './mock-fa-meeting'
 import { FaWorkbenchPage } from './fa-workbench/FaWorkbenchPage'
@@ -237,10 +238,25 @@ nextMonth.setDate(1)
 nextMonth.setMonth(nextMonth.getMonth() + 1)
 const meetings = mockMeetings(scenario === 'one' || scenario === 'many' ? scenario : 'none', at, { feishuPausedUntil: params.has('paused') ? nextMonth.toISOString() : null })
 
+// 资料整理的一条待确认：毛利率两处对不上，选一处定下来。
+const mockMaterialsItems: FaInboxItemView[] = [{
+  id: 'inbox-mock-1', kind: 'fact', tier: 'single', status: 'pending', title: '毛利率（2024）：几处对不上，定一下',
+  meta: '2 处出处', occurredAt: at(1) ?? new Date().toISOString(), projectRoomId: 'proj-xingxi', projectTitle: '星析科技',
+  institutionRoomId: null, institutionTitle: null, personRoomId: null, personName: null,
+  proposal: { lead: null, scheduleActionId: null, engagement: null, task: null },
+  feedback: null, signal: null, engagement: null, writes: null, resolvedAt: null,
+  detail: {
+    type: 'materials-decision', decisionId: 'decision-mock-1', itemKey: 'finance.gross_margin', itemName: '毛利率',
+    period: '2024', conflictId: 'conf-1', sides: [
+      { value: 58.3, text: null, unit: '%', currency: null, approx: false, basis: 'actual', sources: [{ evidenceId: 'ev-g1', fileName: 'BP V4.docx', place: '正文', locator: 'docx:para:8', part: 'text', quote: '毛利率 58.3%' }] },
+      { value: 55, text: null, unit: '%', currency: null, approx: false, basis: 'unknown', sources: [{ evidenceId: 'ev-g2', fileName: 'BP V4.docx', place: '正文里的表', locator: 'docx:table:1:r3c3', part: 'table', quote: '毛利率｜2024 年｜55.0%' }] },
+    ],
+  },
+}]
 const todayOf = (): FaTodayView => ({
   date: 'today',
   timezone: 'Asia/Shanghai',
-  single: [...pending.filter((item) => item.tier === 'single'), ...meetings.inboxItems()],
+  single: [...pending.filter((item) => item.tier === 'single'), ...meetings.inboxItems(), ...mockMaterialsItems],
   batch: pending.filter((item) => item.tier === 'batch'),
   meetings: meetings.todayMeetings(),
   dueTasks,
@@ -444,6 +460,16 @@ const openDocument = (target: { roomId: string; documentId: string }): void => {
 Object.assign(window, { __faMock: { opened, meetings, data } })
 
 window.nxcore = withSettingsMocks((window.nxcore ?? {}) as Record<string, unknown>, 'pro', true)
+// 资料整理：验证页给假数据，走和真实应用同一套组件。
+Object.assign(window.nxcore as unknown as Record<string, unknown>, {
+  faMaterials: {
+    summary: async (roomId: string) => mockFaMaterials(roomId),
+    run: async () => ({ runId: 'mrun-mock' }),
+    evidence: async () => { throw new Error('mock: 原文只在真实应用里打开') },
+    markGap: async () => ({ ok: true as const }),
+    confirm: async (itemId: string) => ({ id: itemId }),
+  },
+})
 
 createRoot(document.getElementById('mock-root')!).render(
   <LocaleProvider>

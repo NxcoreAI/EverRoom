@@ -584,6 +584,7 @@ export function mockFaData(options: { deny?: readonly FaResourceName[]; superAdm
     },
     save: async (requests) => ({ saved: requests.map((request) => ({ name: request.name, path: `/tmp/${request.name}` })) }),
     confirmInbox: async (itemId: string) => ({ id: itemId }),
+    confirmWithEdits: async (itemId: string) => ({ id: itemId }),
     pickImportBackup: async () => null,
     runImport: async () => ({ path: '', counts: {}, skipped: [] }),
     lastImport: async () => null,

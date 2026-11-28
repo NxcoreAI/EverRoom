@@ -31,7 +31,7 @@ export function desktopFaDataClient(): FaDataApi {
   const api = window.nxcore?.faData
   if (!api || typeof api.list !== 'function') {
     const fail = async (): Promise<never> => { throw new Error(FA_DATA_CHANNEL_UNAVAILABLE) }
-    return { list: fail, get: fail, create: fail, update: fail, remove: fail, save: fail, confirmInbox: fail, registerRoom: fail, pickImportBackup: fail, runImport: fail, lastImport: fail }
+    return { list: fail, get: fail, create: fail, update: fail, remove: fail, save: fail, confirmInbox: fail, confirmWithEdits: fail, registerRoom: fail, pickImportBackup: fail, runImport: fail, lastImport: fail }
   }
   return api
 }

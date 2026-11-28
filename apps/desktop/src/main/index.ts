@@ -81,6 +81,7 @@ import { DiaryGatewayBridge } from './gateway/diary-gateway-bridge'
 import { WritingStyleGatewayBridge } from './gateway/writing-style-gateway-bridge'
 import { AgentSchedulerGatewayBridge } from './gateway/agent-scheduler-gateway-bridge'
 import { FaWorkbenchGatewayBridge, isFaWorkbenchRoomId } from './gateway/fa-workbench-gateway-bridge'
+import { FaMaterialsGatewayBridge, isFaMaterialsId, isFaMaterialsRoomId } from './gateway/fa-materials-gateway-bridge'
 import type { FaDataFailure, FaFields, FaListQuery, FaResourceName, FaSaveRequest, FaSaveResult } from '../shared/fa-data'
 import { FaDataGatewayBridge, FaDataRequestError, isFaDataFields, isFaDataQuery, isFaDataRecordId, isFaDataResource } from './gateway/fa-data-gateway-bridge'
 import {
@@ -744,6 +745,15 @@ const DIARY_CHANNELS = {
 } as const
 
 /** FA 工作台只读数据：名单、今日、项目详情与时间线、机构档案。 */
+/** 资料整理：读结果、发起整理、读一处原文、标缺口、确认一条。 */
+const FA_MATERIALS_CHANNELS = {
+  summary: 'fa-materials:summary',
+  run: 'fa-materials:run',
+  evidence: 'fa-materials:evidence',
+  markGap: 'fa-materials:mark-gap',
+  confirm: 'fa-materials:confirm',
+} as const
+
 const FA_WORKBENCH_CHANNELS = {
   sidebar: 'fa-workbench:sidebar',
   today: 'fa-workbench:today',
@@ -762,6 +772,7 @@ const FA_DATA_CHANNELS = {
   remove: 'fa-data:remove',
   save: 'fa-data:save',
   confirm: 'fa-data:confirm',
+  confirmWithEdits: 'fa-data:confirm-with-edits',
   registerRoom: 'fa-data:register-room',
   importPreview: 'fa-data:import-preview',
   importRun: 'fa-data:import-run',
@@ -892,6 +903,7 @@ function installIpcRouters(): void {
     PERCEPTION_CHANNELS,
     DIARY_CHANNELS,
     FA_WORKBENCH_CHANNELS,
+    FA_MATERIALS_CHANNELS,
     FA_DATA_CHANNELS,
     FA_MEETING_CHANNELS,
     AGENT_SCHEDULER_CHANNELS,
@@ -980,6 +992,7 @@ let realityGatewayBridge: RealityGatewayBridge | null = null
 let perceptionGatewayBridge: PerceptionGatewayBridge | null = null
 let diaryGatewayBridge: DiaryGatewayBridge | null = null
 let faWorkbenchGatewayBridge: FaWorkbenchGatewayBridge | null = null
+let faMaterialsGatewayBridge: FaMaterialsGatewayBridge | null = null
 let faDataGatewayBridge: FaDataGatewayBridge | null = null
 let faMeetingGatewayBridge: FaMeetingGatewayBridge | null = null
 let writingStyleGatewayBridge: WritingStyleGatewayBridge | null = null
@@ -4085,6 +4098,35 @@ function registerWritingStyleHandlers(): void {
   })
 }
 
+function registerFaMaterialsHandlers(): void {
+  const bridge = (): FaMaterialsGatewayBridge => {
+    if (!faMaterialsGatewayBridge) throw new Error('资料整理服务尚未就绪。')
+    return faMaterialsGatewayBridge
+  }
+  handleGroup(FA_MATERIALS_CHANNELS, {
+    summary: (_event, roomId: unknown) => {
+      if (!isFaMaterialsRoomId(roomId)) throw new Error('资料整理项目编号参数无效。')
+      return bridge().summary(roomId)
+    },
+    run: (_event, roomId: unknown, trigger: unknown) => {
+      if (!isFaMaterialsRoomId(roomId)) throw new Error('资料整理项目编号参数无效。')
+      return bridge().run(roomId, trigger === 'agent' ? 'agent' : 'manual')
+    },
+    evidence: (_event, roomId: unknown, evidenceId: unknown) => {
+      if (!isFaMaterialsRoomId(roomId) || !isFaMaterialsId(evidenceId)) throw new Error('资料整理出处编号参数无效。')
+      return bridge().evidence(roomId, evidenceId)
+    },
+    markGap: (_event, roomId: unknown, key: unknown, note: unknown) => {
+      if (!isFaMaterialsRoomId(roomId) || !isFaMaterialsId(key)) throw new Error('资料整理缺口编号参数无效。')
+      return bridge().markGap(roomId, key, typeof note === 'string' ? note : '')
+    },
+    confirm: (_event, itemId: unknown, edits: unknown) => {
+      if (!isFaMaterialsId(itemId)) throw new Error('待确认条目编号参数无效。')
+      return bridge().confirm(itemId, edits && typeof edits === 'object' && !Array.isArray(edits) ? edits as Record<string, unknown> : {})
+    },
+  })
+}
+
 function registerFaWorkbenchHandlers(): void {
   const bridge = (): FaWorkbenchGatewayBridge => {
     if (!faWorkbenchGatewayBridge) throw new Error('FA 工作台服务尚未就绪。')
@@ -4258,6 +4300,7 @@ function registerFaDataHandlers(): void {
     remove: (_event, name: unknown, id: unknown) => call((bridge) => bridge.remove(resource(name), recordId(id))),
     save: (event, input: unknown) => saveFaFiles(event, input),
     confirm: (_event, id: unknown, reject: unknown) => call((bridge) => bridge.confirmInbox(recordId(id), reject === true)),
+    confirmWithEdits: (_event, id: unknown, edits: unknown) => call((bridge) => bridge.confirmWithEdits(recordId(id), edits && typeof edits === 'object' && !Array.isArray(edits) ? edits as Record<string, unknown> : {})),
     registerRoom: (_event, input: unknown) => {
       const value = input as { id?: unknown; title?: unknown } | null
       if (!value || typeof value.id !== 'string' || !value.id || typeof value.title !== 'string' || !value.title) {
@@ -5126,6 +5169,8 @@ if (hasSingleInstanceLock) app.whenReady().then(async () => {
     agentSchedulerGatewayBridge = new AgentSchedulerGatewayBridge(gatewaySupervisor)
     faWorkbenchGatewayBridge = new FaWorkbenchGatewayBridge(gatewaySupervisor)
     registerFaWorkbenchHandlers()
+    faMaterialsGatewayBridge = new FaMaterialsGatewayBridge(gatewaySupervisor)
+    registerFaMaterialsHandlers()
     faDataGatewayBridge = new FaDataGatewayBridge(gatewaySupervisor)
     registerFaDataHandlers()
     faMeetingGatewayBridge = new FaMeetingGatewayBridge(gatewaySupervisor)
@@ -5649,6 +5694,7 @@ app.on('before-quit', (event) => {
   perceptionGatewayBridge = null
   diaryGatewayBridge = null
   faWorkbenchGatewayBridge = null
+  faMaterialsGatewayBridge = null
   faDataGatewayBridge = null
   faMeetingGatewayBridge = null
   agentSchedulerGatewayBridge = null

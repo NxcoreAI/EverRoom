@@ -506,6 +506,8 @@ export interface FaDataApi {
   save(requests: FaSaveRequest[]): Promise<FaSaveResult>
   /** 确认或驳回一条待确认项。 */
   confirmInbox(itemId: string, reject?: boolean): Promise<{ id: string }>
+  /** 确认时带修订（资料整理：选哪一处、自己填的值）。 */
+  confirmWithEdits(itemId: string, edits: Record<string, unknown>): Promise<{ id: string }>
   /** 登记一条新线索（只有房间，没有新表那一行）。 */
   registerRoom(input: { id: string; title: string }): Promise<{ id: string; title: string; created: number }>
   /** 数据迁移：选一份线上库的备份，先看清里面有什么。用户取消选文件时返回 null。 */
