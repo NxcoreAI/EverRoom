@@ -96,3 +96,18 @@ xcrun stapler validate release/mac-arm64/Perago.app        # 应输出 The valid
 - 公证要求 app 开了 hardened runtime，且所有签名都带安全时间戳；脚本已经处理。
 - 忘记签名的包公证会被拒，报「The signature of the binary is invalid」。
 - 证书过期时间：这份 Developer ID Application 到期日是 2031-08-28。
+
+## 公证被拒时怎么查
+
+```bash
+xcrun notarytool log <提交 ID> --key AuthKey.p8 --key-id H89JG247G6 \
+  --issuer 68e9a314-bc22-4ad0-b096-314b37f4d5d2
+```
+
+常见问题都在 `issues` 里，按路径逐条列出。最常见的是「The binary is not signed」或
+「The signature does not include a secure timestamp」，对象通常是 `acp-adapters` 里
+嵌套很深的 `.node` 原生模块。`codesign --deep` 覆盖不到这些文件，脚本里的
+`sign_bundle` 会逐个签名。
+
+注意：包里 `better-sqlite3/prebuilds` 下的 linux/windows `.node` 不是 Mach-O，
+公证不检查，不需要签名。
