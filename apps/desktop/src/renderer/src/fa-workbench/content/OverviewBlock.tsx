@@ -171,12 +171,15 @@ export function OverviewBlock({
   const people: string[] = (() => {
     const seen = new Set<string>()
     const out: string[] = []
+    const push = (id: string): void => {
+      if (seen.has(id)) return
+      seen.add(id)
+      out.push(contacts.find((contact) => contact.id === id)?.name ?? id)
+    }
     for (const row of tracklog) {
-      for (const id of row.contact_ids ?? []) {
-        if (seen.has(id)) continue
-        seen.add(id)
-        out.push(contacts.find((contact) => contact.id === id)?.name ?? id)
-      }
+      // 线上的宽表能勾好几位投资人；只勾了一位时看的那一列是 contact_id，两边都收。
+      for (const id of row.contact_ids ?? []) push(id)
+      if (row.contact_id) push(row.contact_id)
       if (out.length >= 8) break
     }
     return out

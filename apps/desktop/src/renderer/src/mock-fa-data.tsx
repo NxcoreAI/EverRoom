@@ -344,9 +344,10 @@ const tracklogs: FaDealTracklog[] = [
     teaser_sent: true, teaser_sent_at: sent(23), bp_sent: true, bp_sent_at: sent(21), reasons: ['valuation_high'],
     investor_feedbacks: [fb(19, '估值偏高，预期调整以后可以再聊。')], last_contact_at: day(17), disposition: 'pass',
   }),
+  // 这一行只有旧字段的反馈（线上库导过来的样子），条目是空的：页面上要从旧字段里读出两条。
   tracklog('deal-xingxi', 'firm-yifeng', 'Pass', {
     contact_id: 'contacts-sun', contact_ids: ['contacts-sun'], teaser_sent: true, teaser_sent_at: sent(7),
-    investor_feedbacks: [fb(3, '屹峰二号已经停止新投，这一轮不参与。')], last_contact_at: day(3), disposition: 'pass',
+    investor_feedback: '251126：屹峰二号已经停止新投，这一轮不参与\n251120：明年再看', last_contact_at: day(3), disposition: 'pass',
   }),
   tracklog('deal-chengshi', 'firm-qingkui', '持续跟进中', {
     contact_id: 'contacts-gu', contact_ids: ['contacts-gu'], step: '条款清单', teaser_sent: true, teaser_sent_at: sent(70),

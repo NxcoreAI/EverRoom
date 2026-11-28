@@ -12,11 +12,13 @@ import {
 } from '../config'
 import { faMoney, faMonthDay } from '../format'
 import { useFaInstitution } from '../FaWorkbenchContext'
+import { useFaLibrary } from '../content/FaLibrary'
 import { FaInstitutionBack } from '../content/general/FaInstitutionBack'
 import {
   FaDash,
   FaEmpty,
   FaGrid,
+  FaGridAt,
   FaLabel,
   FaNameLink,
   FaSheet,
@@ -34,15 +36,18 @@ function Confirmed({ confirmed }: { confirmed: boolean }) {
 
 const dashIfEmpty = (value: string | null | undefined) => value || <FaDash />
 
-/** 档案里的一张分栏表。没有记录时只给一句话。 */
+/** 机构档案里的一张分栏表。没有记录时只给一句话。 */
 function Section({
   layout,
+  columns,
   title,
   count,
   head,
   rows,
 }: {
-  layout: FaGridLayout
+  layout?: FaGridLayout
+  /** 不套固定排版，按给的三格列宽排。 */
+  columns?: { cols: string; min?: string }
   title: string
   count: number
   head: ReactNode[]
@@ -53,13 +58,13 @@ function Section({
     <section className="fa-sec">
       <FaLabel count={count}>{title}</FaLabel>
       {rows.length
-        ? <FaGrid layout={layout} head={head} rows={rows} />
+        ? (columns ? <FaGridAt {...columns} head={head} rows={rows} /> : <FaGrid layout={layout ?? 'deal'} head={head} rows={rows} />)
         : <FaEmpty>{t('faWorkbench:empty.records')}</FaEmpty>}
     </section>
   )
 }
 
-/** 机构档案：在谈项目、基金、投资、任职、反馈历史、信号。第二段只读，确认一栏只显示状态。 */
+/** 机构档案：匹配条件、在谈项目、基金、投资、投资人和任职、反馈历史、信号。第二段只读，确认一栏只显示状态。 */
 export function FaInstitutionView({
   roomId,
   onOpenProject,
@@ -69,6 +74,12 @@ export function FaInstitutionView({
 }) {
   const { t, locale } = useLocale()
   const { data, error } = useFaInstitution(roomId)
+  // 这家机构在投资人库里的联系人和机构记录：机构页的往来都通过他们，这里要能翻过去。
+  const library = useFaLibrary()
+  const firms = library.rows?.investment_firms ?? []
+  const contacts = library.rows?.investor_contacts ?? []
+  const firm = firms.find((entry) => entry.room_id === roomId)
+  const people = firm ? contacts.filter((entry) => entry.firm_id === firm.id) : []
   if (!data) {
     return (
       <div className="fa-col">
@@ -99,6 +110,20 @@ export function FaInstitutionView({
           </div>
         </div>
       </header>
+      {firm ? (
+        <section className="fa-sec">
+          <FaLabel>{t('faWorkbench:institution.match')}</FaLabel>
+          <div className="fa-inst-match">
+            {([[t('faWorkbench:g.inv.kind'), firm.fund_type], [t('faWorkbench:g.inv.stage'), firm.investment_stages], [t('faWorkbench:g.inv.track'), firm.preferred_tracks]] as const)
+              .filter(([, values]) => values.length > 0)
+              .map(([label, values]) => <span key={label}><b>{label}</b> {values.join('、')}</span>)}
+            {firm.fund_type.length + firm.investment_stages.length + firm.preferred_tracks.length === 0
+              ? <span>{t('faWorkbench:institutionStatus.unknown')}</span>
+              : null}
+          </div>
+          {firm.ic_mechanism ? <p className="fa-c-sub fa-inst-ic">{firm.ic_mechanism}</p> : null}
+        </section>
+      ) : null}
       <Section
         layout="deal"
         title={t('faWorkbench:institution.inPlay')}
@@ -169,31 +194,47 @@ export function FaInstitutionView({
           <Confirmed confirmed={investment.confirmed} />,
         ])}
       />
+      {/* 任职（有确认状态）是档案里的记录；投资人库里的联系人是活的人。两样都有时只列联系人，一位都没有时退回任职。 */}
+      {data.positions.length === 0 || people.length > 0 ? (
       <Section
-        layout="pos"
-        title={t('faWorkbench:institution.positions')}
-        count={data.positions.length}
-        head={[
-          t('faWorkbench:position.person'),
-          t('faWorkbench:position.title'),
-          t('faWorkbench:position.decision'),
-          t('faWorkbench:position.sectors'),
-          t('faWorkbench:confirm.label'),
-        ]}
-        rows={data.positions.map((position) => [
-          <>
-            <span className="fa-c-title">{position.personName ?? <FaDash />}</span>
-            {position.fromYear || position.toYear
-              ? <span className="fa-c-sub">{[position.fromYear, position.toYear].filter(Boolean).join('–')}</span>
-              : null}
-          </>,
-          dashIfEmpty(position.title),
-          [position.icMember ? t('faWorkbench:position.icMember') : '', position.canLead ? t('faWorkbench:position.canLead') : '']
-            .filter(Boolean).join(' · ') || <FaDash />,
-          position.sectors?.length ? position.sectors.join(' / ') : <FaDash />,
-          <Confirmed confirmed={position.confirmed} />,
-        ])}
+        layout={people.length ? undefined : 'pos'}
+        columns={people.length ? {
+          cols: 'minmax(90px, 1fr) 110px 130px minmax(120px, 1.2fr)',
+          min: '560px',
+        } : undefined}
+        title={people.length ? t('faWorkbench:institution.people') : t('faWorkbench:institution.positions')}
+        count={people.length ? people.length : data.positions.length}
+        head={people.length
+          ? [t('faWorkbench:position.person'), t('faWorkbench:position.title'), t('faWorkbench:g.inv.phone'), t('faWorkbench:institution.inPlay')]
+          : [
+            t('faWorkbench:position.person'),
+            t('faWorkbench:position.title'),
+            t('faWorkbench:position.decision'),
+            t('faWorkbench:position.sectors'),
+            t('faWorkbench:confirm.label'),
+          ]}
+        rows={people.length
+          ? people.map((person) => [
+            <span className="fa-c-title">{person.name || <FaDash />}</span>,
+            dashIfEmpty(person.title),
+            dashIfEmpty(person.phone),
+            <span className="fa-c-sub">{data.inPlay.filter(({ engagement }) => (person.room_id ? engagement.personRoomId === person.room_id : engagement.personName === person.name)).map(({ projectTitle }) => projectTitle).join('、') || <FaDash />}</span>,
+          ])
+          : data.positions.map((position) => [
+            <>
+              <span className="fa-c-title">{position.personName ?? <FaDash />}</span>
+              {position.fromYear || position.toYear
+                ? <span className="fa-c-sub">{[position.fromYear, position.toYear].filter(Boolean).join('–')}</span>
+                : null}
+            </>,
+            dashIfEmpty(position.title),
+            [position.icMember ? t('faWorkbench:position.icMember') : '', position.canLead ? t('faWorkbench:position.canLead') : '']
+              .filter(Boolean).join(' · ') || <FaDash />,
+            position.sectors?.length ? position.sectors.join(' / ') : <FaDash />,
+            <Confirmed confirmed={position.confirmed} />,
+          ])}
       />
+      ) : null}
       <Section
         layout="fb"
         title={t('faWorkbench:institution.feedbacks')}

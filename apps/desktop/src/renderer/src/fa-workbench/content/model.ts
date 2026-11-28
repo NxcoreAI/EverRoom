@@ -293,6 +293,18 @@ export const FA_MEETING_KINDS: readonly string[] = [FA_MEETING_TYPES.roadshow, F
 /** 这周的路演以后还在跟的三种状态。 */
 export const FA_FOLLOWING_AFTER_ROADSHOW: readonly string[] = ['已路演', '持续跟进中', '三方尽调中']
 
+/**
+ * 一场会算哪一类：路演、本机构的会、管访。线上版的会议类型第一项带着那家客户机构的名字（例如“谦恒约见公司”“谦恒约见投资人”），
+ * 本地按中性的叫法预置；线上库导过来的记录还带着原来的名字，两者都认。
+ */
+export function kindOf(meetingType: string): 'roadshow' | 'internal' | 'visit' | 'other' {
+  const type = meetingType.trim()
+  if (type === FA_MEETING_TYPES.roadshow || type.endsWith('约见公司')) return 'roadshow'
+  if (type === FA_MEETING_TYPES.internal || type.endsWith('约见投资人')) return 'internal'
+  if (type === FA_MEETING_TYPES.visit) return 'visit'
+  return 'other'
+}
+
 export function nextMeeting<T extends { firm_id: string | null; start_time: string }>(events: readonly T[], firmId: string, now = new Date()): T | null {
   return events
     .filter((event) => event.firm_id === firmId && new Date(event.start_time).getTime() >= now.getTime())
