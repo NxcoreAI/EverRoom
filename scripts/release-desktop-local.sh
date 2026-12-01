@@ -85,8 +85,10 @@ sync_tree "$mac_dir"
 sync_tree "$win_dir"
 # 子模块（genoffice）不是普通文件，rsync 跳过，单独同步；缺了 prepare-genoffice-runtime 会直接失败。
 if [[ -d "$repo_root/apps/desktop/vendor/genoffice" ]]; then
-  rsync -a --delete "$repo_root/apps/desktop/vendor/genoffice/" "$mac_dir/apps/desktop/vendor/genoffice/"
-  rsync -a --delete "$repo_root/apps/desktop/vendor/genoffice/" "$win_dir/apps/desktop/vendor/genoffice/"
+  for dest in "$mac_dir" "$win_dir"; do
+    rsync -a --delete --exclude node_modules --exclude '*/node_modules' \
+      "$repo_root/apps/desktop/vendor/genoffice/" "$dest/apps/desktop/vendor/genoffice/"
+  done
 fi
 
 # ── 2. macOS：编译、打包、逐层签名、公证、重打成带票据的 dmg/zip ──
