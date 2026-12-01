@@ -19,18 +19,18 @@ const esc = (value: string): string =>
 
 const HTML_MAX = 400_000;
 
-/** 一段怎么变成 HTML。只写 title/items/text/questions 里有的东西，不多加。 */
+/** 一段怎么变成 HTML。只写 title/claims/text/questions 里有的东西，不多加。 */
 function blockHtml(block: FaMeetingReportBlock): string {
   const title = `<h2>${esc(block.title)}</h2>`;
   if (block.kind === "paragraph") return `${title}<p>${esc(block.text ?? "")}</p>`;
   if (block.kind === "qa") {
     const rows = (block.questions ?? []).map((question, index) => {
-      const answer = block.items[index] ?? "";
+      const answer = block.claims[index]?.text ?? "";
       return `<h3>${esc(question)}</h3><p>${esc(answer)}</p>`;
     });
     return `${title}${rows.join("")}`;
   }
-  return `${title}<ul>${block.items.map((item) => `<li>${esc(item)}</li>`).join("")}</ul>`;
+  return `${title}<ul>${block.claims.map((claim) => `<li>${esc(claim.text)}</li>`).join("")}</ul>`;
 }
 
 export interface BriefHtmlInput {

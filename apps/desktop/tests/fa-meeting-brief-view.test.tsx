@@ -6,6 +6,7 @@ import TestRenderer, { act } from 'react-test-renderer'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { FaMeetingProvider } from '../src/renderer/src/fa-workbench/meeting/api'
 import { FaMeetingBriefView } from '../src/renderer/src/fa-workbench/meeting/FaMeetingBriefView'
+import { briefSourceAsides, clearBriefSources, useBriefSourceOpen } from '../src/renderer/src/fa-workbench/meeting/briefSources'
 import { FaWorkbenchProvider } from '../src/renderer/src/fa-workbench/FaWorkbenchContext'
 import type { FaWorkbenchClient } from '../src/renderer/src/fa-workbench/api'
 import { mockFaData } from '../src/renderer/src/mock-fa-data'
@@ -37,10 +38,20 @@ const textOf = (node: Node): string => node.children.flatMap((child) => (typeof 
 const byClass = (node: Node, name: string): Node[] => node.findAll((child) => typeof child.props?.className === 'string' && child.props.className.split(' ').includes(name))
 const buttonOf = (node: Node, label: string): Node | undefined => node.findAll((child) => child.type === 'button').find((child) => textOf(child) === label)
 const labels = (node: Node): string[] => byClass(node, 'fa-label').map(textOf)
+/** 来源卡：它挂在对话栏的插卡位置，走的是 FaChat 那一套；这里直接找它的根节点。 */
+const fromCard = (renderer: TestRenderer): Node | undefined => renderer.root.findAll((child) => typeof child.props?.className === 'string' && child.props.className.split(' ').includes('fa-brief-src'))[0]
+
+/** 模拟对话栏的插卡位置：来源卡应该出现在这里（对话栏那边也是把 briefSourceAsides() 接给 FaChat 的 asides）。 */
+function AsideHost() {
+  const open = useBriefSourceOpen()
+  if (!open) return null
+  return <>{briefSourceAsides(new Date().toISOString()).map((aside) => <div key={aside.id} data-aside={aside.id}>{aside.node}</div>)}</>
+}
 
 const renderers: TestRenderer[] = []
 afterEach(() => {
   renderers.splice(0).forEach((renderer) => { act(() => { renderer.unmount() }) })
+  act(() => { clearBriefSources() })
   vi.unstubAllGlobals()
 })
 
@@ -61,6 +72,7 @@ async function mount(eventId: string) {
       <FaWorkbenchProvider client={client} data={data} meeting={meetings.api}>
         <FaMeetingProvider meeting={meetings.api}>
           <FaMeetingBriefView eventId={eventId} onBack={() => undefined} />
+          <AsideHost />
         </FaMeetingProvider>
       </FaWorkbenchProvider>,
     )
@@ -99,16 +111,36 @@ describe('会前简报的阅读页', () => {
     expect(buttonOf(page, '打开 PDF')).toBeDefined()
   })
 
-  it('要点、六段正文、对外版都在；对外版去掉了 Markdown 标题符号', async () => {
+  it('页面上只有参会简报、对外版、要点三块；六段原始资料不铺开', async () => {
     const { renderer } = await mount('meet-1')
     const page = byClass(renderer.root, 'fa-mt-brief')[0]!
-    expect(labels(page)).toContain('要点')
-    expect(labels(page)).toContain('对方是谁')
-    expect(labels(page)).toContain('对外版')
+    const heads = labels(page)
+    expect(heads[0]).toBe('参会简报')
+    expect(heads).toContain('对外版')
+    expect(heads).toContain('要点')
+    // 原来的六段（对方是谁、上次谈到哪、这里的其他项目……）不再铺在页面上。
+    expect(heads).not.toContain('对方是谁')
+    expect(byClass(page, 'fa-mt-prow').length).toBeLessThan(12)
     const shareable = byClass(page, 'fa-mt-shareable')[0]!
     const lines = byClass(shareable, 'fa-mt-prow').map(textOf)
     expect(lines[0]).toBe('这场会的背景')
     expect(lines.some((line) => line.startsWith('#'))).toBe(false)
+  })
+
+  it('每句说明的句尾有来源图标；点了在对话栏里出一张来源卡，写凭的哪几条记录', async () => {
+    const { renderer } = await mount('meet-1')
+    const page = byClass(renderer.root, 'fa-mt-brief')[0]!
+    const icons = byClass(page, 'fa-mt-src')
+    expect(icons.length).toBeGreaterThan(4)
+    await act(async () => { icons[0]!.props.onClick() })
+    await flush()
+    // 卡片挂到对话栏的插卡位置（AsideHost）：写的是这一句凭的哪几条记录。
+    const card = fromCard(renderer)
+    expect(card).toBeDefined()
+    expect(textOf(card!)).toContain('来源')
+    expect(byClass(card!, 'fa-brief-src-lines').length).toBeGreaterThan(0)
+    // 关掉对话栏以后卡片还在：来源卡的开关不跟对话栏的开合走。
+    expect(byClass(card!, 'fa-brief-src-close').length).toBe(1)
   })
 
   it('重写参会简报：点重写会叫重写接口', async () => {

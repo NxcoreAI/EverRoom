@@ -5,6 +5,7 @@ import { listenFaOfficeAsk } from '../preview/officeAsk'
 import { FaChat } from './FaChat'
 import { useFaChatOpen } from './chatPanel'
 import { clearProjectHandOff, handOffToProject, useProjectHandOff } from './handoff'
+import { briefSourceAsides, useBriefSourceOpen } from '../meeting/briefSources'
 import type { FaChatNote } from './notes'
 import { useFaProjectChat, FA_CHAT_PAGE_LABEL } from './useFaProjectChat'
 
@@ -33,6 +34,8 @@ export function FaProjectChat({
   const who = whoOf(roomId, title)
   const handOff = useProjectHandOff(roomId)
   const { setOpen: setChatOpen } = useFaChatOpen()
+  // 会前简报的来源卡：点简报里句尾的链接图标，卡片插到这段对话里。
+  const briefOpen = useBriefSourceOpen()
   const consumed = useRef<ReadonlySet<string>>(new Set())
   // 会话还在加载时发不出去，会被丢掉；等它接好。
   const ready = session.scopeReady && !session.loading
@@ -70,6 +73,7 @@ export function FaProjectChat({
       projects={[]}
       onOpenDocument={(owner, documentId) => { onOpenDocument({ roomId: owner, documentId }) }}
       onOpenInstitution={onOpenInstitution}
+      asides={briefOpen ? briefSourceAsides(new Date().toISOString()) : []}
     />
   )
 }

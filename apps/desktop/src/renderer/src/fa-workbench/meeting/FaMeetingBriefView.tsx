@@ -1,26 +1,20 @@
 /**
- * 会前简报的阅读页：占满内容区，最上面一个返回。正文是从新表现算的五段，一行一条；
- * 开头的“要点”由助手写，标着“助手整理”，每条注明出自哪几段。要点还在写时隔一会儿再看一次，写不出来能重写。
- * 再往下是“参会简报”（背景、上次说到哪、今天的议题、要问的问题、分寸）和“对外版”，
- * 两份都能导出成 Word / PDF 进文件库，导出的文件能直接打开。
+ * 会前简报的阅读页：占满内容区，最上面一个返回。
+ * 从上到下只有三块：参会简报（背景、上次说到哪、今天的议题、要问的问题、分寸）、对外版、助手整理的要点。
+ * 每句说明的句尾有一个链接图标：点了在右侧对话栏里出这一句的来源卡，写它凭借了哪几条记录。
+ * 原始的资料不再在页面上铺开，要看就去来源卡里看。
+ * 参会简报和对外版能导出成 Word / PDF 进文件库，导出的文件能直接打开。
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { ArrowLeft } from 'lucide-react'
+import { ArrowLeft, Link2 } from 'lucide-react'
 import { useLocale } from '@/i18n/LocaleContext'
-import type { FaBriefSection, FaMeetingBrief, FaMeetingBriefExports, FaMeetingReportBlock } from '../../../../shared/fa-meeting'
+import type { FaMeetingBrief, FaMeetingBriefExports, FaMeetingReportBlock } from '../../../../shared/fa-meeting'
 import { FaCxError, FaLink } from '../content/atoms'
 import { useFaResource } from '../FaWorkbenchContext'
 import { faMeetingErrorText, useFaMeeting } from './api'
 import { faPeriod, pointSectionsOf } from './model'
+import { reportSources, showBriefSources, sourcesOfBlock, type FaBriefSource } from './briefSources'
 import './meeting.css'
-
-const SECTION_LABEL: Record<FaBriefSection['key'], string> = {
-  firm: 'faWorkbench:mtg.sec.firm',
-  history: 'faWorkbench:mtg.sec.history',
-  others: 'faWorkbench:mtg.sec.others',
-  project: 'faWorkbench:mtg.sec.project',
-  owed: 'faWorkbench:mtg.sec.owed',
-}
 
 /** 要点还没写出来时那一句。 */
 const POINTS_NOTE: Record<Exclude<FaMeetingBrief['points']['state'], 'ready'>, string> = {
@@ -39,22 +33,78 @@ const REPORT_NOTE: Record<Exclude<FaMeetingBrief['report']['state'], 'ready'>, s
 /** 要点还在写的时候，隔这么久再看一次。 */
 const POINTS_POLL_MS = 15_000
 
-/** 一段怎么画。段落看 text，清单看 items，问答每一问一行、答在下面。 */
-function ReportBlock({ block }: { block: FaMeetingReportBlock }) {
-  if (block.kind === 'paragraph') return <p className="fa-mt-ptext">{block.text}</p>
+/** 句尾的来源图标。点它在对话栏里出这一句的来源卡。 */
+function SourceIcon({ label, onClick }: { label: string; onClick: () => void }) {
+  return (
+    <button type="button" className="fa-mt-src" aria-label={label} title={label} onClick={onClick}>
+      <Link2 size={13} strokeWidth={1.8} aria-hidden="true" />
+    </button>
+  )
+}
+
+interface ViewProps {
+  brief: FaMeetingBrief
+  /** 打开这一句的来源卡。 */
+  openSources: (sources: FaBriefSource[]) => void
+}
+
+/** 一句说明：正文后面跟一个来源图标。没有依据的不画图标。 */
+function Claim({ text, sources, openSources, brief, block }: { text: string; sources: string[]; openSources: ViewProps['openSources']; brief: FaMeetingBrief; block: string }) {
+  const { t } = useLocale()
+  return (
+    <span className="fa-mt-claim">
+      {text}
+      {sources.length > 0 ? (
+        <SourceIcon
+          label={t('faWorkbench:mtg.sourcesOpen')}
+          onClick={() => { openSources([sourcesOfBlock(brief, block, text, sources)]) }}
+        />
+      ) : null}
+    </span>
+  )
+}
+
+/** 一段怎么画。段落看 text，清单看 claims，问答每一问一行、答在下面。 */
+function ReportBlock({ block, brief, openSources }: { block: FaMeetingReportBlock } & ViewProps) {
+  if (block.kind === 'paragraph') {
+    return (
+      <p className="fa-mt-ptext">
+        <Claim text={block.text ?? ''} sources={block.claims[0]?.sources ?? []} openSources={openSources} brief={brief} block={block.title} />
+      </p>
+    )
+  }
   if (block.kind === 'qa') {
     return (
       <div>
-        {(block.questions ?? []).map((question, index) => (
-          <div key={index} className="fa-mt-qa">
-            <p className="fa-mt-q">{question}</p>
-            <p className="fa-mt-a">{block.items[index] ?? ''}</p>
-          </div>
-        ))}
+        {(block.questions ?? []).map((question, index) => {
+          const claim = block.claims[index]
+          return (
+            <div key={index} className="fa-mt-qa">
+              <p className="fa-mt-q">
+                {question}
+                {claim && claim.sources.length > 0 ? (
+                  <SourceIcon
+                    label={`${question} 的来源`}
+                    onClick={() => { openSources([sourcesOfBlock(brief, block.title, `${question}${claim.text}`, claim.sources)]) }}
+                  />
+                ) : null}
+              </p>
+              <p className="fa-mt-a">{claim?.text ?? ''}</p>
+            </div>
+          )
+        })}
       </div>
     )
   }
-  return <ul className="fa-mt-list">{block.items.map((item, index) => <li key={index}>{item}</li>)}</ul>
+  return (
+    <ul className="fa-mt-list">
+      {block.claims.map((claim, index) => (
+        <li key={index}>
+          <Claim text={claim.text} sources={claim.sources} openSources={openSources} brief={brief} block={block.title} />
+        </li>
+      ))}
+    </ul>
+  )
 }
 
 /** 文件库里的导出件：内置预览打得开就原位开，其余交给系统应用。 */
@@ -137,10 +187,13 @@ export function FaMeetingBriefView({ eventId, onBack }: { eventId: string; onBac
 
   const contact = data ? [data.contact?.name, data.contact?.title].filter(Boolean).join('，') : ''
   const points = data?.points
-  const listed = points && (points.state !== 'ready' || points.items.length > 0)
   const report = data?.report
   const reportBody = report?.state === 'ready' ? report.report : null
   const canExport = Boolean(reportBody && reportBody.blocks.length > 0)
+  const openSources = useCallback((sources: FaBriefSource[]) => {
+    if (!data) return
+    showBriefSources(data.eventId, data.meeting.title, sources)
+  }, [data])
 
   return (
     <div className="fa-cx fa-cx-cbody fa-mt-brief" data-brief={eventId}>
@@ -176,11 +229,17 @@ export function FaMeetingBriefView({ eventId, onBack }: { eventId: string; onBac
             </div>
             {reportBody ? (
               <>
-                {reportBody.opening ? <blockquote className="fa-mt-note"><p>{reportBody.opening}</p></blockquote> : null}
+                {reportBody.opening ? (
+                  <blockquote className="fa-mt-note">
+                    <p>
+                      <Claim text={reportBody.opening} sources={reportBody.openingSources} openSources={openSources} brief={data} block="开场" />
+                    </p>
+                  </blockquote>
+                ) : null}
                 {reportBody.blocks.map((block, index) => (
                   <div key={index} className="fa-mt-rblock">
                     <h4 className="fa-label">{block.title}</h4>
-                    <ReportBlock block={block} />
+                    <ReportBlock block={block} brief={data} openSources={openSources} />
                   </div>
                 ))}
                 <div className="fa-mt-exports">
@@ -201,38 +260,6 @@ export function FaMeetingBriefView({ eventId, onBack }: { eventId: string; onBac
             ) : null}
           </section>
 
-          {points && listed ? (
-            <section className="fa-mt-psec">
-              <div className="fa-mt-pointh">
-                <h3 className="fa-label">{t('faWorkbench:mtg.points')}</h3>
-                {points.state === 'ready' ? <span className="fa-tag">{t('faWorkbench:mtg.byAssistant')}</span> : null}
-                <FaLink disabled={busy !== null} onClick={() => { void rewrite() }}>{t('faWorkbench:mtg.rewrite')}</FaLink>
-              </div>
-              {points.state === 'ready' ? (
-                <ul className="fa-mt-list">
-                  {points.items.map((point, index) => {
-                    const from = pointSectionsOf(point.sources, data.sections).map((key) => t(SECTION_LABEL[key as FaBriefSection['key']]))
-                    return (
-                      <li key={index}>
-                        {point.text}
-                        {from.length ? <span className="fa-mt-psub">{t('faWorkbench:mtg.pointFrom', { names: from.join('、') })}</span> : null}
-                      </li>
-                    )
-                  })}
-                </ul>
-              ) : <p className="fa-mt-ptext">{t(POINTS_NOTE[points.state])}</p>}
-            </section>
-          ) : null}
-
-          {data.sections.map((section) => (
-            <section key={section.key} className="fa-mt-psec">
-              <h3 className="fa-label">{t(SECTION_LABEL[section.key])}</h3>
-              <div>
-                {section.lines.map((line, index) => <p key={index} className="fa-mt-prow">{line.text}</p>)}
-              </div>
-            </section>
-          ))}
-
           {/* 对外版：创始人和对方都能看的版本。 */}
           {report?.shareable ? (
             <section className="fa-mt-psec">
@@ -243,6 +270,31 @@ export function FaMeetingBriefView({ eventId, onBack }: { eventId: string; onBac
               <div className="fa-mt-shareable">{report.shareable.split('\n').map((line, index) => (
                 line.trim() ? <p key={index} className="fa-mt-prow">{line.replace(/^#+\s*/u, '')}</p> : null
               ))}</div>
+            </section>
+          ) : null}
+
+          {points && points.items.length > 0 ? (
+            <section className="fa-mt-psec">
+              <div className="fa-mt-pointh">
+                <h3 className="fa-label">{t('faWorkbench:mtg.points')}</h3>
+                <span className="fa-tag">{t('faWorkbench:mtg.byAssistant')}</span>
+                <FaLink disabled={busy !== null} onClick={() => { void rewrite() }}>{t('faWorkbench:mtg.rewrite')}</FaLink>
+              </div>
+              <ul className="fa-mt-list">
+                {points.items.map((point, index) => (
+                  <li key={index}>
+                    <Claim text={point.text} sources={point.sources} openSources={openSources} brief={data} block={t('faWorkbench:mtg.points')} />
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ) : points && points.state !== 'ready' ? (
+            <section className="fa-mt-psec">
+              <div className="fa-mt-pointh">
+                <h3 className="fa-label">{t('faWorkbench:mtg.points')}</h3>
+                <FaLink disabled={busy !== null} onClick={() => { void rewrite() }}>{t('faWorkbench:mtg.rewrite')}</FaLink>
+              </div>
+              <p className="fa-mt-ptext">{t(POINTS_NOTE[points.state])}</p>
             </section>
           ) : null}
 

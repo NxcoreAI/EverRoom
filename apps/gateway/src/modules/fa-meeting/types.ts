@@ -186,22 +186,30 @@ export interface FaMeetingBrief {
   exports: FaMeetingBriefExports;
 }
 
-/** 参会简报的一段。kind 定这一段怎么画：段落、清单、问答。 */
+/** 简报里一句话和它凭借的记录。来源是记录编号，例如 deal:编号、tracklog:编号。 */
+export interface FaMeetingReportClaim {
+  text: string;
+  sources: string[];
+}
+
+/** 参会简报的一段。kind 定这一段怎么画：段落、清单、问答。每句都带着凭据。 */
 export interface FaMeetingReportBlock {
   kind: "paragraph" | "list" | "qa";
   title: string;
   /** list 是每行一条。 */
-  items: string[];
-  /** 段落式（背景、分寸）用。items 为空时画这一段。 */
+  claims: FaMeetingReportClaim[];
+  /** 段落式（背景、分寸）用。 */
   text?: string;
-  /** qa 时每条的“问”，items 里是“问”对应的“怎么答 / 理由”。 */
+  /** qa 时每条的“问”，claims 里是“问”对应的“怎么答 / 理由”。 */
   questions?: string[];
 }
 
 /** 参会简报：给谁看、看什么，以及替用户挑出来要问的问题。 */
 export interface FaMeetingReport {
-  /** 一句话：为什么是这家、为什么是现在，给开场用。 */
+  /** 一句话：为什么是这家、为什么现在，给开场用。 */
   opening: string;
+  /** 开场那一句凭借的记录。 */
+  openingSources: string[];
   /** 这份是给谁看的。 */
   audience: "associate" | "founder";
   /** 五段：背景、上次说到哪、今天的议题、要问的问题、分寸。 */

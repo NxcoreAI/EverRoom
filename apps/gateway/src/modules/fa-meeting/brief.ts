@@ -10,7 +10,7 @@ import { resourceOf } from "../fa-data/resources.js";
 import { selectAllWhere, type FaRow } from "../fa-data/rows.js";
 import { dealDocuments, eventInfos, meetingTitle, personNames, tracklogOf, tracklogsOfFirm } from "./data.js";
 import { asList, asRecord, asText, clip, columnTimeIso, hashOf, parseJsonObject } from "./text.js";
-import type { FaBriefLine, FaMeetingBrief, FaMeetingBriefPoint, FaMeetingReport, FaMeetingReportBlock } from "./types.js";
+import type { FaBriefLine, FaMeetingBrief, FaMeetingBriefPoint, FaMeetingReport, FaMeetingReportBlock, FaMeetingReportClaim } from "./types.js";
 
 const MAX_POINT_CHARS = 120;
 const MAX_POINTS = 8;
@@ -280,10 +280,16 @@ function parseShareable(value: unknown): string | null {
 /**
  * 核对模型写的参会简报：只收五段已知标题，段落至少一句，清单和问答至少一条。
  * 一段都没有就不收。问答的“问”和“答”配不成对的丢掉。
+ * 每句的 basis 只留上面真出现过的编号；来源卡按编号写记录名称，编号没法看。
  */
-export function parseBriefReport(output: string): { report: FaMeetingReport | null; shareable: string | null } {
+export function parseBriefReport(
+  output: string,
+  sourceTitles: ReadonlyMap<string, string> = new Map(),
+): { report: FaMeetingReport | null; shareable: string | null } {
+  const valid = (value: unknown): string[] => [...new Set(list(value).filter((key) => sourceTitles.size === 0 || sourceTitles.has(key)))];
   const root = parseJsonObject(output);
   const opening = clip(asText(root.opening) ?? "", MAX_POINT_CHARS * 2);
+  const openingSources = valid(root.opening_basis);
   const blocks: FaMeetingReportBlock[] = [];
   for (const item of asList(root.blocks)) {
     const raw = asRecord(item);
@@ -292,16 +298,23 @@ export function parseBriefReport(output: string): { report: FaMeetingReport | nu
     const kind: "paragraph" | "list" | "qa" = raw?.kind === "qa" ? "qa" : raw?.kind === "list" ? "list" : "paragraph";
     if (kind === "paragraph") {
       const text = clip(asText(raw?.text) ?? "", BLOCK_TEXT_MAX);
-      if (text) blocks.push({ kind, title, text, items: [] });
+      if (text) blocks.push({ kind, title, text, claims: [{ text, sources: valid(raw?.basis) }] });
       continue;
     }
     if (kind === "list") {
-      const items = asList(raw?.items).map((one) => clip(asText(one) ?? "", BLOCK_ITEM_MAX)).filter(Boolean);
-      if (items.length > 0) blocks.push({ kind, title, items });
+      const claims = asList(raw?.items)
+        .map((one) => {
+          const row = asRecord(one);
+          // 新形状 {text, basis}；老形状直接一串文字。
+          const text = clip(asText(row?.text) ?? asText(one) ?? "", BLOCK_ITEM_MAX);
+          return { text, sources: valid(row?.basis) };
+        })
+        .filter((one) => one.text !== "");
+      if (claims.length > 0) blocks.push({ kind, title, claims });
       continue;
     }
     // qa：每个 {q, a} 一条；不是这种形状的当一个纯问题。
-    const items: string[] = [];
+    const claims: FaMeetingReportClaim[] = [];
     const questions: string[] = [];
     for (const one of asList(raw?.items)) {
       const qa = asRecord(one);
@@ -309,11 +322,18 @@ export function parseBriefReport(output: string): { report: FaMeetingReport | nu
       const a = clip(asText(qa?.a) ?? "", BLOCK_ITEM_MAX * 2);
       if (!q) continue;
       questions.push(q);
-      items.push(a || "（没有写理由）");
+      claims.push({ text: a || "（没有写理由）", sources: valid(qa?.basis) });
     }
-    if (questions.length > 0) blocks.push({ kind, title, items, questions });
+    if (questions.length > 0) blocks.push({ kind, title, claims, questions });
   }
   const shareable = parseShareable(root.shareable);
   if (blocks.length === 0) return { report: null, shareable };
-  return { report: { opening, audience: "associate", blocks }, shareable };
+  return { report: { opening, openingSources, audience: "associate", blocks }, shareable };
+}
+
+/** 来源编号和记录名称，给来源卡用。来源是简报里出现的记录编号。 */
+export function briefSourcesOf(lines: ReadonlyArray<{ text: string; source?: string }>): Array<{ source: string; title: string }> {
+  return lines
+    .filter((line): line is { text: string; source: string } => typeof line.source === "string")
+    .map((line) => ({ source: line.source, title: clip(line.text, 120) }));
 }

@@ -8,7 +8,7 @@
  */
 import { randomUUID } from "node:crypto";
 import type { faMeetingBriefs } from "../../infrastructure/database/schema.js";
-import { briefHashOf, briefLinesOf, buildBrief, parseBriefReport } from "./brief.js";
+import { briefHashOf, briefLinesOf, briefSourcesOf, buildBrief, parseBriefReport } from "./brief.js";
 import { columnIs, eventsBetween, myMeetings } from "./data.js";
 import { errorMessage, FaMeetingError } from "./errors.js";
 import { briefReportPrompt } from "./prompt.js";
@@ -132,6 +132,7 @@ export class FaBriefReports {
         this.update(row.id, { reportState: "failed", error: "这场会前没有可用的资料" });
         return;
       }
+      const sources = briefSourcesOf(lines);
       const output = await this.parts.deps.generate(briefReportPrompt({
         projectTitle: brief.project?.title ?? "",
         firmTitle: brief.firm?.title ?? null,
@@ -139,8 +140,9 @@ export class FaBriefReports {
         meetingStart: brief.meeting.startTime,
         timezone: this.parts.deps.timezone,
         lines,
+        sources,
       }));
-      const parsed = parseBriefReport(output);
+      const parsed = parseBriefReport(output, new Map(sources.map((one) => [one.source, one.title])));
       if (!parsed.report && !parsed.shareable) throw new Error("模型没有写出可以用的内容");
       this.update(row.id, {
         reportState: "ready",

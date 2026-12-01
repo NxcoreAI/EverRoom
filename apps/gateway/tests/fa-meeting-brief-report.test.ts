@@ -16,6 +16,7 @@ afterEach(() => {
 });
 
 const briefRow = (eventId: string) => rowsOf(test, "fa_meeting_briefs").find((row) => row.event_id === eventId);
+const tracklogRow = () => rowsOf(test, "fa_deal_tracklog")[0]!;
 
 /** 假的 Word 引擎：生成一次、转 PDF 一次，都把调用参数记下来。 */
 function fakeOffice() {
@@ -48,7 +49,14 @@ describe("会议模块：参会简报和导出", () => {
     ]);
     const qa = brief.report.report?.blocks.find((block) => block.kind === "qa");
     expect(qa?.questions?.[0]).toBe("续约的口径上还有哪些疑问？");
-    expect(qa?.items[0]).toContain("口径不一致");
+    expect(qa?.claims[0]?.text).toContain("口径不一致");
+    // 每句都带依据；引错的编号去掉，一条都不剩的留空数组。
+    // qa 的第一条依据是提示里最后一个编号（分寸那条待办），引错的那个去掉。
+    expect(qa?.claims[0]?.sources).toHaveLength(1);
+    expect(qa?.claims[0]?.sources[0]).not.toBe("tracklog:not-exist");
+    expect(brief.report.report?.openingSources).toEqual([`firm:${seeded.firmId}`]);
+    const issues = brief.report.report?.blocks.find((block) => block.title === "今天的议题");
+    expect(issues?.claims.map((claim) => claim.sources.length)).toEqual([1, 1, 0]);
     expect(brief.report.shareable).toContain("## 这场会的背景");
     expect(brief.exports).toEqual({ docx: null, pdf: null });
   });
@@ -99,7 +107,7 @@ describe("会议模块：参会简报和导出", () => {
       whenLabel: "11 月 27 日 09:30",
       attendees: ["王珉 & 李岸"],
       opening: "开场",
-      blocks: [{ kind: "list", title: "今天的议题", items: ["<续约> 口径"] }],
+      blocks: [{ kind: "list", title: "今天的议题", claims: [{ text: "<续约> 口径", sources: [] }] }],
     });
     expect(html).toContain("星析 &lt;科技&gt; &quot;A&quot;");
     expect(html).toContain("王珉 &amp; 李岸");

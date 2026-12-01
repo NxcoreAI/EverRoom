@@ -56,19 +56,33 @@ export function pointsAnswer(prompt: string): string {
   return JSON.stringify({ points: [{ text: "对方关注续约数据和毛利率的口径。", basis: basis ? [basis, "tracklog:not-exist"] : [] }] });
 }
 
-/** 模型写的参会简报和对外版：五段齐全，问三句，对外版分三节。 */
-export function reportAnswer(): string {
+/** 假的模型从提示里拿几个真编号当依据：第一个、最后一个、倒数第二个。外面套一层来源卡查名称。 */
+export function basisOf(prompt: string): { firm: string; first: string; second: string } {
+  const ids = [...prompt.matchAll(/^- \[([^\]]+)\]/gmu)].map((match) => match[1]!);
+  return { firm: ids[0] ?? "", first: ids[0] ?? "", second: ids.at(-1) ?? "" };
+}
+
+/** 模型写的参会简报和对外版：五段齐全，问两句，对外版分三节。每句都带依据。 */
+export function reportAnswer(basis: { firm: string; first: string; second: string } = { firm: "firm:x", first: "deal:x", second: "todo:x" }): string {
   return JSON.stringify({
     opening: "澜峰对企业服务有兴趣，这次要证明续约的质量。",
+    opening_basis: [basis.firm],
     blocks: [
-      { kind: "paragraph", title: "背景", text: "星析科技做连锁零售的 AI 视觉质检，已经跟澜峰见过两次，这次确认续约口径。" },
-      { kind: "list", title: "上次说到哪", items: ["11 月 20 日对方认可续约率在同类靠前", "11 月 20 日对方要求补毛利率口径说明"] },
-      { kind: "list", title: "今天的议题", items: ["补上续约口径和毛利率说明", "把数据包清单定下来", "约下一次管理层访谈"] },
-      { kind: "qa", title: "要问的问题", items: [
-        { q: "续约的口径上还有哪些疑问？", a: "对方上次明确提过口径不一致，答上来说明这关过了。" },
-        { q: "这轮希望什么样的领投？", a: "确认对方能不能自己领投。" },
+      { kind: "paragraph", title: "背景", text: "星析科技做连锁零售的 AI 视觉质检，已经跟澜峰见过两次，这次确认续约口径。", basis: [basis.first] },
+      { kind: "list", title: "上次说到哪", items: [
+        { text: "11 月 20 日对方认可续约率在同类靠前", basis: [basis.second] },
+        { text: "11 月 20 日对方要求补毛利率口径说明", basis: [basis.second, "tracklog:not-exist"] },
       ] },
-      { kind: "paragraph", title: "分寸", text: "续约率和毛利率口径还没有定论，今天不要许诺具体数字。" },
+      { kind: "list", title: "今天的议题", items: [
+        { text: "补上续约口径和毛利率说明", basis: [basis.first] },
+        { text: "把数据包清单定下来", basis: [basis.second] },
+        { text: "约下一次管理层访谈", basis: [] },
+      ] },
+      { kind: "qa", title: "要问的问题", items: [
+        { q: "续约的口径上还有哪些疑问？", a: "对方上次明确提过口径不一致，答上来说明这关过了。", basis: [basis.second] },
+        { q: "这轮希望什么样的领投？", a: "确认对方能不能自己领投。", basis: [basis.firm] },
+      ] },
+      { kind: "paragraph", title: "分寸", text: "续约率和毛利率口径还没有定论，今天不要许诺具体数字。", basis: [basis.first] },
     ],
     shareable: "## 这场会的背景\n\n星析科技做连锁零售的 AI 视觉质检。\n\n## 上次谈到的地方\n\n双方聊了续约数据和毛利率口径。\n\n## 今天的议题\n\n补上续约口径说明，确定数据包清单。",
   });
@@ -138,7 +152,7 @@ export function createMeetingDb(): FaMeetingTestDb {
     tencent: fakePlatform("tencent-meeting"),
     feishu: fakePlatform("feishu"),
     prompts: [],
-    answer: (prompt) => (prompt.includes('"shareable"') ? reportAnswer() : prompt.includes("## 这场会前的资料") ? pointsAnswer(prompt) : DRAFT_ANSWER),
+    answer: (prompt) => (prompt.includes('"shareable"') ? reportAnswer(basisOf(prompt)) : prompt.includes("## 这场会前的资料") ? pointsAnswer(prompt) : DRAFT_ANSWER),
     clock: new Date(MEETING_NOW.getTime()),
     documents: new Map(),
     logs: [],

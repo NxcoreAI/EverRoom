@@ -263,13 +263,25 @@ const briefOf = (one: FaTodayMeeting): FaMeetingBrief => ({
     state: 'ready',
     report: {
       opening: '澜峰对企业服务有兴趣，上次要的续约口径还没给他们，这次先补上再谈数据包。',
+      openingSources: ['firm:lanfeng'],
       audience: 'associate',
       blocks: [
-        { kind: 'paragraph', title: '背景', text: '星析科技做连锁零售的 AI 视觉质检，B 轮。澜峰资本是社会资本，关注企业服务，上次路演后认可续约率，对毛利率口径有疑问。这次要推进到数据包和下一轮管理层访谈。', items: [] },
-        { kind: 'list', title: '上次说到哪', items: ['11 月 20 日对方认可续约率在同类靠前。', '11 月 20 日对方要求补毛利率口径说明，还没给。', '上次答应的下一步：补一页续约口径说明。'] },
-        { kind: 'list', title: '今天的议题', items: ['补上续约口径和毛利率说明。', '把数据包清单定下来。', '约下一轮管理层访谈的时间。'] },
-        { kind: 'qa', title: '要问的问题', questions: ['续约口径还有哪些疑问？', '这轮希望什么样的领投？'], items: ['对方上次明确提过口径不一致，答上来说明这一关过了。', '确认对方能不能自己领投，决定下一步推哪几家。'] },
-        { kind: 'paragraph', title: '分寸', text: '续约率和毛利率口径都还没有定论，今天不要许诺具体数字。估值口径还没内部统一，不要主动提。', items: [] },
+        { kind: 'paragraph', title: '背景', text: '星析科技做连锁零售的 AI 视觉质检，B 轮。澜峰资本是社会资本，关注企业服务，上次路演后认可续约率，对毛利率口径有疑问。这次要推进到数据包和下一轮管理层访谈。', claims: [{ text: '星析科技做连锁零售的 AI 视觉质检，B 轮。澜峰资本是社会资本，关注企业服务，上次路演后认可续约率，对毛利率口径有疑问。这次要推进到数据包和下一轮管理层访谈。', sources: ['deal:xingxi', 'firm:lanfeng'] }] },
+        { kind: 'list', title: '上次说到哪', claims: [
+          { text: '11 月 20 日对方认可续约率在同类靠前。', sources: ['feedback:track:1'] },
+          { text: '11 月 20 日对方要求补毛利率口径说明，还没给。', sources: ['feedback:track:1', 'tracklog:track-deal-xingxi-firm-lanfeng'] },
+          { text: '上次答应的下一步：补一页续约口径说明。', sources: ['tracklog:track-deal-xingxi-firm-lanfeng'] },
+        ] },
+        { kind: 'list', title: '今天的议题', claims: [
+          { text: '补上续约口径和毛利率说明。', sources: ['tracklog:track-deal-xingxi-firm-lanfeng'] },
+          { text: '把数据包清单定下来。', sources: ['deal:xingxi'] },
+          { text: '约下一轮管理层访谈的时间。', sources: [] },
+        ] },
+        { kind: 'qa', title: '要问的问题', questions: ['续约口径还有哪些疑问？', '这轮希望什么样的领投？'], claims: [
+          { text: '对方上次明确提过口径不一致，答上来说明这一关过了。', sources: ['feedback:track:1'] },
+          { text: '确认对方能不能自己领投，决定下一步推哪几家。', sources: ['firm:lanfeng'] },
+        ] },
+        { kind: 'paragraph', title: '分寸', text: '续约率和毛利率口径都还没有定论，今天不要许诺具体数字。估值口径还没内部统一，不要主动提。', claims: [{ text: '续约率和毛利率口径都还没有定论，今天不要许诺具体数字。估值口径还没内部统一，不要主动提。', sources: ['tracklog:track-deal-xingxi-firm-lanfeng'] }] },
       ],
     },
     shareable: '## 这场会的背景\n\n星析科技做连锁零售的 AI 视觉质检，本轮 B 轮。\n\n## 上次谈到的地方\n\n双方聊了续约数据和毛利率口径。\n\n## 今天的议题\n\n补上续约口径说明，确定数据包清单。',

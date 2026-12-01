@@ -5,6 +5,7 @@ import { FaGeneralFace } from '../avatar'
 import { faLinkHref, faLinkTarget, faMd } from '../brief'
 import { FaMarkdown } from '../thread'
 import { FaChat, type FaChatAside } from './FaChat'
+import { briefSourceAsides, useBriefSourceOpen } from '../meeting/briefSources'
 import { projectLine } from './runContext'
 import { handOffToProject, useHandOffNotes } from './handoff'
 import { onlyProjectMentioned } from './pickers'
@@ -40,6 +41,8 @@ export function FaGeneralChat({
   const { session, send } = useFaGeneralChat(projects)
   const list = projects.map(({ projectRoomId, title }) => ({ id: projectRoomId, title }))
   const notes = useHandOffNotes()
+  // 会前简报的来源卡：点简报里句尾的链接图标，卡片插到这段对话里。
+  const briefOpen = useBriefSourceOpen()
 
   const projectLink = (roomId: string) => {
     const title = list.find((project) => project.id === roomId)?.title ?? roomId
@@ -66,6 +69,8 @@ export function FaGeneralChat({
       </div>
     ),
   }))
+  // 会前简报的来源卡：插在交接卡后面，自己的那一张，不动别人的。
+  asides.push(...(briefOpen ? briefSourceAsides(new Date().toISOString()) : []))
 
   const handOff = (target: HandOffTarget) => {
     handOffToProject(target, { notePrompt: null })

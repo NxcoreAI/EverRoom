@@ -131,6 +131,125 @@
   line-height: 1.55;
 }
 
+/* 句尾的来源图标：不占一行，跟在最后一个字后面，像脚注标记。 */
+.fa-mt-claim {
+  display: inline;
+}
+
+.fa-mt-src {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 15px;
+  height: 15px;
+  margin: 0 1px 0 3px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--fa-ink-3);
+  cursor: pointer;
+  vertical-align: -2px;
+}
+
+.fa-mt-src:hover,
+.fa-mt-src:focus-visible {
+  background: var(--fa-well-2);
+  color: var(--fa-ink);
+}
+
+.fa-mt-q .fa-mt-src {
+  margin-left: 6px;
+}
+
+/* 来源卡：插在对话栏的消息流里，和交接卡同宽。 */
+.fa-brief-src {
+  margin: 10px 0 0 36px;
+  padding: 10px 12px;
+  border: 1px solid var(--fa-rule);
+  border-radius: 10px;
+  background: var(--fa-well);
+}
+
+.fa-brief-src-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.fa-brief-src-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--fa-ink-2);
+  font-size: 12.5px;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fa-brief-src-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--fa-ink-3);
+  cursor: pointer;
+}
+
+.fa-brief-src-close:hover {
+  background: var(--fa-well-2);
+  color: var(--fa-ink);
+}
+
+.fa-brief-src-list {
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.fa-brief-src-item + .fa-brief-src-item {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--fa-rule);
+}
+
+.fa-brief-src-block {
+  display: block;
+  color: var(--fa-ink-3);
+  font-size: 11.5px;
+}
+
+.fa-brief-src-sentence {
+  margin: 1px 0 4px;
+  color: var(--fa-ink);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.fa-brief-src-lines {
+  margin: 0;
+  padding-left: 14px;
+  color: var(--fa-ink-2);
+  font-size: 12.5px;
+  line-height: 1.55;
+}
+
+.fa-brief-src-lines li + li {
+  margin-top: 2px;
+}
+
+.fa-brief-src-none {
+  margin: 0;
+  color: var(--fa-ink-3);
+  font-size: 12.5px;
+}
+
 /* 导出：两个按钮，导出来以后右边给“打开”。 */
 .fa-mt-exports {
   display: flex;

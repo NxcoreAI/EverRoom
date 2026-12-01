@@ -176,17 +176,19 @@ export interface FaMeetingBrief {
   exports: FaMeetingBriefExports
 }
 
-/** 参会简报的一段。paragraph 看 text，list 看 items，qa 看 questions 配 items。 */
+/** 参会简报的一段。paragraph 看 text，list 看 claims，qa 看 questions 配 claims。每句都带凭据。 */
 export interface FaMeetingReportBlock {
   kind: 'paragraph' | 'list' | 'qa'
   title: string
-  items: string[]
+  claims: Array<{ text: string; sources: string[] }>
   text?: string
   questions?: string[]
 }
 
 export interface FaMeetingReport {
   opening: string
+  /** 开场那句凭借的记录。 */
+  openingSources: string[]
   audience: 'associate' | 'founder'
   blocks: FaMeetingReportBlock[]
 }
