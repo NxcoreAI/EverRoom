@@ -31,8 +31,8 @@ export const FA_MEETING_SYNC_RETRY_MS = 10 * MINUTE_MS;
 export const FA_MEETING_BRIEF_BEFORE_MS = 24 * HOUR_MS;
 export const FA_MEETING_BRIEF_LATE_MS = 2 * HOUR_MS;
 /**
- * 会前多久把“参会简报”和“对外版”都写出来。比要点早得多：要留给负责人过目、
- * 导出成 Word 或 PDF、再转给创始人。实测一场路演的简报要在会前两天左右送到人手里。
+ * 会前多久把“参会简报”写出来。比要点早得多：要留给负责人过目、导出成 Word 或 PDF。
+ * 实测一场路演的简报要在会前两天左右送到人手里。
  */
 export const FA_MEETING_REPORT_BEFORE_MS = 48 * HOUR_MS;
 /** 参会简报写失败后的两次重试隔多久，单独一份，免得和要点抢重试次数。 */

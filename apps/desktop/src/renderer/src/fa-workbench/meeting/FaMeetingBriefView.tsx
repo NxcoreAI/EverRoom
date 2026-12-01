@@ -1,9 +1,9 @@
 /**
  * 会前简报的阅读页：占满内容区，最上面一个返回。
- * 从上到下只有三块：参会简报（背景、上次说到哪、今天的议题、要问的问题、分寸）、对外版、助手整理的要点。
+ * 从上到下只有两块：助手写的参会简报（背景、上次说到哪、今天的议题、要问的问题、分寸），助手整理的要点。
  * 每句说明的句尾有一个链接图标：点了在右侧对话栏里出这一句的来源卡，写它凭借了哪几条记录。
- * 原始的资料不再在页面上铺开，要看就去来源卡里看。
- * 参会简报和对外版能导出成 Word / PDF 进文件库，导出的文件能直接打开。
+ * 来源卡里涉及文件的记录可以点开，打开对应的文件。
+ * 参会简报能导出成 Word / PDF 进文件库，导出的文件能直接打开。
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ArrowLeft, Link2 } from 'lucide-react'
@@ -12,8 +12,8 @@ import type { FaMeetingBrief, FaMeetingBriefExports, FaMeetingReportBlock } from
 import { FaCxError, FaLink } from '../content/atoms'
 import { useFaResource } from '../FaWorkbenchContext'
 import { faMeetingErrorText, useFaMeeting } from './api'
-import { faPeriod, pointSectionsOf } from './model'
-import { reportSources, showBriefSources, sourcesOfBlock, type FaBriefSource } from './briefSources'
+import { faPeriod } from './model'
+import { showBriefSources, sourcesOfBlock, type FaBriefSource } from './briefSources'
 import './meeting.css'
 
 /** 要点还没写出来时那一句。 */
@@ -30,7 +30,7 @@ const REPORT_NOTE: Record<Exclude<FaMeetingBrief['report']['state'], 'ready'>, s
   none: 'faWorkbench:mtg.reportNone',
 }
 
-/** 要点还在写的时候，隔这么久再看一次。 */
+/** 要点和参会简报还在写的时候，隔这么久再看一次。 */
 const POINTS_POLL_MS = 15_000
 
 /** 句尾的来源图标。点它在对话栏里出这一句的来源卡。 */
@@ -49,7 +49,7 @@ interface ViewProps {
 }
 
 /** 一句说明：正文后面跟一个来源图标。没有依据的不画图标。 */
-function Claim({ text, sources, openSources, brief, block }: { text: string; sources: string[]; openSources: ViewProps['openSources']; brief: FaMeetingBrief; block: string }) {
+function ClaimText({ text, sources, openSources, brief, block }: { text: string; sources: string[]; openSources: ViewProps['openSources']; brief: FaMeetingBrief; block: string }) {
   const { t } = useLocale()
   return (
     <span className="fa-mt-claim">
@@ -69,7 +69,7 @@ function ReportBlock({ block, brief, openSources }: { block: FaMeetingReportBloc
   if (block.kind === 'paragraph') {
     return (
       <p className="fa-mt-ptext">
-        <Claim text={block.text ?? ''} sources={block.claims[0]?.sources ?? []} openSources={openSources} brief={brief} block={block.title} />
+        <ClaimText text={block.text ?? ''} sources={block.claims[0]?.sources ?? []} openSources={openSources} brief={brief} block={block.title} />
       </p>
     )
   }
@@ -100,7 +100,7 @@ function ReportBlock({ block, brief, openSources }: { block: FaMeetingReportBloc
     <ul className="fa-mt-list">
       {block.claims.map((claim, index) => (
         <li key={index}>
-          <Claim text={claim.text} sources={claim.sources} openSources={openSources} brief={brief} block={block.title} />
+          <ClaimText text={claim.text} sources={claim.sources} openSources={openSources} brief={brief} block={block.title} />
         </li>
       ))}
     </ul>
@@ -112,12 +112,26 @@ function openExport(fileId: string, originalName: string): void {
   window.dispatchEvent(new CustomEvent('nxcore:office:open', { detail: { fileId, originalName } }))
 }
 
+/** 一个动作做完以前不再点第二次。 */
+function useBusy<T extends string>(): { busy: T | null; run: (name: T, work: () => Promise<void>) => Promise<void> } {
+  const [busy, setBusy] = useState<T | null>(null)
+  const run = async (name: T, work: () => Promise<void>): Promise<void> => {
+    setBusy(name)
+    try {
+      await work()
+    } finally {
+      setBusy(null)
+    }
+  }
+  return { busy, run }
+}
+
 export function FaMeetingBriefView({ eventId, onBack }: { eventId: string; onBack: () => void }) {
   const { t, locale } = useLocale()
   const meeting = useFaMeeting()
   const load = useCallback(() => meeting.brief(eventId), [meeting, eventId])
   const { data, error, refresh } = useFaResource<FaMeetingBrief>(`fa-meeting-brief:${eventId}`, load)
-  const [busy, setBusy] = useState<'points' | 'report' | 'export' | null>(null)
+  const { busy, run } = useBusy<'report' | 'points' | 'export'>()
   const [writeError, setWriteError] = useState<string | null>(null)
   const [exports, setExports] = useState<FaMeetingBriefExports | null>(null)
   const backRef = useRef<HTMLButtonElement>(null)
@@ -146,43 +160,27 @@ export function FaMeetingBriefView({ eventId, onBack }: { eventId: string; onBac
     }
   }, [waiting, reportWaiting, refresh])
 
-  const rewrite = async (): Promise<void> => {
-    setBusy('points')
+  /* 重写和导出都会调模型或生成文件，稍等；做完重新取一次简报。 */
+  const withRefresh = (work: () => Promise<unknown>) => async (): Promise<void> => {
     setWriteError(null)
     try {
-      await meeting.refreshBrief(eventId)
+      await work()
       refresh()
     } catch (caught: unknown) {
       setWriteError(faMeetingErrorText(caught))
-    } finally {
-      setBusy(null)
-    }
-  }
-
-  const rewriteReport = async (): Promise<void> => {
-    setBusy('report')
-    setWriteError(null)
-    try {
-      await meeting.refreshBriefReport(eventId)
-      refresh()
-    } catch (caught: unknown) {
-      setWriteError(faMeetingErrorText(caught))
-    } finally {
-      setBusy(null)
     }
   }
 
   const exportBrief = async (pdf: boolean): Promise<void> => {
-    setBusy('export')
-    setWriteError(null)
-    try {
-      const next = await meeting.exportBrief(eventId, { pdf })
-      setExports(next)
-    } catch (caught: unknown) {
-      setWriteError(faMeetingErrorText(caught))
-    } finally {
-      setBusy(null)
-    }
+    await run('export', async () => {
+      setWriteError(null)
+      try {
+        const next = await meeting.exportBrief(eventId, { pdf })
+        setExports(next)
+      } catch (caught: unknown) {
+        setWriteError(faMeetingErrorText(caught))
+      }
+    })
   }
 
   const contact = data ? [data.contact?.name, data.contact?.title].filter(Boolean).join('，') : ''
@@ -220,19 +218,29 @@ export function FaMeetingBriefView({ eventId, onBack }: { eventId: string; onBac
             <p className="fa-mt-meta">{t('faWorkbench:mtg.attendees')}：{data.meeting.attendees.join('、')}</p>
           ) : null}
 
-          {/* 参会简报：给去开会的人看，也是能导出、转给创始人那一份。 */}
+          {/* 参会简报：助手按这场会的资料写，给去开会的人看，也能导出。 */}
           <section className="fa-mt-psec">
             <div className="fa-mt-pointh">
               <h3 className="fa-label">{t('faWorkbench:mtg.report')}</h3>
               {reportBody ? <span className="fa-tag">{t('faWorkbench:mtg.byAssistant')}</span> : null}
-              {reportBody ? <FaLink disabled={busy !== null} onClick={() => { void rewriteReport() }}>{t('faWorkbench:mtg.rewriteReport')}</FaLink> : null}
+              {reportBody ? (
+                <button
+                  type="button"
+                  className="fa-btn fa-mt-regen"
+                  disabled={busy !== null}
+                  title={t('faWorkbench:mtg.regenHint')}
+                  onClick={() => { void run('report', withRefresh(() => meeting.refreshBriefReport(eventId))) }}
+                >
+                  {busy === 'report' ? t('faWorkbench:mtg.regenerating') : t('faWorkbench:mtg.regenerate')}
+                </button>
+              ) : null}
             </div>
             {reportBody ? (
               <>
                 {reportBody.opening ? (
                   <blockquote className="fa-mt-note">
                     <p>
-                      <Claim text={reportBody.opening} sources={reportBody.openingSources} openSources={openSources} brief={data} block="开场" />
+                      <ClaimText text={reportBody.opening} sources={reportBody.openingSources} openSources={openSources} brief={data} block="开场" />
                     </p>
                   </blockquote>
                 ) : null}
@@ -260,30 +268,24 @@ export function FaMeetingBriefView({ eventId, onBack }: { eventId: string; onBac
             ) : null}
           </section>
 
-          {/* 对外版：创始人和对方都能看的版本。 */}
-          {report?.shareable ? (
-            <section className="fa-mt-psec">
-              <div className="fa-mt-pointh">
-                <h3 className="fa-label">{t('faWorkbench:mtg.shareable')}</h3>
-                <span className="fa-tag">{t('faWorkbench:mtg.shareableFor')}</span>
-              </div>
-              <div className="fa-mt-shareable">{report.shareable.split('\n').map((line, index) => (
-                line.trim() ? <p key={index} className="fa-mt-prow">{line.replace(/^#+\s*/u, '')}</p> : null
-              ))}</div>
-            </section>
-          ) : null}
-
           {points && points.items.length > 0 ? (
             <section className="fa-mt-psec">
               <div className="fa-mt-pointh">
                 <h3 className="fa-label">{t('faWorkbench:mtg.points')}</h3>
                 <span className="fa-tag">{t('faWorkbench:mtg.byAssistant')}</span>
-                <FaLink disabled={busy !== null} onClick={() => { void rewrite() }}>{t('faWorkbench:mtg.rewrite')}</FaLink>
+                <button
+                  type="button"
+                  className="fa-btn fa-mt-regen"
+                  disabled={busy !== null}
+                  onClick={() => { void run('points', withRefresh(() => meeting.refreshBrief(eventId))) }}
+                >
+                  {busy === 'points' ? t('faWorkbench:mtg.regenerating') : t('faWorkbench:mtg.regenPoints')}
+                </button>
               </div>
               <ul className="fa-mt-list">
                 {points.items.map((point, index) => (
                   <li key={index}>
-                    <Claim text={point.text} sources={point.sources} openSources={openSources} brief={data} block={t('faWorkbench:mtg.points')} />
+                    <ClaimText text={point.text} sources={point.sources} openSources={openSources} brief={data} block={t('faWorkbench:mtg.points')} />
                   </li>
                 ))}
               </ul>
@@ -292,7 +294,6 @@ export function FaMeetingBriefView({ eventId, onBack }: { eventId: string; onBac
             <section className="fa-mt-psec">
               <div className="fa-mt-pointh">
                 <h3 className="fa-label">{t('faWorkbench:mtg.points')}</h3>
-                <FaLink disabled={busy !== null} onClick={() => { void rewrite() }}>{t('faWorkbench:mtg.rewrite')}</FaLink>
               </div>
               <p className="fa-mt-ptext">{t(POINTS_NOTE[points.state])}</p>
             </section>

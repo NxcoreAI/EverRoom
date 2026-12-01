@@ -90,7 +90,7 @@ export class FaBriefExports {
 
   private rowOf(eventId: string): FaMeetingBriefRow {
     const row = briefByEvent(this.parts.deps.db, eventId);
-    if (!row || (!row.report && !row.shareable)) throw new FaMeetingError("not_ready", "这份简报还没写出可以导出的内容。到会前 72 小时内会自动写，也可以先在简报里点“重写”。");
+    if (!row || !row.report) throw new FaMeetingError("not_ready", "这份简报还没写出可以导出的内容。到会前 72 小时内会自动写，也可以在简报里点“重新生成参会简报”。");
     return row;
   }
 

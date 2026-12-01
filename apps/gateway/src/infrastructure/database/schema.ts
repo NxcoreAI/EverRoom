@@ -2969,7 +2969,7 @@ export const faMeetingBriefs = sqliteTable("fa_meeting_briefs", {
   points: faObject<unknown[]>("points"),
   /** 助手写的参会简报：背景、上次说到哪、今天的议题、要问的问题、分寸。 */
   report: faObject<unknown>("report"),
-  /** 助手写的对外版：去掉给我们的人看的话术，投资人能直接看。 */
+  /** 助手写的对外版：已经不用了，一直是空。保留这一列是因为不改已发布的表。 */
   shareable: text("shareable"),
   /** 导出过的 Word 和 PDF：文件库编号、文件名、导出时间。 */
   exports: faObject<unknown>("exports"),

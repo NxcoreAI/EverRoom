@@ -139,11 +139,24 @@ export interface FaMeetingInboxView {
   tracklog: FaMeetingTracklogChange | null
 }
 
+/** 这一行涉及的文件：点来源卡里的这一行走它。打开文件要用，不交给模型。 */
+export interface FaBriefFile {
+  /** 文件库条目编号；线上旧文件没有时为空串。 */
+  fileId: string
+  /** 项目文件记录的编号：本地没有原件时按它去云端取。 */
+  documentId?: string
+  /** 云文档的编号。有它按云文档打开，能跳到具体一段。 */
+  cloudDocumentId?: string
+  name: string
+}
+
 export interface FaBriefLine {
   text: string
   at?: string
   /** 出自哪一条记录，例如 deal:<编号>、tracklog:<编号>。 */
   source?: string
+  /** 这一行涉及的文件。 */
+  file?: FaBriefFile
 }
 
 export interface FaBriefSection {
@@ -170,7 +183,7 @@ export interface FaMeetingBrief {
     state: 'ready' | 'pending' | 'failed' | 'none'
     items: Array<{ text: string; sources: string[] }>
   }
-  /** 参会简报和对外版。参会简报给去开会的人看，对外版给创始人。none：还没到点或没有模型。 */
+  /** 参会简报。给去开会的人看。none：还没到点或没有模型。 */
   report: FaMeetingBriefReport
   /** 导出过的 Word 和 PDF。没导出过是 null。 */
   exports: FaMeetingBriefExports
@@ -197,7 +210,7 @@ export interface FaMeetingBriefReport {
   state: 'ready' | 'pending' | 'failed' | 'none'
   error?: string
   report: FaMeetingReport | null
-  /** 对外版，Markdown 正文。 */
+  /** 对外版，Markdown 正文。已经不用了，一直是 null，留着是数据库和旧数据的形状。 */
   shareable: string | null
   generatedAt: string | null
 }
@@ -290,7 +303,7 @@ export interface FaMeetingApi {
   brief(eventId: string): Promise<FaMeetingBrief>
   /** 重新写要点。 */
   refreshBrief(eventId: string): Promise<FaMeetingBrief>
-  /** 重写参会简报和对外版。 */
+  /** 重新生成参会简报。 */
   refreshBriefReport(eventId: string): Promise<FaMeetingBriefReport>
   /** 导出参会简报：Word 一份，可选再加一份 PDF。两份都进文件库。 */
   exportBrief(eventId: string, options: { pdf: boolean }): Promise<FaMeetingBriefExports>
