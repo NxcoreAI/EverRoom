@@ -1105,7 +1105,7 @@
   "settings.teamPlanExpired": "团队套餐已到期，请联系管理员",
   "settings.teamPlanExpiringSoon": "套餐 30 天内到期",
   "settings.teamPlanToday": "套餐今天到期",
-  "settings.teamManage": "在管理端管理团队",
+  "settings.teamManage": "管理团队",
   "settings.changePassword": "修改密码",
   "settings.changePasswordCurrent": "当前密码",
   "settings.changePasswordNew": "新密码",
@@ -2268,5 +2268,8 @@
   "agentChat.SLIDES_STYLE_VIEW_BIG_ACTION": "看大图挑选",
   "agentChat.SLIDES_WARNINGS_SUMMARY": "{{count}} 条提示",
   "agentChat.SLIDES_DRAFT_ARCHIVED": "内容稿已归档，可在资料面板恢复。",
-  "agentConnections.loadTimeout": "加载超时：网关未响应，请点右上角刷新重试；若持续超时请重启应用。"
+  "agentConnections.loadTimeout": "加载超时：网关未响应，请点右上角刷新重试；若持续超时请重启应用。",
+  "settings.accountSecurity": "账号安全",
+  "settings.accountSecurityHint": "改登录密码",
+  "settings.accountTitle": "账号"
 }
