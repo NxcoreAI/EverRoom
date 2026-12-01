@@ -33,8 +33,8 @@ const BUDGET = {
   toolDescription: 90,
   toolDescriptionsTotal: 1200,
   paramDescription: 160,
-  /** 模型看到的工具定义（名字、说明、参数）合计的字数。 */
-  toolDefinitionsTotal: 10_500,
+  /** 模型看到的工具定义（名字、说明、参数）合计的字数。合并进概览自动总结的 fa_project_summary 后多一个工具，放一点余量。 */
+  toolDefinitionsTotal: 11_000,
   guide: 1200,
   schema: 4500,
 } as const;
