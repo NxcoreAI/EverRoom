@@ -15,7 +15,9 @@ cd "$repo_root"
 read_package() {
   node -e "const p=require('./apps/desktop/package.json');process.stdout.write(String($1))"
 }
-version="$(read_package 'p.version')"
+# 版本号取自 package.json；要让文件名和 package.json 里的版本一致，自动更新才不会打架。
+# 发多个构建时用 PKG_VERSION 指定，另存一份即可。
+version="${PKG_VERSION:-$(read_package 'p.version')}"
 product="$(read_package 'p.build.productName')"
 echo "产品名: $product"
 echo "版本:   $version"
@@ -34,6 +36,18 @@ read_dotenv() {
   value="$(printf '%s' "$value" | sed -E 's/^"(.*)"$/\1/; s/^\x27(.*)\x27$/\1/')"
   export "${name}=${value}"
 }
+
+# 本机签名与公证配置放在 .env.signing（已在 .gitignore 里），不进仓库。
+# 有了它，直接跑 ./scripts/package-mac-local.sh 就能出签名并公证的包。
+if [[ -f .env.signing ]]; then
+  while IFS='=' read -r key value; do
+    [[ -z "$key" || "$key" == \#* ]] && continue
+    [[ -n "${!key:-}" ]] && continue
+    value="${value%$'\r'}"
+    value="${value#\"}"; value="${value%\"}"
+    export "$key=$value"
+  done < <(grep -E '^[A-Za-z_][A-Za-z0-9_]*=' .env.signing)
+fi
 
 # 构建期变量：先在 .env 里找，没有就用发布用的默认值。
 dotenv_or_default() {
@@ -113,5 +127,120 @@ pnpm --filter @nxcore/desktop exec electron-builder --mac dmg zip --arm64 --publ
   --config.mac.artifactName="\${productName}-${version}-\${arch}.\${ext}"
 
 echo
+# ── 签名与公证 ──
+# 环境变量：
+#   CSC_CERT_P12 / CSC_CERT_PASSWORD  证书文件与密码；给了就导入临时钥匙串，用完删掉
+#   CSC_IDENTITY                      证书名；不给我就从本机钥匙串里找 Developer ID
+#   NOTARY_KEY / NOTARY_KEY_ID / NOTARY_ISSUER  公证凭据；不全就只签名不公证
+# 什么都给不出就出未签名包。
+import_certificate_if_given() {
+  if [[ -z "${CSC_CERT_P12:-}" ]]; then return 0; fi
+  [[ -f "$CSC_CERT_P12" ]] || { echo "找不到证书文件：$CSC_CERT_P12" >&2; exit 1; }
+  [[ -n "${CSC_CERT_PASSWORD:-}" ]] || { echo "证书文件需要 CSC_CERT_PASSWORD。" >&2; exit 1; }
+  SIGNING_KEYCHAIN="$(mktemp -d)/signing.keychain-db"
+  security create-keychain -p perago "$SIGNING_KEYCHAIN"
+  security set-keychain-settings -lut 21600 "$SIGNING_KEYCHAIN"
+  security unlock-keychain -p perago "$SIGNING_KEYCHAIN"
+  security import "$CSC_CERT_P12" -k "$SIGNING_KEYCHAIN" -P "$CSC_CERT_PASSWORD" \
+    -T /usr/bin/codesign -T /usr/bin/security >/dev/null
+  security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k perago "$SIGNING_KEYCHAIN" >/dev/null 2>&1
+  # 临时钥匙串放在最前面，签名时优先用它
+  security list-keychains -d user -s "$SIGNING_KEYCHAIN" $(security list-keychains -d user | tr -d '"' | tr '\n' ' ') 2>/dev/null
+  export CSC_IDENTITY="${CSC_IDENTITY:-$(security find-identity -v -p codesigning "$SIGNING_KEYCHAIN" | \
+    sed -nE 's/^ *[0-9]+\) [0-9A-F]+ "(Developer ID Application: [^"]+)"$/\1/p' | head -1)}"
+  export CSC_KEYCHAIN="$SIGNING_KEYCHAIN"
+}
+
+cleanup_certificate() {
+  if [[ -n "${SIGNING_KEYCHAIN:-}" ]]; then
+    local original
+    original="$(security list-keychains -d user | tr -d '"' | tr '\n' ' ' | sed "s|$SIGNING_KEYCHAIN||")"
+    security list-keychains -d user -s $original 2>/dev/null
+    security delete-keychain "$SIGNING_KEYCHAIN" 2>/dev/null
+    rm -rf "$(dirname "$SIGNING_KEYCHAIN")"
+  fi
+}
+
+# 逐层签名：--deep 覆盖不到嵌套很深的 .node/.dylib，公证会逐个报未签名或无时间戳。
+# 顺序必须由内到外：先独立二进制，再 .framework 和 helper .app，最后外层主程序。
+sign_bundle() {
+  local app="$1"
+  local inherit_ent="apps/desktop/build/entitlements.mac.inherit.plist"
+  local main_ent="apps/desktop/build/entitlements.mac.release.plist"
+  local kc_args=()
+  if [[ -n "${CSC_KEYCHAIN:-}" ]]; then kc_args=(--keychain "$CSC_KEYCHAIN"); fi
+
+  # 1. 所有 Mach-O 独立文件，深的先签
+  find "$app" -type f \( -perm -u+x -o -name '*.node' -o -name '*.dylib' -o -name '*.so' \) \
+    | while IFS= read -r f; do file -b "$f" 2>/dev/null | grep -q 'Mach-O' && echo "$f"; done \
+    | grep -v '/Contents/MacOS/' \
+    | awk -F/ '{print NF"\t"$0}' | sort -rn | cut -f2- \
+    | while IFS= read -r f; do
+        codesign --force --options runtime --timestamp \
+          --entitlements "$inherit_ent" "${kc_args[@]}" --sign "$CSC_IDENTITY" "$f" || exit 1
+      done
+
+  # 2. framework 与 helper app，深的先签
+  find "$app/Contents/Frameworks" \( -name '*.framework' -o -name '*.app' \) 2>/dev/null \
+    | awk -F/ '{print NF"\t"$0}' | sort -rn | cut -f2- \
+    | while IFS= read -r b; do
+        if [[ "$b" == *.app ]]; then
+          codesign --force --options runtime --timestamp --entitlements "$inherit_ent" \
+            "${kc_args[@]}" --sign "$CSC_IDENTITY" "$b" || exit 1
+        else
+          codesign --force --options runtime --timestamp \
+            "${kc_args[@]}" --sign "$CSC_IDENTITY" "$b" || exit 1
+        fi
+      done
+
+  # 3. 外层主程序
+  codesign --force --options runtime --timestamp --entitlements "$main_ent" \
+    "${kc_args[@]}" --sign "$CSC_IDENTITY" "$app"
+}
+
+notarize_if_configured() {
+  local app_path
+  app_path="$(ls -d release/mac-arm64/*.app 2>/dev/null | head -1)"
+  if [[ -z "$app_path" ]]; then
+    echo "跳过签名公证：没有找到 app。"
+    return 0
+  fi
+  if [[ -z "${CSC_IDENTITY:-}" ]]; then
+    echo "跳过签名公证：没有可用的 Developer ID 证书。"
+    return 0
+  fi
+  if [[ -z "${NOTARY_KEY:-}" || -z "${NOTARY_KEY_ID:-}" || -z "${NOTARY_ISSUER:-}" ]]; then
+    echo "签名完成，但跳过公证：NOTARY_KEY / NOTARY_KEY_ID / NOTARY_ISSUER 不全。"
+    codesign --force --deep --options runtime --timestamp ${CSC_KEYCHAIN:+--keychain "$CSC_KEYCHAIN"} --sign "$CSC_IDENTITY" "$app_path"
+    return 0
+  fi
+
+  echo "签名 $app_path"
+  sign_bundle "$app_path"
+  codesign --verify --deep --strict --verbose=2 "$app_path"
+
+  local zip_path="release/notarize-${product}-${version}.zip"
+  ditto -c -k --keepParent "$app_path" "$zip_path"
+  echo "提交公证..."
+  xcrun notarytool submit "$zip_path" \
+    --key "$NOTARY_KEY" --key-id "$NOTARY_KEY_ID" --issuer "$NOTARY_ISSUER" --wait
+  xcrun stapler staple "$app_path"
+  rm -f "$zip_path"
+
+  # 重新打成带公证票据的 dmg / zip。
+  # 用 app 的父目录做工作目录，并显式指定输出目录，避免 electron-builder 到 apps/desktop 下找文件。
+  local out_dir; out_dir="$(pwd)/release"
+  local app_dir; app_dir="$(cd "$(dirname "$app_path")" && pwd)"
+  rm -f release/*.dmg release/*.zip release/*.blockmap
+  ( cd "$app_dir" && pnpm --filter @nxcore/desktop exec electron-builder \
+      --mac dmg zip --arm64 --publish never \
+      --prepackaged "$app_path" \
+      --config.directories.output="$out_dir" )
+}
+
+import_certificate_if_given
+notarize_if_configured
+cleanup_certificate
+
 echo "产物："
 ls -lh release/*.dmg release/*.zip 2>/dev/null || true

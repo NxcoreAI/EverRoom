@@ -48,7 +48,7 @@ git clone <仓库> ~/build-everroomfa/fa        # 或复制一份带 node_module
 cd ~/build-everroomfa/fa && pnpm install
 ```
 
-**在这两个仓库根各放一份**，文件名相同、内容相同，**都不进 git**：
+**构建目录 `$PERAGO_BUILD_ROOT/fa` 的根目录**放这两个文件，**都不进 git**（发布脚本从工作树同步时会跳过它们，构建目录里原有的保留不动）：
 
 - `.env`：打包要写进包里的运行时变量（`package-mac-local.sh` 会读）。从现有开发机复制即可。
   Windows 构建目录的 `.env` 同样放一份：发布脚本生成 `apps/desktop/build/packaged-env.json` 时要读它。
@@ -79,6 +79,8 @@ scripts/prepare-win-build.sh
 `apps/desktop/vendor/genoffice` 是 git 子模块，编译时 `prepare-genoffice-runtime.mjs` 要在它里面跑 `git rev-parse HEAD` 生成缓存 key。
 发布脚本会把子模块同步进两个构建目录，并在需要时用 `git clone --shared` 现建一份独立仓库；**子模块里的 `node_modules` 不随同步走**，依赖升级后要在构建目录里重装。
 
+注意：`rsync --delete` 同步时 `.git` 和 `node_modules` 被排除，所以构建目录里的子模块必须是独立仓库，不能是带 `.git` 文件的子模块链接。
+
 ### 3. Windows 的 Electron 运行时
 
 下载到 `~/build-everroomfa/electron-dist/`：
@@ -106,6 +108,29 @@ PERAGO_DL_TOKEN=d7k2m9x4q1p8
 - OSS 用 SaaS 那个阿里云账号（和语音转写、桌面端自动更新同一个桶）。Key 在 GitHub 仓库 `NxcoreAI/EverRoom` 的 `RELEASE_OSS_KEY_ID` / `RELEASE_OSS_KEY_SECRET` 两个 secret 里（有权限的 `gh secret list` 能看到）。
 - 服务器访问靠本机已有的 SSH key（`ssh root@1.14.183.242` 能直接进就行）。
 - `PERAGO_DL_TOKEN` 必须和服务器上 `apps/api/src/dl.controller.ts` 里的 `TOKEN` 一致，改一边就要改另一边。
+
+## 签名与公证
+
+`scripts/package-mac-local.sh` 自己处理签名和公证，凭据从构建目录的 `.env.signing` 读：
+
+- `CSC_CERT_P12` / `CSC_CERT_PASSWORD`：Developer ID 证书和密码，脚本导入临时钥匙串，用完删除。
+- `NOTARY_KEY` / `NOTARY_KEY_ID` / `NOTARY_ISSUER`：Apple 公证凭据（AuthKey .p8 文件和 Key/Issuer ID）。
+- `CSC_IDENTITY`：证书名，不给就从临时钥匙串里自动找第一个 Developer ID。
+
+流程：electron-builder 先用 `electronDist` 打骨架 → 脚本用 `sign_bundle` 逐层签名（先独立二进制，再 framework/helper，最后外层）→ `notarytool submit --wait` 公证 → `stapler staple` → 才重打 dmg/zip。
+
+**注意：electron-builder 重打 dmg 时 `dmgbuild`/`zip` 在这台机器上会偶发 ENOENT 失败**（系统缺 `zip` 命令或 dmgbuild python 环境问题），这时 dmg/zip 文件不会生成，但 app 已经签名并装有票据。发布脚本会检测到文件缺失，用 `hdiutil` / `ditto` 直接补打。如果补打也失败，手动执行：
+
+```bash
+cd "$PERAGO_BUILD_ROOT/fa/release"
+rm -rf .dmg-src && mkdir .dmg-src
+cp -a mac-arm64/Perago.app .dmg-src/ && ln -s /Applications .dmg-src/Applications
+hdiutil create -volname Perago -srcfolder .dmg-src -ov -format UDZO Perago-<版本>-arm64.dmg
+rm -rf .dmg-src
+ditto -c -k --sequesterRsrc --keepParent mac-arm64/Perago.app Perago-<版本>-arm64.zip
+```
+
+补打后用 `spctl -a -vv` 和 `xcrun stapler validate` 对 app 确认签名与票据即可，不需要重新公证。
 
 ## 跑完怎么确认
 
