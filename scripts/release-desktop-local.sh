@@ -36,6 +36,7 @@ if [[ -f .env.release ]]; then
 fi
 
 skip_mac=0; skip_win=0; skip_upload=0; version=""
+built_mac=0; built_win=0
 while (($#)); do
   case "$1" in
     --version) version="${2:?--version 后面要版本号}"; shift 2 ;;
@@ -83,6 +84,7 @@ sync_tree "$win_dir"
 # ── 2. macOS：编译、打包、逐层签名、公证、重打成带票据的 dmg/zip ──
 if (( ! skip_mac )); then
   log "macOS 打包（签名 + 公证）"
+  built_mac=1
   # 仓库根没有 .env 时沿用构建目录里已有的（构建目录是长期存在的，只需要准备一次）。
   if [[ -f "$repo_root/.env" ]]; then cp -f "$repo_root/.env" "$mac_dir/.env"; fi
   if [[ -f "$repo_root/.env.signing" ]]; then cp -f "$repo_root/.env.signing" "$mac_dir/.env.signing"; fi
@@ -115,6 +117,7 @@ fi
 win_desktop="$win_dir/apps/desktop"
 if (( ! skip_win )); then
   log "Windows 交叉打包"
+  built_win=1
   win_gateway="$win_dir/apps/gateway"
   native="$win_dir/.win-native/node_modules"
   [[ -d "$native" ]] || die "缺 $native：先按 docs/standards/desktop-release.md 准备 Windows 原生模块"
@@ -183,8 +186,8 @@ rm -rf "$stage"; mkdir -p "$stage"
 for f in "$product-$version-arm64.dmg" "$product-$version-arm64.zip" \
          "$product-$version-windows-x64.exe" "$product-$version-windows-x64-portable.exe" "$product-$version-windows-x64-portable.zip"; do
   case "$f" in
-    *arm64*) src="$mac_dir/release/$f" ;;
-    *) src="$win_desktop/dist/$f" ;;
+    *arm64*) (( built_mac )) || continue; src="$mac_dir/release/$f" ;;
+    *) (( built_win )) || continue; src="$win_desktop/dist/$f" ;;
   esac
   [[ -f "$src" ]] && cp "$src" "$stage/"
 done
@@ -215,12 +218,20 @@ fi
 : "${OSS_ACCESS_KEY_ID:?缺少 OSS_ACCESS_KEY_ID（写进 .env.release）}"
 : "${OSS_ACCESS_KEY_SECRET:?缺少 OSS_ACCESS_KEY_SECRET（写进 .env.release）}"
 log "上传到 oss://$OSS_BUCKET/perago/$version/"
-ossutil_bin="$(mktemp -d)/ossutil64"
-curl -fsSL -o "$ossutil_bin" https://gosspublic.alicdn.com/ossutil/1.7.18/ossutil64
-chmod +x "$ossutil_bin"
-"$ossutil_bin" cp "$stage/" "oss://$OSS_BUCKET/perago/$version/" -r -f \
-  -e "$OSS_ENDPOINT" -i "$OSS_ACCESS_KEY_ID" -k "$OSS_ACCESS_KEY_SECRET" >/dev/null
-echo "上传完成"
+# 先传到服务器，再在服务器上用 ossutil 传 OSS：服务器上 ossutil 是现成的，且离 OSS 更近。
+remote_dir="/tmp/perago-upload-$version"
+ssh -o BatchMode=yes "$deploy_host" "rm -rf $remote_dir && mkdir -p $remote_dir"
+rsync -az --exclude index.html "$stage/" "$deploy_host:$remote_dir/"
+env_file="$(mktemp)"
+umask 077
+printf 'OSS_ENDPOINT=%s\nOSS_BUCKET=%s\nOSS_ACCESS_KEY_ID=%s\nOSS_ACCESS_KEY_SECRET=%s\n' \
+  "$OSS_ENDPOINT" "$OSS_BUCKET" "$OSS_ACCESS_KEY_ID" "$OSS_ACCESS_KEY_SECRET" > "$env_file"
+scp -o BatchMode=yes -q "$env_file" "$deploy_host:$remote_dir/.ossenv"
+rm -f "$env_file"
+ssh -o BatchMode=yes "$deploy_host" "set -a; . $remote_dir/.ossenv; set +a; \
+  if ! command -v ossutil64 >/dev/null 2>&1; then curl -fsSL -o /usr/local/bin/ossutil64 https://gosspublic.alicdn.com/ossutil/1.7.18/ossutil64 && chmod +x /usr/local/bin/ossutil64; fi; \
+  ossutil64 cp $remote_dir/ oss://\$OSS_BUCKET/perago/$version/ -r -f -e \$OSS_ENDPOINT -i \$OSS_ACCESS_KEY_ID -k \$OSS_ACCESS_KEY_SECRET >/dev/null \
+  && rm -rf $remote_dir && echo 服务器上传完成"
 
 # ── 7. 生成下载页并发布到 SaaS 服务器 ──
 log "发布下载页"

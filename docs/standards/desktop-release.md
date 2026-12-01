@@ -47,9 +47,10 @@ git clone <仓库> ~/build-everroomfa/fa        # 或复制一份带 node_module
 cd ~/build-everroomfa/fa && pnpm install
 ```
 
-仓库根放两个文件，**都不进 git**：
+**在这两个仓库根各放一份**，文件名相同、内容相同，**都不进 git**：
 
 - `.env`：打包要写进包里的运行时变量（`package-mac-local.sh` 会读）。从现有开发机复制即可。
+  Windows 构建目录的 `.env` 同样放一份：发布脚本生成 `apps/desktop/build/packaged-env.json` 时要读它。
 - `.env.signing`：mac 签名与公证的凭据：
 
 ```
