@@ -682,6 +682,8 @@ const api: NxcoreDesktopApi = {
   faMeeting: {
     brief: (eventId: string) => invokeFaMeeting('fa-meeting:brief', eventId),
     refreshBrief: (eventId: string) => invokeFaMeeting('fa-meeting:brief-refresh', eventId),
+    refreshBriefReport: (eventId: string) => invokeFaMeeting('fa-meeting:brief-report-refresh', eventId),
+    exportBrief: (eventId: string, options: { pdf: boolean }) => invokeFaMeeting('fa-meeting:brief-export', eventId, options),
     inboxItem: (itemId: string) => invokeFaMeeting('fa-meeting:inbox-item', itemId),
     confirmInbox: (itemId: string, input?: { selection?: FaMeetingConfirmInput; link?: FaMeetingLinkInput }) =>
       invokeFaMeeting<{ id: string; status: string }>('fa-meeting:confirm', itemId, input),

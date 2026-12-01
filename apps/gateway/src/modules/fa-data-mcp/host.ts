@@ -19,6 +19,7 @@ import { schemaText } from "./schema-text.js";
 import type { FaMcpCaller } from "./scope.js";
 import { guideDataOf, type FaDataMcpDeps } from "./shared.js";
 import { actionTools } from "./tools-actions.js";
+import { briefTools } from "./tools-brief.js";
 import { fileTools } from "./tools-files.js";
 import { readTools } from "./tools-read.js";
 import { writeTools } from "./tools-write.js";
@@ -68,7 +69,7 @@ export class FaDataMcpHost {
   private readonly sessions = new Map<string, Promise<HostSession>>();
 
   constructor(readonly deps: FaDataMcpDeps) {
-    this.tools = [...readTools(deps), ...writeTools(deps), ...actionTools(deps), ...fileTools(deps)];
+    this.tools = [...readTools(deps), ...writeTools(deps), ...actionTools(deps), ...fileTools(deps), ...(deps.meetingBrief ? briefTools(deps.meetingBrief) : [])];
   }
 
   instructions(): string {

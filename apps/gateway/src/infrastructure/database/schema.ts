@@ -2928,6 +2928,17 @@ export const faMeetingBriefs = sqliteTable("fa_meeting_briefs", {
   /** 生成要点时底下数据的指纹。数据变了，要点重写。 */
   inputHash: text("input_hash"),
   points: faObject<unknown[]>("points"),
+  /** 助手写的参会简报：背景、上次说到哪、今天的议题、要问的问题、分寸。 */
+  report: faObject<unknown>("report"),
+  /** 助手写的对外版：去掉给我们的人看的话术，投资人能直接看。 */
+  shareable: text("shareable"),
+  /** 导出过的 Word 和 PDF：文件库编号、文件名、导出时间。 */
+  exports: faObject<unknown>("exports"),
+  /** 参会简报写到哪一步。和 state 分开：state 管要点，这里管报告，各自的次数和间隔互不挤占。 */
+  reportState: text("report_state", { enum: ["pending", "ready", "failed"] }),
+  reportAttempts: integer("report_attempts").notNull().default(0),
+  reportNextAt: faAt("report_next_at"),
+  reportGeneratedAt: faAt("report_generated_at"),
   state: text("state", { enum: ["pending", "ready", "failed"] }).notNull().default("pending"),
   attempts: integer("attempts").notNull().default(0),
   nextAttemptAt: faAt("next_attempt_at"),

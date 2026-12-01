@@ -181,6 +181,6 @@ describe("FA 数据 MCP：方案文档和代码对得上", () => {
     }
     const names = tools.map((tool) => tool.name);
     for (const name of names) expect(document).toContain(`\`${name}\``);
-    expect(names).toHaveLength(20);
+    expect(names).toHaveLength(22);
   });
 });

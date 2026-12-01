@@ -31,7 +31,7 @@ const tracklogExt = () => rowsOf(test, "fa_ext_deal_tracklog")[0]!;
 /** 直接读表时，存 JSON 的列是文字。 */
 const json = (value: unknown): unknown => JSON.parse(String(value));
 /** 模型收到的提示里，属于会后整理的那一些（重启时巡检还会给会前简报写要点）。 */
-const draftPrompts = () => test.prompts.filter((prompt) => !prompt.includes("## 这场会前的资料"));
+const draftPrompts = () => test.prompts.filter((prompt) => !prompt.includes("## 这场会前的资料") && !prompt.includes("## 参会简报"));
 
 /** 一场对上了、草稿已经进了“等你确认”的会。 */
 async function drafted(): Promise<{ service: FaMeetingService; inbox: FaInboxService; seeded: SeededMeeting; itemId: string; recordId: string }> {

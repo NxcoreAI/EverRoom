@@ -7,6 +7,8 @@ import {
   faMeetingFailureMessage,
   type FaMeetingApi,
   type FaMeetingBrief,
+  type FaMeetingBriefExports,
+  type FaMeetingBriefReport,
   type FaMeetingDraft,
   type FaMeetingInboxView,
   type FaMeetingProjectEntry,
@@ -215,6 +217,9 @@ const inboxItemOf = (item: MockItem, record: MockRecord): FaInboxItemView => {
   }
 }
 
+/** 导出过的 Word / PDF：验证页里点过导出就记在这里。 */
+const exportsOf = new Map<string, FaMeetingBriefExports>()
+
 const briefOf = (one: FaTodayMeeting): FaMeetingBrief => ({
   eventId: one.id,
   meeting: { title: one.title, meetingType: one.meetingType, startTime: one.startedAt, endTime: one.endAt ?? one.startedAt, place: '线上', attendees: one.attendeeNames },
@@ -254,7 +259,33 @@ const briefOf = (one: FaTodayMeeting): FaMeetingBrief => ({
       { text: '接着聊数据包清单，别再从头介绍。', sources: ['deal:deal-xingxi'] },
     ],
   },
+  report: {
+    state: 'ready',
+    report: {
+      opening: '澜峰对企业服务有兴趣，上次要的续约口径还没给他们，这次先补上再谈数据包。',
+      audience: 'associate',
+      blocks: [
+        { kind: 'paragraph', title: '背景', text: '星析科技做连锁零售的 AI 视觉质检，B 轮。澜峰资本是社会资本，关注企业服务，上次路演后认可续约率，对毛利率口径有疑问。这次要推进到数据包和下一轮管理层访谈。', items: [] },
+        { kind: 'list', title: '上次说到哪', items: ['11 月 20 日对方认可续约率在同类靠前。', '11 月 20 日对方要求补毛利率口径说明，还没给。', '上次答应的下一步：补一页续约口径说明。'] },
+        { kind: 'list', title: '今天的议题', items: ['补上续约口径和毛利率说明。', '把数据包清单定下来。', '约下一轮管理层访谈的时间。'] },
+        { kind: 'qa', title: '要问的问题', questions: ['续约口径还有哪些疑问？', '这轮希望什么样的领投？'], items: ['对方上次明确提过口径不一致，答上来说明这一关过了。', '确认对方能不能自己领投，决定下一步推哪几家。'] },
+        { kind: 'paragraph', title: '分寸', text: '续约率和毛利率口径都还没有定论，今天不要许诺具体数字。估值口径还没内部统一，不要主动提。', items: [] },
+      ],
+    },
+    shareable: '## 这场会的背景\n\n星析科技做连锁零售的 AI 视觉质检，本轮 B 轮。\n\n## 上次谈到的地方\n\n双方聊了续约数据和毛利率口径。\n\n## 今天的议题\n\n补上续约口径说明，确定数据包清单。',
+    generatedAt: one.startedAt,
+  },
+  exports: exportsOf.get(one.id) ?? { docx: null, pdf: null },
 })
+
+/** 验证页里让简报一开始就显示“导出过”：地址带 ?brief=exported 时用。 */
+export function markBriefExported(meetingId: string): void {
+  const at = new Date().toISOString()
+  exportsOf.set(meetingId, {
+    docx: { fileId: `brief-docx-${meetingId}`, originalName: `星析科技 · 会前简报 · ${at.slice(0, 10)}.docx`, at },
+    pdf: { fileId: `brief-pdf-${meetingId}`, originalName: `星析科技 · 会前简报 · ${at.slice(0, 10)}.pdf`, at },
+  })
+}
 
 export interface MockMeetings {
   /** 交给工作台最外层的假会议接口。 */
@@ -343,6 +374,25 @@ export function mockMeetings(
       calls.push(`rewrite:${eventId}`)
       pointStates.set(eventId, 'ready')
       return briefOf(one)
+    },
+    refreshBriefReport: async (eventId) => {
+      const one = world.meetings.find((meeting) => meeting.id === eventId)
+      if (!one) fail('not_found', '这场会不在你的日历里')
+      calls.push(`rewrite-report:${eventId}`)
+      return briefOf(one).report as FaMeetingBriefReport
+    },
+    exportBrief: async (eventId, options) => {
+      const one = world.meetings.find((meeting) => meeting.id === eventId)
+      if (!one) fail('not_found', '这场会不在你的日历里')
+      calls.push(`export:${eventId}:${options.pdf ? 'pdf' : 'docx'}`)
+      const current = exportsOf.get(eventId) ?? { docx: null, pdf: null }
+      const at = new Date().toISOString()
+      const next: FaMeetingBriefExports = {
+        docx: current.docx ?? { fileId: `brief-docx-${eventId}`, originalName: `${PROJECT.projectTitle} · 会前简报 · ${at.slice(0, 10)}.docx`, at },
+        pdf: options.pdf ? (current.pdf ?? { fileId: `brief-pdf-${eventId}`, originalName: `${PROJECT.projectTitle} · 会前简报 · ${at.slice(0, 10)}.pdf`, at }) : current.pdf,
+      }
+      exportsOf.set(eventId, next)
+      return next
     },
     importMeeting: async ({ text, dealId }) => {
       const value = text.trim()

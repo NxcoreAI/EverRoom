@@ -1263,6 +1263,8 @@ export async function createServer(config: GatewayConfig, overrides: ServerOverr
     larkCli: config.larkCli ?? null,
     tmeetCli: config.tmeetCli ?? null,
     dataDir: config.dataDir,
+    // 导出会前简报的 Word / PDF 走桌面注入的 office-bridge；没有时导出如实报不可用。
+    officeBridge: officeBridgeClient,
     // fake runtime（测试）下不调模型：没有要点，也不出草稿。
     generate: config.agentRuntime === "fake" ? null : (prompt) => invokeAgent(agentResolver, BUILTIN_AGENT_IDS.faMeeting, prompt, {
       pageLabel: "Meeting automation internal workflow",
@@ -1309,6 +1311,7 @@ export async function createServer(config: GatewayConfig, overrides: ServerOverr
     exportsDir: join(config.dataDir, "fa-exports"),
     backup: new FaSourceImportService(db, sqlite),
     inbox: new FaInboxService(db, undefined, undefined, faMeeting.inboxHandlers),
+    meetingBrief: { meeting: () => faMeeting.service },
   });
   const primaryIntegrations: AgentRuntimeIntegrationOptions = {
     externalCalls,

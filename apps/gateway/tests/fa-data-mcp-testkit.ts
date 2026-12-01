@@ -64,6 +64,8 @@ export interface McpDbOptions {
   readonly now?: () => Date;
   /** 给 false 时没有待确认项的服务。 */
   readonly inbox?: boolean;
+  /** 给 false 时会议服务的两个工具不登记。要试这两个工具时给一个会前简报服务。 */
+  readonly meeting?: import("../src/modules/fa-meeting/service.js").FaMeetingService | false;
 }
 
 export { seedRoom } from "./fa-workbench-testkit.js";
@@ -123,6 +125,9 @@ export function createMcpDb(options: McpDbOptions = {}): McpDb {
       },
     }),
     ...(options.inbox === false ? {} : { inbox }),
+    ...(options.meeting === false ? {} : {
+      meetingBrief: { meeting: () => (options.meeting === false ? null : options.meeting ?? null) },
+    }),
   });
   return {
     ...test,

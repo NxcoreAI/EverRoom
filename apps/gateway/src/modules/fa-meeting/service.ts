@@ -19,8 +19,12 @@ import { selectAllWhere, selectWhere } from "../fa-data/rows.js";
 import type { FaDataService } from "../fa-data/service.js";
 import type { FaInboxKindHandler } from "../fa-workbench/inbox-handler.js";
 import type { FaInboxRow } from "../fa-workbench/inbox-types.js";
+import type { OfficeBridgeClient } from "../documents/capabilities/office-bridge-client.js";
 import { FaWorkbenchError } from "../fa-workbench/shared.js";
 import { FaBriefPoints } from "./brief-points.js";
+import { FaBriefExports } from "./brief-export.js";
+import { FaBriefReports } from "./brief-report.js";
+import type { BriefExportOutcome } from "./brief-export.js";
 import { applyDraft, isDraftEmpty, selectionOf, type FaMeetingApplyDeps, type FaMeetingApplyResult } from "./confirm.js";
 import { colleagueNames, columnIn, columnIs, columnRange, dealRoomExists, eventInfos, eventsBetween, myKeyOf, myMeetings, roomOfDeal } from "./data.js";
 import { draftContextOf, defaultDeadline, remoteOf, writeMeetingDocument } from "./drafting.js";
@@ -44,7 +48,7 @@ import {
 } from "./timing.js";
 import { inboxItemViews, inboxViewOf, payloadOf, projectEntriesOf, requirePayload, segmentsOf, stateOfRecord } from "./views.js";
 import type {
-  FaMeetingBrief, FaMeetingContent, FaMeetingDraft, FaMeetingInboxView, FaMeetingProjectEntry,
+  FaMeetingBrief, FaMeetingBriefReport, FaMeetingContent, FaMeetingDraft, FaMeetingInboxView, FaMeetingProjectEntry,
   FaMeetingProvider, FaMeetingRemote, FaMeetingState, FaMeetingStatus,
 } from "./types.js";
 
@@ -89,6 +93,8 @@ export interface FaMeetingServiceDeps {
   /** 可注入时钟，测试用。 */
   now?: () => Date;
   logger?: FaMeetingLogger;
+  /** 导出简报用的 Word 引擎。桌面端注入才有；不给时导出如实报不可用。 */
+  officeBridge?: OfficeBridgeClient | null;
 }
 
 const PROVIDERS: readonly FaMeetingProvider[] = ["tencent-meeting", "feishu"];
@@ -106,6 +112,10 @@ const pullsKey = (provider: FaMeetingProvider): string => `fa_meeting:pulls:${pr
 export class FaMeetingService {
   /** 会前简报的要点，在 brief-points.ts。 */
   private readonly briefs: FaBriefPoints;
+  /** 参会简报和对外版，在 brief-report.ts。 */
+  private readonly reports: FaBriefReports;
+  /** 导出 Word / PDF，在 brief-export.ts。 */
+  private readonly exportBriefs: FaBriefExports;
   private timer: NodeJS.Timeout | null = null;
   private running: Promise<void> | null = null;
   /** 正在整理的记录。同一条不并行整理两次。 */
@@ -120,6 +130,8 @@ export class FaMeetingService {
     this.now = deps.now ?? (() => new Date());
     this.logger = deps.logger ?? silent;
     this.briefs = new FaBriefPoints({ deps, now: this.now, logger: this.logger, hasModel: () => this.hasModel() });
+    this.reports = new FaBriefReports({ deps, now: this.now, logger: this.logger, hasModel: () => this.hasModel() });
+    this.exportBriefs = new FaBriefExports({ deps, now: this.now, logger: this.logger, hasModel: () => this.hasModel(), officeBridge: deps.officeBridge ?? null });
   }
 
   /** 改一行记录：时间一律用巡检的时钟，不用系统时钟。 */
@@ -172,6 +184,7 @@ export class FaMeetingService {
         // 平台上暂时读不到转写的，过一会儿再读一次。
         retryNoTranscript(this.deps.db, new Date(now.getTime() - FA_MEETING_NO_TRANSCRIPT_RETRY_MS), FA_MEETING_NO_TRANSCRIPT_MAX_READS, now);
         await this.briefs.due(now);
+        await this.reports.due(now);
         await this.syncDue(now);
         await this.processDue(now);
       } catch (error) {
@@ -210,16 +223,43 @@ export class FaMeetingService {
     return result;
   }
 
-  /* ── 会前简报（在 brief-points.ts 里） ── */
+  /* ── 会前简报（在 brief-points.ts、brief-report.ts、brief-export.ts 里） ── */
 
   /** 看一场会的简报。正文现算；到点了还没写要点时当场写一次。 */
-  brief(eventId: string): Promise<FaMeetingBrief> {
-    return this.briefs.read(eventId);
+  async brief(eventId: string): Promise<FaMeetingBrief> {
+    const brief = await this.briefs.read(eventId);
+    return {
+      ...brief,
+      report: await this.reports.read(eventId),
+      exports: this.exportBriefs.exportsOf(eventId),
+    };
   }
 
   /** 重新写要点。上一次没写出来、或者人想再看一遍的时候用。 */
-  refreshBrief(eventId: string): Promise<FaMeetingBrief> {
-    return this.briefs.refresh(eventId);
+  async refreshBrief(eventId: string): Promise<FaMeetingBrief> {
+    const brief = await this.briefs.refresh(eventId);
+    return { ...brief, report: await this.reports.read(eventId), exports: this.exportBriefs.exportsOf(eventId) };
+  }
+
+  /** 重写参会简报和对外版。 */
+  async refreshBriefReport(eventId: string): Promise<FaMeetingBriefReport> {
+    return this.reports.refresh(eventId);
+  }
+
+  /** 导出参会简报：Word 一份，可选再加一份 PDF。两份都进文件库，编号记回简报行。 */
+  async exportBrief(eventId: string, options: { pdf: boolean }): Promise<BriefExportOutcome> {
+    const brief = await this.brief(eventId);
+    const day = brief.meeting.startTime.slice(0, 10);
+    return this.exportBriefs.export(eventId, {
+      pdf: options.pdf,
+      title: `${brief.project?.title ?? brief.meeting.title} · 会前简报`,
+      projectTitle: brief.project?.title ?? "",
+      meetingTitle: brief.meeting.title,
+      meetingType: brief.meeting.meetingType,
+      whenLabel: brief.meeting.startTime,
+      attendees: brief.meeting.attendees,
+      day,
+    });
   }
 
   /* ── 自动搜索 ── */

@@ -693,6 +693,13 @@
       "when": 1794030105000,
       "tag": "0101_fa_cloud_objects",
       "breakpoints": true
+    },
+    {
+      "idx": 103,
+      "version": "7",
+      "when": 1794030106000,
+      "tag": "0102_fa_meeting_brief_report",
+      "breakpoints": true
     }
   ]
 }

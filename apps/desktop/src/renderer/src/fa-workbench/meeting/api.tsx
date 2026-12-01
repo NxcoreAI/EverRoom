@@ -11,6 +11,8 @@ function unavailableClient(): FaMeetingApi {
   return {
     brief: fail,
     refreshBrief: fail,
+    refreshBriefReport: fail,
+    exportBrief: fail,
     inboxItem: fail,
     confirmInbox: fail,
     rejectInbox: fail,

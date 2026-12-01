@@ -104,6 +104,47 @@
   margin: 0 0 4px;
 }
 
+/* 参会简报：每段一个小标题加正文；问答一问一行，答在下面。 */
+.fa-mt-rblock {
+  margin-top: 12px;
+}
+
+.fa-mt-rblock .fa-label {
+  margin: 0 0 2px;
+}
+
+.fa-mt-qa + .fa-mt-qa {
+  margin-top: 10px;
+}
+
+.fa-mt-q {
+  margin: 0;
+  font-size: 13.5px;
+  font-weight: 500;
+  line-height: 1.5;
+}
+
+.fa-mt-a {
+  margin: 2px 0 0;
+  color: var(--fa-ink-2);
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+/* 导出：两个按钮，导出来以后右边给“打开”。 */
+.fa-mt-exports {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 16px;
+}
+
+/* 对外版：按段落一行一条，去掉 Markdown 标题符号以后的样子。 */
+.fa-mt-shareable .fa-mt-prow:first-child {
+  font-weight: 500;
+}
+
 .fa-mt-pointh .fa-label {
   margin: 0;
 }

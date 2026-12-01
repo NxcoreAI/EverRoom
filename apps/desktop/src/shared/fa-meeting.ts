@@ -170,6 +170,39 @@ export interface FaMeetingBrief {
     state: 'ready' | 'pending' | 'failed' | 'none'
     items: Array<{ text: string; sources: string[] }>
   }
+  /** 参会简报和对外版。参会简报给去开会的人看，对外版给创始人。none：还没到点或没有模型。 */
+  report: FaMeetingBriefReport
+  /** 导出过的 Word 和 PDF。没导出过是 null。 */
+  exports: FaMeetingBriefExports
+}
+
+/** 参会简报的一段。paragraph 看 text，list 看 items，qa 看 questions 配 items。 */
+export interface FaMeetingReportBlock {
+  kind: 'paragraph' | 'list' | 'qa'
+  title: string
+  items: string[]
+  text?: string
+  questions?: string[]
+}
+
+export interface FaMeetingReport {
+  opening: string
+  audience: 'associate' | 'founder'
+  blocks: FaMeetingReportBlock[]
+}
+
+export interface FaMeetingBriefReport {
+  state: 'ready' | 'pending' | 'failed' | 'none'
+  error?: string
+  report: FaMeetingReport | null
+  /** 对外版，Markdown 正文。 */
+  shareable: string | null
+  generatedAt: string | null
+}
+
+export interface FaMeetingBriefExports {
+  docx: { fileId: string; originalName: string; at: string } | null
+  pdf: { fileId: string; originalName: string; at: string } | null
 }
 
 /** 项目里和会议有关的东西：导入的会议记录，和出过要点的简报。新的在前。 */
@@ -255,6 +288,10 @@ export interface FaMeetingApi {
   brief(eventId: string): Promise<FaMeetingBrief>
   /** 重新写要点。 */
   refreshBrief(eventId: string): Promise<FaMeetingBrief>
+  /** 重写参会简报和对外版。 */
+  refreshBriefReport(eventId: string): Promise<FaMeetingBriefReport>
+  /** 导出参会简报：Word 一份，可选再加一份 PDF。两份都进文件库。 */
+  exportBrief(eventId: string, options: { pdf: boolean }): Promise<FaMeetingBriefExports>
   /** 一条会议条目展开时看的内容。 */
   inboxItem(itemId: string): Promise<FaMeetingInboxView>
   /** 确认一条会议条目：草稿带上取舍；对不上项目的录制带上选的项目。 */
