@@ -203,7 +203,7 @@ describe("FA 内容区接口：给项目文件打水印", () => {
     const id = String(deal.id);
     const other = test.service.create("deal_documents", { deal_id: id, doc_type: "bp", file_name: "b.pdf", file_url: "file-2" });
     test.service.update("deals", id, { team_members: [] });
-    test.db.run(sql`update fa_projects set created_by = '11111111-1111-4111-8111-111111111111', updated_by = '11111111-1111-4111-8111-111111111111' where id = ${id}`);
+    test.db.run(sql`update fa_projects set deal_owner = '11111111-1111-4111-8111-111111111111', created_by = '11111111-1111-4111-8111-111111111111', updated_by = '11111111-1111-4111-8111-111111111111' where id = ${id}`);
 
     const response = await stamp(String(other.id), { watermark_text: "仅供参考" });
     expect(response.statusCode).toBe(403);

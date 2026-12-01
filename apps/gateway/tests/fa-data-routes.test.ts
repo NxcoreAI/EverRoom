@@ -68,7 +68,7 @@ describe("FA 内容区接口：/v1/fa/<资源名>", () => {
     // 不是这个项目的成员：项目明明在名单里，要照实说“权限不足”，不能报“不存在”。
     const foreign = createProject(test, "proj-http-private", "别人的项目");
     const privateId = String(foreign.id);
-    test.db.run(sql`update fa_projects set team_members = ${JSON.stringify(["11111111-1111-4111-8111-111111111111"])}, created_by = ${"11111111-1111-4111-8111-111111111111"} where id = ${privateId}`);
+    test.db.run(sql`update fa_projects set team_members = ${JSON.stringify(["11111111-1111-4111-8111-111111111111"])}, deal_owner = ${"11111111-1111-4111-8111-111111111111"}, created_by = ${"11111111-1111-4111-8111-111111111111"} where id = ${privateId}`);
     const denied = await app.inject({ method: "PATCH", url: `/v1/fa/deals/${privateId}`, payload: { highlights: "改一下" } });
     expect(denied.statusCode).toBe(403);
     expect(body(denied)).toEqual({ error: "forbidden", message: "权限不足", field: null });
@@ -202,10 +202,10 @@ describe("FA 内容区接口：本地当前用户（/v1/fa/actor）", () => {
 
   it("列出来只有本地当前用户一行，带着他的角色：导过备份才是超级管理员", async () => {
     const me = actorOf(test.db as unknown as FaDb).id;
-    expect(body(await actor()).data).toEqual({ items: [{ id: me, name: "", super_admin: false }], total: 1, page: 1, pageSize: 1 });
+    expect(body(await actor()).data).toEqual({ items: [{ id: me, name: "", super_admin: false, role: "user", can_delete: false }], total: 1, page: 1, pageSize: 1 });
 
     test.db.run(sql`insert into fa_source_imports (id, file_name, file_size, tables, result, created_at) values ('import-http', 'backup.sql', 1, '["deals"]', '{}', 1)`);
-    expect(body(await actor()).data).toMatchObject({ items: [{ id: me, super_admin: true }], total: 1 });
+    expect(body(await actor()).data).toMatchObject({ items: [{ id: me, super_admin: true, role: "super_admin", can_delete: true }], total: 1 });
     test.db.run(sql`delete from fa_source_imports`);
     expect(body(await actor()).data).toMatchObject({ items: [{ id: me, super_admin: false }] });
   });

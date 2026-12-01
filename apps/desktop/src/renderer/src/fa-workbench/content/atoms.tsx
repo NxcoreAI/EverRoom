@@ -229,6 +229,19 @@ export function FaInline({
   const inputRef = useRef<HTMLInputElement>(null)
   const areaRef = useRef<HTMLTextAreaElement>(null)
   const selectRef = useRef<HTMLSelectElement>(null)
+  // 存完或取消以后焦点回到这个值上，接着按 Tab 就从这里往后走，不用从头找（2026-11-28 改）
+  const buttonRef = useRef<HTMLButtonElement>(null)
+  const focusBack = useRef(false)
+  const closeEditing = () => {
+    setEditing(false)
+    focusBack.current = true
+  }
+  // 关掉输入框以后，等那一个能点的值画出来再把焦点放回去
+  useEffect(() => {
+    if (editing || !focusBack.current) return
+    focusBack.current = false
+    buttonRef.current?.focus({ preventScroll: true })
+  }, [editing])
   // 回车保存、Esc 取消：三个输入法共用一个处理函数。
   const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
     if (event.key === 'Enter' && !(event.currentTarget instanceof HTMLTextAreaElement)) {
@@ -237,7 +250,7 @@ export function FaInline({
     } else if (event.key === 'Escape') {
       event.preventDefault()
       event.stopPropagation()
-      setEditing(false)
+      closeEditing()
     }
   }
 
@@ -251,12 +264,12 @@ export function FaInline({
 
   const save = async () => {
     const next = draft.trim()
-    if (next === value) { setEditing(false); return }
-    if (await onSave(next) !== false) setEditing(false)
+    if (next === value || await onSave(next) !== false) closeEditing()
   }
   if (!editing) {
     return (
       <button
+        ref={buttonRef}
         type="button"
         className="fa-cx-fval"
         title={t('faWorkbench:content.clickToEdit')}
@@ -282,7 +295,7 @@ export function FaInline({
     <span className="fa-cx-fedit">
       {control}
       <FaLink onClick={() => { void save() }}>{t('faWorkbench:content.save')}</FaLink>
-      <FaLink onClick={() => { setEditing(false) }}>{t('faWorkbench:content.cancel')}</FaLink>
+      <FaLink onClick={closeEditing}>{t('faWorkbench:content.cancel')}</FaLink>
     </span>
   )
 }

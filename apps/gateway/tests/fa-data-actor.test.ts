@@ -49,7 +49,8 @@ describe("本地当前用户：同事表里的哪一行", () => {
       expect(rows).toHaveLength(1);
       expect(rows[0]!.user_id).toBe(rows[0]!.id);
       expect(markedActorId(test)).toBe(rows[0]!.id);
-      expect(actorOf(rawOf(test))).toEqual({ id: rows[0]!.id, name: "", superAdmin: false });
+      // 空库里还没有线上账号：记人的编号就是行编号本身。
+      expect(actorOf(rawOf(test))).toEqual({ id: rows[0]!.id, personId: rows[0]!.id, name: "", superAdmin: false });
 
       ensureFaLocalData(test.db, new Date(NOW.getTime() + 60_000));
       expect((test.db.get(sql`select count(*) as n from fa_profiles`) as { n: number }).n).toBe(1);
@@ -112,7 +113,7 @@ describe("导过备份：本地当前用户是全局的超级管理员", () => {
   /** 建一个项目，再把它换成别人的：团队里只有别人，创建人也是别人。 */
   function foreignProject(roomId: string, title: string): string {
     const id = String(createProject(test, roomId, title).id);
-    test.db.run(sql`update fa_projects set team_members = ${JSON.stringify([OTHER])}, created_by = ${OTHER}, updated_by = ${OTHER} where id = ${id}`);
+    test.db.run(sql`update fa_projects set team_members = ${JSON.stringify([OTHER])}, deal_owner = ${OTHER}, created_by = ${OTHER}, updated_by = ${OTHER} where id = ${id}`);
     return id;
   }
 

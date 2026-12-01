@@ -48,10 +48,10 @@ const uid = (prefix: string, n: number): string => `${prefix}-${String(n)}`
 const NOW = at(0, 9)
 
 const profiles: FaProfile[] = [
-  { id: 'p-lizp', user_id: 'p-lizp', chinese_name: '李展萍', english_name: 'Zhanping Li', title: '副总裁', joined_at: '2023-04-10', created_at: at(400), updated_at: at(400) },
-  { id: 'p-zhoul', user_id: 'p-zhoul', chinese_name: '周岚', english_name: 'Lan Zhou', title: '副总裁', joined_at: '2022-11-01', created_at: at(400), updated_at: at(400) },
-  { id: 'p-chenx', user_id: 'p-chenx', chinese_name: '陈曦', english_name: 'Xi Chen', title: '经理', joined_at: '2025-03-17', created_at: at(400), updated_at: at(400) },
-  { id: 'p-wuk', user_id: 'p-wuk', chinese_name: '吴恺', english_name: 'Kai Wu', title: '分析师', joined_at: '2026-07-06', created_at: at(400), updated_at: at(400) },
+  { id: 'p-lizp', user_id: 'p-lizp', chinese_name: '李展萍', english_name: 'Zhanping Li', title: '副总裁', joined_at: '2023-04-10', in_directory: true, created_at: at(400), updated_at: at(400) },
+  { id: 'p-zhoul', user_id: 'p-zhoul', chinese_name: '周岚', english_name: 'Lan Zhou', title: '副总裁', joined_at: '2022-11-01', in_directory: true, created_at: at(400), updated_at: at(400) },
+  { id: 'p-chenx', user_id: 'p-chenx', chinese_name: '陈曦', english_name: 'Xi Chen', title: '经理', joined_at: '2025-03-17', in_directory: true, created_at: at(400), updated_at: at(400) },
+  { id: 'p-wuk', user_id: 'p-wuk', chinese_name: '吴恺', english_name: 'Kai Wu', title: '分析师', joined_at: '2026-07-06', in_directory: true, created_at: at(400), updated_at: at(400) },
 ]
 
 const follow: readonly string[] = ['已交割', '三方尽调中', '持续跟进中', '已路演', '待路演', '已推荐', '待推荐', 'Hold', 'Pass']

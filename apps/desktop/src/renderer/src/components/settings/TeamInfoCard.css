@@ -1,0 +1,82 @@
+/* 账号区里的团队信息：一小块卡片，左边图标，右边三项数据和入口。 */
+.team-info-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 12px 0 12px;
+  border-top: 1px solid var(--border);
+}
+
+.team-info-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--muted);
+  flex-shrink: 0;
+}
+
+.team-info-body {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  flex: 1;
+}
+
+.team-info-headline {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.team-info-role {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.team-info-meta {
+  display: flex;
+  gap: 14px;
+  flex-wrap: wrap;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.team-info-meta [data-plan-state='soon'] {
+  color: #9a6a00;
+}
+
+.team-info-meta [data-plan-state='expired'] {
+  color: #b3261e;
+}
+
+.team-info-warning {
+  color: #b3261e;
+}
+
+.team-info-soon {
+  color: #9a6a00;
+}
+
+.team-info-manage {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: transparent;
+  color: var(--text);
+  font-size: 12px;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.team-info-manage:hover {
+  background: var(--surface);
+}

@@ -957,5 +957,18 @@
   "decide.reject": "这次不定",
   "decide.basis": "口径",
   "decide.needChoice": "先选一处，或者自己填一个值。",
-  "decide.noConflict": "请确认这个数。"
+  "decide.noConflict": "请确认这个数。",
+  "prof.ask": "预计融资",
+  "prof.askFrom": "最低",
+  "prof.askTo": "最高",
+  "prof.missing": "还缺什么",
+  "prof.missingAgreement": "还没签协议",
+  "prof.missingExpired": "协议已过期 {n} 天",
+  "prof.missingExpiring": "协议还有 {n} 天到期",
+  "prof.missingOwner": "负责人没定",
+  "prof.missingPhone": "创始人的手机号没填",
+  "prof.missingEval": "还没做立项评估",
+  "prof.missingScores": "五项评分还空着 {n} 项",
+  "eval.notesToggle": "纪要",
+  "eval.oursMissing": "没填"
 }

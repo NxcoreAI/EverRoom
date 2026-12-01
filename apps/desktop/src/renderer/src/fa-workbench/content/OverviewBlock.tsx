@@ -1,8 +1,11 @@
 /**
- * 概览块：一个项目一屏看全。原来 Room 页的“概览”在这里按 FA 的数据和画法重做：
- * 项目简介与目标、当前状态、建议下一步、关联对象、最新资料、今日日程、未完成的待办，Wiki 有页面时再多一张。
- * 数据都从 FA 自己的表算（项目、立项评估、工作项、对接记录、待办、会议、项目文件），不读 Room 快照里的旧字段。
+ * 概览块：打开一个项目先看这一页。按“删掉这一条这一页就不及格”的标准只留三类：
+ * 建议下一步（超期的事在前）、在接触的机构（名单、跟进状态、下一场会、欠什么）、最新资料。
+ * 下面一行是今天要办的：到期或约在今天的事、负责人、创始人、没做完的待办。
  * 只读：改东西去进展、投资人、档案这些块，这里的按钮把用户送到那一段。
+ *
+ * 状态、环节、轮次、拟融资不在这一页重复：身份行和进展最上面的概览带已经有了。
+ * 一页里没有能下判断的东西就不画那一段；有就空着的地方写清楚缺什么，不留空白也不写占位（2026-11-28 改）。
  */
 import { useEffect, useState } from 'react'
 import { useLocale } from '@/i18n/LocaleContext'
@@ -13,37 +16,23 @@ import { useFaMaterials } from '../FaWorkbenchContext'
 import type { FaListedProject } from './FaProjectList'
 import { optionsOf, personName, useFaLibrary, workItemsOf } from './FaLibrary'
 import { legacyFeedbackOf } from './investor-shared'
-import {
-  FA_MEETING_KINDS,
-  FA_TICKS,
-  FA_STATUS,
-  approvedOn,
-  faDay,
-  faDaysBetween,
-  followRank,
-  ganttPlan,
-  openTodos,
-  progressOf,
-  tickIsOn,
-  workingItems,
-} from './model'
-import { faClock, faDayBucket, faMoney, faMonthDay, faMonthDayTime } from '../format'
-import { FaDash } from '../primitives'
+import { faDay, faDaysBetween, followRank, ganttPlan, openTodos, progressOf, tickIsOn, workingItems } from './model'
+import { faClock, faDayBucket, faMonthDay, faMonthDayTime } from '../format'
 import { FaLink, FaSection } from './atoms'
 
 export type OverviewTarget = 'progress' | 'gantt' | 'todo' | 'investors' | 'materials'
 
-/** 一家机构在概览里的样子：跟进状态、打了几个勾、最近一次反馈、下一场会。 */
+/** 一家机构在概览里的样子：跟进状态、最近一次反馈、下一场会，和还欠对方的那件事。 */
 interface FirmLine {
   id: string
   name: string
   step: string
-  ticks: number
-  next: FaCalendarEvent | null
   feedback: string
+  next: FaCalendarEvent | null
+  owed: string
 }
 
-/** 一条建议：做什么、为什么排在这、点了去哪一段。 */
+/** 一条建议：做什么、为什么排在这、点了去哪一段。late 大的排前面。 */
 interface StepLine {
   id: string
   text: string
@@ -54,32 +43,29 @@ interface StepLine {
 
 const DAY_MS = 86_400_000
 
-/** 预计融资的区间：两个数都有写区间，只有一个写这个数；金额按元记，缩成万、亿。 */
-function rangeText(min: number | null, max: number | null, locale: Parameters<typeof faMoney>[2], t: Parameters<typeof faMoney>[3]): string {
-  const low = faMoney(min, '元', locale, t)
-  const high = faMoney(max, '元', locale, t)
-  if (low && high) return low === high ? low : `${low}–${high}`
-  return low ?? high ?? ''
+/** 机构那一行右面的一句话：先写还欠对方什么，再写下一场会。都没有就不写。 */
+function firmNote(line: { owed: string; next: FaCalendarEvent | null }, locale: Parameters<typeof faMonthDayTime>[1], now: Date): string {
+  if (line.owed) return line.owed
+  return line.next ? faMonthDayTime(line.next.start_time, locale, now) : ''
 }
 
 export function OverviewBlock({
   project,
-  pending,
   report,
   plan,
   onOpen,
   onOpenDocument,
 }: {
   project: FaListedProject
-  pending: readonly { id: string }[]
   report: FaDealCallReport | null
-  /** 对话区里写的计划，和进展概览带上的同一段。 */
+  /** 对话区里写的计划。写得长的时候并进“建议下一步”的第一句。 */
   plan: string | null
   onOpen: (target: OverviewTarget) => void
   onOpenDocument: (target: { roomId: string; documentId: string }) => void
 }) {
   const { t, locale } = useLocale()
   const { rows } = useFaLibrary()
+  const [planOpen, setPlanOpen] = useState(false)
   const { data: materials } = useFaMaterials(project.roomId)
   const options = optionsOf(rows)
   const deal = project.deal
@@ -89,49 +75,22 @@ export function OverviewBlock({
   const tracklog = project.tracklog
   const events = (rows?.calendar_events ?? []).filter((event) => event.deal_id === project.dealId)
   const firms = rows?.investment_firms ?? []
-  const contacts = rows?.investor_contacts ?? []
   const documents = (rows?.deal_documents ?? []).filter((document) => document.deal_id === project.dealId)
   const now = new Date()
+  const today = faDay(now)
 
-  /* ── 简介与目标 ── */
-  const intro = deal.business_details.trim()
-  const highlights = deal.highlights?.trim() ?? ''
-  const goalParts = [
-    rangeText(deal.estimated_funding_min, deal.estimated_funding_max, locale, t),
-    plan?.trim() ?? '',
-  ].filter(Boolean)
-  const goalText = goalParts.join(' · ')
-
-  /* ── 当前状态 ── */
-  const approved = approvedOn(items, progress)
-  const work = workingItems(plans, progress)[0] ?? null
-  const started = work ? progressOf(progress, work)?.started_at ?? null : null
-  const days = started ? faDaysBetween(faDay(new Date(started)), faDay(now)) + 1 : null
-  const stage = project.life === 'leads'
-    ? items[0] ?? ''
-    : project.life === 'pitch' && approved
-      ? t('faWorkbench:life.approved', { date: faMonthDay(approved) })
-      : work ?? (project.life ? FA_STATUS[project.life] : project.status)
-  // 阶段下面补一句：停在哪个环节、这个环节做到第几天
-  const stageNote = work && days ? t('faWorkbench:overview.daysInItem', { n: days }) : work ? '' : ''
-  const expected = faMoney(report?.expected_funding_amount ?? null, '元', locale, t) ?? ''
-  const valuation = faMoney(report?.expected_valuation_amount ?? null, '元', locale, t) ?? ''
-  const competing = report?.competing_fa?.trim() ?? ''
-
-  /* ── 建议下一步：超期的待办、要重做的工作项、还没开始的下一项、还没收到 TS 时最该推的那家 ── */
+  /* ── 建议下一步：超期的待办、要重做的工作项、还没开始的下一项、还没收到 TS 时最该推的那一家 ── */
   const steps: StepLine[] = []
   for (const todo of openTodos(project.todos)) {
-    const late = Math.max(0, Math.floor((faDay(new Date(todo.deadline)) >= faDay(now)
-      ? 0
-      : (new Date(`${faDay(now)}T00:00:00`).getTime() - new Date(`${faDay(new Date(todo.deadline))}T00:00:00`).getTime()))
-      / DAY_MS))
-    if (late <= 0) continue
-    steps.push({ id: `todo-${todo.id}`, text: todo.title, note: t('faWorkbench:overview.lateFor', { n: late }), late, target: 'todo' })
+    const daysLate = faDaysBetween(faDay(new Date(todo.deadline)), today)
+    if (daysLate <= 0) continue
+    steps.push({ id: `todo-${todo.id}`, text: todo.title, note: t('faWorkbench:overview.lateFor', { n: daysLate }), late: daysLate, target: 'todo' })
   }
   for (const phase of [...plans.pre, ...plans.items]) {
     const row = progressOf(progress, phase)
     if (row?.redo_at) steps.push({ id: `redo-${phase}`, text: phase, note: row.redo_reason ?? '', late: 0, target: 'gantt' })
   }
+  const work = workingItems(plans, progress)[0] ?? null
   if (!work) {
     const next = [...plans.pre, ...plans.items].find((phase) => {
       const row = progressOf(progress, phase)
@@ -139,22 +98,24 @@ export function OverviewBlock({
     })
     if (next) steps.push({ id: `start-${next}`, text: next, note: '', late: 0, target: 'gantt' })
   }
+  // 已经有不少机构在看了、一份 TS 都还没收到：挑跟进最靠前的那一家说一句，别让最好的机会停在原地
   const tsFirms = tracklog.filter((row) => tickIsOn(row, 'ts_issued')).length
   if (tsFirms === 0 && tracklog.length > 0) {
-    const candidate = tracklog
+    const candidate = [...tracklog]
       .filter((row) => ['已推荐', '待路演', '已路演', '持续跟进中'].includes(row.follow_status))
-      .sort((a, b) => followRank(options, a.follow_status) - followRank(options, b.follow_status))[0]
+      .sort((a, b) => followRank(options, b.follow_status) - followRank(options, a.follow_status))[0]
     if (candidate) {
       const firm = firms.find((item) => item.id === candidate.firm_id)
       steps.push({ id: `ts-${candidate.id}`, text: firm?.org_name ?? candidate.firm_id, note: candidate.follow_status, late: 0, target: 'investors' })
     }
   }
   const nextSteps = steps.sort((a, b) => b.late - a.late).slice(0, 4)
+  const planText = plan?.trim() ?? ''
 
-  /* ── 关联对象：在接触的机构，和见过的人 ── */
+  /* ── 在接触的机构：跟进状态从已交割往前排，先列最靠前的 6 家 ── */
   const firmLines: FirmLine[] = [...tracklog]
-    .sort((a, b) => followRank(options, a.follow_status) - followRank(options, b.follow_status))
-    .slice(0, 5)
+    .sort((a, b) => followRank(options, b.follow_status) - followRank(options, a.follow_status))
+    .slice(0, 6)
     .map((row) => {
       // 导入的历史只有旧字段 investor_feedback 里有内容，条目数组是空的：数组空时读旧字段的最后一段。
       const feedbacks = Array.isArray(row.investor_feedbacks) ? row.investor_feedbacks : []
@@ -164,29 +125,13 @@ export function OverviewBlock({
         id: row.id,
         name: firms.find((item) => item.id === row.firm_id)?.org_name ?? row.firm_id,
         step: row.follow_status,
-        ticks: FA_TICKS.filter((tick) => tickIsOn(row, tick.key)).length,
+        feedback: typeof last?.text === 'string' ? last.text : (row.investor_feedback ?? '').trim(),
         next: events
           .filter((event) => event.firm_id === row.firm_id && new Date(event.start_time).getTime() >= now.getTime())
           .sort((a, b) => a.start_time.localeCompare(b.start_time))[0] ?? null,
-        feedback: typeof last?.text === 'string' ? last.text : '',
+        owed: (row.owed ?? '').trim(),
       }
     })
-  const people: string[] = (() => {
-    const seen = new Set<string>()
-    const out: string[] = []
-    const push = (id: string): void => {
-      if (seen.has(id)) return
-      seen.add(id)
-      out.push(contacts.find((contact) => contact.id === id)?.name ?? id)
-    }
-    for (const row of tracklog) {
-      // 线上的宽表能勾好几位投资人；只勾了一位时看的那一列是 contact_id，两边都收。
-      for (const id of row.contact_ids ?? []) push(id)
-      if (row.contact_id) push(row.contact_id)
-      if (out.length >= 8) break
-    }
-    return out
-  })()
 
   /* ── 最新资料：Room 里的文档和文件，加项目文件，按时间倒序取前 5 ── */
   type Latest = { key: string; id: string; title: string; at: string; kind: 'doc' | 'file'; label: string }
@@ -210,13 +155,10 @@ export function OverviewBlock({
     return [...fromRoom, ...fromDeal].sort((a, b) => b.at.localeCompare(a.at)).slice(0, 5)
   })()
 
-  /* ── 今日日程 ── */
-  const today = events
+  /* ── 今天要办的：到期或约在今天的事，没做完的待办 ── */
+  const todayEvents = events
     .filter((event) => faDayBucket(event.start_time, now) === 'today')
     .sort((a, b) => a.start_time.localeCompare(b.start_time))
-  const meetingsToday = today.filter((event) => FA_MEETING_KINDS.includes(event.meeting_type))
-
-  /* ── 未完成的待办 ── */
   const open = openTodos(project.todos)
 
   /* ── Wiki：项目房间有生成过的页面时才出现这一段 ── */
@@ -242,51 +184,31 @@ export function OverviewBlock({
     <div className="fa-cx fa-cx-ov-page">
       <div className="fa-cx-ov-grid">
         <div className="fa-cx-ov-col">
-          <FaSection title={t('faWorkbench:overview.summary')}>
-            <div className="fa-sheet">
-              <div className="fa-cx-item">
-                {intro || deal.company_full_name ? (
-                  <>
-                    {deal.company_full_name ? (
-                      <div className="fa-cx-ov-kv"><span>{t('faWorkbench:overview.company')}</span><b>{deal.company_full_name}</b></div>
-                    ) : null}
-                    {highlights ? <p className="fa-cx-ov-para">{highlights}</p> : null}
-                    {intro ? <p className="fa-cx-ov-para">{intro}</p> : null}
-                  </>
-                ) : <p className="fa-empty">{t('faWorkbench:overview.summaryEmpty')}</p>}
-                <div className="fa-cx-ov-kv">
-                  <span>{t('faWorkbench:summary.round')}</span>
-                  <b>{deal.funding_round || <FaDash />}</b>
+          <FaSection title={t('faWorkbench:overview.nextSteps')} count={nextSteps.length || undefined}>
+            <div className="fa-sheet fa-cx-ov-sheet-1">
+              {planText ? (
+                <div className="fa-cx-item">
+                  {planText.length > LONG_PLAN ? (
+                    <button type="button" className="fa-cx-ov-plan" aria-expanded={planOpen} onClick={() => { setPlanOpen(!planOpen) }}>
+                      {planText}
+                    </button>
+                  ) : <p className="fa-cx-ov-plan">{planText}</p>}
                 </div>
-                <div className="fa-cx-ov-kv">
-                  <span>{t('faWorkbench:summary.amount')}</span>
-                  <b>{deal.funding_amount || <FaDash />}</b>
+              ) : null}
+              {nextSteps.length ? nextSteps.map((step) => (
+                <div className="fa-cx-item" key={step.id}>
+                  <div className="fa-cx-ov-row">
+                    <span className="fa-cx-ov-row-text">{step.text}</span>
+                    <span className="fa-cx-ov-row-side">
+                      {step.note ? <span className={step.late ? 'fa-cx-ov-red' : 'fa-cx-ov-muted'}>{step.note}</span> : null}
+                      <FaLink onClick={() => { onOpen(step.target) }}>{t('faWorkbench:ov.go')}</FaLink>
+                    </span>
+                  </div>
                 </div>
-                <div className="fa-cx-ov-kv">
-                  <span>{t('faWorkbench:overview.goal')}</span>
-                  <b>{goalText || <span className="fa-cx-ov-muted">{t('faWorkbench:overview.goalEmpty')}</span>}</b>
-                </div>
-              </div>
+              )) : !planText ? <div className="fa-cx-item"><p className="fa-empty">{t('faWorkbench:overview.nextStepsEmpty')}</p></div> : null}
             </div>
           </FaSection>
 
-          <FaSection title={t('faWorkbench:overview.status')}>
-            <div className="fa-sheet">
-              <div className="fa-cx-item">
-                <div className="fa-cx-ov-kv"><span>{t('faWorkbench:overview.stage')}</span><b>{stage || <FaDash />}</b></div>
-                <div className="fa-cx-ov-kv"><span>{t('faWorkbench:summary.owner')}</span><b>{nameOf(deal.deal_owner) || <FaDash />}</b></div>
-                <div className="fa-cx-ov-kv"><span>{t('faWorkbench:summary.founder')}</span><b>{deal.founder || <FaDash />}</b></div>
-                <div className="fa-cx-ov-kv"><span>{t('faWorkbench:overview.fundingNeeds')}</span><b>{expected || <FaDash />}</b></div>
-                <div className="fa-cx-ov-kv"><span>{t('faWorkbench:overview.valuation')}</span><b>{valuation || <FaDash />}</b></div>
-                <div className="fa-cx-ov-kv"><span>{t('faWorkbench:overview.competingFa')}</span><b>{competing || <FaDash />}</b></div>
-                {stageNote ? <div className="fa-cx-ov-kv"><span>{t('faWorkbench:overview.inStage')}</span><b>{stageNote}</b></div> : null}
-                {!report ? <p className="fa-cx-ov-muted fa-cx-ov-note">{t('faWorkbench:overview.noEval')}</p> : null}
-              </div>
-            </div>
-          </FaSection>
-        </div>
-
-        <div className="fa-cx-ov-col">
           <FaSection
             title={t('faWorkbench:overview.materials')}
             count={latest.length || undefined}
@@ -304,26 +226,13 @@ export function OverviewBlock({
               )) : <div className="fa-cx-item"><p className="fa-empty">{t('faWorkbench:overview.materialsEmpty')}</p></div>}
             </div>
           </FaSection>
+        </div>
 
-          <FaSection title={t('faWorkbench:overview.nextSteps')} count={nextSteps.length || undefined}>
-            <div className="fa-sheet">
-              {nextSteps.length ? nextSteps.map((step) => (
-                <div className="fa-cx-item" key={step.id}>
-                  <div className="fa-cx-ov-row">
-                    <span className="fa-cx-ov-row-text">{step.text}</span>
-                    <span className="fa-cx-ov-row-side">
-                      {step.note ? <span className={step.late ? 'fa-cx-ov-red' : 'fa-cx-ov-muted'}>{step.note}</span> : null}
-                      <FaLink onClick={() => { onOpen(step.target) }}>{t('faWorkbench:ov.go')}</FaLink>
-                    </span>
-                  </div>
-                </div>
-              )) : <div className="fa-cx-item"><p className="fa-empty">{t('faWorkbench:overview.nextStepsEmpty')}</p></div>}
-            </div>
-          </FaSection>
-
+        <div className="fa-cx-ov-col">
           <FaSection
+            className="fa-cx-ov-sheet-2"
             title={t('faWorkbench:overview.entities')}
-            count={firmLines.length + people.length || undefined}
+            count={tracklog.length || undefined}
             trailing={<FaLink onClick={() => { onOpen('investors') }}>{t('faWorkbench:overview.openFirms')}</FaLink>}
           >
             <div className="fa-sheet">
@@ -334,98 +243,62 @@ export function OverviewBlock({
                       <b>{firm.name}</b>
                       <span className="fa-cx-ov-muted">{firm.step}</span>
                     </span>
-                    <span className="fa-cx-ov-row-side">
-                      <span className="fa-cx-ov-muted">{t('faWorkbench:overview.ticks', { n: firm.ticks })}</span>
-                      {firm.next ? <span>{faMonthDayTime(firm.next.start_time, locale, now)}</span> : null}
-                    </span>
+                    <span className="fa-cx-ov-row-side">{firmNote(firm, locale, now)}</span>
                   </div>
                   {firm.feedback ? <p className="fa-cx-ov-muted fa-cx-ov-note">{firm.feedback}</p> : null}
                 </div>
               ))}
-              {people.length ? (
-                <div className="fa-cx-item">
-                  <div className="fa-cx-ov-row">
-                    <span className="fa-cx-ov-row-text">
-                      <span className="fa-cx-ov-muted">{t('faWorkbench:overview.people')}</span>
-                      {people.join('、')}
-                    </span>
-                  </div>
-                </div>
-              ) : null}
-              {!firmLines.length && !people.length ? <div className="fa-cx-item"><p className="fa-empty">{t('faWorkbench:overview.entitiesEmpty')}</p></div> : null}
+              {firmLines.length ? null : <div className="fa-cx-item"><p className="fa-empty">{t('faWorkbench:overview.entitiesEmpty')}</p></div>}
             </div>
           </FaSection>
-
-          {wikiPages.length ? (
-            <FaSection title={t('faWorkbench:overview.wiki')} count={wikiPages.length}>
-              <div className="fa-sheet">
-                <div className="fa-cx-item">
-                  <ul className="fa-cx-ov-list">
-                    {(wikiPoints.length ? wikiPoints : wikiPages.slice(0, 4).map((page) => page.title)).map((line, index) => (
-                      <li key={`${String(index)}-${line}`}>{line}</li>
-                    ))}
-                  </ul>
-                </div>
-              </div>
-            </FaSection>
-          ) : null}
         </div>
+      </div>
 
-        <div className="fa-cx-ov-col">
-          <FaSection title={t('faWorkbench:overview.today')} count={meetingsToday.length || undefined}>
-            <div className="fa-sheet">
-              {today.length ? today.slice(0, 3).map((event) => (
-                <div className="fa-cx-item" key={event.id}>
-                  <div className="fa-cx-ov-row">
-                    <span className="fa-cx-ov-row-text">
-                      <b>{event.meeting_name || event.custom_meeting_name || t('faWorkbench:overview.unnamedMeeting')}</b>
-                      <span className="fa-cx-ov-muted">{event.meeting_type}</span>
-                    </span>
-                    <span className="fa-cx-ov-row-side">{faClock(event.start_time, locale)}</span>
-                  </div>
-                </div>
-              )) : <div className="fa-cx-item"><p className="fa-empty">{t('faWorkbench:overview.todayEmpty')}</p></div>}
+      {wikiPages.length ? (
+        <FaSection title={t('faWorkbench:overview.wiki')} count={wikiPages.length}>
+          <div className="fa-sheet">
+            <div className="fa-cx-item">
+              <ul className="fa-cx-ov-list">
+                {(wikiPoints.length ? wikiPoints : wikiPages.slice(0, 4).map((page) => page.title)).map((line, index) => (
+                  <li key={`${String(index)}-${line}`}>{line}</li>
+                ))}
+              </ul>
             </div>
-          </FaSection>
+          </div>
+        </FaSection>
+      ) : null}
 
-          <FaSection
-            title={t('faWorkbench:overview.todo')}
-            count={open.length || undefined}
-            trailing={<FaLink onClick={() => { onOpen('todo') }}>{t('faWorkbench:overview.openTodo')}</FaLink>}
-          >
-            <div className="fa-sheet">
-              {open.length ? open.slice(0, 5).map((todo: FaDealTodo) => (
-                <TodoLine key={todo.id} todo={todo} name={nameOf(todo.assignees[0])} />
-              )) : <div className="fa-cx-item"><p className="fa-empty">{t('faWorkbench:overview.todoEmpty')}</p></div>}
-            </div>
-          </FaSection>
-
-          <p className="fa-cx-ov-pending">{t('faWorkbench:overview.pending', { n: pending.length })}</p>
+      <div className="fa-cx-ov-foot">
+        <div className="fa-cx-ov-fact-line">
+          <span className="fa-cx-sum-k">{t('faWorkbench:summary.owner')}</span>
+          <span className="fa-cx-sum-v">{nameOf(deal.deal_owner) || <FaDashLine />}</span>
+          <span className="fa-cx-sum-k">{t('faWorkbench:summary.founder')}</span>
+          <span className="fa-cx-sum-v">{deal.founder || <FaDashLine />}</span>
+        </div>
+        <div className="fa-cx-ov-today-line">
+          {todayEvents.length ? todayEvents.slice(0, 3).map((event) => (
+            <span className="fa-cx-ov-today" key={event.id}>
+              <span className="fa-cx-ov-muted">{faClock(event.start_time, locale)}</span>
+              {event.meeting_name || event.custom_meeting_name || t('faWorkbench:overview.unnamedMeeting')}
+            </span>
+          )) : <span className="fa-cx-ov-muted">{t('faWorkbench:overview.todayEmpty')}</span>}
+          {open.length ? (
+            <button type="button" className="fa-cx-ov-todo-line" onClick={() => { onOpen('todo') }}>
+              <span className="fa-cx-sum-k">{t('faWorkbench:overview.todo')}</span>
+              <b>{open.length}</b>
+              <span className="fa-cx-ov-muted">{open.slice(0, 2).map((todo: FaDealTodo) => todo.title).join('、')}</span>
+            </button>
+          ) : null}
         </div>
       </div>
     </div>
   )
 }
 
-/** 待办的一行：标题、负责人、截止。这里只读，勾完成在进展的待办那一段。 */
-function TodoLine({ todo, name }: { todo: FaDealTodo; name: string }) {
-  const { t, locale } = useLocale()
-  const now = new Date()
-  const due = new Date(todo.deadline)
-  const late = due.getTime() < now.getTime()
-  const dueToday = !late && faDayBucket(todo.deadline, now) === 'today'
-  const when = late
-    ? ` · ${t('faWorkbench:todo.overdue', { n: Math.max(1, Math.floor((new Date(`${faDay(now)}T00:00:00`).getTime() - new Date(`${faDay(due)}T00:00:00`).getTime()) / DAY_MS)) })}`
-    : dueToday ? ` · ${t('faWorkbench:todo.dueToday')}` : ''
-  return (
-    <div className={`fa-cx-item${late ? ' fa-cx-ov-is-late' : ''}`}>
-      <div className="fa-cx-ov-row">
-        <span className="fa-cx-ov-row-text">
-          <b>{todo.title}</b>
-          <span className="fa-cx-ov-muted">{name || <FaDash />}</span>
-        </span>
-        <span className="fa-cx-ov-row-side">{faMonthDayTime(todo.deadline, locale, now)}{when}</span>
-      </div>
-    </div>
-  )
+/** 计划写到这个长度以上，窄窗口里会占好几行：只画三行，点一下展开。 */
+const LONG_PLAN = 60
+
+/** 没填的短横。这里只画一条线，不占位。 */
+function FaDashLine() {
+  return <span className="fa-cx-ov-muted">—</span>
 }

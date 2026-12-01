@@ -385,6 +385,8 @@ export interface FaProfile {
   english_name: string
   title: string
   joined_at: string | null
+  /** 在职同事目录里有这一行。离职的人留行不删，历史记录还要靠它显示姓名。 */
+  in_directory: boolean
   created_at: string
   updated_at: string
 }
@@ -414,11 +416,15 @@ export interface FaActivityEntry {
   created_at: string
 }
 
-/** 本地当前用户和他的角色。导过备份的库里他才是超级管理员；超级管理员能删除投资机构和投资人。 */
+/** 本地当前用户和他的角色。导过备份的库里他是超级管理员；连着云端团队的按云端角色（user / admin / super_admin）。 */
 export interface FaActor {
   id: string
   name: string
   super_admin: boolean
+  /** 云端角色。没连云端、也没导过备份时是 user。 */
+  role?: 'user' | 'admin' | 'super_admin'
+  /** 能不能删机构和投资人：管理员以上。 */
+  can_delete?: boolean
 }
 
 export interface FaRows {

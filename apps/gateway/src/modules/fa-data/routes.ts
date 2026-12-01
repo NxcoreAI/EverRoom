@@ -13,6 +13,7 @@ import type { GatewayDatabase } from "../../infrastructure/database/client.js";
 import { actorOf } from "./actor.js";
 import type { FaDb } from "./rows.js";
 import { FaDataError, faDataHttpStatus } from "./errors.js";
+import { canDeleteRows, localRoleOf } from "./actor.js";
 import { FaDataService, type FaQuery, type FaWriteContext } from "./service.js";
 import { collectAccountData } from "./account-export.js";
 import { ensureFaLocalData } from "./backfill.js";
@@ -75,7 +76,7 @@ export function faDataRoutes(db: GatewayDatabase, options: FaDataRouteOptions = 
       const actor = service.actor();
       return {
         data: {
-          items: actor ? [{ id: actor.id, name: actor.name, super_admin: actor.superAdmin }] : [],
+          items: actor ? [{ id: actor.id, name: actor.name, super_admin: actor.superAdmin, role: localRoleOf(db as unknown as FaDb), can_delete: canDeleteRows(db as unknown as FaDb) }] : [],
           total: actor ? 1 : 0,
           page: 1,
           pageSize: 1,
