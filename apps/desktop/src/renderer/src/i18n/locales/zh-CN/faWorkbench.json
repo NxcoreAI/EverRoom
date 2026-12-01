@@ -125,6 +125,8 @@
   "content.retry": "重试",
   "content.save": "保存",
   "content.tab.progress": "进展",
+  "content.tab.investors": "投资人",
+  "content.tab.activity": "动态",
   "content.unavailable": "数据通道不可用，重启应用后生效",
   "content.updatedLead": "最近 {date} 更新",
   "content.tab.resources": "资料",

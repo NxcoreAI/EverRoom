@@ -105,7 +105,7 @@ function meetingDrafts(ctx: FaIndexContext): FaSearchDraft[] {
       }
       // 线索阶段的项目还没有“投资人”那一块，它的会去进展。
       : project
-        ? { kind: 'project', roomId: project.roomId, block: lifeOf(project.deal.status) === 'leads' ? 'progress' : 'resources' }
+        ? { kind: 'project', roomId: project.roomId, block: lifeOf(project.deal.status) === 'leads' ? 'progress' : 'investors' }
         : null
     // 日历页不列、又没有项目可去的，哪里都看不到它，不收。
     if (!target) continue

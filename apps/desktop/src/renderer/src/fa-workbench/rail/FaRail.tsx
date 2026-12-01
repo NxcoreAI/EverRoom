@@ -18,8 +18,8 @@ import { useFaInboxSettle } from '../FaWorkbenchContext'
 import { FaGeneralTabPage, useFaGeneralTabs } from '../content/general/FaGeneralTabs'
 import { FA_CONTENT_BLOCKS, type FaContentBlock, type FaContentJump } from '../content/FaProjectContent'
 
-// 跳转的目标段落在哪一页：等你确认、工作项、待办在进展；欠材料在资料的投资人那一段。
-const JUMP_BLOCK: Record<FaContentJump['target'], FaContentBlock> = { confirm: 'progress', gantt: 'progress', todo: 'progress', owed: 'resources' }
+// 跳转的目标段落在哪一页：等你确认、工作项、待办在进展；欠材料在投资人。
+const JUMP_BLOCK: Record<FaContentJump['target'], FaContentBlock> = { confirm: 'progress', gantt: 'progress', todo: 'progress', owed: 'investors' }
 const JUMP_IDS: Record<FaContentJump['target'], string> = { confirm: 'fa-sec-confirm', gantt: 'fa-sec-gantt', todo: 'fa-sec-todo', owed: 'fa-sec-investors' }
 import { useFaProjectList, type FaListedProject } from '../content/FaProjectList'
 import { useLocale } from '@/i18n/LocaleContext'
@@ -209,7 +209,7 @@ export function jumpOf(project: FaListedProject): JumpTarget | null {
   if (why.reason === 'itemLate') return { block: JUMP_BLOCK.gantt, to: 'gantt' }
   if (why.reason === 'taskLate') return { block: JUMP_BLOCK.todo, to: 'todo' }
   if (why.reason === 'soon') return { block: JUMP_BLOCK.todo, to: 'todo' }
-  // 欠材料：去资料页的投资人那一段，看还欠哪家机构什么。
+  // 欠材料：去投资人页，看还欠哪家机构什么。
   if (why.reason === 'owed') return { block: JUMP_BLOCK.owed, to: 'owed' }
   return null
 }
@@ -265,7 +265,7 @@ export function FaProjectRail({
     jumped === 'confirm' ? t('faWorkbench:confirm.title')
       : jumped === 'todo' ? t('faWorkbench:todo.title')
         : jumped === 'gantt' ? t('faWorkbench:item.title')
-          : jumped === 'owed' ? t('faWorkbench:content.tab.resources')
+          : jumped === 'owed' ? t('faWorkbench:content.tab.investors')
             : null
   const jumpTo = (): void => {
     if (!target) return

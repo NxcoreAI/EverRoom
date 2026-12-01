@@ -125,6 +125,8 @@
   "content.retry": "Retry",
   "content.save": "Save",
   "content.tab.progress": "Progress",
+  "content.tab.investors": "Investors",
+  "content.tab.activity": "Activity",
   "content.unavailable": "Data channel unavailable; restart the app",
   "content.updatedLead": "Last updated {date}",
   "content.tab.resources": "Files",

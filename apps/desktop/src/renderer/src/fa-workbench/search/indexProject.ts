@@ -117,7 +117,7 @@ function summaryDrafts(ctx: FaIndexContext): FaSearchDraft[] {
       title: join([title, faShortDay(row.week_start)]),
       sub: listed.title,
       avatar: { type: 'face', roomId: listed.roomId, name: listed.title },
-      target: { kind: 'project', roomId: listed.roomId, block: 'resources', anchor: '.fa-srch-at-weekly' },
+      target: { kind: 'project', roomId: listed.roomId, block: 'investors', anchor: '.fa-srch-at-weekly' },
       at: time(row.updated_at),
       fields: [
         field(W.name, title),

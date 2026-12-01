@@ -335,11 +335,13 @@ describe('FA 工作台：项目', () => {
     expect(chat).not.toContain('交易类型：股权融资')
     expect(chat).not.toContain('有 2 项等你确认。')
     expect(chat).not.toContain('催续约合同')
-    // 内容区还在：身份行、三页的标签。
+    // 内容区还在：身份行、五页的标签。
     const rail = textOf(renderer.root.findByProps({ className: 'fa-rail' }))
     expect(rail).toContain('星析科技')
     expect(rail).toContain('进展')
+    expect(rail).toContain('投资人')
     expect(rail).toContain('资料')
+    expect(rail).toContain('动态')
     expect(renderer.root.findByProps({ className: 'fa-chat' }).findAllByType('textarea')).toHaveLength(1)
 
     await click('曜途科技', 'side')
@@ -353,11 +355,11 @@ describe('FA 工作台：项目', () => {
   it('从在谈项目打开机构页，再点项目名跳回项目', async () => {
     const { pageText, click, renderer } = await mount(clientOf())
     await click('星析科技', 'side')
-    // 先把内容区切到“资料”那一页（投资人那一段在这一页里）。
+    // 先把内容区切到“投资人”那一页。
     const tab = renderer.root
       .findAll((item) => item.type === 'button' && item.props.className === 'fa-tab')
-      .find((item) => textOf(item) === '资料')
-    expect(tab, '找不到标签：资料').toBeDefined()
+      .find((item) => textOf(item) === '投资人')
+    expect(tab, '找不到标签：投资人').toBeDefined()
     await act(async () => { tab!.props.onClick() })
     await flush()
     // 对话区里不再有机构链接，这里直接打开机构页，把“回项目”的往返走一遍。
