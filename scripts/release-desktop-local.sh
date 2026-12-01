@@ -84,10 +84,23 @@ log "同步源码到构建目录"
 sync_tree "$mac_dir"
 sync_tree "$win_dir"
 # 子模块（genoffice）不是普通文件，rsync 跳过，单独同步；缺了 prepare-genoffice-runtime 会直接失败。
+# 子模块（genoffice）：构建目录里放一份独立 git 仓库（prepare-genoffice-runtime 要 git rev-parse HEAD）。
+# 同步文件时不动它自己的 .git 和 node_modules。
 if [[ -d "$repo_root/apps/desktop/vendor/genoffice" ]]; then
+  sub_commit="$(git -C "$repo_root/apps/desktop/vendor/genoffice" rev-parse HEAD)"
   for dest in "$mac_dir" "$win_dir"; do
-    rsync -a --delete --exclude node_modules --exclude '*/node_modules' \
-      "$repo_root/apps/desktop/vendor/genoffice/" "$dest/apps/desktop/vendor/genoffice/"
+    target="$dest/apps/desktop/vendor/genoffice"
+    if [[ ! -d "$target/.git" ]]; then
+      mkdir -p "$(dirname "$target")"
+      rm -rf "$target"
+      git clone --quiet --shared "$repo_root/apps/desktop/vendor/genoffice" "$target" \
+        || die "克隆 genoffice 子模块到构建目录失败：$target"
+    fi
+    git -C "$target" fetch -q origin 2>/dev/null || true
+    git -C "$target" checkout -q "$sub_commit" \
+      || die "genoffice 子模块切到 $sub_commit 失败（先在构建目录里 pnpm install）"
+    rsync -a --delete --exclude .git --exclude node_modules --exclude '*/node_modules' \
+      "$repo_root/apps/desktop/vendor/genoffice/" "$target/"
   done
 fi
 
