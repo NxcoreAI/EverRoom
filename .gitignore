@@ -4,6 +4,7 @@ node_modules/
 dist/
 out/
 release/
+release-local/
 screenshots/
 
 # Agent bundles are product source assets and must be committed with the app.
