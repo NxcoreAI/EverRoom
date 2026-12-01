@@ -74,6 +74,7 @@ sync_tree() {
     --exclude node_modules --exclude release --exclude out --exclude dist \
     --exclude .git --exclude .env --exclude .env.signing --exclude .env.release \
     --exclude release-local --exclude .claude --exclude .win-native \
+    --exclude 'apps/desktop/vendor/genoffice' --exclude 'apps/desktop/vendor' \
     "$repo_root/" "$dest/"
 }
 
