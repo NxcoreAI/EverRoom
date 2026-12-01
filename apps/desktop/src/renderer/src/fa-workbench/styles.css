@@ -147,7 +147,7 @@
 .fa-wb {
   --fa-ring: var(--fa-paper);
   --fa-pad: 28px;
-  /* 对话区收起以后右边留的细边，展开按钮在这条细边中间。 */
+  /* 对话区收起以后右边留的那一条，收放按钮压在它的右上角。 */
   --fa-chat-edge: 34px;
   display: grid;
   height: 100%;
@@ -164,7 +164,7 @@
   grid-template-columns: minmax(0, 1fr) var(--fa-chat);
 }
 
-/* 对话区收起：那一栏不占宽度，内容区一直排到右边的细边。对话区只是藏起来（下面那条），
+/* 对话区收起：那一栏不占宽度，内容区一直排到窗口右边（只留一条窄边）。对话区只是藏起来（下面那条），
    里面的会话一直在，助手还在写的那一轮不会断。 */
 .fa-wb[data-content='true'][data-chat='closed'] {
   grid-template-columns: minmax(0, 1fr) var(--fa-chat-edge);

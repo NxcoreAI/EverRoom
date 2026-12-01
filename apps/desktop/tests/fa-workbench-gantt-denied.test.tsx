@@ -142,6 +142,27 @@ const tailNotes = (renderer: ReactTestRenderer): string[] => byClass(renderer, '
   .map(textOf)
 const foldButton = (renderer: ReactTestRenderer): Node | undefined => byClass(renderer, 'fa-gantt-fold')[0]
 
+describe('甘特图：签约前的工作收成一行，放在表头上方', () => {
+  it('收起的时候这一行在表头上面；点开以后行在表头下面，点收起又回到表头上面', async () => {
+    const { renderer } = await mountGantt(() => DENIED)
+    const gantt = byClass(renderer, 'fa-gantt')[0]!
+    const kinds = () => gantt.children.filter((child): child is Node => typeof child !== 'string')
+      .map((child) => (typeof child.props.className === 'string' && child.props.className.includes('fa-gantt-head') ? 'head'
+        : typeof child.props.className === 'string' && child.props.className.includes('fa-gantt-fold') ? 'fold'
+          : child.props.className === 'fa-gantt-block' ? 'row' : 'other'))
+    const at = kinds()
+    expect(at[0]).toBe('fold')
+    expect(at[1]).toBe('head')
+    // 点开：行排在表头下面，收起的那一行还在表头上面（文字换成“签约前的工作”）。
+    await fire(foldButton(renderer), '签约前的工作', () => { foldButton(renderer)!.props.onClick() })
+    const open = kinds()
+    expect(open[0]).toBe('fold')
+    expect(open[1]).toBe('head')
+    expect(open.slice(2, 2 + 3)).toEqual(['row', 'row', 'row'])
+    expect(rowNodes(renderer).slice(0, 3).map((row) => row.props['data-phase'])).toEqual(PRE)
+  })
+})
+
 describe('甘特图：保存被拦下时报错画在点过的那一行下面', () => {
   it('点“进行中”被拦下：报错就在这一行下面，写着“权限不足”；表尾没有；圆点还是未开始', async () => {
     const { renderer, update } = await mountGantt(() => DENIED)
