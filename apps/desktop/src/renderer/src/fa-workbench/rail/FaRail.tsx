@@ -31,7 +31,6 @@ import { whoOf } from '../roster'
 import { FaStatus } from '../primitives'
 import { FaOfficePreview } from '../preview/FaOfficePreview'
 import { useFaOfficePreview } from '../preview/useFaOfficePreview'
-import { FaChatCollapse, FaChatReopen, useFaChatOpen } from '../chat/chatPanel'
 
 const PRESENCE_TONE: Record<FaPresence['mood'], string> = {
   need: 'pending',
@@ -109,17 +108,13 @@ function RailHeader({
   status,
   note,
   tabs,
-  chat = false,
 }: {
   avatar: ReactNode
   name: string
   status: ReactNode
   note: ReactNode
   tabs?: ReactNode
-  /** 这一页有可以收放的对话区：右上角摆收放按钮。 */
-  chat?: boolean
 }) {
-  const { open } = useFaChatOpen()
   return (
     <header className="fa-who">
       {avatar}
@@ -128,12 +123,6 @@ function RailHeader({
         <div className="fa-who-sub">{status}<span>{note}</span></div>
       </div>
       {tabs}
-      {/* 对话区的收放按钮：和对话区右上角同高、在同一个角落。收起以后内容区一直排到这里，展开按钮也在这里，位置不跳 */}
-      {chat ? (
-        <div className="fa-who-tools">
-          {open ? <FaChatCollapse /> : <FaChatReopen fromRail />}
-        </div>
-      ) : null}
     </header>
   )
 }
@@ -183,7 +172,6 @@ export function FaGeneralRail({
           ? t('faWorkbench:rail.projectOverdue', { projects: sidebar.projects.length, overdue })
           : t('faWorkbench:general.projectCount', { n: sidebar.projects.length })}
         tabs={bar}
-        chat
       />
       {tab === 'overview' ? (
         <FaContentArea
@@ -318,7 +306,6 @@ export function FaProjectRail({
             </div>
           </div>
         )}
-        chat
       />
       {preview.target ? (
         <FaOfficePreview

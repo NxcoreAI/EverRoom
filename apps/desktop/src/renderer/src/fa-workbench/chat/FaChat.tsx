@@ -399,8 +399,7 @@ export function FaChat({
 
   return (
     <div className="fa-chat">
-      {/* 顶上空出一条，和内容区的身份行同高：两边的收放按钮在一条线上。
-          收起按钮不在这一栏里，它在中间栏的右上角（RailHeader 的 chat 那一块）。
+      {/* 顶部让出收放按钮的高度：那个按钮由框架压在窗口右上角，和这一条同高。
           消息流和底边的淡出层放在一起，淡出层才能跟着消息流的滚动走。 */}
       <div className="fa-chat-head" aria-hidden="true" />
       <div className="fa-chat-body">

@@ -75,8 +75,8 @@ export function resetFaChatOpenForTests(): void {
   emit()
 }
 
-/** 中间栏右上角的收起按钮。它和收起后的展开按钮在同一个角落：收起以后内容区一直排到这里，
- * 按钮留在原处，位置不跳（2026-12-01 用户提的）。摆在身份行的右上角（RailHeader 的 chat 那一块）。 */
+/** 窗口右上角的收起按钮。它和收起后的展开按钮是同一个钮、同一个位置：
+ * 收起以后内容区一直排到窗口右边，按钮不跳地方（2026-12-01 用户提的）。 */
 export function FaChatCollapse() {
   const { t } = useLocale()
   const label = t('faWorkbench:chat.hide')
@@ -98,8 +98,8 @@ export function FaChatCollapse() {
   )
 }
 
-/** 对话区收起时，那个位置上的展开按钮。在身份行里是同一个角落；内容区读不出来、身份行不在时由框架画在窗口右上角。 */
-export function FaChatReopen({ fromRail = false }: { fromRail?: boolean }) {
+/** 同一个位置上的展开按钮：收起以后点它把对话区放回来。 */
+export function FaChatReopen() {
   const { t } = useLocale()
   const label = t('faWorkbench:chat.show')
   const buttonRef = useRef<HTMLButtonElement>(null)
@@ -113,10 +113,15 @@ export function FaChatReopen({ fromRail = false }: { fromRail?: boolean }) {
       className="fa-chat-reopen"
       aria-label={label}
       title={label}
-      {...(fromRail ? { 'data-fa-chat-toggle': 'rail' } : {})}
       onClick={() => { toggleFaChatPanel(true, buttonRef.current) }}
     >
       <PanelRightOpen aria-hidden="true" strokeWidth={1.8} />
     </button>
   )
+}
+
+/** 右上角的那一个钮：开着是收起，收了是展开。框架在窗口右上角摆它。 */
+export function RailToggle() {
+  const { open } = useFaChatOpen()
+  return open ? <FaChatCollapse /> : <FaChatReopen />
 }

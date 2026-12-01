@@ -5,7 +5,6 @@ import { useFaProject, useFaToday, useFaWorkbench } from './FaWorkbenchContext'
 import { clearFaBlockRequest, faBlockOf, faRememberBlock, useFaBlockRequest } from './content/blockRequest'
 import type { FaContentBlock } from './content/FaProjectContent'
 import { FaGeneralRail, FaProjectRail } from './rail/FaRail'
-import { FaChatCollapse } from './chat/chatPanel'
 import { FaGeneralView } from './views/FaGeneralView'
 import { FaInstitutionView } from './views/FaInstitutionView'
 import { FaProjectView } from './views/FaProjectView'
@@ -31,20 +30,11 @@ function GeneralWorkbench({
   const { t } = useLocale()
   const { sidebar, sidebarError, confirmInbox, openInstitution } = useFaWorkbench()
   const { data: today } = useFaToday()
-  // 名单还没读出来、或者读不出来的时候，内容区也得有个右上角：收放按钮在那里。收起以后按钮在窗口右上角（框架里那个）。
-  const standalone = sidebar ? null : (
-    <div className="fa-rail">
-      <header className="fa-who fa-who-alone">
-        <div className="fa-who-text"><div className="fa-who-name">{t('faWorkbench:general.name')}</div></div>
-        <div className="fa-who-tools"><FaChatCollapse /></div>
-      </header>
-    </div>
-  )
   return (
     <FaWorkbenchFrame
       layout="chat"
       chat
-      content={sidebar ? <FaGeneralRail sidebar={sidebar} onOpenProject={onOpenProject} onOpenInstitution={openInstitution} onOpenDocument={onOpenDocument} today={today} confirmInbox={confirmInbox} /> : standalone}
+      content={sidebar ? <FaGeneralRail sidebar={sidebar} onOpenProject={onOpenProject} onOpenInstitution={openInstitution} onOpenDocument={onOpenDocument} today={today} confirmInbox={confirmInbox} /> : null}
     >
       {sidebar ? (
         <FaGeneralView
