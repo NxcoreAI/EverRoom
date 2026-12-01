@@ -1,7 +1,7 @@
 # 项目页“概览”“档案”两块：改了什么、为什么、怎么验收
 
 日期：2026-11-28
-分支：`claude/fa-overview-profile`（从本地 `FA` 的 `1a8a89a3a` 切出，只动渲染层、测试和文档；网关、主进程、预加载层没有改）
+分支：`claude/fa-overview-profile`（从本地 `FA` 的 `1a8a89a3a` 切出，2026-12-01 续基到 `FA` 的 `9597969f9`；只动渲染层、测试和文档，网关、主进程、预加载层没有改）
 
 ## 为什么改
 
@@ -69,8 +69,8 @@
 ## 怎么验收
 
 1. `pnpm --filter @nxcore/desktop typecheck`：通过。
-2. `pnpm --filter @nxcore/desktop exec vitest run tests/fa-`：29 个文件、356 个用例全部通过（其中 `fa-workbench-profile.test.tsx`
-   是这次新加的 7 个，`fa-workbench-overview.test.tsx` 按新摆法重写了 8 个）。`tests/i18n.test.ts` 仍有一条老失败
+2. `pnpm --filter @nxcore/desktop exec vitest run tests/fa-`：续基后在 FA 上重跑，全部通过（其中 `fa-workbench-profile.test.tsx`
+   是这次新加的 8 个，`fa-workbench-overview.test.tsx` 按新摆法重写了 8 个）。`tests/i18n.test.ts` 仍有一条老失败
    （`SlidesProgressCard.test.tsx` 里的 `surface:agentChat.` 键），和这次无关，合并前在 `FA` 上核对过还在。
 3. 浏览器验证页 `mock-fa-workbench.html`（自己起 `PORT=5197 pnpm --filter @nxcore/desktop exec vite --config vite.browser.config.mts --strictPort`，
    用 `.claude/fa-demo-check/real2.mjs` 那套真实鼠标键盘）：
@@ -78,6 +78,14 @@
    1024 宽下概览一列、内容区没有横向溢出；已交割的项目（南湾智联）交割卡都在。
    走查脚本这次留在 `/tmp/fa-ovp/real/`（临时文件，没有进仓库）。
 4. 还没在真实应用里看过：渲染层改完用户的应用刷新一次就换样子，但真实窗口里没有人看过这两页的新样子。
+
+## 合并后要做的（2026-12-01 续基后更新）
+
+1. 账号团队那一批已经合进 `FA`（`24d51dea6`），其中档案的人员下拉框有一行“离职的人不进下拉框”（`in_directory !== false`）。
+   续基时这一行随 `FA` 的版本进来，`tests/fa-workbench-profile.test.tsx` 里补了一条用例把它钉住：离职的人不出现在下拉框里，
+   已经选中的那个人靠“名单外的值”那一条保留、页面上照常写出名字。
+2. 投资人页的分支还没合。它的 `legacyFeedbackOf` 兜底（数组空时解析单列）要挪进本分支概览的 `slice(0, 6)` 那一段 `.map()`，
+   并补一条“历史反馈只在单列里有内容时概览也显示”的断言。这一步在它那个分支合进来时做。
 
 ## 没做的、没验证的
 

@@ -18,10 +18,12 @@ import { optionsOf } from '../src/renderer/src/fa-workbench/content/FaLibrary'
 import { listProjects } from '../src/renderer/src/fa-workbench/content/FaProjectList'
 import { ProfileBlock } from '../src/renderer/src/fa-workbench/content/ProfileBlock'
 import { evalText } from '../src/renderer/src/fa-workbench/content/evalText'
+import { personKey } from '../src/renderer/src/fa-workbench/content/FaLibrary'
 
 const profiles = [
   { id: 'prof-1', user_id: 'user-1', chinese_name: '李展萍', english_name: '', title: '', joined_at: null, created_at: at(400), updated_at: at(400) },
   { id: 'prof-2', user_id: 'user-2', chinese_name: '周岚', english_name: '', title: '副总裁', joined_at: null, created_at: at(400), updated_at: at(400) },
+  { id: 'prof-3', user_id: 'user-3', chinese_name: '陈曦', english_name: '', title: '经理', joined_at: null, in_directory: false, created_at: at(400), updated_at: at(400) },
 ]
 
 const deal = (extra: Partial<FaDeal> = {}): FaDeal => ({
@@ -171,5 +173,22 @@ describe('档案块：一处只写一次、缺什么写清楚', () => {
       deal_state_changes: [{ id: 'sc-1', deal_id: 'd1', from_status: '执行中', to_status: 'Pass', reason: null, actor_id: 'user-1', created_at: at(2) } as never],
     }))
     expect(byClass(renderer, 'fa-cx-ov-missing')).toHaveLength(0)
+  })
+
+  it('离职的人（in_directory 为 false）不进人员下拉框；已经选中的人照样显示、不出现在选项里', async () => {
+    const { renderer } = await mountProfile(rowsOf({ deals: [deal({ deal_owner: 'user-3' })] }))
+    const owner = renderer.root.findAll((node) => node.type === 'select' && node.props['aria-label'] === '负责人')
+    expect(owner).toHaveLength(1)
+    const optionNodes = owner[0]!.findAll((node) => node.type === 'option')
+    const options = optionNodes.map((node) => textOf(node))
+    // 留着的只有“当时选中的那一个”那一条（值等于陈曦），名单里不再有第二处
+    const quit = optionNodes.filter((node) => textOf(node) === '陈曦')
+    expect(quit).toHaveLength(1)
+    expect(quit[0]!.props.value).toBe('user-3')
+    expect(options.filter((text) => text === '陈曦')).toHaveLength(1)
+    expect(options).toContain('李展萍')
+    // 已选中的人靠“名单外的值”那条留着，页面上照常写出名字
+    expect(textOf(renderer.root)).toContain('陈曦')
+    expect(personKey(profiles[2]!)).toBe('user-3')
   })
 })
