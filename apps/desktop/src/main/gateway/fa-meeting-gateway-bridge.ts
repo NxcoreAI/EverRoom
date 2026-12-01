@@ -1,5 +1,7 @@
 import type {
   FaMeetingBrief,
+  FaMeetingBriefExports,
+  FaMeetingBriefReport,
   FaMeetingInboxView,
   FaMeetingProjectEntry,
   FaMeetingRecordView,
@@ -97,6 +99,18 @@ export class FaMeetingGatewayBridge {
 
   refreshBrief(eventId: string): Promise<FaMeetingBrief> {
     return this.request<FaMeetingBrief>(`/v1/fa-meeting/brief/${encodeURIComponent(eventId)}/refresh`, { method: 'POST' }, false)
+  }
+
+  refreshBriefReport(eventId: string): Promise<FaMeetingBriefReport> {
+    return this.request<FaMeetingBriefReport>(`/v1/fa-meeting/brief/${encodeURIComponent(eventId)}/report/refresh`, { method: 'POST' }, false)
+  }
+
+  exportBrief(eventId: string, options: { pdf: boolean }): Promise<FaMeetingBriefExports> {
+    return this.request<FaMeetingBriefExports>(`/v1/fa-meeting/brief/${encodeURIComponent(eventId)}/export`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ pdf: options.pdf }),
+    }, false)
   }
 
   inboxItem(itemId: string): Promise<FaMeetingInboxView> {

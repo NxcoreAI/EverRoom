@@ -38,7 +38,9 @@ const recordOf = (remoteId: string) => rowsOf(test, "fa_meeting_records").find((
 const tracklogRow = () => rowsOf(test, "fa_deal_tracklog")[0]!;
 const briefRow = (eventId: string) => rowsOf(test, "fa_meeting_briefs").find((row) => row.event_id === eventId);
 const pointPrompts = () => test.prompts.filter((prompt) => prompt.includes("## 这场会前的资料")).length;
-const draftPrompts = () => test.prompts.filter((prompt) => !prompt.includes("## 这场会前的资料"));
+/** 参会简报那一类提示（标题是“## 参会简报”）。 */
+const reportPrompts = () => test.prompts.filter((prompt) => prompt.includes("## 参会简报")).length;
+const draftPrompts = () => test.prompts.filter((prompt) => !prompt.includes("## 这场会前的资料") && !prompt.includes("## 参会简报"));
 
 describe("会议模块：没有转写的录制", () => {
   it("平台上读不到转写：先自己再读两次，还没有才告诉人；后来有了就整理，说过的话收走", async () => {
@@ -195,9 +197,12 @@ describe("会议模块：会前简报", () => {
     expect(history[0]?.source).toBe(`tracklog:${tracklogRow().id}`);
     expect(history[1]).toMatchObject({ source: `feedback:${tracklogRow().id}:1`, at: "2026-11-20" });
     expect(brief.sections.flatMap((section) => section.lines).every((line) => typeof line.source === "string")).toBe(true);
-    // 这场会一个半小时以前开的，还在补简报的时限里：打开时就写了要点，引的是第一条带编号的记录。
+    // 这场会一个半小时以前开的，还在“会前 48 小时到会后 2 小时”的窗口里：打开时报告和要点都补写了一次。
     expect(brief.points).toEqual({ state: "ready", items: [{ text: "对方关注续约数据和毛利率的口径。", sources: [`firm:${seeded.firmId}`] }] });
     expect(pointPrompts()).toBe(1);
+    expect(reportPrompts()).toBe(1);
+    expect(brief.report.state).toBe("ready");
+    expect(brief.report.report?.blocks.map((block) => block.title)).toEqual(["背景", "上次说到哪", "今天的议题", "要问的问题", "分寸"]);
   });
 
   it("一场会什么记录都没有：三段各留一句话，不报错", async () => {
@@ -245,9 +250,12 @@ describe("会议模块：会前简报", () => {
     expect((await service.brief(far)).points.state).toBe("none");
     expect((await service.brief(longOver)).points.state).toBe("none");
     expect(pointPrompts()).toBe(2);
-    // 不到点就打开，不建行。
+    // 不到点就打开，不建行：三天后的会既没有要点，也没有报告。
+    expect((await service.brief(far)).report.state).toBe("none");
     expect(briefRow(far)).toBeUndefined();
     // “今天的会”靠这个知道哪场会的简报有了：出了要点的两场是，另两场不在里面。
+    // 报告在会前 48 小时起写：今天那场和明天那场都写了，三天后和早开完的没写。
+    expect(reportPrompts()).toBe(2);
     expect(Object.fromEntries([...service.statesOf([seeded.eventId, tomorrow, far, longOver])].map(([id, state]) => [id, [state.briefReady, state.recordId]]))).toEqual({
       [seeded.eventId]: [true, null], [tomorrow]: [true, null],
     });
@@ -522,7 +530,11 @@ describe("会议模块：接口", () => {
     const items = rowsOf(test, "fa_inbox_items").filter((row) => row.kind === "minutes" && row.status === "pending");
     expect(items).toHaveLength(2);
     expect(items.filter((row) => row.source_ref === `fa-meeting:${record!.id}`)).toHaveLength(1);
-    expect(test.prompts.filter((prompt) => !prompt.includes("## 这场会前的资料"))).toHaveLength(2);
+    // 这次巡检新叫了三回：导入那场会的整理；日历里今天上午那场在 48 小时窗口内，
+    // 参会简报补写一次（上午 09:30 开、10:30 结束，11:00 巡检没到“会后 2 小时”），要点也补一次。
+    expect(reportPrompts()).toBe(1);
+    expect(pointPrompts()).toBe(1);
+    expect(draftPrompts()).toHaveLength(2);
     // 再贴一次不重复。
     const again = await server.inject({ method: "POST", url: "/v1/fa-meeting/import", payload: { text: "https://vyi.feishu.cn/minutes/obc1local", dealId: seeded.dealId } });
     expect(again.json().data.records[0]).toMatchObject({ id: record!.id, state: "drafted" });

@@ -679,6 +679,13 @@
       "when": 1794030103000,
       "tag": "0099_fa_profile_in_directory",
       "breakpoints": true
+    },
+    {
+      "idx": 101,
+      "version": "7",
+      "when": 1794030104000,
+      "tag": "0100_fa_meeting_brief_report",
+      "breakpoints": true
     }
   ]
 }

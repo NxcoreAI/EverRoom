@@ -10,7 +10,7 @@ import { resourceOf } from "../fa-data/resources.js";
 import { selectAllWhere, type FaRow } from "../fa-data/rows.js";
 import { dealDocuments, eventInfos, meetingTitle, personNames, tracklogOf, tracklogsOfFirm } from "./data.js";
 import { asList, asRecord, asText, clip, columnTimeIso, hashOf, parseJsonObject } from "./text.js";
-import type { FaBriefLine, FaMeetingBrief, FaMeetingBriefPoint } from "./types.js";
+import type { FaBriefLine, FaMeetingBrief, FaMeetingBriefPoint, FaMeetingReport, FaMeetingReportBlock } from "./types.js";
 
 const MAX_POINT_CHARS = 120;
 const MAX_POINTS = 8;
@@ -92,6 +92,8 @@ export interface FaBriefInput {
   timezone: string;
   now: Date;
   points: FaMeetingBrief["points"];
+  report?: FaMeetingBrief["report"];
+  exports?: FaMeetingBrief["exports"];
 }
 
 export function buildBrief(input: FaBriefInput): FaMeetingBrief {
@@ -235,6 +237,8 @@ export function buildBrief(input: FaBriefInput): FaMeetingBrief {
       { key: "owed", lines: owedLines.items },
     ],
     points: input.points,
+    report: input.report ?? { state: "none", report: null, shareable: null, generatedAt: null },
+    exports: input.exports ?? { docx: null, pdf: null },
   };
 }
 
@@ -259,4 +263,57 @@ export function parseBriefPoints(output: string, valid: ReadonlySet<string>): Fa
     if (points.length >= MAX_POINTS) break;
   }
   return points;
+}
+
+const BLOCK_TITLES = new Set(["背景", "上次说到哪", "今天的议题", "要问的问题", "分寸"]);
+const SHAREABLE_MAX = 4000;
+const BLOCK_TEXT_MAX = 2000;
+const BLOCK_ITEM_MAX = 200;
+
+/** 核对模型写的对外版：超过留空的截断，去掉空行留空。空内容返回 null。 */
+function parseShareable(value: unknown): string | null {
+  const body = typeof value === "string" ? value.trim() : "";
+  if (!body) return null;
+  return body.length > SHAREABLE_MAX ? `${body.slice(0, SHAREABLE_MAX).trimEnd()}…` : body;
+}
+
+/**
+ * 核对模型写的参会简报：只收五段已知标题，段落至少一句，清单和问答至少一条。
+ * 一段都没有就不收。问答的“问”和“答”配不成对的丢掉。
+ */
+export function parseBriefReport(output: string): { report: FaMeetingReport | null; shareable: string | null } {
+  const root = parseJsonObject(output);
+  const opening = clip(asText(root.opening) ?? "", MAX_POINT_CHARS * 2);
+  const blocks: FaMeetingReportBlock[] = [];
+  for (const item of asList(root.blocks)) {
+    const raw = asRecord(item);
+    const title = clip(asText(raw?.title) ?? "", 40);
+    if (!title || !BLOCK_TITLES.has(title)) continue;
+    const kind: "paragraph" | "list" | "qa" = raw?.kind === "qa" ? "qa" : raw?.kind === "list" ? "list" : "paragraph";
+    if (kind === "paragraph") {
+      const text = clip(asText(raw?.text) ?? "", BLOCK_TEXT_MAX);
+      if (text) blocks.push({ kind, title, text, items: [] });
+      continue;
+    }
+    if (kind === "list") {
+      const items = asList(raw?.items).map((one) => clip(asText(one) ?? "", BLOCK_ITEM_MAX)).filter(Boolean);
+      if (items.length > 0) blocks.push({ kind, title, items });
+      continue;
+    }
+    // qa：每个 {q, a} 一条；不是这种形状的当一个纯问题。
+    const items: string[] = [];
+    const questions: string[] = [];
+    for (const one of asList(raw?.items)) {
+      const qa = asRecord(one);
+      const q = clip(asText(qa?.q) ?? asText(qa) ?? "", BLOCK_ITEM_MAX);
+      const a = clip(asText(qa?.a) ?? "", BLOCK_ITEM_MAX * 2);
+      if (!q) continue;
+      questions.push(q);
+      items.push(a || "（没有写理由）");
+    }
+    if (questions.length > 0) blocks.push({ kind, title, items, questions });
+  }
+  const shareable = parseShareable(root.shareable);
+  if (blocks.length === 0) return { report: null, shareable };
+  return { report: { opening, audience: "associate", blocks }, shareable };
 }

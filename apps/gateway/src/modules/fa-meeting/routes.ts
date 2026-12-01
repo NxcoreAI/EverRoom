@@ -86,6 +86,24 @@ export function faMeetingRoutes(deps: FaMeetingRouteDeps): FastifyPluginAsyncTyp
       }
     });
 
+    app.post("/v1/fa-meeting/brief/:eventId/report/refresh", { schema: { tags: Tag, params: EventParams, response: { 200: Envelope } } }, async (request, reply) => {
+      try {
+        return { data: await service.refreshBriefReport(request.params.eventId) };
+      } catch (error) {
+        sendError(reply, error);
+      }
+    });
+
+    app.post("/v1/fa-meeting/brief/:eventId/export", {
+      schema: { tags: Tag, params: EventParams, body: Type.Object({ pdf: Type.Optional(Type.Boolean()) }), response: { 200: Envelope } },
+    }, async (request, reply) => {
+      try {
+        return { data: await service.exportBrief(request.params.eventId, { pdf: request.body.pdf === true }) };
+      } catch (error) {
+        sendError(reply, error);
+      }
+    });
+
     app.get("/v1/fa-meeting/projects/:dealId/meetings", { schema: { tags: Tag, params: DealParams, response: { 200: Envelope } } }, async (request, reply) => {
       try {
         return { data: { items: service.projectEntries(request.params.dealId) } };

@@ -56,6 +56,24 @@ export function pointsAnswer(prompt: string): string {
   return JSON.stringify({ points: [{ text: "对方关注续约数据和毛利率的口径。", basis: basis ? [basis, "tracklog:not-exist"] : [] }] });
 }
 
+/** 模型写的参会简报和对外版：五段齐全，问三句，对外版分三节。 */
+export function reportAnswer(): string {
+  return JSON.stringify({
+    opening: "澜峰对企业服务有兴趣，这次要证明续约的质量。",
+    blocks: [
+      { kind: "paragraph", title: "背景", text: "星析科技做连锁零售的 AI 视觉质检，已经跟澜峰见过两次，这次确认续约口径。" },
+      { kind: "list", title: "上次说到哪", items: ["11 月 20 日对方认可续约率在同类靠前", "11 月 20 日对方要求补毛利率口径说明"] },
+      { kind: "list", title: "今天的议题", items: ["补上续约口径和毛利率说明", "把数据包清单定下来", "约下一次管理层访谈"] },
+      { kind: "qa", title: "要问的问题", items: [
+        { q: "续约的口径上还有哪些疑问？", a: "对方上次明确提过口径不一致，答上来说明这关过了。" },
+        { q: "这轮希望什么样的领投？", a: "确认对方能不能自己领投。" },
+      ] },
+      { kind: "paragraph", title: "分寸", text: "续约率和毛利率口径还没有定论，今天不要许诺具体数字。" },
+    ],
+    shareable: "## 这场会的背景\n\n星析科技做连锁零售的 AI 视觉质检。\n\n## 上次谈到的地方\n\n双方聊了续约数据和毛利率口径。\n\n## 今天的议题\n\n补上续约口径说明，确定数据包清单。",
+  });
+}
+
 export interface FakePlatform {
   provider: FaMeetingProvider;
   /** list() 返回的东西。 */
@@ -76,7 +94,7 @@ export interface FaMeetingTestDb extends FaDataDb {
   feishu: FakeSource;
   /** 模型收到过的提示。 */
   prompts: string[];
-  /** 模型怎么答。默认：整理的提示给 DRAFT_ANSWER，要点的提示给 pointsAnswer。 */
+  /** 模型怎么答。默认：整理的提示给 DRAFT_ANSWER，要点的提示给 pointsAnswer，报告的提示给 reportAnswer。 */
   answer: (prompt: string) => string | Promise<string>;
   /** 时钟。测试里往前拨。 */
   clock: Date;
@@ -120,7 +138,7 @@ export function createMeetingDb(): FaMeetingTestDb {
     tencent: fakePlatform("tencent-meeting"),
     feishu: fakePlatform("feishu"),
     prompts: [],
-    answer: (prompt) => (prompt.includes("## 这场会前的资料") ? pointsAnswer(prompt) : DRAFT_ANSWER),
+    answer: (prompt) => (prompt.includes('"shareable"') ? reportAnswer() : prompt.includes("## 这场会前的资料") ? pointsAnswer(prompt) : DRAFT_ANSWER),
     clock: new Date(MEETING_NOW.getTime()),
     documents: new Map(),
     logs: [],

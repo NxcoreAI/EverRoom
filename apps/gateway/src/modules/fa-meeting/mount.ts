@@ -30,6 +30,8 @@ export interface FaMeetingMountDeps {
   generate: ((prompt: string) => Promise<string>) | null;
   /** 现在有没有可用的模型。运行时的配置改了以后会变。 */
   modelAvailable: () => boolean;
+  /** 导出简报用的 Word 引擎。桌面端注入才有。 */
+  officeBridge?: FaMeetingServiceDeps["officeBridge"];
   logger?: FaMeetingLogger;
   timezone?: string;
 }
@@ -74,6 +76,7 @@ export function createFaMeetingModule(deps: FaMeetingMountDeps): FaMeetingModule
     generate: deps.generate,
     modelAvailable: deps.modelAvailable,
     timezone,
+    ...(deps.officeBridge ? { officeBridge: deps.officeBridge } : {}),
     ...(deps.logger ? { logger: deps.logger } : {}),
   });
   const inboxHandlers: FaInboxKindHandler[] = [service.inboxHandler()];

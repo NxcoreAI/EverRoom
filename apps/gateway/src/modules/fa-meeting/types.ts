@@ -180,6 +180,47 @@ export interface FaMeetingBrief {
   contact: { contactId: string; name: string; title: string } | null;
   sections: FaBriefSection[];
   points: { state: "ready" | "pending" | "failed" | "none"; items: FaMeetingBriefPoint[] };
+  /** 助手写的参会简报和对外版。没配模型、或还没到会前 72 小时以外的时候是 none。 */
+  report: FaMeetingBriefReport;
+  /** 导出过的 Word 和 PDF：文件库编号、文件名、导出时间。没导出过是 null。 */
+  exports: FaMeetingBriefExports;
+}
+
+/** 参会简报的一段。kind 定这一段怎么画：段落、清单、问答。 */
+export interface FaMeetingReportBlock {
+  kind: "paragraph" | "list" | "qa";
+  title: string;
+  /** list 是每行一条。 */
+  items: string[];
+  /** 段落式（背景、分寸）用。items 为空时画这一段。 */
+  text?: string;
+  /** qa 时每条的“问”，items 里是“问”对应的“怎么答 / 理由”。 */
+  questions?: string[];
+}
+
+/** 参会简报：给谁看、看什么，以及替用户挑出来要问的问题。 */
+export interface FaMeetingReport {
+  /** 一句话：为什么是这家、为什么是现在，给开场用。 */
+  opening: string;
+  /** 这份是给谁看的。 */
+  audience: "associate" | "founder";
+  /** 五段：背景、上次说到哪、今天的议题、要问的问题、分寸。 */
+  blocks: FaMeetingReportBlock[];
+}
+
+export interface FaMeetingBriefReport {
+  state: "ready" | "pending" | "failed" | "none";
+  /** 写不出时的原因。 */
+  error?: string;
+  report: FaMeetingReport | null;
+  /** 对外版，Markdown 正文。投资人能直接看的那一份。 */
+  shareable: string | null;
+  generatedAt: string | null;
+}
+
+export interface FaMeetingBriefExports {
+  docx: { fileId: string; originalName: string; at: string } | null;
+  pdf: { fileId: string; originalName: string; at: string } | null;
 }
 
 /** 一场会在自动化里到了哪一步。给“今天的会”用。没有会议记录、只出过简报的会，recordId 和 provider 是空的，state 是 none。 */

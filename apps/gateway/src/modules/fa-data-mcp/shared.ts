@@ -44,6 +44,8 @@ export interface FaDataMcpDeps {
   readonly exportsDir?: string;
   readonly backup?: FaBackupGateway;
   readonly inbox?: FaInboxService;
+  /** 会前简报：读和导出。不给时这两个工具不登记。 */
+  readonly meetingBrief?: { readonly meeting: () => import("../fa-meeting/service.js").FaMeetingService | null };
 }
 
 /** 网关的连接，当成最小的执行方法用：读选项表、看房间。 */

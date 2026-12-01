@@ -802,6 +802,8 @@ const FA_TEAM_CHANNELS = {
 const FA_MEETING_CHANNELS = {
   brief: 'fa-meeting:brief',
   refreshBrief: 'fa-meeting:brief-refresh',
+  refreshBriefReport: 'fa-meeting:brief-report-refresh',
+  exportBrief: 'fa-meeting:brief-export',
   inboxItem: 'fa-meeting:inbox-item',
   confirm: 'fa-meeting:confirm',
   reject: 'fa-meeting:reject',
@@ -4472,6 +4474,13 @@ function registerFaMeetingHandlers(): void {
   handleGroup(FA_MEETING_CHANNELS, {
     brief: (_event, eventId: unknown) => call((bridge) => bridge.brief(id(eventId))),
     refreshBrief: (_event, eventId: unknown) => call((bridge) => bridge.refreshBrief(id(eventId))),
+    refreshBriefReport: (_event, eventId: unknown) => call((bridge) => bridge.refreshBriefReport(id(eventId))),
+    exportBrief: (_event, eventId: unknown, input: unknown) => {
+      const value = input as { pdf?: unknown } | null
+      if (value !== null && value !== undefined && (typeof value !== 'object' || Array.isArray(value))) throw new Error('FA 会议接口的导出参数无效。')
+      if (value && value.pdf !== undefined && typeof value.pdf !== 'boolean') throw new Error('FA 会议接口的导出参数无效。')
+      return call((bridge) => bridge.exportBrief(id(eventId), { pdf: value?.pdf === true }))
+    },
     inboxItem: (_event, itemId: unknown) => call((bridge) => bridge.inboxItem(id(itemId))),
     confirm: (_event, itemId: unknown, input: unknown) => call((bridge) => bridge.confirmInbox(id(itemId), meetingConfirmBodyOf(input))),
     reject: (_event, itemId: unknown) => call((bridge) => bridge.rejectInbox(id(itemId))),
