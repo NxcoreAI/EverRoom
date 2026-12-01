@@ -212,16 +212,20 @@ describe('项目概览块', () => {
     expect(page).toContain('项目方向可以，先补前五大客户')
   })
 
-  it('在接触的机构：反馈条目数组为空时读旧字段单列，导入的历史反馈也显示', async () => {
+  it('在接触的机构：导入的历史反馈只在旧字段里，也要显示最后一段', async () => {
     const { renderer } = await mountOverview({
       rows: rowsOf({
-        // 导入的行只有旧字段有内容，条目数组是空的。
-        deal_tracklog: [tracklog('a', { firm_id: 'firm-a', follow_status: '已路演', investor_feedbacks: [], investor_feedback: '250115：想聊 A 轮\n250120：估值偏高，等调整' })],
+        // 线上库导过来的行：条目数组是空的，内容在旧的单段字段里，一行一条“250115：…”。
+        deal_tracklog: [tracklog('a', {
+          firm_id: 'firm-a', follow_status: 'Hold', investor_feedbacks: [],
+          investor_feedback: '251231：想聊，但是本轮融资未开启\n251220：这一轮先不参与【旧字段里最新的一段】',
+        })],
         investment_firms: [firm('firm-a', '澜峰资本')],
       }),
     })
     const page = textOf(byClass(renderer, 'fa-cx-ov-page')[0]!)
-    expect(page).toContain('估值偏高，等调整')
+expect(page).toContain('这一轮先不参与【旧字段里最新的一段】')
+    expect(page).not.toContain('想聊，但是本轮融资未开启')
   })
 
   it('在接触的机构：还欠对方什么排在下一场会前面；下一场会写时间', async () => {
