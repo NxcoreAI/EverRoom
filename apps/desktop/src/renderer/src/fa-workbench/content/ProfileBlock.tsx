@@ -120,7 +120,7 @@ function moneyOf(value: number | null, locale: Parameters<typeof faMoney>[2], t:
 
 export function ProfileBlock({ project }: { project: FaListedProject }) {
   const { t, locale } = useLocale()
-  const { rows } = useFaLibrary()
+  const { rows, apply } = useFaLibrary()
   const write = useFaWrite()
   const { renameProject } = useFaWorkbench()
   const deal = project.deal
@@ -135,6 +135,36 @@ export function ProfileBlock({ project }: { project: FaListedProject }) {
     const saved = await data.update('deals', deal.id, fields as never)
     rowsApi.apply('deals', saved)
   })
+
+  /* 换头像：选一张图存进本地文件库，再推到云端；项目的头像路径改成云端值，所有客户端共用。 */
+  const [logoBusy, setLogoBusy] = useState(false)
+  const [logoError, setLogoError] = useState<string | null>(null)
+  const changeLogo = async (): Promise<void> => {
+    const files = window.nxcore?.files
+    const sync = window.nxcore?.faSync
+    if (!files || !sync?.replaceDealLogo) {
+      setLogoError(t('faWorkbench:content.unavailable'))
+      return
+    }
+    setLogoError(null)
+    setLogoBusy(true)
+    try {
+      const outcome = await files.pickAndImport({ roomId: project.roomId, extensions: ['png', 'jpg', 'jpeg', 'webp', 'gif'] })
+      const picked = outcome.find((item) => item.fileId)
+      if (!picked?.fileId) {
+        const skipped = outcome.find((item) => item.error ?? item.skippedReason)
+        if (skipped) setLogoError(skipped.error ?? String(skipped.skippedReason))
+        return
+      }
+      const result = await sync.replaceDealLogo(deal.id, picked.fileId)
+      /* 云端已改好：界面上马上用云端路径，不用等下一轮同步。 */
+      apply('deals', { ...deal, logo_url: result.objectKey })
+    } catch (error) {
+      setLogoError(error instanceof Error ? error.message : String(error))
+    } finally {
+      setLogoBusy(false)
+    }
+  }
 
   const missing = missingOf(project, rows, t)
 
@@ -164,8 +194,18 @@ export function ProfileBlock({ project }: { project: FaListedProject }) {
           </FaFieldRow>
           <FaFieldRow name={t('faWorkbench:prof.logo')}>
             <span className="fa-cx-is-logo">
-              {/* 项目的 logo 直接取项目表里的字段，这里只用来显示；没有时是名字的缩写。 */}
-              <FaFace who={{ roomId: deal.room_id, name: deal.short_name, logo: faLogoUrl(deal.logo_url) }} mood="calm" />
+              {/* 头像存云端，所有客户端共用；点它换一张。没有时是名字的缩写。 */}
+              <button
+                type="button"
+                className="fa-cx-logo-btn"
+                title={t('faWorkbench:prof.logoChange')}
+                aria-label={t('faWorkbench:prof.logoChange')}
+                disabled={logoBusy}
+                onClick={() => { void changeLogo() }}
+              >
+                <FaFace who={{ roomId: deal.room_id, name: deal.short_name, logo: faLogoUrl(deal.logo_url) }} mood="calm" />
+              </button>
+              {logoBusy ? <FaCxSub>{t('faWorkbench:prof.logoSaving')}</FaCxSub> : null}
             </span>
           </FaFieldRow>
         </div>

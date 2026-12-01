@@ -89,6 +89,15 @@ export class FaSyncGatewayBridge {
     return response.data ?? null
   }
 
+  /** 换项目头像：本地选好的图片推到云端。 */
+  async replaceDealLogo(dealId: string, localFileId: string): Promise<{ objectKey: string }> {
+    const response = await this.request<{ data: { objectKey: string } }>(
+      `/v1/fa-sync/deals/${encodeURIComponent(dealId)}/logo`,
+      { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ localFileId }) },
+    )
+    return response.data
+  }
+
   private async request<T>(path: string, init: RequestInit = {}): Promise<T> {
     const connection = await this.ensureConnection()
     const response = await fetch(`${connection.baseUrl}${path}`, {

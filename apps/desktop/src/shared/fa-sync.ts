@@ -30,6 +30,8 @@ export interface FaSyncApi {
   materializeDocument(documentId: string, roomId?: string): Promise<{ fileId: string; cached: boolean }>
   /** 按云端对象路径取一份文件（项目头像等）：进本地文件库缓存，返回本地编号。 */
   materializeLogo(objectKey: string): Promise<{ fileId: string; cached: boolean } | null>
+  /** 换项目头像：本地选好的图片推到云端，项目的头像路径改成云端对象路径。 */
+  replaceDealLogo(dealId: string, localFileId: string): Promise<{ objectKey: string }>
   /** 旧系统的项目头像补到本地：线上存的项目 logo 下进本地文件库，项目表的 logo_url 改成本地条目。 */
   importLogos(): Promise<FaLogoImportSummary>
 }

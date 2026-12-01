@@ -1006,5 +1006,7 @@
   "team.fieldTitle": "职级",
   "team.fieldRole": "角色",
   "team.fieldOffboardReason": "离职原因",
-  "team.fieldRehire": "是否可以再次录用"
+  "team.fieldRehire": "是否可以再次录用",
+  "prof.logoChange": "更换头像",
+  "prof.logoSaving": "正在上传到云端…"
 }

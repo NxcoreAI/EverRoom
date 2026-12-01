@@ -279,6 +279,22 @@ export function faSyncRoutes(db: GatewayDatabase, options: FaSyncRouteOptions): 
         return sendMaterializeError(reply, error);
       }
     });
+    /* 换项目头像：本地选一张图存进文件库，再推到云端（项目的 logo_url 改成云端路径）。
+       之后所有客户端按云端路径取，本地那份只是缓存。 */
+    app.post("/v1/fa-sync/deals/:id/logo", { schema: { tags: Tag, params: Type.Object({ id: Type.String({ minLength: 1, maxLength: 64 }) }), body: Type.Object({ localFileId: Type.String({ minLength: 1, maxLength: 128 }) }), response: { 200: Envelope, 409: Type.Unknown() } } }, async (request, reply) => {
+      const session = options.session.currentSession();
+      const files = options.files?.() ?? null;
+      if (!session || !files) {
+        void reply.code(409);
+        return { error: "not_connected", message: "还没有连上云端 FA" };
+      }
+      try {
+        return { data: await pushDealLogo(db, options, session, files, request.params.id, request.body.localFileId) };
+      } catch (error) {
+        sendMaterializeError(reply, error);
+      }
+    });
+
     /* 云端对象直接取：项目头像等小文件。按对象路径下载、缓存到本地文件库，返回本地条目编号。
        云端没有这份对象时给 null，界面按没有头像画。 */
     app.post("/v1/fa-sync/objects/materialize", { schema: { tags: Tag, body: Type.Object({ objectKey: Type.String({ minLength: 1, maxLength: 1024 }) }), response: { 200: Envelope, 409: Type.Unknown() } } }, async (request, reply) => {
@@ -299,6 +315,82 @@ export function faSyncRoutes(db: GatewayDatabase, options: FaSyncRouteOptions): 
       }
     });
   };
+}
+
+/** 换头像：读本地选好的图片，推到云端，返回云端路径。项目行的 logo_url 由下一轮同步写成云端值。 */
+async function pushDealLogo(
+  db: GatewayDatabase,
+  options: FaSyncRouteOptions,
+  session: FaCloudSessionInput,
+  files: Pick<FilesService, "catalogContentOf" | "contentOf">,
+  dealId: string,
+  localFileId: string,
+): Promise<{ objectKey: string }> {
+  const deal = selectById(db as unknown as FaDb, resourceOf("deals"), dealId);
+  if (!deal) throw new FaDataError("record_not_found", "项目不存在");
+  let content: { buffer: Buffer; mime: string } | null = null;
+  try {
+    content = await files.catalogContentOf(localFileId);
+  } catch (error) {
+    if ((error as { code?: string }).code !== "ENOENT") throw error;
+  }
+  if (!content) {
+    try {
+      content = await files.contentOf(localFileId);
+    } catch (error) {
+      if ((error as { code?: string }).code !== "ENOENT") throw error;
+    }
+  }
+  if (!content) throw new FaDataError("not_ready", "本地图片读不出来");
+  /* 文件库里存的 mime 不一定可靠（按文件名猜的），以文件内容开头的特征为准。 */
+  const mime = imageMimeOf(content.buffer);
+  if (!mime) throw new FaDataError("invalid_value", "头像只接受 PNG、JPG、WebP、GIF 图片", "localFileId");
+  const objectKey = await uploadLogoToCloud(session, dealId, content.buffer, mime);
+  /* 本地先写云端路径：马上刷新界面就能用；同步拉回来时云端也是这个值，不会互相覆盖。 */
+  await options.service.update("deals", dealId, { logo_url: objectKey }, { source: "rule" });
+  return { objectKey };
+}
+
+/** 按文件开头的特征认图片类型；认不出返回 null。 */
+function imageMimeOf(buffer: Buffer): string | null {
+  if (buffer.length >= 8 && buffer.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return "image/png";
+  if (buffer.length >= 3 && buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff) return "image/jpeg";
+  if (buffer.length >= 6 && buffer.subarray(0, 4).toString("ascii") === "GIF8") return "image/gif";
+  if (buffer.length >= 12 && buffer.subarray(0, 4).toString("ascii") === "RIFF" && buffer.subarray(8, 12).toString("ascii") === "WEBP") return "image/webp";
+  return null;
+}
+
+/** 把图片字节 PUT 到云端的项目头像接口。 */
+function uploadLogoToCloud(session: FaCloudSessionInput, dealId: string, buffer: Buffer, mime: string): Promise<string> {
+  const base = new URL(session.baseUrl.replace(/\/+$/, "") + "/");
+  const requester = base.protocol === "https:" ? httpsRequest : httpRequest;
+  return new Promise((resolve, reject) => {
+    const request = requester({
+      protocol: base.protocol,
+      hostname: base.hostname,
+      port: base.port || (base.protocol === "https:" ? 443 : 80),
+      path: `${base.pathname}fa/deals/${encodeURIComponent(dealId)}/logo`,
+      method: "PUT",
+      headers: { Authorization: `Bearer ${session.accessToken}`, "Content-Type": mime, "Content-Length": String(buffer.length) },
+    }, (response: IncomingMessage) => {
+      const chunks: Buffer[] = [];
+      response.on("data", (chunk: Buffer) => { chunks.push(chunk) });
+      response.on("end", () => {
+        const text = Buffer.concat(chunks).toString("utf8");
+        type LogoPayload = { data?: { objectKey?: string }; message?: unknown };
+        let payload: LogoPayload | null = null;
+        try { payload = JSON.parse(text) as LogoPayload } catch { payload = null }
+        const status = response.statusCode ?? 0;
+        if (status >= 400) { reject(new FaDataError("not_ready", `上传头像失败（${String(status)}）`)); return }
+        const objectKey = String(payload?.data?.objectKey ?? "");
+        if (!objectKey) { reject(new FaDataError("not_ready", "上传头像后没有拿到云端路径")); return }
+        resolve(objectKey);
+      });
+    });
+    request.setTimeout(60_000, () => request.destroy(new Error("上传头像超时")));
+    request.on("error", (error) => reject(new FaDataError("not_ready", `连不上云端：${(error as { code?: string }).code ?? error.message}`)));
+    request.end(buffer);
+  });
 }
 
 /** 已有这份云端对象时不再重复下载。 */

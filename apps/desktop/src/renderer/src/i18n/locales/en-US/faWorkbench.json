@@ -1006,5 +1006,7 @@
   "team.fieldTitle": "Title",
   "team.fieldRole": "Role",
   "team.fieldOffboardReason": "Offboarding reason",
-  "team.fieldRehire": "Eligible for rehire"
+  "team.fieldRehire": "Eligible for rehire",
+  "prof.logoChange": "Change logo",
+  "prof.logoSaving": "Uploading to cloud…"
 }

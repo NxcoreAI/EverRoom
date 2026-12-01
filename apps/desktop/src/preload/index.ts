@@ -669,6 +669,8 @@ const api: NxcoreDesktopApi = {
       invokeFaData<{ fileId: string; cached: boolean }>('fa-sync:materialize-document', documentId, roomId),
     materializeLogo: (objectKey: string) =>
       invokeFaData<{ fileId: string; cached: boolean } | null>('fa-sync:materialize-logo', objectKey),
+    replaceDealLogo: (dealId: string, localFileId: string) =>
+      invokeFaData<{ objectKey: string }>('fa-sync:replace-deal-logo', dealId, localFileId),
     importLogos: () => invoke<import('../shared/fa-sync').FaLogoImportSummary>('fa-sync:import-logos'),
   },
   faTeam: {

@@ -788,6 +788,8 @@ const FA_SYNC_CHANNELS = {
   status: 'fa-sync:status',
   run: 'fa-sync:run',
   materializeDocument: 'fa-sync:materialize-document',
+  materializeLogo: 'fa-sync:materialize-logo',
+  replaceDealLogo: 'fa-sync:replace-deal-logo',
   importLogos: 'fa-sync:import-logos',
 } as const
 
@@ -4413,6 +4415,27 @@ function registerFaSyncHandlers(): void {
     if (!session) throw new Error('还没有登录云端账号，取不了原件。')
     await faSyncGatewayBridge.setSession(cloudSessionWithLogos(session))
     return faSyncGatewayBridge.materializeDocument(documentId, typeof roomId === 'string' && roomId ? roomId : undefined)
+  })
+  /* 项目头像按云端对象路径取：经网关取回并缓存到本地文件库。拿不到就画缩写，不报错。 */
+  handle(FA_SYNC_CHANNELS.materializeLogo, async (_event, objectKey: unknown) => {
+    if (!faSyncGatewayBridge || typeof objectKey !== 'string' || !objectKey) return null
+    const session = saasClient?.cloudSession()
+    if (!session) return null
+    try {
+      await faSyncGatewayBridge.setSession(cloudSessionWithLogos(session))
+      return await faSyncGatewayBridge.materializeLogo(objectKey)
+    } catch {
+      return null
+    }
+  })
+  handle(FA_SYNC_CHANNELS.replaceDealLogo, async (_event, dealId: unknown, localFileId: unknown) => {
+    if (!faSyncGatewayBridge) throw new Error('FA 同步服务尚未就绪。')
+    if (typeof dealId !== 'string' || !dealId) throw new Error('缺少项目编号。')
+    if (typeof localFileId !== 'string' || !localFileId) throw new Error('缺少图片文件编号。')
+    const session = saasClient?.cloudSession()
+    if (!session) throw new Error('还没有登录云端账号，改不了头像。')
+    await faSyncGatewayBridge.setSession(cloudSessionWithLogos(session))
+    return faSyncGatewayBridge.replaceDealLogo(dealId, localFileId)
   })
   handle(FA_SYNC_CHANNELS.importLogos, async () => {
     if (!faSyncGatewayBridge) throw new Error('FA 同步服务尚未就绪。')
