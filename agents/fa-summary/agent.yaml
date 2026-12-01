@@ -1,0 +1,14 @@
+schemaVersion: 1
+kind: builtin
+id: fa-summary
+name: FA Summary Agent
+description: 按项目现在的资料给概览页写一段总结：项目是什么、现在到哪一步、接下来做什么
+runtime: pi
+systemPrompt: ./SYSTEM.md
+
+capabilities:
+  - fa.deal.summary
+
+tools: []
+
+skills: []

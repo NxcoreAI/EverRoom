@@ -63,6 +63,7 @@ const client: FaWorkbenchClient = {
   timeline: async () => ({ items: [] }),
   materials: async () => ({ items: [] }),
   institution: async () => profile,
+  summary: async () => ({ summary: null }),
   registerProject: async () => undefined,
 }
 

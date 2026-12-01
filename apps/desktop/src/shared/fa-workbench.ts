@@ -348,4 +348,18 @@ export interface FaWorkbenchApi {
   timeline(roomId: string, timezone?: string): Promise<{ items: FaTimelineEntry[] }>
   materials(roomId: string): Promise<{ items: FaMaterialItem[] }>
   institution(roomId: string, timezone?: string): Promise<FaInstitutionProfileView>
+  /** 项目概览的自动总结：助手按项目资料写的，不靠用户先聊天。没写过时 summary 里有一句说明。 */
+  summary(roomId: string): Promise<{ summary: FaProjectSummaryView | null }>
+}
+
+/** 项目概览的自动总结。 */
+export interface FaProjectSummaryView {
+  overview: string
+  status: string
+  nextSteps: string[]
+  /** 没写过总结、也没有助手成果时的一句说明。 */
+  note: string
+  generatedAt: string | null
+  /** 写总结时读进去的资料和现在的不一样：正在等后台重写。 */
+  stale: boolean
 }

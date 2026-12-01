@@ -60,6 +60,7 @@ const client: FaWorkbenchClient = {
     ...laterFiles,
   ] }),
   institution: async () => { throw new Error('这里用不到机构档案') },
+  summary: async () => ({ summary: null }),
   registerProject: async () => undefined,
 }
 
@@ -327,14 +328,14 @@ describe('项目的内容区：资料里的文件原位打开', () => {
     expect([...host.querySelectorAll('.fa-rowitem')].some((node) => node.textContent?.includes('融资进展.docx'))).toBe(true)
   })
 
-  it('预览开着时切到“动态”，预览收起；换到别的页面后不再由内容区接手', async () => {
+  it('预览开着时切到别的页，预览收起；换到别的页面后不再由内容区接手', async () => {
     installOpenOriginal(async () => ({ openedWith: 'office', instanceId: 'inst-1', kind: 'spreadsheet', title: '财务模型.xlsx' }))
     const host = await mountWorkbench()
     takeOverOfficeOpen('home', { fileId: 'file-model', originalName: '财务模型.xlsx' })
     await settle()
     expect(host.querySelector('.fa-preview')).not.toBeNull()
 
-    await click([...host.querySelectorAll('[role="tab"]')].find((node) => node.textContent === '动态')!)
+    await click([...host.querySelectorAll('[role="tab"]')].find((node) => node.textContent === '进展')!)
     expect(host.querySelector('.fa-preview')).toBeNull()
     expect(getEmbeddedOffice()).toBeNull()
 

@@ -4,7 +4,7 @@
  * 这里加的是三样界面上没有的保护：范围、并发（expected_updated_at）、删除确认。
  */
 import { FaDataError } from "../fa-data/errors.js";
-import type { FaResource } from "../fa-data/resources.js";
+import { resourceOf, type FaResource } from "../fa-data/resources.js";
 import type { FaRow } from "../fa-data/rows.js";
 import { isUuid } from "../fa-data/values.js";
 import { FA_RESOURCE_LABELS } from "./dictionary.js";
@@ -15,6 +15,7 @@ import {
   compactRow,
   failOf,
   loadResource,
+  recordInsightOf,
   writeContextOf,
   type FaDataMcpDeps,
 } from "./shared.js";
@@ -156,6 +157,14 @@ export async function createRecord(
 
   try {
     const row = deps.service.create(resource.name, fields, writeContextOf(caller));
+    if (scopeOf(caller).mode === "project" && resource.name === "deal_documents") {
+      recordInsightOf(deps, caller, String(row.deal_id), {
+        kind: "file",
+        title: String(row.file_name),
+        body: "登记了项目文件",
+        documentId: String(row.id),
+      });
+    }
     return saved(resource, row, `已新增${FA_RESOURCE_LABELS[resource.name]}。`);
   } catch (error) {
     if (error instanceof FaDataError && error.code === "duplicate") {
@@ -305,6 +314,28 @@ export function writeTools(deps: FaDataMcpDeps) {
           ...(args.confirm === true ? { confirm: true } : {}),
         });
       },
+    }),
+
+    defineTool({
+      name: "fa_project_summary",
+      title: "写一条成果到项目概览",
+      description: "在项目对话里做完一件事以后，把结果写成一段话放进项目的概览页。概览页只放助手做完的事。它不替代回复。同一件事只写一条。",
+      params: {
+        kind: enumeration("做成的是哪一类事。", ["summary", "eval", "document", "file", "task"]),
+        title: text("一句话说做成了什么。用户扫一眼就知道。", { maxLength: 80 }),
+        body: text("结果本身：关键数字、结论、还有哪些没做。几句话，不超过 300 字。", { maxLength: 300 }),
+        document_id: uuid("结果就在某一份项目文件里时带上它的编号，概览上点开能回到那份文件。"),
+      },
+      required: ["kind", "title"],
+      additive: true,
+      execute: async (args, caller) => createRecord(deps, caller, resourceOf("deal_insights"), {
+        fields: {
+          kind: String(args.kind),
+          title: String(args.title),
+          body: typeof args.body === "string" ? args.body : "",
+          ...(typeof args.document_id === "string" ? { document_id: args.document_id } : {}),
+        },
+      }),
     }),
 
     defineTool({

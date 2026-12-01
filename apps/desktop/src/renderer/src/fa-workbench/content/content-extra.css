@@ -549,3 +549,106 @@
   align-items: baseline;
   gap: 8px;
 }
+
+/* ===== 概览页：助手成果（content/InsightsBlock.tsx）=====
+ * 一行一条：左边类型，中间标题和正文，右边日期。整行能点：有文件开文件，没文件放对话。 */
+.fa-cx-ins {
+  display: grid;
+  gap: 4px;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.fa-cx-ins-head {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr) max-content;
+  align-items: baseline;
+  gap: 10px;
+}
+
+.fa-cx-ins-k {
+  color: var(--fa-ink-3);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.fa-cx-ins-t {
+  min-width: 0;
+  font-size: 13.5px;
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fa-cx-ins:hover .fa-cx-ins-t {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.fa-cx-ins-at {
+  color: var(--fa-ink-3);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.fa-cx-ins-body {
+  color: var(--fa-ink-2);
+  font-size: 13px;
+  line-height: 1.6;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.fa-cx-ins-empty {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+/* ===== 概览页：助手的自动总结（content/InsightsBlock.tsx）=====
+ * 两句话加一组要做的下一步。过时就淡一点，下面一句说明正在重写。 */
+.fa-cx-sum {
+  display: grid;
+  gap: 8px;
+}
+
+.fa-cx-sum[data-stale="true"] {
+  opacity: 0.75;
+}
+
+.fa-cx-sum-p {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.7;
+}
+
+.fa-cx-sum-list {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding-left: 18px;
+  font-size: 13.5px;
+  line-height: 1.6;
+}
+
+.fa-cx-sum-stale,
+.fa-cx-sum-wait {
+  margin: 0;
+  color: var(--fa-ink-3);
+  font-size: 12.5px;
+}
+
+.fa-cx-sum-wait {
+  font-size: 13px;
+}

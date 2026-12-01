@@ -58,7 +58,7 @@ function reportDrafts(ctx: FaIndexContext): FaSearchDraft[] {
       title,
       sub: join([listed.title, row.meeting_date]),
       avatar: { type: 'face', roomId: listed.roomId, name: listed.title },
-      target: { kind: 'project', roomId: listed.roomId, block: 'profile', anchor: '.fa-srch-at-eval' },
+      target: { kind: 'project', roomId: listed.roomId, block: 'resources', anchor: '.fa-srch-at-eval' },
       at: time(row.updated_at),
       fields: [
         field(W.name, title),
@@ -92,7 +92,7 @@ function closingDrafts(ctx: FaIndexContext): FaSearchDraft[] {
         `${t('faWorkbench:closing.amount')} ${row.investment_amount.toLocaleString(locale)} ${t('faWorkbench:closing.unit')}`,
       ]),
       avatar: { type: 'face', roomId: listed.roomId, name: listed.title },
-      target: { kind: 'project', roomId: listed.roomId, block: 'profile', anchor: '.fa-srch-at-closing' },
+      target: { kind: 'project', roomId: listed.roomId, block: 'resources', anchor: '.fa-srch-at-closing' },
       at: time(row.updated_at),
       fields: [
         field(W.name, title),
@@ -117,7 +117,7 @@ function summaryDrafts(ctx: FaIndexContext): FaSearchDraft[] {
       title: join([title, faShortDay(row.week_start)]),
       sub: listed.title,
       avatar: { type: 'face', roomId: listed.roomId, name: listed.title },
-      target: { kind: 'project', roomId: listed.roomId, block: 'investors', anchor: '.fa-srch-at-weekly' },
+      target: { kind: 'project', roomId: listed.roomId, block: 'resources', anchor: '.fa-srch-at-weekly' },
       at: time(row.updated_at),
       fields: [
         field(W.name, title),

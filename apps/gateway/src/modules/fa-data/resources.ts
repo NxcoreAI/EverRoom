@@ -19,6 +19,7 @@ import {
   faDealTodos,
   faDealTracklog,
   faExtActivityLog,
+  faExtDealInsights,
   faExtDealProgress,
   faExtDealStateChanges,
   faExtDealTracklog,
@@ -53,6 +54,7 @@ export const FA_RESOURCE_NAMES = [
   "profiles",
   "deal_state_changes",
   "activity_log",
+  "deal_insights",
 ] as const;
 
 export type FaResourceName = (typeof FA_RESOURCE_NAMES)[number];
@@ -333,6 +335,16 @@ export const FA_RESOURCES: Readonly<Record<FaResourceName, FaResource>> = {
     sort: ["created_at"],
     defaultSort: ["created_at", "desc"],
     readOnly: true,
+  }),
+  /** 概览页上的助手成果。助手在项目对话里做完一件事写一行；人自己改的写入不经过这里。 */
+  deal_insights: define("deal_insights", {
+    table: faExtDealInsights,
+    managed: ["actor_id"],
+    filters: ["id", "deal_id", "kind"],
+    search: ["title", "body"],
+    sort: ["created_at"],
+    defaultSort: ["created_at", "desc"],
+    projectScoped: true,
   }),
 };
 

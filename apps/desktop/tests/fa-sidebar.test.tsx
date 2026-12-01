@@ -42,6 +42,7 @@ const client: FaWorkbenchClient = {
   timeline: async () => ({ items: [] }),
   materials: async () => ({ items: [] }),
   institution: async () => { throw new Error('not mounted') },
+  summary: async () => ({ summary: null }),
   registerProject: async () => undefined,
 }
 

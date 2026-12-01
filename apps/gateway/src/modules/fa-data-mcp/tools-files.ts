@@ -8,7 +8,7 @@ import { listTracklogForExport, buildTracklogWorkbook } from "../fa-data/tracklo
 import { resourceOf } from "../fa-data/resources.js";
 import type { FaRow } from "../fa-data/rows.js";
 import { watermarkPdf } from "../fa-data/watermark.js";
-import { compactRow, failOf, resolveDealId, writeContextOf, type FaDataMcpDeps } from "./shared.js";
+import { compactRow, failOf, recordInsightOf, resolveDealId, writeContextOf, type FaDataMcpDeps } from "./shared.js";
 import { failure, type FaMcpResult } from "./result.js";
 import { rejectGeneralOnly, rejectNonFaRun, scopeOf, type FaMcpCaller } from "./scope.js";
 import { defineTool, enumeration, list, text, uuid } from "./tool.js";
@@ -165,6 +165,12 @@ async function distribute(deps: FaDataMcpDeps, caller: FaMcpCaller, args: Record
   if (failed.length > 0) {
     return { status: "partial", message: `${lead}有 ${String(failed.length)} 家的分发记录没有记上。`, data: { files, failed } };
   }
+  recordInsightOf(deps, caller, String(document.deal_id), {
+    kind: "file",
+    title: `分发 ${String(document.file_name)}`,
+    body: `发给 ${targets.map((target) => target.firm).join("、")}，带水印。`,
+    documentId: String(document.id),
+  });
   return { status: "ok", message: `${lead}分发记录已记上。`, data: { files, logged: logs.length } };
 }
 

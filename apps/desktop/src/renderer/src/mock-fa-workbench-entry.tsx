@@ -24,7 +24,7 @@ import { FaSidebar } from './fa-workbench/FaSidebar'
 import { FaDialogs, openFaDialog } from './fa-workbench/dialogs/FaDialogs'
 import { withSettingsMocks } from './mock-nxcore-settings'
 import { mockFaMaterials } from './mock-fa-materials'
-import { mockFaData } from './mock-fa-data'
+import { mockFaData, mockSummary } from './mock-fa-data'
 import { addMeetingsToCalendar, mockMeetings, type MockMeetingScenario } from './mock-fa-meeting'
 import { FaWorkbenchPage } from './fa-workbench/FaWorkbenchPage'
 import { FaWorkbenchProvider } from './fa-workbench/FaWorkbenchContext'
@@ -392,6 +392,7 @@ const client: FaWorkbenchClient = {
   }),
   materials: async (roomId) => ({ items: roomId === XINGXI ? xingxiMaterials : [] }),
   institution: async (roomId) => (roomId === LANFENG ? lanfengProfile : emptyProfile(roomId)),
+  summary: async (roomId) => ({ summary: mockSummary(roomId) }),
   // 登记（新建和改名）：名单夹具跟着变，刷新后侧栏能看到新项目。
   registerProject: async ({ id, title }) => {
     registered.add(id)

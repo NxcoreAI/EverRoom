@@ -135,7 +135,7 @@ export function MaterialsOverview({
               ) : null}
               <FaLink
                 onClick={() => {
-                  requestFaBlock(row.roomId, 'materials')
+                  requestFaBlock(row.roomId, 'resources')
                   onOpenProject(row.roomId)
                 }}
               >

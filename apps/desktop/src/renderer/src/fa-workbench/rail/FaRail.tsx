@@ -18,7 +18,9 @@ import { useFaInboxSettle } from '../FaWorkbenchContext'
 import { FaGeneralTabPage, useFaGeneralTabs } from '../content/general/FaGeneralTabs'
 import { FA_CONTENT_BLOCKS, type FaContentBlock, type FaContentJump } from '../content/FaProjectContent'
 
-const JUMP_IDS: Record<FaContentJump['target'], string> = { confirm: 'fa-sec-confirm', gantt: 'fa-sec-gantt', todo: 'fa-sec-todo' }
+// 跳转的目标段落在哪一页：等你确认、工作项、待办在进展；欠材料在资料的投资人那一段。
+const JUMP_BLOCK: Record<FaContentJump['target'], FaContentBlock> = { confirm: 'progress', gantt: 'progress', todo: 'progress', owed: 'resources' }
+const JUMP_IDS: Record<FaContentJump['target'], string> = { confirm: 'fa-sec-confirm', gantt: 'fa-sec-gantt', todo: 'fa-sec-todo', owed: 'fa-sec-investors' }
 import { useFaProjectList, type FaListedProject } from '../content/FaProjectList'
 import { useLocale } from '@/i18n/LocaleContext'
 import { FaFace, FaGeneralFace } from '../avatar'
@@ -73,8 +75,9 @@ function RailShell({ children }: { children: ReactNode }) {
         if (!node) {
           // 那一段就在屏幕里：滚到能看见，再把焦点给它。
           const loose = document.querySelector<HTMLElement>(target)
-          loose?.scrollIntoView({ block: 'center', behavior: 'smooth' })
-          loose?.focus({ preventScroll: true })
+          if (!loose) return
+          loose.scrollIntoView({ block: 'center', behavior: 'smooth' })
+          loose.focus({ preventScroll: true })
           return
         }
         // 真正滚动的是包着内容的那一层（fa-cx-cbody），从要跳的那一段往上找第一个能滚的。
@@ -201,12 +204,13 @@ interface JumpTarget {
 export function jumpOf(project: FaListedProject): JumpTarget | null {
   if (project.kind !== 'active') return null
   const why = project.near.why
-  if (why.reason === 'need') return { block: 'progress', to: 'confirm' }
-  // 超期的是工作项，那一段在项目甘特图里；待办超期和快到期才去待办。
-  if (why.reason === 'itemLate') return { block: 'progress', to: 'gantt' }
-  if (why.reason === 'taskLate') return { block: 'progress', to: 'todo' }
-  if (why.reason === 'soon') return { block: 'progress', to: 'todo' }
-  if (why.reason === 'owed') return { block: 'investors', to: 'gantt' }
+  if (why.reason === 'need') return { block: JUMP_BLOCK.confirm, to: 'confirm' }
+  // 超期的是工作项，那一段在进展的项目甘特图里；待办超期和快到期才去待办。
+  if (why.reason === 'itemLate') return { block: JUMP_BLOCK.gantt, to: 'gantt' }
+  if (why.reason === 'taskLate') return { block: JUMP_BLOCK.todo, to: 'todo' }
+  if (why.reason === 'soon') return { block: JUMP_BLOCK.todo, to: 'todo' }
+  // 欠材料：去资料页的投资人那一段，看还欠哪家机构什么。
+  if (why.reason === 'owed') return { block: JUMP_BLOCK.owed, to: 'owed' }
   return null
 }
 
@@ -237,13 +241,12 @@ export function FaProjectRail({
   const listed = useFaProjectList()
   const current = listed.find((entry) => entry.roomId === project.projectRoomId) ?? null
   // 文件的原位预览：打开时顶替整个内容区。
-  const preview = useFaOfficePreview(() => { onBlockChange('materials') })
+  const preview = useFaOfficePreview(() => { onBlockChange('resources') })
   const [busy, setBusy] = useState<string | null>(null)
   const [confirmError, setConfirmError] = useState<string | null>(null)
   const settling = useFaInboxSettle()
   const [jumped, setJumped] = useState<FaContentJump['target'] | null>(null)
-  const isLead = current?.life === 'leads'
-  const blocks = FA_CONTENT_BLOCKS.filter((option) => option.id !== 'investors' || !isLead)
+  const blocks = FA_CONTENT_BLOCKS
   const run = async (item: FaInboxItemView, reject: boolean): Promise<boolean> => {
     setBusy(item.id)
     setConfirmError(null)
@@ -252,10 +255,6 @@ export function FaProjectRail({
     setBusy(null)
     return ok
   }
-  // 线索没有投资人那块：切到那里时回到进展。
-  useEffect(() => {
-    if (isLead && block === 'investors') onBlockChange('progress')
-  }, [isLead, block, onBlockChange])
 
   // 状态胶囊和头像跟新的数据走（旧接口的 presence 只在新数据还没有时兜底）。
   const presence: FaPresence = current ? current.near : view?.presence ?? project.presence
@@ -266,7 +265,8 @@ export function FaProjectRail({
     jumped === 'confirm' ? t('faWorkbench:confirm.title')
       : jumped === 'todo' ? t('faWorkbench:todo.title')
         : jumped === 'gantt' ? t('faWorkbench:item.title')
-          : null
+          : jumped === 'owed' ? t('faWorkbench:content.tab.resources')
+            : null
   const jumpTo = (): void => {
     if (!target) return
     onBlockChange(target.block)
@@ -296,7 +296,7 @@ export function FaProjectRail({
                   aria-selected={block === option.id}
                   className="fa-tab"
                   onClick={() => {
-                    if (option.id !== 'materials') preview.close(false)
+                    if (option.id !== 'resources') preview.close(false)
                     onBlockChange(option.id)
                   }}
                 >

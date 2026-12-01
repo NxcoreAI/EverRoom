@@ -1,14 +1,11 @@
 /**
- * 项目“概览”块（2026-11-28 改版）：打开项目先看的一页。
- * 三段：建议下一步（计划、超期的事在前）、在接触的机构（名字、跟进状态、欠什么、下一场会）、最新资料；Wiki 有页面时才多一段。
- * 下面一行是今天要办的：负责人、创始人、到期或约在今天的事、没做完的待办。
- * 只读：按钮把用户送到进展、投资人、资料那几块。
- * 数据取自 FA 自己的表（项目、立项评估、工作项、对接记录、待办、会议、项目文件），文字取自 faWorkbench.json（中文）。
+ * 项目“概览”页（2026-12-01 改）：最上面是助手按项目资料写的自动总结，下面是在对话里做完的事。
+ * 两样都不靠用户先聊天：总结由后台 fa-summary Agent 写，打开页面时补写；成果由助手做完事以后自己写。
  */
 import TestRenderer, { act } from 'react-test-renderer'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { FaCalendarEvent, FaDataApi, FaDeal, FaDealCallReport, FaDealProgress, FaDealTodo, FaDealTracklog, FaInvestmentFirm, FaProfile, FaResourceName, FaRow } from '../src/shared/fa-data'
-import type { FaProjectWorkbenchView, FaSidebarView, FaTimelineEntry, FaTodayView } from '../src/shared/fa-workbench'
+import type { FaDataApi, FaDeal, FaResourceName, FaRow } from '../src/shared/fa-data'
+import type { FaProjectSummaryView, FaProjectWorkbenchView, FaSidebarView, FaTimelineEntry, FaTodayView } from '../src/shared/fa-workbench'
 import type { FaWorkbenchClient } from '../src/renderer/src/fa-workbench/api'
 import { at } from '../src/renderer/src/mock-fa-data'
 
@@ -16,18 +13,12 @@ vi.mock('../src/renderer/src/components/context-room/ContextRoomStateProvider', 
   useContextRoomState: () => ({ state: { rooms: [], deletedRooms: [] }, setState: vi.fn(), backendReady: true, refreshFromBackend: async () => null }),
 }))
 
-import { FALLBACK_WORK_ITEMS, type FaLibraryRows } from '../src/renderer/src/fa-workbench/content/FaLibrary'
+import type { FaLibraryRows } from '../src/renderer/src/fa-workbench/content/FaLibrary'
 import { FaProjectContent } from '../src/renderer/src/fa-workbench/content/FaProjectContent'
 import { FaWorkbenchProvider } from '../src/renderer/src/fa-workbench/FaWorkbenchContext'
 
 const ROOM = 'proj-xingxi'
 const DEAL = 'd1'
-const ITEMS = FALLBACK_WORK_ITEMS
-
-const profile = (id: string, userId: string, name: string): FaProfile => ({
-  id, user_id: userId, chinese_name: name, english_name: '', title: '', joined_at: null, created_at: at(400), updated_at: at(400),
-})
-const profiles = [profile('prof-1', 'user-1', '李展萍'), profile('prof-2', 'user-2', '陈曦')]
 
 const deal = (extra: Partial<FaDeal> = {}): FaDeal => ({
   id: DEAL, room_id: ROOM, short_name: '星析科技', project_code: null, company_full_name: '北京星析科技有限公司', track: ['企业服务'], funding_round: 'B轮', funding_amount: '2 亿',
@@ -39,56 +30,25 @@ const deal = (extra: Partial<FaDeal> = {}): FaDeal => ({
   investment_logic: null, rejection_reason: null, updated_by: null, ...extra,
 })
 
-const today = new Date()
-const pad = (value: number): string => String(value).padStart(2, '0')
-const day = (offset: number): string => {
-  const date = new Date(today)
-  date.setDate(date.getDate() + offset)
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
-}
-
-const progress = (phase: string, state: 'done' | 'doing' | 'todo', extra: Partial<FaDealProgress> = {}): FaDealProgress => ({
-  id: `${DEAL}:${phase}`, deal_id: DEAL, phase, started: state !== 'todo', started_at: state === 'todo' ? null : day(-40), ended: state === 'done', ended_at: state === 'done' ? day(-30) : null,
-  not_applicable: false, created_by: null, created_at: at(50), updated_at: at(1), updated_by: null,
-  planned_date: state === 'doing' ? day(5) : null, redo_at: null, redo_reason: null, not_applicable_reason: null, ...extra,
-})
-const runProgress = (): FaDealProgress[] => ITEMS.map((phase, index) => progress(phase, index < 10 ? 'done' : index === 10 ? 'doing' : 'todo'))
-
-const firm = (id: string, name: string): FaInvestmentFirm => ({
-  id, room_id: null, org_name: name, org_english_name: '', preferred_tracks: [], org_description: '', ic_mechanism: '', fund_type: [], investment_stages: [],
-  latest_meeting_notes: '', created_by: null, created_at: at(100), updated_at: at(1), updated_by: null,
+const insight = (id: string, extra: Record<string, unknown> = {}) => ({
+  id, deal_id: DEAL, kind: 'summary', title: '本周进展总结', body: '两家机构回了反馈，一家要补数据室清单。',
+  document_id: null, session_id: 's1', actor_id: 'user-1', created_at: at(1), ...extra,
 })
 
-const tracklog = (id: string, extra: Partial<FaDealTracklog> = {}): FaDealTracklog => ({
-  id, deal_id: DEAL, firm_id: `firm-${id}`, contact_id: null, priority: null, follow_status: '已路演', investor_feedback: null,
-  feedback_updated_at: null, feedback_updated_by: null, teaser_sent: true, teaser_sent_at: at(-10), bp_sent: null, ts_issued: null, contact_ids: [], investor_feedbacks: [],
-  created_by: null, created_at: at(10), updated_at: at(1),
-  ...extra,
-} as unknown as FaDealTracklog)
-
-const todo = (id: string, deadline: string, extra: Partial<FaDealTodo> = {}): FaDealTodo => ({
-  id, deal_id: DEAL, title: id, description: '', deadline: `${deadline}T18:00:00`, assignees: ['user-1'], created_by: 'user-1', calendar_event_id: null,
-  created_at: at(3), updated_at: at(1), completed: false, completed_at: null, updated_by: null, ...extra,
-})
-
-const event = (id: string, start: string, extra: Partial<FaCalendarEvent> = {}): FaCalendarEvent => ({
-  id, deal_id: DEAL, is_custom: false, custom_meeting_name: null, meeting_type: '投资人约见公司', meeting_name: '路演', start_time: new Date(`${start}T10:00:00`).toISOString(),
-  end_time: new Date(`${start}T10:45:00`).toISOString(), location_type: '线上', location_address: null, attendees: [], created_by: null, created_at: at(5), updated_at: at(1),
-  firm_id: null, contact_id: null, notes: '', updated_by: null, ...extra,
-})
-
-const report = (extra: Partial<FaDealCallReport> = {}): FaDealCallReport => ({
-  id: 'rep1', deal_id: DEAL, meeting_date: day(-10), client_attendees: '程叙', internal_attendees: ['user-1'], expected_funding_currency: 'CNY', expected_funding_amount: 2e8,
-  expected_valuation_currency: 'CNY', expected_valuation_amount: 1.2e9, competing_fa: '另一家 FA', score_industry: 4, score_team: 4, score_competitiveness: null,
-  score_financials: 3, score_valuation: null, score_industry_na: false, score_team_na: false, score_competitiveness_na: true, score_financials_na: false, score_valuation_na: true,
-  meeting_notes: '', team_background: '', business_details: '', funding_history_expectation: '', other_notes: '', core_shareholders: [], created_by: null, created_at: at(10), updated_at: at(1), updated_by: null,
+const summary = (extra: Partial<FaProjectSummaryView> = {}): FaProjectSummaryView => ({
+  overview: '做工业视觉检测，客户是锂电和光伏产线。',
+  status: '在跟澜峰资本等几家机构，还没有拿到 TS。',
+  nextSteps: ['补齐数据室清单，发给澜峰资本'],
+  note: '',
+  generatedAt: at(0, 8),
+  stale: false,
   ...extra,
 })
 
 const rowsOf = (parts: Partial<FaLibraryRows> = {}): FaLibraryRows => ({
-  profiles, deals: [deal()], deal_progress: runProgress(), deal_tracklog: [], deal_todos: [], deal_state_changes: [], deal_call_reports: [], calendar_events: [],
+  profiles: [], deals: [deal()], deal_progress: [], deal_tracklog: [], deal_todos: [], deal_state_changes: [], deal_call_reports: [], calendar_events: [],
   deal_documents: [], deal_closings: [], deal_roadshow_summaries: [], investment_firms: [], investor_contacts: [], custom_options: [], track_categories: [],
-  activity_log: [], actor: [], investment_events: [], investment_event_rounds: [], watermark_logs: [], ...parts,
+  activity_log: [], deal_insights: [], actor: [], investment_events: [], investment_event_rounds: [], watermark_logs: [], ...parts,
 } as unknown as FaLibraryRows)
 
 function apiOf(rows: FaLibraryRows): FaDataApi {
@@ -101,17 +61,20 @@ function apiOf(rows: FaLibraryRows): FaDataApi {
 }
 
 const sidebar: FaSidebarView = {
-  pendingCount: 0, steps: [{ n: 1, name: '正式启动', gate: null, enteredAt: at(-40), days: 41 }], projects: [], institutions: [],
+  pendingCount: 0, steps: [], projects: [], institutions: [],
 } as unknown as FaSidebarView
 
-const client: FaWorkbenchClient = {
-  sidebar: async () => sidebar,
-  today: async () => ({ date: 'today', timezone: 'Asia/Shanghai', single: [], batch: [], meetings: [], dueTasks: [], autoWrites: [], handled: [] }) as unknown as FaTodayView,
-  project: async () => { throw new Error('not used') },
-  timeline: async () => ({ items: [] as FaTimelineEntry[] }),
-  materials: async () => ({ items: [] }),
-  institution: async () => { throw new Error('not used') },
-  registerProject: async () => undefined,
+function clientOf(summaryResult: FaProjectSummaryView | null): FaWorkbenchClient {
+  return {
+    sidebar: async () => sidebar,
+    today: async () => ({ date: 'today', timezone: 'Asia/Shanghai', single: [], batch: [], meetings: [], dueTasks: [], autoWrites: [], handled: [] }) as unknown as FaTodayView,
+    project: async () => { throw new Error('not used') },
+    timeline: async () => ({ items: [] as FaTimelineEntry[] }),
+    materials: async () => ({ items: [] }),
+    institution: async () => { throw new Error('not used') },
+    summary: async () => ({ summary: summaryResult }),
+    registerProject: async () => undefined,
+  }
 }
 
 const renderers: TestRenderer[] = []
@@ -126,22 +89,20 @@ const stringsOf = (node: Node): string[] => node.children.flatMap((child) => (ty
 const textOf = (node: Node): string => stringsOf(node).join('')
 const byClass = (renderer: TestRenderer, name: string): Node[] => renderer.root.findAll((node) => typeof node.props?.className === 'string' && node.props.className.split(' ').includes(name))
 
-async function mountOverview(options: { rows: FaLibraryRows; plan?: string | null; onOpen?: ReturnType<typeof vi.fn>; onOpenDocument?: ReturnType<typeof vi.fn> }) {
+async function mountOverview(options: { rows: FaLibraryRows; summary?: FaProjectSummaryView | null; onOpenDocument?: ReturnType<typeof vi.fn> }) {
   vi.stubGlobal('window', {
-    dispatchEvent: vi.fn(() => true), addEventListener: vi.fn(), removeEventListener: vi.fn(), setTimeout, clearTimeout,
-    nxcore: { knowledge: { listWikiPages: async () => ({ items: [], summary: '' }) } },
+    dispatchEvent: vi.fn(() => true), addEventListener: vi.fn(), removeEventListener: vi.fn(), setTimeout, clearTimeout, setInterval, clearInterval,
   })
-  const onOpen = options.onOpen ?? vi.fn()
   const onOpenDocument = options.onOpenDocument ?? vi.fn()
   let renderer!: TestRenderer
   await act(async () => {
     renderer = TestRenderer.create(
-      <FaWorkbenchProvider client={client} data={apiOf(options.rows)}>
+      <FaWorkbenchProvider client={clientOf(options.summary === undefined ? null : options.summary)} data={apiOf(options.rows)}>
         <FaProjectContent
-          roomId={ROOM} title="星析科技" legacyView={options.plan ? { deal: { plan: options.plan } } as unknown as FaProjectWorkbenchView : null} steps={sidebar.steps} timeline={null}
+          roomId={ROOM} title="星析科技" legacyView={null as unknown as FaProjectWorkbenchView} steps={sidebar.steps}
           pendingItems={[]} block="overview" jump={null}
           onOpenInstitution={vi.fn()} onOpenDocument={onOpenDocument} onConfirm={async () => true} onReject={async () => true}
-          confirmBusy={null} confirmError={null} onJumpHandled={vi.fn()} onOpenBlock={onOpen}
+          confirmBusy={null} confirmError={null} onJumpHandled={vi.fn()} onOpenBlock={vi.fn()}
         />
       </FaWorkbenchProvider>
     )
@@ -149,144 +110,63 @@ async function mountOverview(options: { rows: FaLibraryRows; plan?: string | nul
   await flush()
   await flush()
   renderers.push(renderer)
-  return { renderer, onOpen, onOpenDocument }
+  return { renderer, onOpenDocument }
 }
 
-/** 每一段的标题：标题元素里第一层文字就是名称，数字是计数，不算。 */
-const sectionTitles = (renderer: TestRenderer): string[] => byClass(renderer, 'fa-label').map((label) => {
-  const first = label.findAll((node) => node.type === 'span'
-    && !(typeof node.props?.className === 'string' && node.props.className.split(' ').includes('fa-label-n')))[0]
-  return first ? textOf(first) : textOf(label)
-})
-
-describe('项目概览块', () => {
-  it('三段：建议下一步、最新资料、在接触的机构；没有能下判断的东西就不画', async () => {
-    const { renderer } = await mountOverview({ rows: rowsOf() })
-    expect(sectionTitles(renderer)).toEqual(['建议下一步', '最新资料', '关联对象'])
-    expect(byClass(renderer, 'fa-cx-ov-page')).toHaveLength(1)
-  })
-
-  it('状态、轮次、拟融资、公司全称不在概览里重复：身份行和进展概览带已经有了', async () => {
-    const { renderer } = await mountOverview({ rows: rowsOf({ deals: [deal()] }) })
-    const page = textOf(byClass(renderer, 'fa-cx-ov-page')[0]!)
-    expect(page).not.toContain('北京星析科技有限公司')
-    expect(page).not.toContain('B轮')
-    expect(page).not.toContain('1 亿元–2 亿元')
-    expect(page).not.toContain('预计估值')
-  })
-
-  it('建议下一步：对话区写的计划排在第一，超期的待办跟着排，右边写超期几天，点了去待办', async () => {
-    const { renderer, onOpen } = await mountOverview({ rows: rowsOf({ deal_todos: [todo('补数据室清单', day(-3))] }), plan: '寻领投，目标 2027Q1 关闭' })
-    const page = textOf(byClass(renderer, 'fa-cx-ov-page')[0]!)
-    expect(page).toContain('寻领投，目标 2027Q1 关闭')
-    expect(page).toContain('补数据室清单')
-    expect(page).toContain('超期 3 天')
-    const go = renderer.root.findAll((node) => node.type === 'button' && textOf(node).trim() === '去看这一段')
-    expect(go.length).toBeGreaterThan(0)
-    await act(async () => { go[0]!.props.onClick({ stopPropagation: vi.fn(), preventDefault: vi.fn() }) })
-    expect(onOpen).toHaveBeenCalledWith('progress')
-  })
-
-  it('建议下一步：没有超期的事，就提还没收到 TS 时最靠前的那家机构', async () => {
+describe('项目概览页：自动总结和助手成果', () => {
+  it('没有总结、也没有成果时写一句说明，并提供到对话去的入口', async () => {
     const { renderer } = await mountOverview({
-      rows: rowsOf({
-        deal_tracklog: [tracklog('a', { firm_id: 'firm-a', follow_status: '已路演' })],
-        investment_firms: [firm('firm-a', '澜峰资本')],
-      }),
+      rows: rowsOf(),
+      summary: summary({ overview: '', status: '', nextSteps: [], note: '还没找助手做过事。', generatedAt: null, stale: true }),
     })
-    const page = textOf(byClass(renderer, 'fa-cx-ov-page')[0]!)
-    expect(page).toContain('澜峰资本')
-    expect(page).toContain('已路演')
+    const text = textOf(renderer.root)
+    expect(text).toContain('还没找助手做过事。')
+    expect(text).toContain('还没有助手成果')
+    expect(renderer.root.findAll((node) => node.type === 'button' && textOf(node).includes('去对话')).length).toBe(2)
   })
 
-  it('在接触的机构：名字、跟进状态、最近一条反馈；没填反馈就不占位', async () => {
+  it('最上面是自动总结：项目是什么、现在到哪一步、下一步做什么', async () => {
+    const { renderer } = await mountOverview({ rows: rowsOf(), summary: summary() })
+    const text = textOf(renderer.root)
+    expect(text).toContain('项目概览')
+    expect(text).toContain('做工业视觉检测，客户是锂电和光伏产线。')
+    expect(text).toContain('在跟澜峰资本等几家机构')
+    expect(text).toContain('补齐数据室清单，发给澜峰资本')
+    // 有总结时也算有内容；成果那一段空着时照常写一句说明。
+  })
+
+  it('总结过时时说一句正在重写', async () => {
+    const { renderer } = await mountOverview({ rows: rowsOf(), summary: summary({ stale: true }) })
+    expect(textOf(renderer.root)).toContain('项目资料有更新，助手正在重写这段概览。')
+  })
+
+  it('有成果时一行一条：类型、标题、正文、日期', async () => {
+    const { renderer } = await mountOverview({ rows: rowsOf({ deal_insights: [insight('i1')] as never }), summary: summary() })
+    const text = textOf(renderer.root)
+    expect(text).toContain('本周进展总结')
+    expect(text).toContain('两家机构回了反馈，一家要补数据室清单。')
+  })
+
+  it('只显示这个项目的成果', async () => {
     const { renderer } = await mountOverview({
-      rows: rowsOf({
-        deal_tracklog: [tracklog('a', { firm_id: 'firm-a', follow_status: '已路演', investor_feedback: '项目方向可以，先补前五大客户' })],
-        investment_firms: [firm('firm-a', '澜峰资本')],
-      }),
+      rows: rowsOf({ deal_insights: [insight('i1'), insight('i2', { deal_id: 'other', title: '别的项目的成果' })] as never }),
+      summary: summary(),
     })
-    const page = textOf(byClass(renderer, 'fa-cx-ov-page')[0]!)
-    expect(page).toContain('澜峰资本')
-    expect(page).toContain('已路演')
-    expect(page).toContain('项目方向可以，先补前五大客户')
+    const text = textOf(renderer.root)
+    expect(text).toContain('本周进展总结')
+    expect(text).not.toContain('别的项目的成果')
   })
 
-  it('在接触的机构：导入的历史反馈只在旧字段里，也要显示最后一段', async () => {
-    const { renderer } = await mountOverview({
-      rows: rowsOf({
-        // 线上库导过来的行：条目数组是空的，内容在旧的单段字段里，一行一条“250115：…”。
-        deal_tracklog: [tracklog('a', {
-          firm_id: 'firm-a', follow_status: 'Hold', investor_feedbacks: [],
-          investor_feedback: '251231：想聊，但是本轮融资未开启\n251220：这一轮先不参与【旧字段里最新的一段】',
-        })],
-        investment_firms: [firm('firm-a', '澜峰资本')],
-      }),
+  it('点一条成果：有文件时打开那份文件，没有文件时把对话区放出来', async () => {
+    const { renderer, onOpenDocument } = await mountOverview({
+      rows: rowsOf({ deal_insights: [insight('i1', { document_id: 'doc-1' }), insight('i2', { title: '没文件的成果' })] as never }),
+      summary: summary(),
     })
-    const page = textOf(byClass(renderer, 'fa-cx-ov-page')[0]!)
-expect(page).toContain('这一轮先不参与【旧字段里最新的一段】')
-    expect(page).not.toContain('想聊，但是本轮融资未开启')
-  })
-
-  it('在接触的机构：还欠对方什么排在下一场会前面；下一场会写时间', async () => {
-    const { renderer } = await mountOverview({
-      rows: rowsOf({
-        deal_tracklog: [tracklog('a', { firm_id: 'firm-a', follow_status: '持续跟进中', owed: '数据室清单' })],
-        investment_firms: [firm('firm-a', '澜峰资本')],
-        calendar_events: [event('e1', day(2), { firm_id: 'firm-a', meeting_type: '本机构约见投资人' })],
-      }),
-    })
-    const page = textOf(byClass(renderer, 'fa-cx-ov-page')[0]!)
-    expect(page).toContain('数据室清单')
-  })
-
-  it('下面一行：负责人、创始人；今天到期的待办写进去，点一下切到进展的待办', async () => {
-    const { renderer, onOpen } = await mountOverview({
-      rows: rowsOf({ deal_todos: [todo('补数据室清单', day(0)), todo('已做完的', day(1), { completed: true })] }),
-    })
-    const page = textOf(byClass(renderer, 'fa-cx-ov-page')[0]!)
-    expect(page).toContain('李展萍')
-    expect(page).toContain('程叙')
-    expect(page).toContain('补数据室清单')
-    expect(page).not.toContain('已做完的')
-    const line = renderer.root.findAll((node) => node.type === 'button' && typeof node.props?.className === 'string' && node.props.className.includes('fa-cx-ov-todo-line'))
-    expect(line.length).toBe(1)
-    await act(async () => { line[0]!.props.onClick({ stopPropagation: vi.fn(), preventDefault: vi.fn() }) })
-    expect(onOpen).toHaveBeenCalledWith('progress')
-  })
-
-  it('数据少的时候照样画全，空的地方写一句说明', async () => {
-    const { renderer } = await mountOverview({ rows: rowsOf({ deals: [deal({ founder: null, deal_owner: null })] }) })
-    const page = textOf(byClass(renderer, 'fa-cx-ov-page')[0]!)
-    expect(page).toContain('暂时没有建议')
-    expect(page).toContain('今天没有日程')
-    expect(page).toContain('还没有接触的机构和人')
-  })
-
-  it('Wiki 有页面时多一段概要；没有这一页时不画这一段', async () => {
-    vi.stubGlobal('window', {
-      dispatchEvent: vi.fn(() => true), addEventListener: vi.fn(), removeEventListener: vi.fn(), setTimeout, clearTimeout,
-      nxcore: { knowledge: { listWikiPages: async () => ({ items: [{ id: 'w1', title: '产品线梳理' }], summary: '锂电产线视觉检测。海外客户在谈。' }) } },
-    })
-    let renderer!: TestRenderer
-    await act(async () => {
-      renderer = TestRenderer.create(
-        <FaWorkbenchProvider client={client} data={apiOf(rowsOf())}>
-          <FaProjectContent
-            roomId={ROOM} title="星析科技" legacyView={null} steps={sidebar.steps} timeline={null}
-            pendingItems={[]} block="overview" jump={null}
-            onOpenInstitution={vi.fn()} onOpenDocument={vi.fn()} onConfirm={async () => true} onReject={async () => true}
-            confirmBusy={null} confirmError={null} onJumpHandled={vi.fn()} onOpenBlock={vi.fn()}
-          />
-        </FaWorkbenchProvider>,
-      )
-    })
-    await flush()
-    await flush()
-    renderers.push(renderer)
-    const page = textOf(byClass(renderer, 'fa-cx-ov-page')[0]!)
-    expect(page).toContain('Wiki 概览')
-    expect(page).toContain('锂电产线视觉检测')
-    expect(page).toContain('海外客户在谈')
+    const rows = byClass(renderer, 'fa-cx-ins')
+    expect(rows).toHaveLength(2)
+    await act(async () => { rows[0]!.props.onClick() })
+    expect(onOpenDocument).toHaveBeenCalledWith({ roomId: ROOM, documentId: 'doc-1' })
+    await act(async () => { rows[1]!.props.onClick() })
+    expect(onOpenDocument).toHaveBeenCalledTimes(1)
   })
 })

@@ -74,7 +74,7 @@ export function investorDrafts(ctx: FaIndexContext): FaSearchDraft[] {
       note: t('search:kind.tracklog'),
       avatar: { type: 'gram', name },
       target: {
-        kind: 'project', roomId: listed.roomId, block: 'investors',
+        kind: 'project', roomId: listed.roomId, block: 'resources',
         reveal: { kind: 'tracklog', id: row.id }, anchor: `[data-fa-tracklog="${row.id}"]`,
       },
       at: time(row.feedback_updated_at ?? row.updated_at),

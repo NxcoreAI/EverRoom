@@ -314,6 +314,7 @@ const client: FaWorkbenchClient = {
   timeline: async () => ({ items: [] }),
   materials: async () => ({ items: [] }),
   institution: async () => { throw new Error('验证页没有机构档案') },
+  summary: async () => ({ summary: null }),
   registerProject: async () => undefined,
 }
 

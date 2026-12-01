@@ -159,6 +159,7 @@ const clientOf = (overrides: Partial<FaWorkbenchClient> = {}): FaWorkbenchClient
   timeline: async (roomId) => ({ items: roomId === XINGXI ? timeline : [] }),
   materials: async (roomId) => ({ items: roomId === XINGXI ? materials : [] }),
   institution: async () => profile,
+  summary: async () => ({ summary: null }),
   registerProject: async () => undefined,
   ...overrides,
 })

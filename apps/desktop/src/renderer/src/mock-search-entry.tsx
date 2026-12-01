@@ -125,6 +125,7 @@ async function boot(): Promise<void> {
     timeline: async () => ({ items: [] }),
     materials: async (roomId) => ({ items: roomId === XINGXI ? materials : [] }),
     institution: async (roomId) => emptyProfile(roomId),
+    summary: async () => ({ summary: null }),
     registerProject: async ({ id, title }) => {
       if (!sidebar.projects.some((item) => item.projectRoomId === id)) {
         sidebar.projects.push({ projectRoomId: id, title, summary: null, dealId: null, dealType: null, round: null, askAmount: null, askCurrency: null, step: STEP, presence: PRESENCE })

@@ -1,6 +1,7 @@
 import type {
   FaInstitutionProfileView,
   FaMaterialItem,
+  FaProjectSummaryView,
   FaProjectWorkbenchView,
   FaSidebarView,
   FaTimelineEntry,
@@ -47,6 +48,10 @@ export class FaWorkbenchGatewayBridge {
 
   institution(roomId: string, timezone?: string): Promise<FaInstitutionProfileView> {
     return this.request(`/v1/fa-workbench/institutions/${encodeURIComponent(roomId)}${timezoneQuery(timezone)}`)
+  }
+
+  summary(roomId: string): Promise<{ summary: FaProjectSummaryView | null }> {
+    return this.request(`/v1/fa-workbench/projects/${encodeURIComponent(roomId)}/summary`)
   }
 
   private async request<T>(path: string): Promise<T> {

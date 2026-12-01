@@ -123,6 +123,7 @@ const client: FaWorkbenchClient = {
   timeline: async () => ({ items: [] as FaTimelineEntry[] }),
   materials: async () => ({ items: [] }),
   institution: async () => { throw new Error('not used') },
+  summary: async () => ({ summary: null }),
   registerProject: async () => undefined,
 }
 
@@ -187,9 +188,9 @@ describe('进展最上面的概览带', () => {
     // 原来最下面的汇总行没有了；下面几段的先后
     expect(byClass(renderer, 'fa-cx-summary-line')).toHaveLength(0)
     expect(after.slice(0, 2).map((node) => node.props.id)).toEqual(['fa-sec-confirm', 'fa-sec-gantt'])
-    // 时间轴已经去掉（甘特图改成了“节点 × 状态”矩阵），最后一段是待办
-    expect(after.map((node) => node.type)).toEqual(['div', 'div', 'div'])
-    expect(after[after.length - 1]!.props.id).toBe('fa-sec-todo')
+    // 待办后面是动态时间线（2026-12-01 从单独的标签页并进来），最后一段是动态
+    expect(after.map((node) => node.type)).toEqual(['div', 'div', 'div', 'div'])
+    expect(after.map((node) => node.props.id)).toEqual(['fa-sec-confirm', 'fa-sec-gantt', 'fa-sec-todo', 'fa-sec-activity'])
   })
 
   it('主数版：轮次和拟融资是主数，在接触的投资人、等你确认、待办收成一行', async () => {
@@ -218,7 +219,8 @@ describe('进展最上面的概览带', () => {
     const scrolled: string[] = []
     vi.stubGlobal('document', { getElementById: (id: string) => ({ scrollIntoView: () => { scrolled.push(id) } }) })
     await clickNode(figures[0], '“在接触的投资人”')
-    expect(onOpenBlock).toHaveBeenCalledWith('investors')
+    // 投资人在资料页：数字点了换到资料页，再滚到投资人那一段
+    expect(onOpenBlock).toHaveBeenCalledWith('resources')
     await clickNode(figures[1], '“等你确认”')
     await clickNode(figures[2], '“待办”')
     expect(scrolled).toEqual(['fa-sec-confirm', 'fa-sec-todo'])

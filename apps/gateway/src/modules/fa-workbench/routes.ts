@@ -7,7 +7,9 @@
 import type { FastifyPluginAsyncTypebox } from "@fastify/type-provider-typebox";
 import type { FastifyReply } from "fastify";
 import { Type } from "@sinclair/typebox";
+import { eq } from "drizzle-orm";
 import type { GatewayDatabase } from "../../infrastructure/database/client.js";
+import { faProjects } from "../../infrastructure/database/schema.js";
 import type { FaInboxKindHandler } from "./inbox-handler.js";
 import { FaWorkbenchError, resolveTimezone, type FaWorkbenchEnv } from "./shared.js";
 import { FaInboxService, type FaFeedbackConfirmEdits } from "./inbox.js";
@@ -18,6 +20,7 @@ import { buildProjectTimeline, buildProjectWorkbench } from "./view-project.js";
 import { buildSidebar } from "./view-sidebar.js";
 import { buildToday, type FaMeetingStatesOf } from "./view-today.js";
 import { inboxItemViews } from "./view-items.js";
+import type { FaSummaryService, FaSummaryView } from "../fa-summary/service.js";
 
 export interface FaWorkbenchRouteOptions {
   /** 知识库归到某个 Room 名下的文件，由 knowledge 模块提供；不传时资料里只有文档。 */
@@ -26,6 +29,14 @@ export interface FaWorkbenchRouteOptions {
   inboxHandlers?: readonly FaInboxKindHandler[];
   /** 这几场会各自的会议记录到了哪一步。由会议模块提供。 */
   meetingStates?: FaMeetingStatesOf;
+  /** 项目概览的自动总结。打开项目时顺带把没写过的排进后台重写。 */
+  summary?: {
+    service: FaSummaryService;
+    /** 按一下这个项目的后台重写（有冷却，重复按不会多花模型调用）。 */
+    kick: (dealId: string, reason: string) => void;
+    /** 配了后台模型才写；没配时只返回现有的总结。 */
+    canGenerate: () => boolean;
+  };
 }
 
 const RoomIdParams = Type.Object({ roomId: Type.String({ minLength: 1, maxLength: 128 }) });
@@ -34,6 +45,12 @@ const TimezoneQuery = Type.Object({ timezone: Type.Optional(Type.String({ minLen
 const ReadOnlyResponse = { 200: Type.Unknown() };
 const Tag = ["fa-workbench"];
 const TEXT_EDITS = ["projectUpdates", "personSignals", "institutionSignals", "reopenConditions"] as const;
+
+/** 项目的房间编号换成项目那一行的编号。没有这一行（刚登记、还没补建）返回 null。 */
+function dealIdOfRoom(db: GatewayDatabase, roomId: string): string | null {
+  const row = db.select({ id: faProjects.id }).from(faProjects).where(eq(faProjects.roomId, roomId)).get();
+  return row?.id ?? null;
+}
 
 /** 领域错误映射成 404 / 422；其他错误交给全局错误处理。 */
 function sendError(reply: FastifyReply, error: unknown): void {
@@ -129,6 +146,22 @@ export function faWorkbenchRoutes(
     }, async (request, reply) => {
       try {
         return buildProjectMaterials(db, request.params.roomId, options.listRoomFiles);
+      } catch (error) {
+        sendError(reply, error);
+      }
+    });
+
+    app.get("/v1/fa-workbench/projects/:roomId/summary", {
+      schema: { tags: Tag, params: RoomIdParams, response: ReadOnlyResponse },
+    }, async (request, reply) => {
+      try {
+        const { summary } = options.summary ? options.summary.service.get(request.params.roomId) : { summary: null as FaSummaryView | null };
+        // 没写过、或者资料已经变过：排到后台重写一次。有冷却，打开页面不会每次都花模型调用。
+        if (summary?.stale && options.summary?.canGenerate()) {
+          const dealId = dealIdOfRoom(db, request.params.roomId);
+          if (dealId) options.summary.kick(dealId, "page-open");
+        }
+        return { summary };
       } catch (error) {
         sendError(reply, error);
       }
