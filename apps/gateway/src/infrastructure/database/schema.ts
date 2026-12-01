@@ -2853,6 +2853,24 @@ export const faExtDealInsights = sqliteTable(
   (table) => [index("fa_ext_deal_insights_deal_idx").on(table.dealId, table.createdAt)],
 );
 
+/**
+ * 项目概览的自动总结：后台的 fa-summary Agent 按项目现在的资料写一段，不靠用户先聊天。
+ * 一个项目一行；资料变了以后重写。note 是没找过助手时的一句说明，项目有了第一条助手成果以后就不再写。
+ */
+export const faExtDealSummaries = sqliteTable(
+  "fa_ext_deal_summaries",
+  {
+    dealId: text("deal_id").primaryKey(),
+    overview: text("overview").notNull().default(""),
+    status: text("status").notNull().default(""),
+    nextSteps: faObject<string[]>("next_steps"),
+    note: text("note"),
+    /** 写这段总结时读进去的资料指纹。和现在的不一样就是过时了。 */
+    sourceFingerprint: text("source_fingerprint").notNull().default(""),
+    generatedAt: faAt("generated_at").notNull().$defaultFn(() => new Date()),
+  },
+);
+
 /** 旧编号到新编号的对照。抄数据时写，旧的待确认项里还记着旧的接触记录编号。 */
 export const faExtIdMap = sqliteTable(
   "fa_ext_id_map",

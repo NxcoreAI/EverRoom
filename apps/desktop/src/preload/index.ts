@@ -9,6 +9,7 @@ import type {
 import type { KnowledgeAttachInput, KnowledgeEntityStatus } from '../shared/knowledge'
 import type {
   FaInstitutionProfileView,
+  FaProjectSummaryView,
   FaMaterialItem,
   FaProjectWorkbenchView,
   FaSidebarView,
@@ -635,6 +636,8 @@ const api: NxcoreDesktopApi = {
       invoke<{ items: FaMaterialItem[] }>('fa-workbench:materials', roomId),
     institution: (roomId: string, timezone?: string) =>
       invoke<FaInstitutionProfileView>('fa-workbench:institution', roomId, timezone),
+    summary: (roomId: string) =>
+      invoke<{ summary: FaProjectSummaryView | null }>('fa-workbench:summary', roomId),
   },
   faData: {
     list: <K extends FaResourceName>(resource: K, query?: FaListQuery) =>

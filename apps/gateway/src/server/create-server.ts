@@ -85,6 +85,7 @@ import {
   isPiRuntimeConfigured,
   registerDiaryAgent,
   registerFaMeetingAgent,
+  registerFaSummaryAgent,
   registerLiteAgentIfMissing,
   registerModelTierAgents,
   registerPrimaryAgent,
@@ -169,6 +170,7 @@ import { tracklogExportRoutes } from "../modules/fa-data/tracklog-export-routes.
 import { watermarkRoutes } from "../modules/fa-data/watermark-routes.js";
 import { FaInboxService } from "../modules/fa-workbench/inbox.js";
 import { faWorkbenchRoutes } from "../modules/fa-workbench/routes.js";
+import { FaSummaryScheduler, FaSummaryService } from "../modules/fa-summary/service.js";
 import { invokeAgent } from "../modules/agent/invoke.js";
 import { createFaMeetingModule } from "../modules/fa-meeting/mount.js";
 import { FaMaterialsService } from "../modules/fa-materials/service.js";
@@ -1651,11 +1653,17 @@ export async function createServer(config: GatewayConfig, overrides: ServerOverr
         const lite = agentResolver.reload(BUILTIN_AGENT_IDS.lite);
         await lite.previous?.dispose();
       }
-      // 会议自动化用的后台 runtime 跟着后台模型档热替换；没配置时工厂给占位。
+      // 会议自动化、项目概览总结用的后台 runtime 跟着后台模型档热替换；没配置时工厂给占位。
       if (agentResolver.has(BUILTIN_AGENT_IDS.faMeeting)) {
         const meeting = agentResolver.reload(BUILTIN_AGENT_IDS.faMeeting);
         await meeting.previous?.dispose();
       }
+      if (agentResolver.has(BUILTIN_AGENT_IDS.faSummary)) {
+        const summary = agentResolver.reload(BUILTIN_AGENT_IDS.faSummary);
+        await summary.previous?.dispose();
+      }
+      faSummaryReady = config.agentRuntime !== "fake" && isPiRuntimeConfigured(config.backgroundPi);
+      if (faSummaryReady) setTimeout(sweepSummaries, 5_000).unref();
       const background = agentResolver.reload(BUILTIN_AGENT_IDS.transcriptionSummary);
       await transcriptionSummaryService.replaceRuntime(background.current);
       for (const agentId of [BUILTIN_AGENT_IDS.cursorCompletion, BUILTIN_AGENT_IDS.webSearch, BUILTIN_AGENT_IDS.knowledge]) {
@@ -1816,6 +1824,7 @@ export async function createServer(config: GatewayConfig, overrides: ServerOverr
     diaryGenerator.attachRuntime(agentResolver.resolve(BUILTIN_AGENT_IDS.diary));
   }
   registerFaMeetingAgent(agentResolver, config);
+  registerFaSummaryAgent(agentResolver, config);
   const diaryMemory = {
     query: async ({ start, end }: { start: Date; end: Date }): Promise<DiarySource[]> => {
       if (!memoryService.enabled) return [];
@@ -2548,7 +2557,26 @@ export async function createServer(config: GatewayConfig, overrides: ServerOverr
     fileNameOf: (fileEntryId) => filesService.catalogEntry(fileEntryId)?.originalName ?? null,
     kick: kickMaterials,
   }));
-  // FA 工作台：侧栏名单、今日、项目详情、时间线、资料、机构档案。只有只读接口。
+  // 项目概览的自动总结：后台 fa-summary Agent 按项目资料写一段，不靠用户先聊天。
+  // 没配后台模型时只读现有的总结，不排重写。闸门跟着后台模型档走，热替换时打开。
+  const faSummaryService = new FaSummaryService(db, faDataService, () => new Date());
+  const faSummaryScheduler = new FaSummaryScheduler({
+    info: (bindings, message) => app.log.info(bindings, message),
+    warn: (bindings, message) => app.log.warn(bindings, message),
+  });
+  faSummaryScheduler.attach((dealId) => faSummaryService.regenerate(dealId, agentResolver));
+  let faSummaryReady = config.agentRuntime !== "fake" && isPiRuntimeConfigured(config.backgroundPi);
+  const kickSummary = (dealId: string, reason: string): void => {
+    if (!faSummaryReady) return;
+    faSummaryScheduler.kick(dealId, reason);
+  };
+  // 启动时给没有总结、或资料变过的项目补一次，之后每 10 分钟看一次。
+  const sweepSummaries = (): void => { if (faSummaryReady) faSummaryScheduler.sweep(faSummaryService.pendingDeals()); };
+  sweepSummaries();
+  const summaryTimer = setInterval(sweepSummaries, 10 * 60_000);
+  summaryTimer.unref();
+  app.addHook("onClose", async () => { clearInterval(summaryTimer); faSummaryScheduler.dispose(); });
+  // FA 工作台：侧栏名单、今日、项目详情、时间线、资料、机构档案（另有概览总结的读接口）。只有只读接口。
   // 资料清单里的文件取自 knowledge 模块的本地表，不依赖外部 knowledge 服务，不做门控。
   await app.register(faWorkbenchRoutes(db, {
     listRoomFiles: (roomId) => knowledgeService.listRoomFiles(roomId),
@@ -2556,6 +2584,7 @@ export async function createServer(config: GatewayConfig, overrides: ServerOverr
     // 资料整理的条目（冲突、要定的数）由资料模块确认。
     inboxHandlers: [...faMeeting.inboxHandlers, materialsInboxHandler],
     meetingStates: faMeeting.service.statesOf,
+    summary: { service: faSummaryService, kick: kickSummary, canGenerate: () => faSummaryReady },
   }));
 
   return app;

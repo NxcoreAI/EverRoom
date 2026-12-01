@@ -13,3 +13,14 @@ CREATE TABLE `fa_ext_deal_insights` (
 );
 --> statement-breakpoint
 CREATE INDEX `fa_ext_deal_insights_deal_idx` ON `fa_ext_deal_insights` (`deal_id`,`created_at`);
+--> statement-breakpoint
+-- 项目概览的自动总结：后台按项目现在的资料写一段，不靠用户先聊天；项目有了第一条助手成果时写一条 note。
+CREATE TABLE `fa_ext_deal_summaries` (
+	`deal_id` text PRIMARY KEY NOT NULL,
+	`overview` text DEFAULT '' NOT NULL,
+	`status` text DEFAULT '' NOT NULL,
+	`next_steps` text DEFAULT '[]' NOT NULL,
+	`note` text,
+	`source_fingerprint` text DEFAULT '' NOT NULL,
+	`generated_at` integer NOT NULL
+);

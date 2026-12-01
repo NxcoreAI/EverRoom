@@ -80,6 +80,7 @@ function clientOf(projects: Array<{ projectRoomId: string; title: string }>): Fa
     timeline: async () => ({ items: [] }),
     materials: async () => ({ items: [] }),
     institution: async () => { throw new Error('not used') },
+    summary: async () => ({ summary: null }),
     registerProject: async () => undefined,
   }
 }

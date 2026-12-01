@@ -606,3 +606,17 @@ export function mockFaData(options: { deny?: readonly FaResourceName[]; superAdm
   }
   return api
 }
+
+
+/** 验证页上的自动总结：星析科技有、其他项目没有。 */
+export function mockSummary(roomId: string) {
+  if (roomId !== 'proj-xingxi') return null
+  return {
+    overview: '做工业视觉检测，客户是锂电和光伏产线。正在融 B 轮。',
+    status: '在跟澜峰资本等几家机构，还没有拿到 TS；数据室清单还欠澜峰资本。',
+    nextSteps: ['补齐数据室清单，发给澜峰资本', '周四路演前更新一页纸'],
+    note: '',
+    generatedAt: at(0, 8),
+    stale: false,
+  }
+}

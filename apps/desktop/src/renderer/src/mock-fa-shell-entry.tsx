@@ -65,6 +65,7 @@ const client: FaWorkbenchClient = {
   timeline: async () => ({ items: [] }),
   materials: async () => ({ items: [] }),
   institution: async () => { throw new Error('mock: not mounted') },
+  summary: async () => ({ summary: null }),
   registerProject: async ({ id, title }) => {
     // 地址带 create=fail 时登记总是失败：看来出错时弹窗怎么表现。
     if (params.get('create') === 'fail') throw new Error('网关忙')

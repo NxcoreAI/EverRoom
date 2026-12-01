@@ -18,6 +18,7 @@ function unavailableClient(): FaWorkbenchClient {
     timeline: fail,
     materials: fail,
     institution: fail,
+    summary: fail,
     registerProject: fail,
   }
 }
@@ -32,6 +33,7 @@ export function desktopFaWorkbenchClient(): FaWorkbenchClient {
     sidebar: () => api.sidebar(timezone),
     today: () => api.today(timezone),
     project: (roomId) => api.project(roomId, timezone),
+    summary: (roomId) => api.summary(roomId),
     timeline: (roomId) => api.timeline(roomId, timezone),
     materials: (roomId) => api.materials(roomId),
     institution: (roomId) => api.institution(roomId, timezone),

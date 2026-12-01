@@ -764,6 +764,7 @@ const FA_WORKBENCH_CHANNELS = {
   timeline: 'fa-workbench:timeline',
   materials: 'fa-workbench:materials',
   institution: 'fa-workbench:institution',
+  summary: 'fa-workbench:summary',
 } as const
 
 /** FA 内容区的数据通道：项目、工作项、对接记录等每张表一套列出、取一条、新增、修改、删除。 */
@@ -4187,6 +4188,10 @@ function registerFaWorkbenchHandlers(): void {
     timeline: (_event, roomId: unknown, timezone: unknown) => {
       if (!isFaWorkbenchRoomId(roomId)) throw new Error('FA 工作台项目编号参数无效。')
       return bridge().timeline(roomId, timezoneOf(timezone))
+    },
+    summary: (_event, roomId: unknown) => {
+      if (!isFaWorkbenchRoomId(roomId)) throw new Error('FA 工作台项目编号参数无效。')
+      return bridge().summary(roomId)
     },
     materials: (_event, roomId: unknown) => {
       if (!isFaWorkbenchRoomId(roomId)) throw new Error('FA 工作台项目编号参数无效。')

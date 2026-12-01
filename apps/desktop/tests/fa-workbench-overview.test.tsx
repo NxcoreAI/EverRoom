@@ -1,12 +1,11 @@
 /**
- * 项目“概览”页（2026-12-01 改）：只放助手做完的事。
- * 助手在项目对话里做完一件事，写一行到 fa_ext_deal_insights，这里按时间倒序读出来。
- * 人自己的写入不产生这一行；一条都没有时写清楚这里是放什么的。
+ * 项目“概览”页（2026-12-01 改）：最上面是助手按项目资料写的自动总结，下面是在对话里做完的事。
+ * 两样都不靠用户先聊天：总结由后台 fa-summary Agent 写，打开页面时补写；成果由助手做完事以后自己写。
  */
 import TestRenderer, { act } from 'react-test-renderer'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { FaDataApi, FaDeal, FaResourceName, FaRow } from '../src/shared/fa-data'
-import type { FaProjectWorkbenchView, FaSidebarView, FaTimelineEntry, FaTodayView } from '../src/shared/fa-workbench'
+import type { FaProjectSummaryView, FaProjectWorkbenchView, FaSidebarView, FaTimelineEntry, FaTodayView } from '../src/shared/fa-workbench'
 import type { FaWorkbenchClient } from '../src/renderer/src/fa-workbench/api'
 import { at } from '../src/renderer/src/mock-fa-data'
 
@@ -36,6 +35,16 @@ const insight = (id: string, extra: Record<string, unknown> = {}) => ({
   document_id: null, session_id: 's1', actor_id: 'user-1', created_at: at(1), ...extra,
 })
 
+const summary = (extra: Partial<FaProjectSummaryView> = {}): FaProjectSummaryView => ({
+  overview: '做工业视觉检测，客户是锂电和光伏产线。',
+  status: '在跟澜峰资本等几家机构，还没有拿到 TS。',
+  nextSteps: ['补齐数据室清单，发给澜峰资本'],
+  note: '',
+  generatedAt: at(0, 8),
+  stale: false,
+  ...extra,
+})
+
 const rowsOf = (parts: Partial<FaLibraryRows> = {}): FaLibraryRows => ({
   profiles: [], deals: [deal()], deal_progress: [], deal_tracklog: [], deal_todos: [], deal_state_changes: [], deal_call_reports: [], calendar_events: [],
   deal_documents: [], deal_closings: [], deal_roadshow_summaries: [], investment_firms: [], investor_contacts: [], custom_options: [], track_categories: [],
@@ -55,14 +64,17 @@ const sidebar: FaSidebarView = {
   pendingCount: 0, steps: [], projects: [], institutions: [],
 } as unknown as FaSidebarView
 
-const client: FaWorkbenchClient = {
-  sidebar: async () => sidebar,
-  today: async () => ({ date: 'today', timezone: 'Asia/Shanghai', single: [], batch: [], meetings: [], dueTasks: [], autoWrites: [], handled: [] }) as unknown as FaTodayView,
-  project: async () => { throw new Error('not used') },
-  timeline: async () => ({ items: [] as FaTimelineEntry[] }),
-  materials: async () => ({ items: [] }),
-  institution: async () => { throw new Error('not used') },
-  registerProject: async () => undefined,
+function clientOf(summaryResult: FaProjectSummaryView | null): FaWorkbenchClient {
+  return {
+    sidebar: async () => sidebar,
+    today: async () => ({ date: 'today', timezone: 'Asia/Shanghai', single: [], batch: [], meetings: [], dueTasks: [], autoWrites: [], handled: [] }) as unknown as FaTodayView,
+    project: async () => { throw new Error('not used') },
+    timeline: async () => ({ items: [] as FaTimelineEntry[] }),
+    materials: async () => ({ items: [] }),
+    institution: async () => { throw new Error('not used') },
+    summary: async () => ({ summary: summaryResult }),
+    registerProject: async () => undefined,
+  }
 }
 
 const renderers: TestRenderer[] = []
@@ -77,15 +89,15 @@ const stringsOf = (node: Node): string[] => node.children.flatMap((child) => (ty
 const textOf = (node: Node): string => stringsOf(node).join('')
 const byClass = (renderer: TestRenderer, name: string): Node[] => renderer.root.findAll((node) => typeof node.props?.className === 'string' && node.props.className.split(' ').includes(name))
 
-async function mountOverview(options: { rows: FaLibraryRows; onOpenDocument?: ReturnType<typeof vi.fn> }) {
+async function mountOverview(options: { rows: FaLibraryRows; summary?: FaProjectSummaryView | null; onOpenDocument?: ReturnType<typeof vi.fn> }) {
   vi.stubGlobal('window', {
-    dispatchEvent: vi.fn(() => true), addEventListener: vi.fn(), removeEventListener: vi.fn(), setTimeout, clearTimeout,
+    dispatchEvent: vi.fn(() => true), addEventListener: vi.fn(), removeEventListener: vi.fn(), setTimeout, clearTimeout, setInterval, clearInterval,
   })
   const onOpenDocument = options.onOpenDocument ?? vi.fn()
   let renderer!: TestRenderer
   await act(async () => {
     renderer = TestRenderer.create(
-      <FaWorkbenchProvider client={client} data={apiOf(options.rows)}>
+      <FaWorkbenchProvider client={clientOf(options.summary === undefined ? null : options.summary)} data={apiOf(options.rows)}>
         <FaProjectContent
           roomId={ROOM} title="星析科技" legacyView={null as unknown as FaProjectWorkbenchView} steps={sidebar.steps}
           pendingItems={[]} block="overview" jump={null}
@@ -101,33 +113,54 @@ async function mountOverview(options: { rows: FaLibraryRows; onOpenDocument?: Re
   return { renderer, onOpenDocument }
 }
 
-describe('项目概览页：助手的成果', () => {
-  it('一条都没有时写清楚这里是放什么的，并留到对话去的入口', async () => {
-    const { renderer } = await mountOverview({ rows: rowsOf() })
+describe('项目概览页：自动总结和助手成果', () => {
+  it('没有总结、也没有成果时写一句说明，并提供到对话去的入口', async () => {
+    const { renderer } = await mountOverview({
+      rows: rowsOf(),
+      summary: summary({ overview: '', status: '', nextSteps: [], note: '还没找助手做过事。', generatedAt: null, stale: true }),
+    })
     const text = textOf(renderer.root)
-    expect(text).toContain('助手成果')
+    expect(text).toContain('还没找助手做过事。')
     expect(text).toContain('还没有助手成果')
-    expect(renderer.root.findAll((node) => node.type === 'button' && textOf(node).includes('去对话')).length).toBe(1)
+    expect(renderer.root.findAll((node) => node.type === 'button' && textOf(node).includes('去对话')).length).toBe(2)
+  })
+
+  it('最上面是自动总结：项目是什么、现在到哪一步、下一步做什么', async () => {
+    const { renderer } = await mountOverview({ rows: rowsOf(), summary: summary() })
+    const text = textOf(renderer.root)
+    expect(text).toContain('项目概览')
+    expect(text).toContain('做工业视觉检测，客户是锂电和光伏产线。')
+    expect(text).toContain('在跟澜峰资本等几家机构')
+    expect(text).toContain('补齐数据室清单，发给澜峰资本')
+    // 有总结时也算有内容；成果那一段空着时照常写一句说明。
+  })
+
+  it('总结过时时说一句正在重写', async () => {
+    const { renderer } = await mountOverview({ rows: rowsOf(), summary: summary({ stale: true }) })
+    expect(textOf(renderer.root)).toContain('项目资料有更新，助手正在重写这段概览。')
   })
 
   it('有成果时一行一条：类型、标题、正文、日期', async () => {
-    const { renderer } = await mountOverview({ rows: rowsOf({ deal_insights: [insight('i1')] as never }) })
+    const { renderer } = await mountOverview({ rows: rowsOf({ deal_insights: [insight('i1')] as never }), summary: summary() })
     const text = textOf(renderer.root)
-    expect(text).toContain('总结')
     expect(text).toContain('本周进展总结')
     expect(text).toContain('两家机构回了反馈，一家要补数据室清单。')
   })
 
   it('只显示这个项目的成果', async () => {
-    const { renderer } = await mountOverview({ rows: rowsOf({ deal_insights: [insight('i1'), insight('i2', { deal_id: 'other', title: '别的项目的成果' })] as never }) })
+    const { renderer } = await mountOverview({
+      rows: rowsOf({ deal_insights: [insight('i1'), insight('i2', { deal_id: 'other', title: '别的项目的成果' })] as never }),
+      summary: summary(),
+    })
     const text = textOf(renderer.root)
     expect(text).toContain('本周进展总结')
     expect(text).not.toContain('别的项目的成果')
   })
 
-  it('点一条：有文件时打开那份文件，没有文件时把对话区放出来', async () => {
+  it('点一条成果：有文件时打开那份文件，没有文件时把对话区放出来', async () => {
     const { renderer, onOpenDocument } = await mountOverview({
       rows: rowsOf({ deal_insights: [insight('i1', { document_id: 'doc-1' }), insight('i2', { title: '没文件的成果' })] as never }),
+      summary: summary(),
     })
     const rows = byClass(renderer, 'fa-cx-ins')
     expect(rows).toHaveLength(2)

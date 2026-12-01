@@ -72,6 +72,7 @@ const client: FaWorkbenchClient = {
   timeline: async () => ({ items: [] as FaTimelineEntry[] }),
   materials: async () => ({ items: [] }),
   institution: async () => { throw new Error('not used') },
+  summary: async () => ({ summary: null }),
   registerProject: async () => undefined,
 }
 
