@@ -1,0 +1,231 @@
+#!/usr/bin/env bash
+# Perago 桌面端一键发布：mac 打包签名公证 → Windows 交叉打包 → 校验 → 上传阿里云 OSS → 更新服务器上的下载页。
+# 给 agent 看的使用说明在 docs/standards/desktop-release.md，先读那份再改这里。
+#
+# 用法（在仓库根目录跑）：
+#   scripts/release-desktop-local.sh                  # 用 apps/desktop/package.json 里的版本号
+#   scripts/release-desktop-local.sh --version 0.2.0  # 指定版本号（只影响产物文件名，不改 package.json）
+#   scripts/release-desktop-local.sh --skip-mac       # 只打 Windows
+#   scripts/release-desktop-local.sh --skip-win       # 只打 mac
+#   scripts/release-desktop-local.sh --skip-upload    # 只在本地产物，不上传、不发布
+#
+# 环境变量（放 .env.release，一行一个 KEY=VALUE，不进仓库；已有的环境变量优先）：
+#   OSS_ENDPOINT / OSS_BUCKET / OSS_ACCESS_KEY_ID / OSS_ACCESS_KEY_SECRET   阿里云 OSS
+#   PERAGO_DEPLOY_HOST    SaaS 服务器 ssh 目标，默认 root@1.14.183.242
+#   PERAGO_DL_TOKEN       下载页令牌，默认 d7k2m9x4q1p8（和服务器 dl.controller.ts 里的 TOKEN 一致）
+#   PERAGO_DL_PUBLIC_BASE 下载页对外地址，默认 https://api.perago.vyitec.com/api/v1/perago-dl
+#
+# mac 签名公证读 .env.signing（CSC_CERT_P12 / CSC_CERT_PASSWORD / NOTARY_KEY / NOTARY_KEY_ID / NOTARY_ISSUER），
+# 没有就出未签名包。
+set -euo pipefail
+
+repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$repo_root"
+
+log() { printf '\n=== %s ===\n' "$*"; }
+die() { printf '错误：%s\n' "$*" >&2; exit 1; }
+read_package() { node -e "const p=require('./apps/desktop/package.json');process.stdout.write(String($1))"; }
+
+if [[ -f .env.release ]]; then
+  while IFS='=' read -r key value; do
+    [[ -z "$key" || "$key" == \#* ]] && continue
+    [[ -n "${!key:-}" ]] && continue
+    value="${value%$'\r'}"; value="${value#\"}"; value="${value%\"}"
+    export "$key=$value"
+  done < <(grep -E '^[A-Za-z_][A-Za-z0-9_]*=' .env.release)
+fi
+
+skip_mac=0; skip_win=0; skip_upload=0; version=""
+while (($#)); do
+  case "$1" in
+    --version) version="${2:?--version 后面要版本号}"; shift 2 ;;
+    --skip-mac) skip_mac=1; shift ;;
+    --skip-win) skip_win=1; shift ;;
+    --skip-upload) skip_upload=1; shift ;;
+    -h|--help) sed -n '2,22p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    *) die "不认识的参数：$1" ;;
+  esac
+done
+
+product="$(read_package 'p.build.productName || p.productName')"
+package_version="$(read_package 'p.version')"
+version="${version:-$package_version}"
+[[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]] || die "版本号看起来不对：$version"
+deploy_host="${PERAGO_DEPLOY_HOST:-root@1.14.183.242}"
+dl_base="${PERAGO_DL_PUBLIC_BASE:-https://api.perago.vyitec.com/api/v1/perago-dl}"
+dl_token="${PERAGO_DL_TOKEN:-d7k2m9x4q1p8}"
+build_root="${PERAGO_BUILD_ROOT:-$HOME/build-everroomfa}"
+mac_dir="$build_root/fa"
+win_dir="$build_root/win"
+stage="$build_root/release-$product-$version"
+
+echo "产品：$product"
+echo "版本：$version（package.json 是 $package_version）"
+echo "构建：$mac_dir 与 $win_dir；产物收在 $stage"
+
+# ── 1. 构建目录同步（只同步源码；依赖装在构建目录里，版本变了要手动 pnpm install） ──
+sync_tree() {
+  local dest="$1"
+  if [[ ! -d "$dest/apps/desktop" ]]; then
+    die "构建目录没准备好：$dest（见 docs/standards/desktop-release.md 的“准备一次”一节）"
+  fi
+  rsync -a --delete \
+    --exclude node_modules --exclude release --exclude out --exclude dist \
+    --exclude .git --exclude .env --exclude .env.signing --exclude .env.release \
+    --exclude release-local --exclude .claude --exclude .win-native \
+    "$repo_root/" "$dest/"
+}
+
+log "同步源码到构建目录"
+sync_tree "$mac_dir"
+sync_tree "$win_dir"
+
+# ── 2. macOS：编译、打包、逐层签名、公证、重打成带票据的 dmg/zip ──
+if (( ! skip_mac )); then
+  log "macOS 打包（签名 + 公证）"
+  # 仓库根没有 .env 时沿用构建目录里已有的（构建目录是长期存在的，只需要准备一次）。
+  if [[ -f "$repo_root/.env" ]]; then cp -f "$repo_root/.env" "$mac_dir/.env"; fi
+  if [[ -f "$repo_root/.env.signing" ]]; then cp -f "$repo_root/.env.signing" "$mac_dir/.env.signing"; fi
+  [[ -f "$mac_dir/.env" ]] || die "缺 $mac_dir/.env：打包要写进包里的环境变量（见 docs/standards/desktop-release.md）"
+  # 产物名里的版本：只有显式指定时才传 PKG_VERSION。
+  if [[ "$version" != "$package_version" ]]; then
+    ( cd "$mac_dir" && PKG_VERSION="$version" ./scripts/package-mac-local.sh )
+  else
+    ( cd "$mac_dir" && ./scripts/package-mac-local.sh )
+  fi
+  app_dir="$(ls -d "$mac_dir"/release/mac-arm64/*.app 2>/dev/null | head -1)"
+  [[ -n "$app_dir" ]] || die "macOS 打包完没找到 .app"
+  dmg="$mac_dir/release/$product-$version-arm64.dmg"
+  zipf="$mac_dir/release/$product-$version-arm64.zip"
+  # 公证后的重打包步骤偶尔会被系统缺 zip/dmgbuild 卡住；缺哪个就当场用已公证并 staple 过的 app 补打。
+  if [[ ! -f "$dmg" ]]; then
+    log "补打 dmg（用已公证的 app）"
+    rm -rf "$mac_dir/release/.dmg-src" && mkdir "$mac_dir/release/.dmg-src"
+    cp -a "$app_dir" "$mac_dir/release/.dmg-src/" && ln -s /Applications "$mac_dir/release/.dmg-src/Applications"
+    hdiutil create -volname "$product" -srcfolder "$mac_dir/release/.dmg-src" -ov -format UDZO "$dmg" >/dev/null
+    rm -rf "$mac_dir/release/.dmg-src"
+  fi
+  if [[ ! -f "$zipf" ]]; then
+    log "补打 zip（用已公证的 app）"
+    rm -f "$zipf" && ditto -c -k --sequesterRsrc --keepParent "$app_dir" "$zipf"
+  fi
+fi
+
+# ── 3. Windows：交叉编译 + 免安装 + 安装包 ──
+win_desktop="$win_dir/apps/desktop"
+if (( ! skip_win )); then
+  log "Windows 交叉打包"
+  win_gateway="$win_dir/apps/gateway"
+  native="$win_dir/.win-native/node_modules"
+  [[ -d "$native" ]] || die "缺 $native：先按 docs/standards/desktop-release.md 准备 Windows 原生模块"
+  # 3.1 原生模块换 win32-x64：canvas 进网关 dist，其余进桌面端 node_modules
+  mkdir -p "$win_gateway/dist/node_modules/@napi-rs" "$win_desktop/node_modules"
+  rm -rf "$win_gateway/dist/node_modules/@napi-rs/canvas-win32-x64-msvc" "$win_gateway/dist/node_modules/@napi-rs/canvas-darwin-arm64"
+  cp -R "$native/@napi-rs/canvas-win32-x64-msvc" "$win_gateway/dist/node_modules/@napi-rs/"
+  for m in "@napi-rs/keyring-win32-x64-msvc" "@mariozechner/clipboard-win32-x64-msvc" "@node-rs/jieba-win32-x64-msvc" "@esbuild/win32-x64" "sqlite-vec-windows-x64"; do
+    mkdir -p "$win_desktop/node_modules/$(dirname "$m")"
+    rm -rf "$win_desktop/node_modules/$m"
+    cp -R "$native/$m" "$win_desktop/node_modules/$m"
+  done
+  # 3.1b tmeet 的 Windows 可执行文件（跨平台打包时从 node_modules 里取）
+  tmeet_exe="$(ls "$win_dir"/node_modules/.pnpm/@tencentcloud+tmeet@*/node_modules/@tencentcloud/tmeet/dist/tmeet-Windows-x86_64.exe 2>/dev/null | head -1)"
+  [[ -n "$tmeet_exe" ]] || die "找不到 Windows 版 tmeet：先在该构建目录 pnpm install"
+  mkdir -p "$win_desktop/build/tmeet/win32-x64"
+  cp -f "$tmeet_exe" "$win_desktop/build/tmeet/win32-x64/"
+  rm -rf "$win_desktop/build/tmeet/darwin-arm64" "$win_desktop/build/tmeet/darwin-x64"
+
+  # 3.2 编译
+  ( cd "$win_gateway" && ./node_modules/.bin/tsup && node scripts/copy-migrations.mjs >/dev/null )
+  ( cd "$win_desktop" && ./node_modules/.bin/electron-vite build >/dev/null \
+      && for s in prepare-open-connector prepare-oo-cli prepare-lark-cli prepare-ntn prepare-acp-adapters; do node "scripts/$s.mjs" >/dev/null; done )
+  # 3.3 打包变量 + Windows 专属整理
+  set -a; . "$mac_dir/.env"; set +a
+  export NXCORE_BROWSER_EXTENSION_STORE_URL="${NXCORE_BROWSER_EXTENSION_STORE_URL:-https://chromewebstore.google.com/}"
+  export NXCORE_BROWSER_EXTENSION_ID="${NXCORE_BROWSER_EXTENSION_ID:-123456}"
+  ( cd "$win_desktop" && node scripts/generate-packaged-env.mjs >/dev/null )
+  ( cd "$win_dir" && node "$repo_root/scripts/win-prep.mjs" | tail -2 )
+  # 3.4 electron-builder：临时换一份它能解析的 package.json，打完还原
+  cp "$win_desktop/package.json" "$win_desktop/package.json.buildbak"
+  VERSION="$version" PRODUCT="$product" DESKTOP="$win_desktop" node -e "
+    const fs=require('fs');
+    const src=JSON.parse(fs.readFileSync(process.env.DESKTOP+'/package.json.buildbak','utf8'));
+    const deps={...src.dependencies};
+    delete deps['@tencentdb-agent-memory/memory-tencentdb-v2'];
+    delete deps['@tencentdb-agent-memory/knowledge-service'];
+    fs.writeFileSync(process.env.DESKTOP+'/package.json', JSON.stringify({
+      name:'@nxcore/desktop', productName:process.env.PRODUCT, version:process.env.VERSION, private:true, type:'module',
+      main:'./out/main/index.js', dependencies:deps }),null,2);
+  "
+  electron_zip="$build_root/electron-dist/electron-$(node -p "require('$win_desktop/node_modules/electron/package.json').version")-win32-x64.zip"
+  [[ -f "$electron_zip" ]] || die "缺 Windows 的 Electron 运行时：$electron_zip"
+  trap 'mv -f "$win_desktop/package.json.buildbak" "$win_desktop/package.json" 2>/dev/null || true' EXIT
+  ( cd "$win_desktop" && rm -rf dist && ./node_modules/.bin/electron-builder --win --x64 --publish never \
+      --config.npmRebuild=false --config.win.signExecutable=false --config.electronDist="$electron_zip" >/dev/null )
+  mv -f "$win_desktop/package.json.buildbak" "$win_desktop/package.json"
+  trap - EXIT
+  ( cd "$win_desktop/dist" \
+      && cp "Perago Setup $version.exe" "$product-$version-windows-x64.exe" \
+      && cp "Perago $version.exe" "$product-$version-windows-x64-portable.exe" \
+      && rm -f "$product-$version-windows-x64-portable.zip" \
+      && zip -qr -y "$product-$version-windows-x64-portable.zip" win-unpacked -x "*/__MACOSX/*" "*.DS_Store" "*/._*" )
+fi
+
+# ── 4. 收产物、算校验和 ──
+log "收产物"
+rm -rf "$stage"; mkdir -p "$stage"
+for f in "$product-$version-arm64.dmg" "$product-$version-arm64.zip" \
+         "$product-$version-windows-x64.exe" "$product-$version-windows-x64-portable.exe" "$product-$version-windows-x64-portable.zip"; do
+  case "$f" in
+    *arm64*) src="$mac_dir/release/$f" ;;
+    *) src="$win_desktop/dist/$f" ;;
+  esac
+  [[ -f "$src" ]] && cp "$src" "$stage/"
+done
+[[ -n "$(ls "$stage" 2>/dev/null)" ]] || die "没有任何产物"
+( cd "$stage" && shasum -a 256 * > SHA256SUMS.txt )
+ls -lh "$stage" | awk 'NR>1 {print $5"\t"$9}'
+
+# ── 5. mac 签名与公证票据核对 ──
+if [[ -f "$stage/$product-$version-arm64.dmg" ]]; then
+  log "核对 macOS 包"
+  hdiutil verify "$stage/$product-$version-arm64.dmg" >/dev/null && echo "dmg 校验和有效"
+  mount_point="$(mktemp -d)"
+  if hdiutil attach -nobrowse -readonly -mountpoint "$mount_point" "$stage/$product-$version-arm64.dmg" >/dev/null 2>&1; then
+    spctl -a -vv "$mount_point/$product.app" 2>&1 | sed -n '1,2p' || echo "提示：系统准入检查没过（多半是没配签名）"
+    if xcrun stapler validate "$mount_point/$product.app" >/dev/null 2>&1; then echo "公证票据有效"; else echo "提示：app 没有公证票据（多半是没配 .env.signing）"; fi
+    hdiutil detach "$mount_point" >/dev/null 2>&1 || true
+  fi
+  rmdir "$mount_point" 2>/dev/null || true
+fi
+
+if (( skip_upload )); then
+  log "跳过上传（--skip-upload）"; echo "产物在：$stage"; exit 0
+fi
+
+# ── 6. 上传阿里云 OSS ──
+: "${OSS_ENDPOINT:?缺少 OSS_ENDPOINT（例：oss-cn-beijing.aliyuncs.com）}"
+: "${OSS_BUCKET:?缺少 OSS_BUCKET（例：everroom-hu）}"
+: "${OSS_ACCESS_KEY_ID:?缺少 OSS_ACCESS_KEY_ID（写进 .env.release）}"
+: "${OSS_ACCESS_KEY_SECRET:?缺少 OSS_ACCESS_KEY_SECRET（写进 .env.release）}"
+log "上传到 oss://$OSS_BUCKET/perago/$version/"
+ossutil_bin="$(mktemp -d)/ossutil64"
+curl -fsSL -o "$ossutil_bin" https://gosspublic.alicdn.com/ossutil/1.7.18/ossutil64
+chmod +x "$ossutil_bin"
+"$ossutil_bin" cp "$stage/" "oss://$OSS_BUCKET/perago/$version/" -r -f \
+  -e "$OSS_ENDPOINT" -i "$OSS_ACCESS_KEY_ID" -k "$OSS_ACCESS_KEY_SECRET" >/dev/null
+echo "上传完成"
+
+# ── 7. 生成下载页并发布到 SaaS 服务器 ──
+log "发布下载页"
+dl_dir="/home/lighthouse/perago-dl"
+oss_public_base="https://$OSS_BUCKET.$OSS_ENDPOINT/perago/$version"
+VERSION="$version" PRODUCT="$product" OSSBASE="$oss_public_base" OUT="$stage/index.html" node scripts/render-download-page.mjs
+ssh -o BatchMode=yes "$deploy_host" "mkdir -p $dl_dir && printf 'Perago 下载页。文件在阿里云 OSS；不同版本的页面互相覆盖。\n' > $dl_dir/README.txt"
+scp -o BatchMode=yes -q "$stage/index.html" "$deploy_host:$dl_dir/index.html"
+scp -o BatchMode=yes -q "$stage/SHA256SUMS.txt" "$deploy_host:$dl_dir/SHA256SUMS.txt"
+ssh -o BatchMode=yes -q "$deploy_host" "systemctl restart everroom-fa-api.service >/dev/null && sleep 3 \
+  && curl -s -o /dev/null -w '下载页状态：%{http_code}\n' http://127.0.0.1:4110/api/v1/perago-dl/$dl_token/"
+
+echo
+echo "下载页：$dl_base/$dl_token/"
+echo "产物：  $stage"

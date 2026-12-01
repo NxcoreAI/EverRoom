@@ -26,6 +26,7 @@ docs/             设计文档堆积场；规范在 docs/standards/
 - `node scripts/render-layout-skills.mjs --check` — slides skill 与 spec 单一真源一致性。改 docs/slides-layout-tree-spec 或 agents/*/skills 后跑。
 - `pnpm --filter @nxcore/gateway exec tsx ../../scripts/sync-slides-semantic-schemas.ts --check` — agents/*/schemas 与 gateway 语义契约一致性。改 slides-semantic-contract 或 agent schema 后跑（已进 CI）。
 - `pnpm dev` — 起桌面端（Gateway 随 Electron 起动态端口）。
+- `scripts/release-desktop-local.sh` — 出 mac / Windows 安装包并发布到阿里云和下载页。先读 [docs/standards/desktop-release.md](docs/standards/desktop-release.md)。
 
 ## 硬边界
 
@@ -40,6 +41,7 @@ docs/             设计文档堆积场；规范在 docs/standards/
 - 改 Gateway / 数据库 → [docs/standards/gateway.md](docs/standards/gateway.md)
 - 改 agents/ 或写新 agent → [docs/standards/agents.md](docs/standards/agents.md)
 - 写测试 → [docs/standards/testing.md](docs/standards/testing.md)
+- 打包发布（安装包、OSS、下载页）→ [docs/standards/desktop-release.md](docs/standards/desktop-release.md)
 - 产品概念（Room / Evidence / Memory / Context Doc）→ [README.md](README.md) 的 Product model 节
 
 ## 提交
