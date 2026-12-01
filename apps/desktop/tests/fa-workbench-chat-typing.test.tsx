@@ -123,9 +123,9 @@ async function send(element: React.ReactElement) {
 
 describe.each([
   ['总助手', () => (
-    <FaGeneralChat projects={[project]} brief={[]} loadError={null} onOpenProject={() => undefined} onOpenDocument={() => undefined} />
+    <FaGeneralChat projects={[project]} onOpenProject={() => undefined} onOpenDocument={() => undefined} />
   )],
-  ['项目对话', () => <FaProjectChat roomId={ROOM} title="星析科技" brief={null} onOpenDocument={() => undefined} />],
+  ['项目对话', () => <FaProjectChat roomId={ROOM} title="星析科技" onOpenDocument={() => undefined} />],
 ])('%s：一轮回复只画一行', (_name, element) => {
   it('消息开始以后、字来以前，只有一行“正在想”；2026-11-28 模型想了十秒，那十秒里一直是两行', async () => {
     const { rows, emit } = await send(element())

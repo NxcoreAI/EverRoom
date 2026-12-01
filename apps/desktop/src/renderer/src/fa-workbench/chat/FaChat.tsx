@@ -119,7 +119,6 @@ const threadOf = (anchor: HTMLElement | null): HTMLElement | null => (
 export function FaChat({
   title,
   avatar,
-  brief,
   session,
   send,
   roomId,
@@ -135,8 +134,6 @@ export function FaChat({
   title: string
   /** 助手的头像。live 为真表示这一轮还在跑。 */
   avatar: (live: boolean) => ReactNode
-  /** 按数据写出来的几条消息。 */
-  brief: ReactNode
   session: ReturnType<typeof useAgentSession>
   send: (prompt: string, activeDocument?: AgentActiveDocumentContext, display?: string) => Promise<string | null>
   /** 这段对话固定属于的项目；总助手没有。 */
@@ -404,7 +401,6 @@ export function FaChat({
       {/* 消息流和底边的淡出层放在一起，淡出层才能跟着消息流的滚动走。 */}
       <div className="fa-chat-body">
         <FaThread label={title}>
-          {brief}
           {flow.map(({ key, message, aside }) => {
             if (aside) return <Fragment key={key}>{aside.node}</Fragment>
             if (!message || message.role === 'system') return null

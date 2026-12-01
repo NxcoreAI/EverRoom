@@ -1,12 +1,11 @@
-import { useRef, type ReactNode } from 'react'
 import type { AgentActiveDocumentContext } from '@nxcore/agent-contract'
 import type { FaSidebarView } from '../../../../shared/fa-workbench'
 import { useLocale } from '@/i18n/LocaleContext'
 import { FaGeneralFace } from '../avatar'
 import { faLinkHref, faLinkTarget, faMd } from '../brief'
-import { FaMarkdown, FaMessage } from '../thread'
+import { FaMarkdown } from '../thread'
 import { FaChat, type FaChatAside } from './FaChat'
-import { projectLine, withWorkbenchData, type WorkbenchDataMemory } from './runContext'
+import { projectLine } from './runContext'
 import { handOffToProject, useHandOffNotes } from './handoff'
 import { onlyProjectMentioned } from './pickers'
 import { useFaGeneralChat } from './useFaGeneralChat'
@@ -27,25 +26,19 @@ const HANDOFF_NOTE_LIMIT = 120
  */
 export function FaGeneralChat({
   projects,
-  brief,
-  loadError,
   onOpenProject,
   onOpenDocument,
   onOpenInstitution,
 }: {
   projects: FaSidebarView['projects']
-  /** 按数据写出来的几条消息（markdown）。 */
-  brief: readonly string[]
-  loadError: string | null
   onOpenProject: (roomId: string) => void
   onOpenDocument: (target: { roomId: string; documentId: string }) => void
-  /** 简报里投资人那一段的机构名：打开机构页。 */
+  /** 对话里出现的机构名：打开机构页。 */
   onOpenInstitution?: (roomId: string) => void
 }) {
   const { t } = useLocale()
   const { session, send } = useFaGeneralChat(projects)
   const list = projects.map(({ projectRoomId, title }) => ({ id: projectRoomId, title }))
-  const lastContext = useRef<WorkbenchDataMemory>({ data: null, runs: 0 })
   const notes = useHandOffNotes()
 
   const projectLink = (roomId: string) => {
@@ -56,16 +49,6 @@ export function FaGeneralChat({
     const target = faLinkTarget(href)
     if (target?.kind === 'project') onOpenProject(target.roomId)
   }
-  const briefNode: ReactNode = (
-    <>
-      {loadError ? <p className="fa-error">{t('faWorkbench:loadFailed', { message: loadError })}</p> : null}
-      {brief.map((markdown, index) => (
-        <FaMessage key={index} avatar={<FaGeneralFace size="sm" />}>
-          <FaMarkdown markdown={markdown} onLink={openProjectLink} />
-        </FaMessage>
-      ))}
-    </>
-  )
   const asides: FaChatAside[] = notes.map((note) => ({
     id: note.id,
     at: note.at,
@@ -98,15 +81,16 @@ export function FaGeneralChat({
       onOpenProject(only.id)
       return null
     }
-    // 跨项目的事、或者没提到项目的事，总助手自己答。把今天的简报和项目现状跟在原话后面带给它，它才答得上。
-    return send(prompt, withWorkbenchData(prompt, brief, projects.map((project) => projectLine(project, t)), lastContext.current))
+    // 跨项目的事、或者没提到项目的事，总助手自己答。把项目现状跟在原话后面带给它，它才答得上。
+    return send(prompt, t('faWorkbench:chat.contextLead', {
+      projects: projects.map((project) => projectLine(project, t)).join('\n'),
+    }))
   }
 
   return (
     <FaChat
       title={t('faWorkbench:general.name')}
       avatar={() => <FaGeneralFace size="sm" />}
-      brief={briefNode}
       session={session}
       send={sendToAssistant}
       roomId={null}

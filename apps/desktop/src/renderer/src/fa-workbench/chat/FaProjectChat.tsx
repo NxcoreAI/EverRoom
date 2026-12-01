@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ReactNode } from 'react'
+import { useEffect, useRef } from 'react'
 import { FaFace } from '../avatar'
 import { whoOf } from '../roster'
 import { listenFaOfficeAsk } from '../preview/officeAsk'
@@ -15,7 +15,6 @@ import { useFaProjectChat } from './useFaProjectChat'
 export function FaProjectChat({
   roomId,
   title,
-  brief,
   notes,
   onRemoveNote,
   onOpenDocument,
@@ -23,13 +22,11 @@ export function FaProjectChat({
 }: {
   roomId: string
   title: string
-  /** 按数据写出来的几条消息。 */
-  brief: ReactNode
   /** 在这个项目的文件里攒下、还没发给助手的批注。 */
   notes?: readonly FaChatNote[]
   onRemoveNote?: (id: string) => void
   onOpenDocument: (target: { roomId: string; documentId: string }) => void
-  /** 对话和简报里的机构名：打开机构页。 */
+  /** 对话里的机构名：打开机构页。 */
   onOpenInstitution?: (roomId: string) => void
 }) {
   const { session, send } = useFaProjectChat(roomId)
@@ -63,7 +60,6 @@ export function FaProjectChat({
     <FaChat
       title={title}
       avatar={(live) => <FaFace who={who} mood={live ? 'live' : 'calm'} />}
-      brief={brief}
       session={session}
       send={send}
       roomId={roomId}

@@ -1,4 +1,5 @@
 import TestRenderer, { act } from 'react-test-renderer'
+import { useEffect } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type {
@@ -166,6 +167,18 @@ const clientOf = (overrides: Partial<FaWorkbenchClient> = {}): FaWorkbenchClient
 function Probe() {
   return <span>{JSON.stringify(useFaWorkbench().view)}</span>
 }
+
+/** 打开机构的入口。对话区不再写机构链接，测试直接调外壳里的这个方法。 */
+function OpenInstitutionProbe({ onReady }: { onReady: (open: (roomId: string) => void) => void }) {
+  const { openInstitution } = useFaWorkbench()
+  useEffect(() => { onReady(openInstitution) }, [onReady, openInstitution])
+  return null
+}
+const openInstitution: Array<(roomId: string) => void> = []
+const openInstitutionOf = (renderer: TestRenderer) => {
+  renderer.root.findByType(OpenInstitutionProbe)
+  return openInstitution.at(-1)!
+}
 const viewOf = (renderer: TestRenderer) => JSON.parse(textOf(renderer.root.findByType(Probe)))
 
 const renderers: TestRenderer[] = []
@@ -210,6 +223,7 @@ beforeEach(() => {
   // 挂载时拿到 document，才会画进测试树里（每个用例都是新挂载，不会串）。
   ;(globalThis as { document?: unknown }).document = {}
   roomStore.reset()
+  openInstitution.length = 0
   roomStore.setState.mockClear()
 })
 
@@ -228,6 +242,7 @@ async function mount(client: FaWorkbenchClient, onOpenDocument = vi.fn()) {
       <FaWorkbenchPage onOpenDocument={onOpenDocument} />
       <FaDialogs />
       <Probe />
+      <OpenInstitutionProbe onReady={(open) => { openInstitution.push(open) }} />
     </FaWorkbenchProvider>,
   )
   renderers.push(renderer)
@@ -294,75 +309,59 @@ describe('FA 工作台：名单', () => {
 })
 
 describe('FA 工作台：总助手', () => {
-  it('对话区用 markdown 写今天的简报，项目名是链接，点了跳到项目', async () => {
-    const { pageText, clickLink, renderer } = await mount(clientOf())
-    const text = pageText()
-    expect(text).toContain('今天有 2 项等你确认。')
-    expect(text).toContain('需要你逐条确认 1')
-    expect(text).toContain('建议记为「强兴趣」')
-    expect(text).toContain('可以批量确认 1')
-    expect(text).toContain('今天有 1 场会，1 项到期。')
-    expect(text).toContain('澜峰资本 · 二次会议')
-    expect(text).toContain('已结束')
-    expect(text).toContain('反馈待确认')
-    expect(text).toContain('超期 1 天')
-    // 内容区还在改（主会话做第二到五段，环节清单换了样子），这一条先不查；对话区不放环节清单这一条继续查。
-    expect(textOf(renderer.root.findByProps({ className: 'fa-chat' }))).not.toContain('项目获取与登记')
-    expect(text.indexOf('今天有 2 项等你确认。')).toBeLessThan(text.indexOf('今天有 1 场会，1 项到期。'))
-    // 对话区里没有卡片。
+  it('对话区只有真实对话：今天的简报不再写成一串消息，内容区照常', async () => {
+    const { renderer } = await mount(clientOf())
+    expect(textOf(renderer.root.findByProps({ className: 'fa-chat' }))).not.toContain('今天有 2 项等你确认')
+    expect(textOf(renderer.root.findByProps({ className: 'fa-chat' }))).not.toContain('建议记为「强兴趣」')
+    // 内容区还在：身份行和四个标签照常。
+    const rail = textOf(renderer.root.findByProps({ className: 'fa-rail' }))
+    expect(rail).toContain('总助手')
+    expect(rail).toContain('概览')
+    expect(rail).toContain('投资人')
+    // 对话区里有输入框，没有卡片。
+    expect(renderer.root.findByProps({ className: 'fa-chat' }).findAllByType('textarea')).toHaveLength(1)
     expect(renderer.root.findAllByProps({ className: 'fa-sheet' })).toHaveLength(0)
-
-    await clickLink('催续约合同')
-    expect(viewOf(renderer).kind).toBe('project')
-    expect(viewOf(renderer).roomId).toBe(XINGXI)
-  })
-
-  it('没有待办的一天只说一句，不给空的区块', async () => {
-    const quiet = clientOf({ today: async () => ({ ...today, single: [], batch: [], meetings: [], dueTasks: [] }) })
-    const { pageText } = await mount(quiet)
-    expect(pageText()).toContain('现在没有等你确认的事项。')
-    expect(pageText()).not.toContain('今天有')
-    expect(pageText()).not.toContain('已自动入库')
   })
 })
 
 describe('FA 工作台：项目', () => {
-  it('对话区用 markdown 写进展、待确认、投资人接触和待办；没有交易的项目不显示交易类型和融资', async () => {
-    const { pageText, click, renderer } = await mount(clientOf())
+  it('对话区只有真实对话：进展、待确认写成消息的历史不再有；内容区照常', async () => {
+    const { click, renderer } = await mount(clientOf())
     await click('星析科技', 'side')
-    const text = pageText()
-    expect(text).toContain('星析科技现在的进展：')
-    expect(text).toContain('当前环节：环节 11 · 会后反馈与跟进 · 第 38 天 · 关口 会后回写')
-    expect(text).toContain('交易类型：股权融资')
-    expect(text).toContain('融资：B 轮 · 2 亿 CNY')
-    expect(text).toContain('投资人接触：2 家，其中 2 份反馈待确认')
-    expect(text).toContain('有 2 项等你确认。')
-    expect(text).toContain('项目侧：对方要数据室清单')
-    expect(text).toContain('人物侧：不写入')
-    expect(text).toContain('任务：不生成跟进任务')
-    expect(text).toContain('还欠对方：1 份材料')
-    expect(text).toContain('计划：寻领投')
-    expect(text).toContain('下一步：发数据室清单')
-    expect(text).toContain('还欠对方：数据室清单')
-    expect(text).toContain('催续约合同')
-    expect(text).toContain('超期 1 天')
-    expect(text).toContain('今天到期的事')
-    expect(renderer.root.findAllByProps({ className: 'fa-sheet' })).toHaveLength(0)
-    // 动态在中间的内容区，对话区不再重复一份时间线。
-    expect(textOf(renderer.root.findByProps({ className: 'fa-main' }))).not.toContain('进入环节')
+    const chat = textOf(renderer.root.findByProps({ className: 'fa-chat' }))
+    expect(chat).not.toContain('星析科技现在的进展：')
+    expect(chat).not.toContain('当前环节：环节 11')
+    expect(chat).not.toContain('交易类型：股权融资')
+    expect(chat).not.toContain('有 2 项等你确认。')
+    expect(chat).not.toContain('催续约合同')
+    // 内容区还在：身份行、五块的标签。
+    const rail = textOf(renderer.root.findByProps({ className: 'fa-rail' }))
+    expect(rail).toContain('星析科技')
+    expect(rail).toContain('进展')
+    expect(rail).toContain('投资人')
+    expect(renderer.root.findByProps({ className: 'fa-chat' }).findAllByType('textarea')).toHaveLength(1)
 
     await click('曜途科技', 'side')
-    const yaotu = pageText()
-    expect(yaotu).toContain('投资人接触：还没有开始')
-    expect(yaotu).toContain('还没有开始接触投资人。')
-    expect(yaotu).toContain('没有未完成的待办。')
-    expect(yaotu).not.toContain('股权融资')
+    const yaotu = textOf(renderer.root.findByProps({ className: 'fa-chat' }))
+    expect(yaotu).not.toContain('还没有开始接触投资人。')
+    expect(yaotu).not.toContain('没有未完成的待办。')
+    // 动态在中间的内容区，对话区不再重复一份时间线。
+    expect(textOf(renderer.root.findByProps({ className: 'fa-main' }))).not.toContain('进入环节')
   })
 
-  it('点对话里的机构名跳到机构页，再从在谈项目跳回项目', async () => {
-    const { pageText, click, clickLink, renderer } = await mount(clientOf())
+  it('从在谈项目打开机构页，再点项目名跳回项目', async () => {
+    const { pageText, click, renderer } = await mount(clientOf())
     await click('星析科技', 'side')
-    await clickLink('恒曜资本')
+    // 先把内容区切到“投资人”那一块。
+    const tab = renderer.root
+      .findAll((item) => item.type === 'button' && item.props.className === 'fa-tab')
+      .find((item) => textOf(item) === '投资人')
+    expect(tab, '找不到标签：投资人').toBeDefined()
+    await act(async () => { tab!.props.onClick() })
+    await flush()
+    // 对话区里不再有机构链接，这里直接打开机构页，把“回项目”的往返走一遍。
+    await act(async () => { openInstitutionOf(renderer)('inst-hengyao') })
+    await flush()
     expect(viewOf(renderer).kind).toBe('institution')
     expect(pageText()).toContain('在谈项目1')
     expect(pageText()).toContain('基金1')
@@ -402,9 +401,9 @@ describe('FA 工作台：项目', () => {
     const content = () => renderer.root.findByProps({ className: 'fa-rail' })
     // 内容区的数据走本机的数据通道（window.nxcore.faData），这个测试没有挂它：内容区会如实显示读不到，整页不崩。
     expect(textOf(content())).toContain('读取失败')
-    // 对话区照常（简报里项目名是链接）。
-    // 2026-11-27 下午主会话在做内容区改版，项目视图里暂时没有对话区：这一条先跳过，由它一并改。
-    expect(textOf(content())).toContain('读取失败')
+    // 对话区照常收着输入框，不再放简报。
+    const chats = renderer.root.findAllByProps({ className: 'fa-chat' })
+    expect(chats.length === 0 || !textOf(chats[0]!).includes('现在的进展')).toBe(true)
   })
 })
 
@@ -497,8 +496,8 @@ describe('FA 工作台：新建项目', () => {
     // 界面表的这一行由房间状态提供方同步，类别是"项目"。
     expect(roomStore.rooms[0]).toMatchObject({ id: created.id, title: '星析二期', kind: '项目' })
     expect(viewOf(renderer)).toEqual({ kind: 'project', roomId: created.id })
-    expect(pageText()).toContain('星析二期现在的进展：')
-    // 弹窗关掉了；新项目没有 logo，名单里这一行的头像是名字的前两个字。
+    expect(textOf(renderer.root.findByProps({ className: 'fa-chat' }))).not.toContain('现在的进展：')
+    // 弹窗关掉了；新项目没有 logo，名单里这一行的头像是名字的前两个。
     expect(dialog()).toBeUndefined()
     const row = renderer.root.findAll((node) => node.type === 'button' && node.props.className === 'fa-row').find((item) => textOf(item).includes('星析二期'))!
     expect(row.findAll((node) => node.props.className === 'fa-face-initials')[0]!.findAll((node) => node.type === 'text')[0].children).toEqual(['星析'])

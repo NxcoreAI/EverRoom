@@ -29,7 +29,7 @@ function GeneralWorkbench({
 }) {
   const { t } = useLocale()
   const { sidebar, sidebarError, confirmInbox, openInstitution } = useFaWorkbench()
-  const { data: today, error: todayError } = useFaToday()
+  const { data: today } = useFaToday()
   return (
     <FaWorkbenchFrame
       layout="chat"
@@ -38,8 +38,6 @@ function GeneralWorkbench({
       {sidebar ? (
         <FaGeneralView
           projects={sidebar.projects}
-          today={today}
-          todayError={todayError}
           onOpenProject={onOpenProject}
           onOpenDocument={onOpenDocument}
           onOpenInstitution={openInstitution}
@@ -97,7 +95,6 @@ function ProjectWorkbench({
           listed={listed}
           project={project}
           projectError={error}
-          today={today}
           notes={noteDrafts?.filter((note) => note.roomId === roomId)}
           onRemoveNote={onRemoveNoteDraft}
           onOpenInstitution={onOpenInstitution}

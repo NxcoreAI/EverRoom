@@ -352,8 +352,6 @@ function FrameOnly() {
     >
       <FaGeneralChat
         projects={sidebar.projects}
-        brief={['今天有 **2 项**等你确认。', '- **[和启明创投的会后反馈](<fa://project/proj-xingxi>)**（会议录音）']}
-        loadError={null}
         onOpenProject={() => undefined}
         onOpenDocument={(target) => { calls.opened.push(target) }}
       />

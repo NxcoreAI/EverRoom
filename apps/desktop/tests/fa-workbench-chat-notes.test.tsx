@@ -100,7 +100,6 @@ async function mount(options: { notes?: FaNoteDraft[] } = {}) {
       <FaProjectChat
         roomId={ROOM}
         title="星析科技"
-        brief={<p>星析科技现在的进展：</p>}
         notes={options.notes}
         onRemoveNote={onRemoveNote}
         onOpenDocument={vi.fn()}
@@ -294,7 +293,7 @@ describe('文件里选中的内容发给助手', () => {
     let renderer!: Renderer
     await act(async () => {
       renderer = TestRenderer.create(
-        <FaProjectChat roomId={ROOM} title="星析科技" brief={<p>简报</p>} onOpenDocument={vi.fn()} />,
+        <FaProjectChat roomId={ROOM} title="星析科技" onOpenDocument={vi.fn()} />,
       )
     })
     renderers.push(renderer)
