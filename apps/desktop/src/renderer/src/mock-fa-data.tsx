@@ -433,9 +433,9 @@ const events: FaCalendarEvent[] = [
 ]
 
 const documents: FaDealDocument[] = [
-  { id: 'doc-bp', deal_id: 'deal-xingxi', doc_type: 'bp', file_name: '星析科技-BP v3.2.pdf', file_url: 'file-bp', uploaded_by: 'p-lizp', created_at: at(23) },
-  { id: 'doc-teaser', deal_id: 'deal-xingxi', doc_type: 'teaser', file_name: '星析科技-匿名概要.pdf', file_url: 'file-teaser', uploaded_by: 'p-lizp', created_at: at(25) },
-  { id: 'doc-audit', deal_id: 'deal-xingxi', doc_type: 'other', file_name: '审计报告 2025 年度.pdf', file_url: 'file-audit', uploaded_by: 'p-lizp', created_at: at(210) },
+  { id: 'doc-bp', deal_id: 'deal-xingxi', doc_type: 'bp', file_name: '星析科技-BP v3.2.pdf', file_url: 'file-bp', local_file_id: 'file-bp', uploaded_by: 'p-lizp', created_at: at(23) },
+  { id: 'doc-teaser', deal_id: 'deal-xingxi', doc_type: 'teaser', file_name: '星析科技-匿名概要.pdf', file_url: 'file-teaser', local_file_id: 'file-teaser', uploaded_by: 'p-lizp', created_at: at(25) },
+  { id: 'doc-audit', deal_id: 'deal-xingxi', doc_type: 'other', file_name: '审计报告 2025 年度.pdf', file_url: 'file-audit', local_file_id: 'file-audit', uploaded_by: 'p-lizp', created_at: at(210) },
 ]
 
 const watermarkLogs: FaWatermarkLog[] = [

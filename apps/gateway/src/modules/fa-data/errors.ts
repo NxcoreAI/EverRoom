@@ -37,6 +37,7 @@ export function faDataHttpStatus(code: FaDataErrorCode): number {
     case "read_only":
       return 405;
     case "duplicate":
+    case "not_ready":
       return 409;
     default:
       return 422;

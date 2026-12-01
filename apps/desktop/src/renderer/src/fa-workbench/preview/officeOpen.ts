@@ -4,6 +4,8 @@ import { officePreviewKindForFileName } from '../../../../shared/sources'
 export interface FaOfficeOpenRequest {
   fileId: string
   originalName: string
+  /** 项目文件记录的编号：本地文件库里没有原件时，按它去云端取。 */
+  documentId?: string
 }
 
 /** 内容区接手“打开文件”的请求时用的页面事件；接手的一方调用 preventDefault。 */

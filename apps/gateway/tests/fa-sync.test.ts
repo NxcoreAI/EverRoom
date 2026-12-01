@@ -64,6 +64,30 @@ class FakeCloud implements FaCloudClient {
     this.calls.push(`remove:${resource}`);
     if (!this.table(resource).delete(id)) throw Object.assign(new Error("missing"), { status: 404 });
   }
+
+  async get(resource: string, id: string): Promise<FaRow> {
+    this.calls.push(`get:${resource}`);
+    const row = this.table(resource).get(id);
+    if (!row) throw Object.assign(new Error("missing"), { status: 404 });
+    return row;
+  }
+
+  /* 原件按记录编号存：没补过原件的记录答 409，和云端的形状一致。 */
+  readonly files = new Map<string, { buffer: Buffer; mime: string }>();
+
+  async documentFile(id: string): Promise<{ buffer: Buffer; mime: string }> {
+    this.calls.push(`documentFile:${id}`);
+    const file = this.files.get(id);
+    if (!file) throw Object.assign(new Error("这份文件的原件还没补到云端"), { status: 409 });
+    return file;
+  }
+
+  /* 成员上传：记下来，和 documentFile 用同一份内存。 */
+  async uploadDocumentFile(id: string, _fileName: string, buffer: Buffer): Promise<{ uploadId: string }> {
+    this.calls.push(`uploadDocumentFile:${id}`);
+    this.files.set(id, { buffer, mime: "application/pdf" });
+    return { uploadId: `fa-deal-files/test/${id}` };
+  }
 }
 
 let test: FaDataDb;

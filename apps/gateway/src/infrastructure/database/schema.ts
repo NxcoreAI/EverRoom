@@ -2564,10 +2564,12 @@ export const faDealDocuments = sqliteTable(
     docType: text("doc_type").notNull().default("other"),
     fileName: text("file_name").notNull(),
     fileUrl: text("file_url").notNull(),
+    /** 原件在本地的文件库条目编号。云端没有这一列，同步不推也不拉。 */
+    localFileId: text("local_file_id"),
     uploadedBy: text("uploaded_by"),
     createdAt: faAt("created_at").notNull().$defaultFn(() => new Date()),
   },
-  (table) => [index("fa_deal_documents_deal_idx").on(table.dealId)],
+  (table) => [index("fa_deal_documents_deal_idx").on(table.dealId), index("fa_deal_documents_local_file_idx").on(table.localFileId)],
 );
 
 /** 分发记录：一份打了水印的文件发给了谁。 */

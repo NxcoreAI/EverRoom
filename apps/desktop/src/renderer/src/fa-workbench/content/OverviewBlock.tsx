@@ -134,11 +134,13 @@ export function OverviewBlock({
     })
 
   /* ── 最新资料：Room 里的文档和文件，加项目文件，按时间倒序取前 5 ── */
-  type Latest = { key: string; id: string; title: string; at: string; kind: 'doc' | 'file'; label: string }
+  /* fileId 是打开文件时用的编号；项目文件另外带记录编号 documentId，本地没有原件时按它去云端取。 */
+  type Latest = { key: string; id: string; fileId: string; documentId?: string; title: string; at: string; kind: 'doc' | 'file'; label: string }
   const latest: Latest[] = (() => {
     const fromRoom: Latest[] = (materials?.items ?? []).map((item: FaMaterialItem) => ({
       key: `room-${item.id}`,
       id: item.id,
+      fileId: item.id,
       title: item.title,
       at: item.at,
       kind: item.kind === 'doc' ? 'doc' : 'file',
@@ -147,6 +149,9 @@ export function OverviewBlock({
     const fromDeal: Latest[] = documents.map((document) => ({
       key: `deal-${document.id}`,
       id: document.id,
+      /* 本地导入过原件的用 local_file_id；没有的带着记录编号，打开时去云端取。 */
+      fileId: document.local_file_id ?? document.file_url,
+      documentId: document.id,
       title: document.file_name,
       at: document.created_at,
       kind: 'file',
@@ -177,7 +182,9 @@ export function OverviewBlock({
   const nameOf = (id: string | null | undefined) => personName(rows, id, t)
   const openMaterial = (item: Latest) => {
     if (item.kind === 'doc') { onOpenDocument({ roomId: project.roomId, documentId: item.id }); return }
-    window.dispatchEvent(new CustomEvent('nxcore:office:open', { detail: { fileId: item.id, originalName: item.title } }))
+    window.dispatchEvent(new CustomEvent('nxcore:office:open', {
+      detail: { fileId: item.fileId, originalName: item.title, ...(item.documentId ? { documentId: item.documentId } : {}) },
+    }))
   }
 
   return (

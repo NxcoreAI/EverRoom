@@ -47,6 +47,15 @@ export class FaSyncGatewayBridge {
     })
   }
 
+  /** 项目文件的原件从云端取回本地（网关注册进本地文件库）。 */
+  async materializeDocument(documentId: string, roomId?: string): Promise<{ fileId: string; cached: boolean }> {
+    const response = await this.request<{ data: { fileId: string; cached: boolean } }>(
+      `/v1/fa-sync/documents/${encodeURIComponent(documentId)}/materialize`,
+      { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(roomId ? { roomId } : {}) },
+    )
+    return response.data
+  }
+
   private async request<T>(path: string, init: RequestInit = {}): Promise<T> {
     const connection = await this.ensureConnection()
     const response = await fetch(`${connection.baseUrl}${path}`, {

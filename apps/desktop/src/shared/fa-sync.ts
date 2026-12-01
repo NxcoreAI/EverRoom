@@ -15,4 +15,6 @@ export interface FaSyncApi {
   status(): Promise<FaSyncStatus>
   /** 立即同步一轮：先推后拉。 */
   run(): Promise<{ pushed: number; failed: number; pulled: number }>
+  /** 项目文件的原件从云端取回本地：存进本地文件库，记录的文件地址改成本地编号。 */
+  materializeDocument(documentId: string, roomId?: string): Promise<{ fileId: string; cached: boolean }>
 }

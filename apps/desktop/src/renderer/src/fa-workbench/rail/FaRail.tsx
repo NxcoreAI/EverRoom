@@ -24,8 +24,8 @@ import { useLocale } from '@/i18n/LocaleContext'
 import { FaFace, FaGeneralFace } from '../avatar'
 import {
   FA_PRESENCE_LABEL,
-  faAvatarOf,
 } from '../config'
+import { whoOf } from '../roster'
 import { FaStatus } from '../primitives'
 import { FaOfficePreview } from '../preview/FaOfficePreview'
 import { useFaOfficePreview } from '../preview/useFaOfficePreview'
@@ -236,7 +236,6 @@ export function FaProjectRail({
   const { t } = useLocale()
   const listed = useFaProjectList()
   const current = listed.find((entry) => entry.roomId === project.projectRoomId) ?? null
-  const face = faAvatarOf(project.projectRoomId)
   // 文件的原位预览：打开时顶替整个内容区。
   const preview = useFaOfficePreview(() => { onBlockChange('materials') })
   const [busy, setBusy] = useState<string | null>(null)
@@ -280,7 +279,7 @@ export function FaProjectRail({
   return (
     <RailShell>
       <RailHeader
-        avatar={<FaFace shape={face.shape} tone={face.tone} mood={presence.mood} large />}
+        avatar={<FaFace who={whoOf(project.projectRoomId, project.title)} mood={presence.mood} large />}
         name={project.title}
         status={target
           ? <button type="button" className="fa-cx-st-jump" title={t('faWorkbench:rail.jump')} onClick={jumpTo}><PresenceStatus presence={presence} listed={current} /></button>
@@ -313,6 +312,8 @@ export function FaProjectRail({
           fileId={preview.target.fileId}
           originalName={preview.target.originalName}
           roomId={project.projectRoomId}
+          /* 项目文件记着云端路径时，本地文件库里找不到原件，按记录编号从云端取。 */
+          {...(preview.target.documentId ? { documentId: preview.target.documentId } : {})}
           onBack={preview.close}
         />
       ) : (

@@ -20,11 +20,15 @@ export function FaOfficePreview({
   fileId,
   originalName,
   roomId,
+  documentId,
   onBack,
 }: {
+  /** 本地文件库的编号；没有（旧系统迁来的记录只有云端路径）时先按 documentId 从云端取。 */
   fileId: string
   originalName: string
   roomId: string
+  /** 项目文件记录的编号：本地文件库里没有原件时，按它去云端取。 */
+  documentId?: string
   onBack: () => void
 }) {
   const { t } = useLocale()
@@ -50,14 +54,28 @@ export function FaOfficePreview({
     let disposed = false
     let registered = false
     let attachment: OfficeViewportAttachment | null = null
-    void files.openOriginal(
-      fileId,
-      originalName,
-      undefined,
-      EDITABLE.test(originalName) ? { editable: true, roomId } : undefined,
-    )
-      .then((result) => {
+    /* 本地没有这份原件（地址不是本地文件库的条目）、又知道是哪条记录时，先从云端取回原件。 */
+    const resolveLocal = async (): Promise<string> => {
+      if (!documentId || /^file-[0-9a-f-]{12,}$/u.test(fileId)) return fileId
+      const entry = await files.get(fileId).catch(() => null)
+      if (entry) return fileId
+      const sync = window.nxcore?.faSync
+      if (!sync?.materializeDocument) return fileId
+      const local = await sync.materializeDocument(documentId, roomId)
+      return local.fileId
+    }
+    void resolveLocal()
+      .then((local) => {
         if (disposed) return
+        return files.openOriginal(
+          local,
+          originalName,
+          undefined,
+          EDITABLE.test(originalName) ? { editable: true, roomId } : undefined,
+        )
+      })
+      .then((result) => {
+        if (disposed || !result) return
         // 内置预览打不开时，主进程已经把原件交给系统应用：如实说明，不冒充预览成功。
         if (result?.openedWith !== 'office') {
           setFailure({ fileId, item: { code: 'external' } })
@@ -77,7 +95,7 @@ export function FaOfficePreview({
       attachment?.detach()
       if (registered) releaseEmbeddedOffice(fileId)
     }
-  }, [fileId, originalName, roomId, bridgeMissing])
+  }, [fileId, originalName, roomId, documentId, bridgeMissing])
 
   const failureText = (item: NonNullable<typeof shownFailure>): string => {
     if (item.code === 'bridge') return t('faWorkbench:preview.unavailable')

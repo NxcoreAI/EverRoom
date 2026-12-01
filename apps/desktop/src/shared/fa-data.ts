@@ -248,6 +248,8 @@ export interface FaDealDocument {
   doc_type: string
   file_name: string
   file_url: string
+  /** 原件在本地的文件库条目编号。云端没有这一列，同步不推也不拉；本地导入过原件才有。 */
+  local_file_id: string | null
   uploaded_by: string | null
   created_at: string
 }

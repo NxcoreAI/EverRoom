@@ -6,11 +6,17 @@
  * 没登录时状态返回 connected: false，同步接口返回 409。
  */
 import type { FastifyPluginAsyncTypebox } from "@fastify/type-provider-typebox";
+import type { FastifyReply } from "fastify";
 import { Type } from "@sinclair/typebox";
 import { sql } from "drizzle-orm";
+import type { FilesService } from "../files/service.js";
 import type { FaDataService } from "../fa-data/service.js";
+import { FaDataError, faDataHttpStatus } from "../fa-data/errors.js";
 import type { GatewayDatabase } from "../../infrastructure/database/client.js";
 import type { FaDb } from "../fa-data/rows.js";
+import type { FaCloudClient } from "./sync.js";
+import { selectById, type FaRow } from "../fa-data/rows.js";
+import { resourceOf } from "../fa-data/resources.js";
 import type { FaCloudSession } from "./session.js";
 import {
   FA_SYNC_RESOURCES,
@@ -35,7 +41,13 @@ const Tag = ["fa-sync"];
 export interface FaSyncRouteOptions {
   service: FaDataService;
   session: FaCloudSession;
+  /** 云端取回的原件进本地文件库；不传时云端取文件接口返回 409。 */
+  files?: () => Pick<FilesService, "importFile" | "contentOf" | "catalogContentOf"> | null;
 }
+
+/** 云端取文件接口的入参：房间可不给，自己按项目查。 */
+const Body = Type.Object({ roomId: Type.Optional(Type.String({ minLength: 1, maxLength: 128 })) });
+const Envelope = Type.Object({ data: Type.Unknown() });
 
 export interface FaSyncStatus {
   connected: boolean;
@@ -141,6 +153,8 @@ export function faSyncRoutes(db: GatewayDatabase, options: FaSyncRouteOptions): 
   // 写入观察点：人工和助手的写入进箱，写一遍就不会丢。
   options.service.observeWrites(createFaSyncObserver(db, { actorId: () => options.session.actorId() }));
   return async function routes(app) {
+    /* 旧系统原件导入收的是原始字节：补上这种类型的解析器（只在这个插件范围内生效）。 */
+    app.addContentTypeParser(["application/pdf", "application/octet-stream"], { parseAs: "buffer", bodyLimit: 64 * 1024 * 1024 }, (_request, body, done) => { done(null, body) });
     app.get("/v1/fa-sync/status", { schema: { tags: Tag } }, async () => readStatus(db, options));
 
     app.post("/v1/fa-sync/run", { schema: { tags: Tag, body: Type.Object({}) } }, async (_request, reply) => {
@@ -149,6 +163,73 @@ export function faSyncRoutes(db: GatewayDatabase, options: FaSyncRouteOptions): 
         return { error: "not_connected", message: "还没有连上云端 FA" };
       }
       return { data: await runSync(db, options) };
+    });
+
+    /* 项目文件的原件从云端取：按记录的云端位置下载，存在本地文件库，并把记录的文件地址改成
+       本地文件库的编号。之后打开、打水印、分发都用本地的。已经取过的直接返回。
+       调用方给出房间编号，存下来的文件归到那个房间。 */
+    app.post("/v1/fa-sync/documents/:id/materialize", { schema: { tags: Tag, params: Type.Object({ id: Type.String({ minLength: 1, maxLength: 64 }) }), body: Body, response: { 200: Envelope, 409: Type.Unknown() } } }, async (request, reply) => {
+      if (!options.session.connected()) {
+        void reply.code(409);
+        return { error: "not_connected", message: "还没有连上云端 FA" };
+      }
+      const client = options.session.client();
+      if (!client) {
+        void reply.code(409);
+        return { error: "not_connected", message: "还没有连上云端 FA" };
+      }
+      try {
+        return { data: await materializeDocumentFile(db, options, client, request.params.id, request.body.roomId) };
+      } catch (error) {
+        sendMaterializeError(reply, error);
+      }
+    });
+
+    /* 旧系统导出的项目文件原件逐份导入：文件进本地文件库，记录上只写本地列 local_file_id。
+       不经过业务接口的更新：那条路会进推送队列，把本地文件编号推到云端去。
+       请求体是原始字节（application/pdf），项目编号和原文件名放请求头；房间按项目查。 */
+    app.post("/v1/fa-sync/documents/:id/legacy-import", { schema: { tags: Tag, params: Type.Object({ id: Type.String({ minLength: 1, maxLength: 64 }) }), body: Type.Unknown(), response: { 200: Envelope, 409: Type.Unknown() } } }, async (request, reply) => {
+      const files = options.files?.() ?? null;
+      if (!files) {
+        void reply.code(409);
+        return { error: "not_ready", message: "文件服务还没准备好，重启应用后再试" };
+      }
+      const dealId = String(request.headers["x-fa-deal-id"] ?? "");
+      const originalName = decodeURIComponent(String(request.headers["x-fa-file-name"] ?? ""));
+      if (!dealId || !originalName) {
+        void reply.code(409);
+        return { error: "invalid_value", message: "缺少项目编号或原文件名" };
+      }
+      const body = request.body;
+      const buffer = Buffer.isBuffer(body) ? body : Buffer.from(Array.isArray(body) ? body : []);
+      if (!buffer.length) {
+        void reply.code(409);
+        return { error: "invalid_value", message: "没有收到文件内容" };
+      }
+      try {
+        return { data: await importLegacyDocumentFile(db, options, files, request.params.id, dealId, originalName, buffer) };
+      } catch (error) {
+        sendMaterializeError(reply, error);
+      }
+    });
+
+    /* 把本地文件库里的原件推到云端：原件在云端存一份，所有客户端都从云端读；本地这份只当缓存。
+       已经推过的记录（cloud_object_key 有值、或记录上只有云端路径）直接跳过。 */
+    app.post("/v1/fa-sync/documents/:id/publish", { schema: { tags: Tag, params: Type.Object({ id: Type.String({ minLength: 1, maxLength: 64 }) }), body: Type.Object({}), response: { 200: Envelope, 409: Type.Unknown() } } }, async (request, reply) => {
+      if (!options.session.connected()) {
+        void reply.code(409);
+        return;
+      }
+      const client = options.session.client();
+      if (!client) {
+        void reply.code(409);
+        return;
+      }
+      try {
+        return { data: await publishDocumentFile(db, options, client, request.params.id) };
+      } catch (error) {
+        sendMaterializeError(reply, error);
+      }
     });
 
     // 桌面端登录后、换令牌后把登录态推进来；登出时传 clear。
@@ -166,4 +247,167 @@ export function faSyncRoutes(db: GatewayDatabase, options: FaSyncRouteOptions): 
       return { data: { connected: true } };
     });
   };
+}
+
+/** 云端取文件接口的错误一律按 FA 数据接口的形状回，界面在出事的地方显示。 */
+function sendMaterializeError(reply: FastifyReply, error: unknown): void {
+  if (!(error instanceof FaDataError)) throw error;
+  void reply.code(faDataHttpStatus(error.code)).send({ error: error.code, message: error.message, field: error.field ?? null });
+}
+
+/** 用记录编号取一行；不存在抛 404。 */
+async function documentRowOf(client: FaCloudClient, id: string): Promise<FaRow> {
+  try {
+    return await client.get("deal_documents", id);
+  } catch (error) {
+    const status = (error as { status?: number }).status;
+    if (status === 404) throw new FaDataError("record_not_found", "这份项目文件在云端不存在");
+    throw error;
+  }
+}
+
+/**
+ * 一份项目文件的原件从云端取回本地。
+ * 已经取过的（记录地址已经是本地文件库的条目）直接返回；云端没补原件的如实说没补。
+ * 取回后把记录的 file_url 改成本地文件库的条目编号，后面的打开、水印、分发都用本地这一份。
+ */
+async function materializeDocumentFile(
+  db: GatewayDatabase,
+  options: FaSyncRouteOptions,
+  client: FaCloudClient,
+  id: string,
+  roomId?: string,
+): Promise<{ fileId: string; cached: boolean }> {
+  const files = options.files?.() ?? null;
+  if (!files) throw new FaDataError("not_ready", "文件服务还没准备好，重启应用后再试");
+  /* 本地记录：不经过业务接口（那条路会把编号按 uuid 校验，测试库里的项目行不一定是），直接查表。 */
+  const local = selectById(db as unknown as FaDb, resourceOf("deal_documents"), id);
+  if (local && isLocalLibraryFile(db, String(local.local_file_id ?? ""))) return { fileId: String(local.local_file_id), cached: true };
+
+  const row = await documentRowOf(client, id);
+  const fileName = String(row.file_name ?? "file");
+  /* 存下来的文件归到项目的房间：调用方给了就用；没给按项目查本地那一行。 */
+  const targetRoom = roomId || roomOfDeal(db, String(local?.deal_id ?? row.deal_id ?? ""));
+  const downloaded = await client.documentFile(id).catch((error: unknown) => {
+    const status = (error as { status?: number }).status;
+    const message = error instanceof Error ? error.message : "云端文件下载失败";
+    if (status === 409) throw new FaDataError("not_ready", message);
+    if (status === 404) throw new FaDataError("record_not_found", message);
+    throw error;
+  });
+  const imported = await files.importFile({
+    sourceKind: "migration",
+    sourceKey: `fa-cloud-file:${id}`,
+    originalName: fileName,
+    buffer: downloaded.buffer,
+    ...(downloaded.mime ? { mime: downloaded.mime } : {}),
+    ...(targetRoom ? { roomId: targetRoom } : {}),
+  });
+  if (local) {
+    /* 只写本地列：file_url 是云端记录的一部分，改它会被下一轮拉取冲掉。 */
+    await options.service.update("deal_documents", id, { local_file_id: imported.fileEntryId }, { source: "rule" });
+  } else {
+    /* 云端有、本地还没有这一行：照云端的字段补一行，原件位置用本地编号。 */
+    try {
+      await options.service.create("deal_documents", {
+        id,
+        deal_id: row.deal_id,
+        doc_type: row.doc_type ?? "other",
+        file_name: fileName,
+        file_url: String(row.file_url ?? fileName),
+        local_file_id: imported.fileEntryId,
+      }, { source: "rule" });
+    } catch (error) {
+      throw new FaDataError("not_ready", `原件已经取回，但本地没有这个项目，记录补不上：${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
+  return { fileId: imported.fileEntryId, cached: false };
+}
+
+/** 把本地文件库里的原件推到云端（成员上传）。云端已有原件的直接返回。 */
+async function publishDocumentFile(
+  db: GatewayDatabase,
+  options: FaSyncRouteOptions,
+  client: FaCloudClient,
+  id: string,
+): Promise<{ uploadId: string; published: boolean }> {
+  const row = selectById(db as unknown as FaDb, resourceOf("deal_documents"), id);
+  if (!row) throw new FaDataError("record_not_found", "记录不存在");
+  const localFileId = String(row.local_file_id ?? "");
+  if (!isLocalLibraryFile(db, localFileId)) throw new FaDataError("not_ready", "这份记录没有本地原件可推");
+  const cloud = await documentRowOf(client, id);
+  if (String(cloud.cloud_object_key ?? "").trim()) {
+    return { uploadId: String(cloud.cloud_object_key), published: false };
+  }
+  const files = options.files?.() ?? null;
+  if (!files) throw new FaDataError("not_ready", "文件服务还没准备好，重启应用后再试");
+  /* 导入走的是 file-imports，条目在文件库目录里：先按目录条目读，读不到再按普通条目读。 */
+  let content: { buffer: Buffer; mime: string; filename: string } | null = null;
+  try {
+    content = await files.catalogContentOf(localFileId);
+  } catch (error) {
+    if ((error as { code?: string }).code !== "ENOENT") throw error;
+  }
+  if (!content) {
+    try {
+      content = await files.contentOf(localFileId);
+    } catch (error) {
+      if ((error as { code?: string }).code !== "ENOENT") throw error;
+    }
+  }
+  if (!content) throw new FaDataError("not_ready", "本地原件读不出来");
+  let uploaded: { uploadId: string };
+  try {
+    uploaded = await client.uploadDocumentFile(id, String(row.file_name ?? content.filename ?? "file.pdf"), content.buffer);
+  } catch (error) {
+    throw new FaDataError("not_ready", `推到云端失败：${error instanceof Error ? error.message : String(error)}`);
+  }
+  return { uploadId: uploaded.uploadId, published: true };
+}
+
+/** 旧系统导出的原件进本地文件库；记录只写本地列，不进推送队列。已经导过的直接返回。 */
+async function importLegacyDocumentFile(
+  db: GatewayDatabase,
+  options: FaSyncRouteOptions,
+  files: Pick<FilesService, "importFile">,
+  id: string,
+  dealId: string,
+  originalName: string,
+  buffer: Buffer,
+): Promise<{ fileId: string; existing: boolean }> {
+  const local = selectById(db as unknown as FaDb, resourceOf("deal_documents"), id);
+  if (local && isLocalLibraryFile(db, String(local.local_file_id ?? ""))) {
+    return { fileId: String(local.local_file_id), existing: true };
+  }
+  const imported = await files.importFile({
+    sourceKind: "migration",
+    sourceKey: `fa-legacy-file:${id}`,
+    originalName,
+    buffer,
+    mime: "application/pdf",
+    ...(roomOfDeal(db, dealId) ? { roomId: roomOfDeal(db, dealId) } : {}),
+  });
+  const runner = db as unknown as FaDb;
+  if (local) {
+    runner.run(sql`update fa_deal_documents set local_file_id = ${imported.fileEntryId} where id = ${id}`);
+  } else {
+    runner.run(sql`insert into fa_deal_documents (id, deal_id, doc_type, file_name, file_url, local_file_id, created_at)
+      values (${id}, ${dealId}, 'other', ${originalName}, ${originalName}, ${imported.fileEntryId}, ${new Date().toISOString()})`);
+  }
+  return { fileId: imported.fileEntryId, existing: false };
+}
+
+/** 项目在本地记的房间编号；项目不在本地时返回空。 */
+function roomOfDeal(db: GatewayDatabase, dealId: string): string | undefined {
+  if (!dealId) return undefined;
+  const deal = selectById(db as unknown as FaDb, resourceOf("deals"), dealId);
+  const roomId = deal?.room_id;
+  return typeof roomId === "string" && roomId ? roomId : undefined;
+}
+
+/** 记录的地址是不是本地文件库里的条目。 */
+function isLocalLibraryFile(db: GatewayDatabase, fileUrl: string): boolean {
+  if (!/^file-[0-9a-f-]{12,}$/u.test(fileUrl)) return false;
+  const runner = db as unknown as FaDb;
+  return Boolean(runner.get(sql`select id from file_entries where id = ${fileUrl}`));
 }

@@ -782,10 +782,11 @@ const FA_DATA_CHANNELS = {
   importLast: 'fa-data:import-last',
 } as const
 
-/** FA 云端同步：设置页看状态、立即同步。 */
+/** FA 云端同步：设置页看状态、立即同步；打不开的项目文件从云端取原件。 */
 const FA_SYNC_CHANNELS = {
   status: 'fa-sync:status',
   run: 'fa-sync:run',
+  materializeDocument: 'fa-sync:materialize-document',
 } as const
 
 /** FA 团队：管理员在本机管理本团队的在职成员。 */
@@ -4400,6 +4401,14 @@ function registerFaSyncHandlers(): void {
     await faSyncGatewayBridge.setSession(session)
     return faSyncGatewayBridge.run()
   })
+  handle(FA_SYNC_CHANNELS.materializeDocument, async (_event, documentId: unknown, roomId: unknown) => {
+    if (!faSyncGatewayBridge) throw new Error('FA 同步服务尚未就绪。')
+    if (typeof documentId !== 'string' || !documentId) throw new Error('缺少项目文件编号。')
+    const session = saasClient?.cloudSession()
+    if (!session) throw new Error('还没有登录云端账号，取不了原件。')
+    await faSyncGatewayBridge.setSession(session)
+    return faSyncGatewayBridge.materializeDocument(documentId, typeof roomId === 'string' && roomId ? roomId : undefined)
+  })
 }
 
 /** FA 团队的通道：管理员在本机管理本团队成员。桌面端令牌直连 SaaS 的 /fa/team。 */
@@ -5278,6 +5287,13 @@ if (hasSingleInstanceLock) app.whenReady().then(async () => {
           void runtimeConfigBridge?.get()
             .then(snapshot => (snapshot ? syncManagedChildProcesses(snapshot) : undefined))
             .catch(() => undefined)
+          // 网关重启后登录态只在内存里，丢了：重新把云端登录态推给它，不然同步和取原件都报未连接。
+          const session = saasClient?.cloudSession()
+          if (session) {
+            void faSyncGatewayBridge?.setSession(session)
+              .then(() => faSyncGatewayBridge?.run())
+              .catch(() => undefined)
+          }
         },
       },
     )

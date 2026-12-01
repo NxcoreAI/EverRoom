@@ -2514,7 +2514,7 @@ export async function createServer(config: GatewayConfig, overrides: ServerOverr
   // 云端同步：设置页的同步状态、立即同步。云端登录态由桌面端主进程推进来（它持有登录令牌）；
   // 写入观察点挂在同一个服务实例上，人工和助手的写入进箱。
   const faCloudSession = new FaCloudSession();
-  await app.register(faSyncRoutes(db, { service: faDataService, session: faCloudSession }));
+  await app.register(faSyncRoutes(db, { service: faDataService, session: faCloudSession, files: () => filesServiceNow() }));
   await app.register(faDataRoutes(db, { retireRoom: retireFaRoom, service: faDataService }));
   // 数据迁移：从线上 FA 库的备份导入。写的是同一份库，事务用数据库连接本身。
   await app.register(faSourceImportRoutes(db, { sqlite }));

@@ -73,7 +73,7 @@ export function MaterialsBlock({
       }
       const ok = await write.run(async (data, rowsApi) => {
         for (const item of imported) {
-          const saved = await data.create('deal_documents', { deal_id: project.dealId, doc_type: guessKind(item.filename), file_name: item.filename, file_url: item.fileId } as never)
+          const saved = await data.create('deal_documents', { deal_id: project.dealId, doc_type: guessKind(item.filename), file_name: item.filename, file_url: item.fileId, local_file_id: item.fileId } as never)
           rowsApi.apply('deal_documents', saved)
         }
       })
@@ -88,8 +88,10 @@ export function MaterialsBlock({
     rowsApi.apply('deal_documents', saved)
   })
 
+  /** 本地导入过原件的，编号在 local_file_id；没有的带记录编号，打开时去云端取。 */
   const open = (doc: FaDealDocument) => {
-    window.dispatchEvent(new CustomEvent('nxcore:office:open', { detail: { fileId: doc.file_url, originalName: doc.file_name } }))
+    const fileId = doc.local_file_id ?? doc.file_url
+    window.dispatchEvent(new CustomEvent('nxcore:office:open', { detail: { fileId, originalName: doc.file_name, documentId: doc.id } }))
   }
 
   if (!hasProject) {

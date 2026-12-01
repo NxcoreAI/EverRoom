@@ -61,6 +61,35 @@ const THEME_STORAGE_KEY = 'nxcore-ce:appearance:v1'
 const TAB_SWIPE_THRESHOLD = 72
 const themeIds = new Set<ThemeId>(['soft', 'mono', 'crimson', 'nxcore'])
 
+/** 本地文件库的条目编号是 file- 开头；旧系统迁来的文件地址是存储路径，不是编号。 */
+const LOCAL_FILE_ID = /^file-[0-9a-f-]{12,}$/u
+
+/**
+ * 打开文件前先把原件准备好：本地文件库里没有这条编号、又知道是哪个项目文件记录时，
+ * 先让网关按记录去云端取回原件（存进本地文件库），再打开本地这一份。
+ * 取不回来时如实报错，让用户知道原件在云端没补，而不是打开一个空的预览。
+ */
+async function withCloudOriginal(request: { fileId: string; originalName: string; documentId?: string }): Promise<{ fileId: string; originalName: string }> {
+  if (LOCAL_FILE_ID.test(request.fileId) || !request.documentId) return { fileId: request.fileId, originalName: request.originalName }
+  const files = window.nxcore?.files
+  if (files) {
+    const entry = await files.get(request.fileId).catch(() => null)
+    if (entry) return { fileId: request.fileId, originalName: request.originalName }
+  }
+  const sync = window.nxcore?.faSync
+  if (!sync?.materializeDocument) return { fileId: request.fileId, originalName: request.originalName }
+  try {
+    const local = await sync.materializeDocument(request.documentId)
+    return { fileId: local.fileId, originalName: request.originalName }
+  } catch (error) {
+    showToast({
+      title: '打不开这份文件',
+      message: error instanceof Error ? error.message : String(error),
+    })
+    throw error
+  }
+}
+
 function logOnboarding(event: string, details: Record<string, unknown> = {}) {
   console.info(`[onboarding] ${event}`, details)
 }
@@ -596,12 +625,14 @@ export function App() {
   // 内嵌预览 → 顶栏新标签；其余格式由主进程直接用系统默认应用打开。
   useEffect(() => {
     const open = (event: Event) => {
-      const detail = (event as CustomEvent<{ fileId: string; originalName: string }>).detail
+      const detail = (event as CustomEvent<{ fileId: string; originalName: string; documentId?: string }>).detail
       const files = window.nxcore?.files
       if (!detail?.fileId || !files) return
       // 工作台页面：项目的内容区原位预览；没有内容区接手时（总助手、机构页）照旧开顶栏标签。
       if (takeOverOfficeOpen(activePageRef.current, detail)) return
-      void files.openOriginal(detail.fileId, detail.originalName)
+      /* 旧系统迁来的项目文件记着云端的存储路径，不是本地文件编号：先从云端取回原件再打开。 */
+      void withCloudOriginal(detail)
+        .then((original) => files.openOriginal(original.fileId, original.originalName))
         .then((result) => {
           if (result?.openedWith === 'office') {
             openOfficeTab({ id: result.instanceId, title: result.title, kind: result.kind })
