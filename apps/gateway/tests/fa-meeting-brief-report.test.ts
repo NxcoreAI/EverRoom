@@ -38,7 +38,7 @@ function fakeOffice() {
 }
 
 describe("会议模块：参会简报和导出", () => {
-  it("打开简报：五段和对外版都交给界面，每段标题原样", async () => {
+  it("打开简报：五段交给界面，每段标题原样；给创始人的对外版不再写", async () => {
     const seeded = seedMeeting(test);
     const service = meetingService(test);
     const brief = await service.brief(seeded.eventId);
@@ -57,7 +57,7 @@ describe("会议模块：参会简报和导出", () => {
     expect(brief.report.report?.openingSources).toEqual([`firm:${seeded.firmId}`]);
     const issues = brief.report.report?.blocks.find((block) => block.title === "今天的议题");
     expect(issues?.claims.map((claim) => claim.sources.length)).toEqual([1, 1, 0]);
-    expect(brief.report.shareable).toContain("## 这场会的背景");
+    expect(brief.report.shareable).toBeNull();
     expect(brief.exports).toEqual({ docx: null, pdf: null });
   });
 

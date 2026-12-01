@@ -146,11 +146,23 @@ export interface FaMeetingSelection {
 }
 
 /** 简报里的一行。source 是它出自哪一条记录，界面上用来标来源。 */
+/** 这一行涉及的文件：点来源卡里的这一行走它。打开文件要用，不交给模型。 */
+export interface FaBriefFile {
+  /** 文件库条目编号；线上旧文件没有时为空串。 */
+  fileId: string;
+  /** 项目文件记录的编号：本地没有原件时按它去云端取。 */
+  documentId?: string;
+  /** 云文档的编号。有它按云文档打开，能跳到具体一段。 */
+  cloudDocumentId?: string;
+  name: string;
+}
+
 export interface FaBriefLine {
   text: string;
   /** 时间，ISO。 */
   at?: string;
   source?: string;
+  file?: FaBriefFile;
 }
 
 export interface FaBriefSection {
@@ -180,7 +192,7 @@ export interface FaMeetingBrief {
   contact: { contactId: string; name: string; title: string } | null;
   sections: FaBriefSection[];
   points: { state: "ready" | "pending" | "failed" | "none"; items: FaMeetingBriefPoint[] };
-  /** 助手写的参会简报和对外版。没配模型、或还没到会前 72 小时以外的时候是 none。 */
+  /** 助手写的参会简报。没配模型、或还没到会前 72 小时以外的时候是 none。 */
   report: FaMeetingBriefReport;
   /** 导出过的 Word 和 PDF：文件库编号、文件名、导出时间。没导出过是 null。 */
   exports: FaMeetingBriefExports;
@@ -221,7 +233,7 @@ export interface FaMeetingBriefReport {
   /** 写不出时的原因。 */
   error?: string;
   report: FaMeetingReport | null;
-  /** 对外版，Markdown 正文。投资人能直接看的那一份。 */
+  /** 对外版，Markdown 正文。已经不用了，一直是 null，留着是数据库和旧数据的形状。 */
   shareable: string | null;
   generatedAt: string | null;
 }

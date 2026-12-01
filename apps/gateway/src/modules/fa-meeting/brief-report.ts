@@ -1,8 +1,7 @@
 /**
- * 会前简报里的“参会简报”与“对外版”。要点（brief-points.ts）是给去开会的人一眼扫的，
- * 这里是给负责人过目、导出、转给创始人用的正式文本：
- * - 参会简报：背景、上次说到哪、今天的议题、要问的问题、分寸，五段；
- * - 对外版：创始人和对方都能看的版本，去掉内部判断。
+ * 会前简报里的“参会简报”。要点（brief-points.ts）是给去开会的人一眼扫的，
+ * 这里是给负责人过目、导出的正式文本：
+ * 参会简报：背景、上次说到哪、今天的议题、要问的问题、分寸，五段。
  * 会前 72 小时起写，数据变了隔一小时重写；导出在 brief-export.ts。
  * 报告用 report_state / report_attempts 自己记进度，不和要点的 state 抢。
  */
@@ -143,11 +142,11 @@ export class FaBriefReports {
         sources,
       }));
       const parsed = parseBriefReport(output, new Map(sources.map((one) => [one.source, one.title])));
-      if (!parsed.report && !parsed.shareable) throw new Error("模型没有写出可以用的内容");
+      if (!parsed.report) throw new Error("模型没有写出可以用的内容");
       this.update(row.id, {
         reportState: "ready",
         report: parsed.report,
-        shareable: parsed.shareable,
+        shareable: null,
         inputHash: briefHashOf(brief),
         reportGeneratedAt: now,
         reportAttempts: 0,

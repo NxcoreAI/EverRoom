@@ -1,24 +1,28 @@
 /**
  * 会前简报的来源：给负责人的那份每句都带凭据。点句尾的链接图标，在右侧对话栏里出一张来源卡，
- * 写这一句凭借了哪几条记录。卡片和交接卡一样是“插在对话流里的一块”，关掉对话栏还留在这里，再点一次换一张。
+ * 写这一句凭借了哪几条记录。卡片和助手的一条回复一样：左边是头像，右边是正文，
+ * 顶上一行写“来源 · 会议标题”，最下面一行小字写明它是怎么看来的。
+ * 关掉对话栏还留在这里，再点一次换一张。
  *
  * 对话栏的插卡位置（asides）在总助手对话里已经用了，项目对话里还是空的，所以卡片交给两边各画一个：
  * 总助手的插卡来自别的模块，这里只追加自己那一张，不碰别人的。
  */
-import { X } from 'lucide-react'
+import { FileText, X } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
 import { useLocale } from '@/i18n/LocaleContext'
 import type { FaChatAside } from '../chat/FaChat'
 import { toggleFaChatPanel } from '../chat/chatPanel'
-import type { FaMeetingBrief, FaMeetingReportBlock } from '../../../../shared/fa-meeting'
+import { FaGeneralFace } from '../avatar'
+import { FaMessage } from '../thread'
+import type { FaBriefFile, FaBriefLine, FaMeetingBrief, FaMeetingReportBlock } from '../../../../shared/fa-meeting'
 
 export interface FaBriefSource {
   /** 这一段从哪里来：报告的哪一段。 */
   block: string
   /** 哪一句话。 */
   sentence: string
-  /** 这个编号对应的简报正文行。 */
-  lines: Array<{ text: string; source?: string }>
+  /** 这个编号对应的简报原文行。 */
+  lines: FaBriefLine[]
 }
 
 interface BriefSourceState {
@@ -64,7 +68,7 @@ function subscribeToSources(listener: () => void): () => void {
   return () => { listeners.delete(listener) }
 }
 
-/** 一句的依据：从简报六段里找出这些编号对应的行。 */
+/** 一句的依据：从简报正文里找出这些编号对应的行。 */
 export function sourcesOfBlock(brief: FaMeetingBrief, block: string, sentence: string, keys: readonly string[]): FaBriefSource {
   const lines = brief.sections
     .flatMap((section) => section.lines)
@@ -91,11 +95,45 @@ export function reportSources(report: { opening: string; openingSources: string[
   return out
 }
 
-/** 来源卡本身。两个对话栏共用这一份。 */
+/** 一条记录涉及的文件：云文档走云文档的打开；其余交给内置预览，或系统应用。 */
+function openBriefFile(file: FaBriefFile): void {
+  if (!file.cloudDocumentId && !file.fileId) return
+  window.dispatchEvent(new CustomEvent('nxcore:office:open', {
+    detail: {
+      fileId: file.fileId,
+      originalName: file.name,
+      ...(file.documentId ? { documentId: file.documentId } : {}),
+    },
+  }))
+}
+
+/** 来源卡里一条记录：涉及文件的那一条能点开文件，单击和键盘的 Enter / 空格都行。 */
+function BriefSourceLine({ line, onOpen }: { line: FaBriefLine; onOpen: (file: FaBriefFile) => void }) {
+  const { t } = useLocale()
+  const file = line.file
+  if (!file || (!file.fileId && !file.cloudDocumentId)) return <li>{line.text}</li>
+  return (
+    <li>
+      <button
+        type="button"
+        className="fa-brief-src-file"
+        aria-label={`${line.text}：${t('faWorkbench:mtg.sourcesOpenFile')}`}
+        title={t('faWorkbench:mtg.sourcesOpenFile')}
+        onClick={() => { onOpen(file) }}
+      >
+        <span className="fa-brief-src-filetext">{line.text}</span>
+        <FileText size={13} strokeWidth={1.8} aria-hidden="true" />
+      </button>
+    </li>
+  )
+}
+
+/** 来源卡本身。两个对话栏共用这一份，样子和助手的一条回复一致。 */
 export function BriefSourceCard() {
   const card = useBriefSourceState()
   const { t } = useLocale()
   const close = useCallback(() => { clearBriefSources() }, [])
+  const openFile = useCallback((file: FaBriefFile) => { openBriefFile(file) }, [])
   if (!card) return null
   return (
     <div className="fa-brief-src" role="region" aria-label={t('faWorkbench:mtg.sources')}>
@@ -111,17 +149,18 @@ export function BriefSourceCard() {
           <X strokeWidth={1.8} aria-hidden="true" />
         </button>
       </div>
-      <ul className="fa-brief-src-list">
+      <FaMessage avatar={<FaGeneralFace size="sm" />}>
         {card.sources.map((source, index) => (
-          <li key={index} className="fa-brief-src-item">
+          <div key={index} className="fa-brief-src-item">
             <span className="fa-brief-src-block">{source.block}</span>
             <p className="fa-brief-src-sentence">{source.sentence}</p>
             <ul className="fa-brief-src-lines">
-              {source.lines.map((line, lineIndex) => <li key={lineIndex}>{line.text}</li>)}
+              {source.lines.map((line, lineIndex) => <BriefSourceLine key={lineIndex} line={line} onOpen={openFile} />)}
             </ul>
-          </li>
+          </div>
         ))}
-      </ul>
+        <p className="fa-brief-src-note">{t('faWorkbench:mtg.sourcesNote')}</p>
+      </FaMessage>
     </div>
   )
 }

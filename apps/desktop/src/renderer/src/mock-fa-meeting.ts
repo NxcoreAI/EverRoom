@@ -244,7 +244,8 @@ const briefOf = (one: FaTodayMeeting): FaMeetingBrief => ({
       { text: '赛道：企业服务' },
       { text: '一句话亮点：面向连锁零售的 AI 视觉质检，续约率 92%。' },
       { text: '负责人：李展萍；团队：李展萍、周律' },
-      { text: '项目文件：星析科技-BP v3.2.pdf（bp）' },
+      { text: '项目文件：星析科技-BP v3.2.pdf（bp）', source: 'file:bp-file', file: { fileId: 'file-11111111-1111-1111-1111-111111111111', documentId: 'doc-bp', name: '星析科技-BP v3.2.pdf' } },
+      { text: '项目里的文档：星析科技六问', source: 'document:doc-six', file: { fileId: '', cloudDocumentId: 'doc-six', name: '星析科技六问' } },
     ] },
     { key: 'owed', lines: [
       { text: '还欠对方：续约口径说明' },
@@ -266,7 +267,7 @@ const briefOf = (one: FaTodayMeeting): FaMeetingBrief => ({
       openingSources: ['firm:lanfeng'],
       audience: 'associate',
       blocks: [
-        { kind: 'paragraph', title: '背景', text: '星析科技做连锁零售的 AI 视觉质检，B 轮。澜峰资本是社会资本，关注企业服务，上次路演后认可续约率，对毛利率口径有疑问。这次要推进到数据包和下一轮管理层访谈。', claims: [{ text: '星析科技做连锁零售的 AI 视觉质检，B 轮。澜峰资本是社会资本，关注企业服务，上次路演后认可续约率，对毛利率口径有疑问。这次要推进到数据包和下一轮管理层访谈。', sources: ['deal:xingxi', 'firm:lanfeng'] }] },
+        { kind: 'paragraph', title: '背景', text: '星析科技做连锁零售的 AI 视觉质检，B 轮。澜峰资本是社会资本，关注企业服务，上次路演后认可续约率，对毛利率口径有疑问。这次要推进到数据包和下一轮管理层访谈。', claims: [{ text: '星析科技做连锁零售的 AI 视觉质检，B 轮。澜峰资本是社会资本，关注企业服务，上次路演后认可续约率，对毛利率口径有疑问。这次要推进到数据包和下一轮管理层访谈。', sources: ['deal:xingxi', 'firm:lanfeng', 'file:bp-file'] }] },
         { kind: 'list', title: '上次说到哪', claims: [
           { text: '11 月 20 日对方认可续约率在同类靠前。', sources: ['feedback:track:1'] },
           { text: '11 月 20 日对方要求补毛利率口径说明，还没给。', sources: ['feedback:track:1', 'tracklog:track-deal-xingxi-firm-lanfeng'] },
@@ -284,7 +285,7 @@ const briefOf = (one: FaTodayMeeting): FaMeetingBrief => ({
         { kind: 'paragraph', title: '分寸', text: '续约率和毛利率口径都还没有定论，今天不要许诺具体数字。估值口径还没内部统一，不要主动提。', claims: [{ text: '续约率和毛利率口径都还没有定论，今天不要许诺具体数字。估值口径还没内部统一，不要主动提。', sources: ['tracklog:track-deal-xingxi-firm-lanfeng'] }] },
       ],
     },
-    shareable: '## 这场会的背景\n\n星析科技做连锁零售的 AI 视觉质检，本轮 B 轮。\n\n## 上次谈到的地方\n\n双方聊了续约数据和毛利率口径。\n\n## 今天的议题\n\n补上续约口径说明，确定数据包清单。',
+    shareable: null,
     generatedAt: one.startedAt,
   },
   exports: exportsOf.get(one.id) ?? { docx: null, pdf: null },

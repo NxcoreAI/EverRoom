@@ -162,13 +162,9 @@
   margin-left: 6px;
 }
 
-/* 来源卡：插在对话栏的消息流里，和交接卡同宽。 */
+/* 来源卡：插在对话栏的消息流里，和助手的一条回复一样（左头像、右正文），外面不加框。 */
 .fa-brief-src {
-  margin: 10px 0 0 36px;
-  padding: 10px 12px;
-  border: 1px solid var(--fa-rule);
-  border-radius: 10px;
-  background: var(--fa-well);
+  margin: 14px 0 0;
 }
 
 .fa-brief-src-head {
@@ -207,16 +203,8 @@
   color: var(--fa-ink);
 }
 
-.fa-brief-src-list {
-  margin: 6px 0 0;
-  padding: 0;
-  list-style: none;
-}
-
 .fa-brief-src-item + .fa-brief-src-item {
-  margin-top: 10px;
-  padding-top: 10px;
-  border-top: 1px solid var(--fa-rule);
+  margin-top: 14px;
 }
 
 .fa-brief-src-block {
@@ -228,26 +216,70 @@
 .fa-brief-src-sentence {
   margin: 1px 0 4px;
   color: var(--fa-ink);
-  font-size: 13px;
-  line-height: 1.5;
+  font-size: 14px;
+  line-height: 1.6;
 }
 
 .fa-brief-src-lines {
   margin: 0;
-  padding-left: 14px;
+  padding-left: 16px;
   color: var(--fa-ink-2);
-  font-size: 12.5px;
-  line-height: 1.55;
+  font-size: 13px;
+  line-height: 1.6;
 }
 
 .fa-brief-src-lines li + li {
-  margin-top: 2px;
+  margin-top: 3px;
 }
 
-.fa-brief-src-none {
-  margin: 0;
+/* 涉及文件的那一条：整行能点，右边一个小图标说明开了文件。 */
+.fa-brief-src-file {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  max-width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.fa-brief-src-filetext {
+  text-decoration: underline;
+  text-decoration-color: var(--fa-rule);
+  text-underline-offset: 3px;
+}
+
+.fa-brief-src-file svg {
+  flex: none;
+  align-self: center;
   color: var(--fa-ink-3);
-  font-size: 12.5px;
+}
+
+.fa-brief-src-file:hover .fa-brief-src-filetext,
+.fa-brief-src-file:focus-visible .fa-brief-src-filetext {
+  text-decoration-color: currentColor;
+}
+
+.fa-brief-src-file:focus-visible {
+  outline: 2px solid var(--fa-ink-3);
+  outline-offset: 2px;
+  border-radius: 3px;
+}
+
+.fa-brief-src-file:hover svg {
+  color: var(--fa-ink);
+}
+
+/* 最下面一行小字：这张卡是凭什么写出来的。 */
+.fa-brief-src-note {
+  margin: 10px 0 0;
+  color: var(--fa-ink-3);
+  font-size: 12px;
+  line-height: 1.5;
 }
 
 /* 导出：两个按钮，导出来以后右边给“打开”。 */
@@ -259,17 +291,16 @@
   margin-top: 16px;
 }
 
-/* 对外版：按段落一行一条，去掉 Markdown 标题符号以后的样子。 */
-.fa-mt-shareable .fa-mt-prow:first-child {
-  font-weight: 500;
+/* 章节标题行上的重写按钮：写清楚重写的是哪一份，点以前看得懂。 */
+.fa-mt-regen {
+  margin-left: auto;
+  height: 26px;
+  padding: 0 10px;
+  font-size: 12px;
 }
 
 .fa-mt-pointh .fa-label {
   margin: 0;
-}
-
-.fa-mt-pointh .fa-cx-link {
-  margin-left: auto;
 }
 
 .fa-mt-note {

@@ -112,7 +112,7 @@ const pullsKey = (provider: FaMeetingProvider): string => `fa_meeting:pulls:${pr
 export class FaMeetingService {
   /** 会前简报的要点，在 brief-points.ts。 */
   private readonly briefs: FaBriefPoints;
-  /** 参会简报和对外版，在 brief-report.ts。 */
+  /** 参会简报，在 brief-report.ts。 */
   private readonly reports: FaBriefReports;
   /** 导出 Word / PDF，在 brief-export.ts。 */
   private readonly exportBriefs: FaBriefExports;
@@ -241,7 +241,7 @@ export class FaMeetingService {
     return { ...brief, report: await this.reports.read(eventId), exports: this.exportBriefs.exportsOf(eventId) };
   }
 
-  /** 重写参会简报和对外版。 */
+  /** 重新生成参会简报。 */
   async refreshBriefReport(eventId: string): Promise<FaMeetingBriefReport> {
     return this.reports.refresh(eventId);
   }

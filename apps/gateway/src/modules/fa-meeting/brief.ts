@@ -10,7 +10,7 @@ import { resourceOf } from "../fa-data/resources.js";
 import { selectAllWhere, type FaRow } from "../fa-data/rows.js";
 import { dealDocuments, eventInfos, meetingTitle, personNames, tracklogOf, tracklogsOfFirm } from "./data.js";
 import { asList, asRecord, asText, clip, columnTimeIso, hashOf, parseJsonObject } from "./text.js";
-import type { FaBriefLine, FaMeetingBrief, FaMeetingBriefPoint, FaMeetingReport, FaMeetingReportBlock, FaMeetingReportClaim } from "./types.js";
+import type { FaBriefFile, FaBriefLine, FaMeetingBrief, FaMeetingBriefPoint, FaMeetingReport, FaMeetingReportBlock, FaMeetingReportClaim } from "./types.js";
 
 const MAX_POINT_CHARS = 120;
 const MAX_POINTS = 8;
@@ -41,13 +41,15 @@ function whenLabel(value: unknown, timezone: string): string {
   return `${dayLabel(dateInTimezone(time, timezone))} ${clock}`;
 }
 
-/** 一行的三样：说了什么、出自哪一条、什么时候。空的那一行不画。 */
+/** 一行的几样：说了什么、出自哪一条、什么时候、涉及哪个文件。空的那一行不画。 */
 class Lines {
   readonly items: FaBriefLine[] = [];
 
-  add(body: string, source?: string, at?: string | null): void {
+  add(body: string, source?: string, at?: string | null, file?: FaBriefFile): void {
     const trimmed = body.trim();
-    if (trimmed) this.items.push({ text: trimmed, ...(source ? { source } : {}), ...(at ? { at } : {}) });
+    if (trimmed) {
+      this.items.push({ text: trimmed, ...(source ? { source } : {}), ...(at ? { at } : {}), ...(file ? { file } : {}) });
+    }
   }
 }
 
@@ -198,10 +200,25 @@ export function buildBrief(input: FaBriefInput): FaMeetingBrief {
     projectLines.add(`负责人：${personNames(db, [deal.deal_owner]) || "没有记"}；团队：${personNames(db, list(deal.team_members)) || "没有记"}`, dealSource);
   }
   for (const file of selectAllWhere(db, resourceOf("deal_documents"), sql`deal_id = ${dealId}`).slice(0, 10)) {
-    projectLines.add(`项目文件：${text(file.file_name)}（${text(file.doc_type)}）`, record("file", file));
+    const name = text(file.file_name);
+    const fileId = text(file.local_file_id) || text(file.file_url);
+    projectLines.add(
+      `项目文件：${name}（${text(file.doc_type)}）`,
+      record("file", file),
+      undefined,
+      { fileId, documentId: String(file.id), name } satisfies FaBriefFile,
+    );
   }
   if (roomId) {
-    for (const doc of dealDocuments(db, roomId, 8)) projectLines.add(`项目里的文档：${clip(doc.title, 80)}`, source("document", doc.id));
+    for (const doc of dealDocuments(db, roomId, 8)) {
+      const name = text(doc.title);
+      projectLines.add(
+        `项目里的文档：${clip(name, 80)}`,
+        source("document", doc.id),
+        undefined,
+        { fileId: "", cloudDocumentId: String(doc.id), name } satisfies FaBriefFile,
+      );
+    }
   }
 
   /* 答应过什么、还欠什么。 */
@@ -266,16 +283,8 @@ export function parseBriefPoints(output: string, valid: ReadonlySet<string>): Fa
 }
 
 const BLOCK_TITLES = new Set(["背景", "上次说到哪", "今天的议题", "要问的问题", "分寸"]);
-const SHAREABLE_MAX = 4000;
 const BLOCK_TEXT_MAX = 2000;
 const BLOCK_ITEM_MAX = 200;
-
-/** 核对模型写的对外版：超过留空的截断，去掉空行留空。空内容返回 null。 */
-function parseShareable(value: unknown): string | null {
-  const body = typeof value === "string" ? value.trim() : "";
-  if (!body) return null;
-  return body.length > SHAREABLE_MAX ? `${body.slice(0, SHAREABLE_MAX).trimEnd()}…` : body;
-}
 
 /**
  * 核对模型写的参会简报：只收五段已知标题，段落至少一句，清单和问答至少一条。
@@ -326,7 +335,8 @@ export function parseBriefReport(
     }
     if (questions.length > 0) blocks.push({ kind, title, claims, questions });
   }
-  const shareable = parseShareable(root.shareable);
+  // 对外版已经不用了：模型不再写它，写了也不收。
+  const shareable = null;
   if (blocks.length === 0) return { report: null, shareable };
   return { report: { opening, openingSources, audience: "associate", blocks }, shareable };
 }

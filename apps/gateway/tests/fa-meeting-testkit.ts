@@ -62,7 +62,7 @@ export function basisOf(prompt: string): { firm: string; first: string; second: 
   return { firm: ids[0] ?? "", first: ids[0] ?? "", second: ids.at(-1) ?? "" };
 }
 
-/** 模型写的参会简报和对外版：五段齐全，问两句，对外版分三节。每句都带依据。 */
+/** 模型写的参会简报：五段齐全，问两句。每句都带依据。 */
 export function reportAnswer(basis: { firm: string; first: string; second: string } = { firm: "firm:x", first: "deal:x", second: "todo:x" }): string {
   return JSON.stringify({
     opening: "澜峰对企业服务有兴趣，这次要证明续约的质量。",
@@ -84,7 +84,6 @@ export function reportAnswer(basis: { firm: string; first: string; second: strin
       ] },
       { kind: "paragraph", title: "分寸", text: "续约率和毛利率口径还没有定论，今天不要许诺具体数字。", basis: [basis.first] },
     ],
-    shareable: "## 这场会的背景\n\n星析科技做连锁零售的 AI 视觉质检。\n\n## 上次谈到的地方\n\n双方聊了续约数据和毛利率口径。\n\n## 今天的议题\n\n补上续约口径说明，确定数据包清单。",
   });
 }
 
@@ -152,7 +151,7 @@ export function createMeetingDb(): FaMeetingTestDb {
     tencent: fakePlatform("tencent-meeting"),
     feishu: fakePlatform("feishu"),
     prompts: [],
-    answer: (prompt) => (prompt.includes('"shareable"') ? reportAnswer(basisOf(prompt)) : prompt.includes("## 这场会前的资料") ? pointsAnswer(prompt) : DRAFT_ANSWER),
+    answer: (prompt) => (prompt.includes("## 参会简报") ? reportAnswer(basisOf(prompt)) : prompt.includes("## 这场会前的资料") ? pointsAnswer(prompt) : DRAFT_ANSWER),
     clock: new Date(MEETING_NOW.getTime()),
     documents: new Map(),
     logs: [],
