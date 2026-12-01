@@ -127,6 +127,7 @@ function project(data: FaGuideData): string {
     "- 转已交割：没完成的工作项都记完成，另起一项“复盘”。",
     "【立项评估】一个项目一份（deal_call_reports）。没有就用 fa_create 新增，只给 deal_id 和要记的字段。五项评分是 0 到 100。",
     "【交割】已交割的项目记交割记录（deal_closings），一家机构一行。顾问费自动算。",
+    "【概览页】项目的概览页只放助手做完的事。在项目对话里做完一件事（总结、起草、整理、登记文件）以后，用 fa_project_summary 把结果写成一段：kind、title、body。同一件事只写一条，改写过的不要重复写。它不替代回复。",
   ].join("\n");
 }
 

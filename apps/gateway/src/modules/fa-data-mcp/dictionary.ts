@@ -31,6 +31,7 @@ export const FA_RESOURCE_LABELS: Readonly<Record<FaResourceName, string>> = {
   profiles: "同事",
   deal_state_changes: "状态变更记录",
   activity_log: "动态",
+  deal_insights: "助手成果",
 };
 
 /** 这一类记录是什么，一句话。 */
@@ -54,6 +55,7 @@ const ABOUT: Readonly<Record<FaResourceName, string>> = {
   profiles: "一位同事",
   deal_state_changes: "项目的一次状态变更",
   activity_log: "一次写入留下的记录：谁、何时、改了什么",
+  deal_insights: "助手在项目对话里做完一件事，写到概览页上的一段结果",
 };
 
 const DEAL = "所属项目的编号（deals 的 id）";
@@ -314,6 +316,16 @@ const NOTES: Readonly<Record<FaResourceName, Readonly<Record<string, string>>>> 
     changes: "改了哪些字段。数组，每项有 field、before、after",
     evidence: "依据。助手写入时记用户原话",
   },
+  deal_insights: {
+    id: "编号",
+    deal_id: DEAL,
+    kind: "做成的是哪一类事：summary 总结、eval 评估、document 文档、file 文件、task 其他",
+    title: "一句话说做成了什么",
+    body: "结果本身：关键数字、结论、还没做的",
+    document_id: "结果所在的文件。项目文件的编号",
+    session_id: "哪一次对话做成的",
+    actor_id: "谁让它做的。同事的编号",
+  },
 };
 
 /** 由服务填的列在字典里的说法。登记表里标了 managed 的列都用它。 */
@@ -350,6 +362,7 @@ const SUMMARY: Readonly<Partial<Record<FaResourceName, readonly string[]>>> = {
   profiles: ["chinese_name", "english_name", "title"],
   deal_state_changes: ["deal_id", "from_status", "to_status", "reason", "actor_id"],
   activity_log: ["source", "resource", "record_id", "action", "deal_id"],
+  deal_insights: ["deal_id", "kind", "title", "body"],
 };
 
 /** 值是选项的列：列名到选项表的分类。值是写死的几种时直接列出。 */
@@ -414,6 +427,7 @@ const REFERENCES: Readonly<Partial<Record<FaResourceName, Readonly<Record<string
   track_categories: { parent_id: "track_categories" },
   deal_state_changes: { deal_id: "deals" },
   activity_log: { deal_id: "deals" },
+  deal_insights: { deal_id: "deals", document_id: "deal_documents" },
 };
 
 /**

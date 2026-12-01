@@ -45,13 +45,13 @@ describe("FA 数据 MCP：协议", () => {
     await test.host.closeSession("handshake");
   });
 
-  it("工具列表：20 个，顺序固定。注解说明哪些只读、哪些会改数据。只给总助手的标记不出现在协议里", async () => {
+  it("工具列表：21 个，顺序固定。注解说明哪些只读、哪些会改数据。只给总助手的标记不出现在协议里", async () => {
     const listed = first(await test.host.exchange("list", { jsonrpc: "2.0", id: 2, method: "tools/list" })) as { result: { tools: Array<Record<string, unknown>> } };
     const tools = listed.result.tools;
-    expect(tools).toHaveLength(20);
+    expect(tools).toHaveLength(21);
     expect(tools.map((tool) => tool.name)).toEqual([
       "fa_guide", "fa_schema", "fa_list", "fa_get", "fa_inbox_list",
-      "fa_create", "fa_update", "fa_delete", "fa_batch",
+      "fa_create", "fa_update", "fa_delete", "fa_project_summary", "fa_batch",
       "fa_project_create", "fa_transition_deal", "fa_set_work_item", "fa_set_disclosure", "fa_record_feedback", "fa_inbox_decide",
       "fa_document_add", "fa_distribute", "fa_export_tracklog", "fa_import_preview", "fa_import_run",
     ]);
@@ -92,7 +92,7 @@ describe("FA 数据 MCP：协议", () => {
 
   it("不先握手也能调用。通知没有回复。未知的方法和工具各有回应", async () => {
     const direct = first(await test.host.exchange("direct", { jsonrpc: "2.0", id: 6, method: "tools/list" })) as { result: { tools: unknown[] } };
-    expect(direct.result.tools).toHaveLength(20);
+    expect(direct.result.tools).toHaveLength(21);
     expect(await test.host.exchange("direct", { jsonrpc: "2.0", method: "notifications/initialized" })).toEqual([]);
     const unknownMethod = first(await test.host.exchange("direct", { jsonrpc: "2.0", id: 7, method: "resources/subscribe" })) as { error: { code: number } };
     expect(unknownMethod.error.code).toBe(-32601);
@@ -110,7 +110,7 @@ describe("FA 数据 MCP：协议", () => {
     expect(uris).toContain("fa://guide/catalog");
     expect(uris).toContain("fa://guide/project");
     expect(uris).toContain("fa://schema/deals");
-    expect(uris).toHaveLength(11 + 19);
+    expect(uris).toHaveLength(11 + 20);
     const read = first(await test.host.exchange("resources", { jsonrpc: "2.0", id: 10, method: "resources/read", params: { uri: "fa://guide/todos" } })) as {
       result: { contents: Array<{ uri: string; text: string }> };
     };
@@ -131,7 +131,7 @@ describe("FA 数据 MCP：端点", () => {
 
     const listed = await call({ jsonrpc: "2.0", id: 2, method: "tools/list" }, { "mcp-session-id": String(session) });
     expect(listed.statusCode).toBe(200);
-    expect(listed.json().result.tools).toHaveLength(20);
+    expect(listed.json().result.tools).toHaveLength(21);
 
     const nothing = await call({ jsonrpc: "2.0", method: "notifications/initialized" }, { "mcp-session-id": String(session) });
     expect(nothing.statusCode).toBe(202);
@@ -157,7 +157,7 @@ describe("FA 数据 MCP：接进运行时", () => {
 
   it("FA 工作台的两种对话里有这些工具，别的对话里一个都没有", () => {
     const tools = createFaDataPiTools(test.host);
-    expect(tools).toHaveLength(20);
+    expect(tools).toHaveLength(21);
     expect(tools.map((tool) => tool.name)).toEqual(test.host.listTools().map((tool) => tool.name));
     for (const tool of tools) {
       expect(tool.when?.(runOf("FA 总助手", null)), tool.name).toBe(true);

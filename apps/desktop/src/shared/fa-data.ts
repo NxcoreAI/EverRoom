@@ -28,6 +28,7 @@ export type FaResourceName =
   | 'profiles'
   | 'deal_state_changes'
   | 'activity_log'
+  | 'deal_insights'
   | 'actor'
 
 /** 项目。room_id 连到项目的房间，建好以后不能换。 */
@@ -416,6 +417,22 @@ export interface FaActivityEntry {
   created_at: string
 }
 
+/** 概览页上的一条助手成果：助手在项目对话里做完一件事，按一段话写在这里。 */
+export interface FaDealInsight {
+  id: string
+  deal_id: string
+  /** 做成的是哪一类事。 */
+  kind: 'summary' | 'eval' | 'document' | 'file' | 'task'
+  title: string
+  /** 几句话的结果。 */
+  body: string
+  /** 点开能回到出处：项目里的哪一份文档、哪一次会话。 */
+  document_id: string | null
+  session_id: string | null
+  actor_id: string | null
+  created_at: string
+}
+
 /** 本地当前用户和他的角色。导过备份的库里他是超级管理员；连着云端团队的按云端角色（user / admin / super_admin）。 */
 export interface FaActor {
   id: string
@@ -447,6 +464,7 @@ export interface FaRows {
   profiles: FaProfile
   deal_state_changes: FaDealStateChange
   activity_log: FaActivityEntry
+  deal_insights: FaDealInsight
   actor: FaActor
 }
 

@@ -88,7 +88,7 @@ describe("FA 数据 MCP：对着真的网关", () => {
     expect(version?.name).toBe("perago-fa-data");
     expect(client.getInstructions()).toContain("Perago 的 FA 数据服务");
     const listed = await client.listTools();
-    expect(listed.tools).toHaveLength(20);
+    expect(listed.tools).toHaveLength(21);
     expect(listed.tools[0]?.name).toBe("fa_guide");
     const resources = await client.listResources();
     expect(resources.resources.map((resource) => resource.uri)).toContain("fa://schema/deals");

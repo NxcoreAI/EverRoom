@@ -74,7 +74,7 @@ export function contentGroups(
         avatar: { type: 'icon', icon: web ? 'web' : 'file' },
         target: roomId
           ? {
-            kind: 'project', roomId, block: 'materials',
+            kind: 'project', roomId, block: 'resources',
             ...(web ? { anchor: `[data-fa-material="${item.refId}"]` } : { preview: { fileId: item.refId, name: item.title } }),
           }
           : { kind: 'libraryFile', fileId: item.refId, name: item.title },

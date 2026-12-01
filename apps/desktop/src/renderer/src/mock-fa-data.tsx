@@ -12,6 +12,7 @@ import type {
   FaDealCallReport,
   FaDealClosing,
   FaDealDocument,
+  FaDealInsight,
   FaDealProgress,
   FaDealRoadshowSummary,
   FaDealStateChange,
@@ -483,6 +484,12 @@ const stateChanges: FaDealStateChange[] = [
   { id: 'sc-7', deal_id: 'deal-shixing', from_status: 'Leads', to_status: 'Pass', reason: '赛道不看', actor_id: 'p-lizp', created_at: at(22) },
 ]
 
+/** 助手在项目对话里做完的事：概览页只显示这些。 */
+const insights: FaDealInsight[] = [
+  { id: 'ins-1', deal_id: 'deal-xingxi', kind: 'summary', title: '本周进展总结', body: '两家机构回了反馈，澜峰资本要补数据室清单；路演安排在周四。', document_id: null, session_id: 's-mock', actor_id: 'p-lizp', created_at: at(0, 9) },
+  { id: 'ins-2', deal_id: 'deal-xingxi', kind: 'document', title: '起草了给澜峰资本的一页纸', body: '按最新拟融资额 2 亿重写了融资用途，等待你过目。', document_id: null, session_id: 's-mock', actor_id: 'p-lizp', created_at: at(1, 16) },
+]
+
 const activity: FaActivityEntry[] = [
   { id: 'act-1', actor_id: 'p-lizp', source: 'human', resource: 'deals', record_id: 'deal-xingxi', action: 'update', deal_id: 'deal-xingxi', changes: [{ field: 'status', before: 'Pitch', after: '执行中' }], evidence: null, created_at: at(52) },
   { id: 'act-2', actor_id: 'p-lizp', source: 'rule', resource: 'deal_progress', record_id: 'prog-deal-xingxi-正式路演', action: 'update', deal_id: 'deal-xingxi', changes: [{ field: 'ended', before: false, after: true }], evidence: null, created_at: at(22) },
@@ -498,6 +505,7 @@ const store: { [K in FaResourceName]: FaRow<K>[] } = {
   deal_roadshow_summaries: summaries, investment_firms: firms, investor_contacts: contacts, investment_events: investmentEvents,
   investment_event_rounds: eventRounds, custom_options: customOptions,
   track_categories: trackCategories, profiles, deal_state_changes: stateChanges, activity_log: activity,
+  deal_insights: insights,
   // 本地当前用户。导过备份的库里才是超级管理员；地址带 ?admin=0 时不是。
   actor: [{ id: 'p-lizp', name: '李展萍', super_admin: true } satisfies FaActor],
 }

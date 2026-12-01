@@ -105,7 +105,7 @@ function meetingDrafts(ctx: FaIndexContext): FaSearchDraft[] {
       }
       // 线索阶段的项目还没有“投资人”那一块，它的会去进展。
       : project
-        ? { kind: 'project', roomId: project.roomId, block: lifeOf(project.deal.status) === 'leads' ? 'progress' : 'investors' }
+        ? { kind: 'project', roomId: project.roomId, block: lifeOf(project.deal.status) === 'leads' ? 'progress' : 'resources' }
         : null
     // 日历页不列、又没有项目可去的，哪里都看不到它，不收。
     if (!target) continue
@@ -198,7 +198,7 @@ function dealDocDrafts(ctx: FaIndexContext): FaSearchDraft[] {
       note: kind,
       avatar: { type: 'icon', icon: 'file' },
       target: {
-        kind: 'project', roomId: listed.roomId, block: 'materials',
+        kind: 'project', roomId: listed.roomId, block: 'resources',
         preview: { fileId: row.file_url, name: row.file_name },
       },
       at: time(row.created_at),
@@ -224,7 +224,7 @@ function watermarkDrafts(ctx: FaIndexContext): FaSearchDraft[] {
       note: t('search:kind.watermark'),
       avatar: { type: 'icon', icon: 'send' },
       target: {
-        kind: 'project', roomId: listed.roomId, block: 'materials',
+        kind: 'project', roomId: listed.roomId, block: 'resources',
         reveal: { kind: 'deal-doc', id: file.id }, anchor: `[data-fa-doc="${file.id}"]`,
       },
       at: time(row.created_at),

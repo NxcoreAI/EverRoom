@@ -40,7 +40,7 @@ const LIBRARY_RESOURCES: readonly FaResourceName[] = [
   'deals', 'deal_progress', 'deal_tracklog', 'deal_call_reports', 'deal_closings', 'deal_todos', 'calendar_events',
   'deal_documents', 'watermark_logs', 'deal_roadshow_summaries', 'investment_firms', 'investor_contacts', 'investment_events',
   'investment_event_rounds', 'custom_options',
-  'track_categories', 'profiles', 'deal_state_changes', 'activity_log', 'actor',
+  'track_categories', 'profiles', 'deal_state_changes', 'activity_log', 'deal_insights', 'actor',
 ]
 /** 活动记录只取最近这么多条。 */
 const ACTIVITY_PAGE = 500

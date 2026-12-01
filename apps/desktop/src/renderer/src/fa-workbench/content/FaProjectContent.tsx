@@ -1,8 +1,8 @@
 /**
- * 项目的内容区：按选中的那一块画。顶部（头像、名称、状态、六块的切换）在外面的 FaProjectRail。
- * 概览 = 打开项目先看的一页：建议下一步、在接触的机构、最新资料，加一行今天要办的；
- * 进展 = 概览带（状态、正在做的工作、四个关键数字、负责人）、等你确认、项目甘特图、待办、交割合计；
- * 投资人 = 七个数字、机构清单、分发、按周的安排；档案 = 分组的字段、立项评估、交割；资料 = 文档和文件、项目文件；动态 = 时间线加记录。
+ * 项目的内容区：按选中的那一页画。顶部（头像、名称、状态、三页的切换）在外面的 FaProjectRail。
+ * 概览 = 助手做完的事：总结、起草、整理、登记文件，按时间倒序；没有助手成果就没有内容。
+ * 进展 = 动态的一页：概览带（状态、正在做的工作、关键数字、负责人）、等你确认、项目甘特图、待办、交割合计、动态时间线。
+ * 资料 = 静态的一页：档案（身份、创始人、来源、协议、团队、判断、缺失、立项评估、交割明细）、投资人、文档和文件。
  */
 import { useEffect } from 'react'
 import { useLocale } from '@/i18n/LocaleContext'
@@ -16,8 +16,8 @@ import { InboxConfirmSection } from './ConfirmBlock'
 import { StatusBlock } from './StatusBlock'
 import { GanttSection } from './GanttSection'
 import { ClosingTotalLine, TodoSection } from './ProgressBits'
-import { OverviewFigures, OverviewFacts, type OverviewTarget as BandTarget } from './ProgressOverview'
-import { OverviewBlock, type OverviewTarget } from './OverviewBlock'
+import { OverviewFigures, OverviewFacts } from './ProgressOverview'
+import { InsightsBlock } from './InsightsBlock'
 import { InvestorsBlock } from './InvestorsBlock'
 import { ProfileBlock } from './ProfileBlock'
 import { MaterialsBlock } from './MaterialsBlock'
@@ -26,20 +26,17 @@ import { FaCxError } from './atoms'
 import { FaMeetingBriefView } from '../meeting/FaMeetingBriefView'
 import { useBriefOpener } from '../meeting/hooks'
 
-export type FaContentBlock = 'overview' | 'progress' | 'investors' | 'profile' | 'materials' | 'activity'
+export type FaContentBlock = 'overview' | 'progress' | 'resources'
 export const FA_CONTENT_BLOCKS: ReadonlyArray<{ id: FaContentBlock; label: string }> = [
   { id: 'overview', label: 'faWorkbench:content.tab.overview' },
   { id: 'progress', label: 'faWorkbench:content.tab.progress' },
-  { id: 'investors', label: 'faWorkbench:content.tab.investors' },
-  { id: 'profile', label: 'faWorkbench:content.tab.profile' },
-  { id: 'materials', label: 'faWorkbench:content.tab.materials' },
-  { id: 'activity', label: 'faWorkbench:content.tab.activity' },
+  { id: 'resources', label: 'faWorkbench:content.tab.resources' },
 ]
 
 /** 身份行里的状态能点：点了滚到内容区里对应的那一段。 */
-export type FaContentJump = { target: 'confirm' | 'gantt' | 'todo'; nonce: number }
+export type FaContentJump = { target: 'confirm' | 'gantt' | 'todo' | 'owed'; nonce: number }
 
-const JUMP_IDS: Record<FaContentJump['target'], string> = { confirm: 'fa-sec-confirm', gantt: 'fa-sec-gantt', todo: 'fa-sec-todo' }
+const JUMP_IDS: Record<FaContentJump['target'], string> = { confirm: 'fa-sec-confirm', gantt: 'fa-sec-gantt', todo: 'fa-sec-todo', owed: 'fa-sec-investors' }
 
 export interface FaProjectContentProps {
   roomId: string
@@ -59,9 +56,12 @@ export interface FaProjectContentProps {
   confirmBusy: string | null
   confirmError: string | null
   onJumpHandled: () => void
-  /** 内容区自己要换一块（去看立项评估、去看交割明细）。 */
+  /** 内容区自己要换一页（去看立项评估、去看交割明细、去看投资人）。 */
   onOpenBlock: (block: FaContentBlock) => void
 }
+
+/** 资料页里能直接滚到的那两段。数字和状态胶囊点了以后用。 */
+const RESOURCE_SECTIONS = { investors: 'fa-sec-investors', profile: 'fa-sec-profile' } as const
 
 export function FaProjectContent({
   roomId, title, legacyView, steps, pendingItems, block, jump,
@@ -72,7 +72,7 @@ export function FaProjectContent({
   const listed = useFaProjectList()
   const project = listed.find((entry) => entry.roomId === roomId)
   const callReport = useCallReport(project?.dealId ?? '')
-  // 动态里点开一份会前简报：阅读页顶替这一块，返回再回到动态。
+  // 动态里点开一份会前简报：阅读页顶替内容区，返回再回到来的那一页。
   const brief = useBriefOpener()
   const generateEval = () => {
     void (async () => {
@@ -90,6 +90,17 @@ export function FaProjectContent({
   // 身份行里的状态点了以后：滚到对应的那一段，键盘焦点跟过去。
   useEffect(() => {
     if (!jump || !project) return
+    // 欠材料在资料页：先换页，等那一段挂上来再滚过去。
+    if (jump.target === 'owed' && block !== 'resources') {
+      onOpenBlock('resources')
+      window.setTimeout(() => {
+        const node = document.getElementById(JUMP_IDS.owed)
+        node?.scrollIntoView({ block: 'start' })
+        node?.focus({ preventScroll: true })
+        onJumpHandled()
+      }, 60)
+      return
+    }
     const node = document.getElementById(JUMP_IDS[jump.target])
     if (node) {
       node.scrollIntoView({ block: 'start' })
@@ -114,39 +125,34 @@ export function FaProjectContent({
     )
   }
 
-  if (block === 'activity' && brief.eventId) return <FaMeetingBriefView eventId={brief.eventId} onBack={brief.back} />
+  if (brief.eventId) return <FaMeetingBriefView eventId={brief.eventId} onBack={brief.back} />
 
   const bundle = bundleOf(rows, project.dealId)
   const report: FaCallReportLike | null = bundle.report
-  // 概览带上的关键数字点了：滚到对应的那一段，或者切到投资人那一块。焦点留在数字上，不跟着滚
-  const openOverview = (to: BandTarget) => {
-    if (to === 'investors') { onOpenBlock('investors'); return }
-    document.getElementById(JUMP_IDS[to])?.scrollIntoView({ block: 'start' })
+  const insights = (rows.deal_insights ?? []).filter((row) => row.deal_id === project.dealId)
+  // 概览带上的关键数字点了：滚到进展里的那一段，或者切到资料页的投资人那一段。焦点留在数字上，不跟着滚
+  const scrollTo = (id: string) => {
+    if (typeof document === 'undefined') return
+    document.getElementById(id)?.scrollIntoView({ block: 'start' })
   }
-  // 概览块里的按钮：切到对应的一块；点“去看哪一段”时，那一块里再滚到具体的位置
-  const fromOverview = (to: OverviewTarget) => {
-    if (to === 'progress' || to === 'investors' || to === 'materials') { onOpenBlock(to); return }
-    onOpenBlock('progress')
-    window.setTimeout(() => {
-      if (typeof document === 'undefined') return
-      document.getElementById(JUMP_IDS[to])?.scrollIntoView({ block: 'start' })
-    }, 40)
+  // 投资人那一段在资料页：先换页，等那一段挂上来再滚过去
+  const openInvestors = () => {
+    onOpenBlock('resources')
+    window.setTimeout(() => { scrollTo(RESOURCE_SECTIONS.investors) }, 40)
   }
+  const openProfile = () => { onOpenBlock('resources'); scrollTo(RESOURCE_SECTIONS.profile) }
   return (
     <div className="fa-cx fa-cx-cbody" data-block={block}>
       {block === 'overview' ? (
-        <OverviewBlock
-          project={project}
-          report={callReport.report}
-          plan={legacyView?.deal?.plan ?? null}
-          onOpen={fromOverview}
-          onOpenDocument={onOpenDocument}
-        />
+        <InsightsBlock project={project} items={insights} onOpenDocument={onOpenDocument} />
       ) : null}
       {block === 'progress' ? (
         <>
-          <StatusBlock project={project} report={report} steps={steps} onGenerateEval={() => { generateEval(); onOpenBlock('profile') }}>
-            <OverviewFigures project={project} pending={pendingItems} onOpen={openOverview} />
+          <StatusBlock project={project} report={report} steps={steps} onGenerateEval={() => { generateEval(); openProfile() }}>
+            <OverviewFigures project={project} pending={pendingItems} onOpen={(to) => {
+              if (to === 'investors') { openInvestors(); return }
+              scrollTo(JUMP_IDS[to])
+            }} />
             <OverviewFacts project={project} plan={legacyView?.deal?.plan ?? null} />
           </StatusBlock>
           <div id="fa-sec-confirm" tabIndex={-1}>
@@ -158,24 +164,29 @@ export function FaProjectContent({
           </div>
           <div id="fa-sec-gantt" tabIndex={-1}><GanttSection project={project} /></div>
           <div id="fa-sec-todo" tabIndex={-1}><TodoSection project={project} /></div>
-          {project.life === 'won' ? <ClosingTotalLine project={project} onOpenProfile={() => { onOpenBlock('profile') }} /> : null}
+          {project.life === 'won' ? <ClosingTotalLine project={project} onOpenProfile={openProfile} /> : null}
+          <div id="fa-sec-activity" tabIndex={-1}>
+            <ActivityBlock
+              project={project}
+              onOpenMeeting={(entry) => {
+                if (entry.kind === 'brief' && entry.eventId) brief.open(entry.eventId)
+                else if (entry.kind === 'record' && entry.documentId) onOpenDocument({ roomId: project.roomId, documentId: entry.documentId })
+              }}
+            />
+          </div>
         </>
       ) : null}
-      {block === 'investors' ? (
-        <InvestorsBlock project={project} readOnly={project.life === 'lose' || project.life === 'pass'} onOpenInstitution={onOpenInstitution} />
-      ) : null}
-      {block === 'profile' ? <ProfileBlock project={project} /> : null}
-      {block === 'materials' ? <MaterialsBlock project={project} onOpenDocument={onOpenDocument} /> : null}
-      {block === 'activity' ? (
-        <ActivityBlock
-          project={project}
-          onOpenMeeting={(entry) => {
-            if (entry.kind === 'brief' && entry.eventId) brief.open(entry.eventId)
-            else if (entry.kind === 'record' && entry.documentId) onOpenDocument({ roomId: project.roomId, documentId: entry.documentId })
-          }}
-        />
+      {block === 'resources' ? (
+        <>
+          <div id={RESOURCE_SECTIONS.profile} tabIndex={-1}><ProfileBlock project={project} /></div>
+          {project.life === 'leads' ? null : (
+            <div id={RESOURCE_SECTIONS.investors} tabIndex={-1}>
+              <InvestorsBlock project={project} readOnly={project.life === 'lose' || project.life === 'pass'} onOpenInstitution={onOpenInstitution} />
+            </div>
+          )}
+          <MaterialsBlock project={project} onOpenDocument={onOpenDocument} />
+        </>
       ) : null}
     </div>
   )
 }
-

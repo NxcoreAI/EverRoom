@@ -362,7 +362,7 @@ describe('全文检索的结果转成记录', () => {
       hit({ id: 'f3', itemType: 'file', refId: 'loose', title: '散装的表.xlsx', roomIds: [] }),
     ], index, '纪要', { t, now: NOW })
     const [inProject, clip, loose] = groups.material
-    expect(inProject?.doc.target).toMatchObject({ kind: 'project', roomId: 'proj-xingxi', block: 'materials', preview: { fileId: 'file-notes', name: '会议纪要.docx' } })
+    expect(inProject?.doc.target).toMatchObject({ kind: 'project', roomId: 'proj-xingxi', block: 'resources', preview: { fileId: 'file-notes', name: '会议纪要.docx' } })
     expect(inProject?.doc.sub).toContain('星析科技')
     expect(inProject?.snippet).toBeNull()
     expect(clip?.doc.target).toMatchObject({ kind: 'project', anchor: '[data-fa-material="clip-1"]' })

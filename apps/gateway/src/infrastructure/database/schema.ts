@@ -2832,6 +2832,27 @@ export const faExtActivityLog = sqliteTable(
   (table) => [index("fa_ext_activity_log_deal_idx").on(table.dealId, table.createdAt)],
 );
 
+/**
+ * 概览页上的助手成果：助手在项目对话里做完一件事，按一段话写在这里，概览页按时间倒序读。
+ * 对话记录本身不在这里；这里只放“这件做完了、结果是什么”。人自己写的写入不产生这一行。
+ */
+export const faExtDealInsights = sqliteTable(
+  "fa_ext_deal_insights",
+  {
+    id: text("id").primaryKey(),
+    dealId: text("deal_id").notNull(),
+    kind: text("kind", { enum: ["summary", "eval", "document", "file", "task"] }).notNull().default("task"),
+    title: text("title").notNull(),
+    body: text("body").notNull().default(""),
+    /** 点开能回到出处：项目的哪一份文档、哪一次会话。 */
+    documentId: text("document_id"),
+    sessionId: text("session_id"),
+    actorId: text("actor_id"),
+    createdAt: faAt("created_at").notNull().$defaultFn(() => new Date()),
+  },
+  (table) => [index("fa_ext_deal_insights_deal_idx").on(table.dealId, table.createdAt)],
+);
+
 /** 旧编号到新编号的对照。抄数据时写，旧的待确认项里还记着旧的接触记录编号。 */
 export const faExtIdMap = sqliteTable(
   "fa_ext_id_map",
