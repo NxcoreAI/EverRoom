@@ -1017,19 +1017,22 @@ export class PiAgentRuntime implements AgentRuntime {
         ? SessionManager.open(runtimeSessionRef, this.config.sessionsDir, this.config.workingDirectory)
         : SessionManager.create(this.config.workingDirectory, this.config.sessionsDir),
     );
+    // 发给模型的工具名要去重：默认内置集里有 bash，前面又按 includeBashTool 加了一次，
+    // 同名工具出现两次时上游直接 400（packy_invalid_request_error）。
+    const sessionToolNames = [...new Set<string>([
+      ...(this.config.includeBashTool === false ? [] : ["bash"]),
+      ...builtinTools,
+      ...toolNames,
+      ...(memory && memoryClient ? [...MEMORY_TOOL_NAMES] : []),
+      ...(knowledge && knowledgeClient ? [...KNOWLEDGE_TOOL_NAMES] : []),
+    ])];
     const { session } = await createAgentSession({
       cwd: this.config.workingDirectory,
       agentDir: this.config.agentDirectory,
       modelRuntime,
       model,
       thinkingLevel: this.config.reasoning,
-      tools: [
-        ...(this.config.includeBashTool === false ? [] : ["bash"]),
-        ...builtinTools,
-        ...toolNames,
-        ...(memory && memoryClient ? [...MEMORY_TOOL_NAMES] : []),
-        ...(knowledge && knowledgeClient ? [...KNOWLEDGE_TOOL_NAMES] : []),
-      ],
+      tools: sessionToolNames,
       customTools: [
         ...customTools,
         ...(memory && memoryClient
@@ -1054,13 +1057,7 @@ export class PiAgentRuntime implements AgentRuntime {
     const handle: PiSessionHandle = {
       ref,
       session,
-      toolNames: [
-        ...(this.config.includeBashTool === false ? [] : ["bash"]),
-        ...builtinTools,
-        ...toolNames,
-        ...(memory && memoryClient ? [...MEMORY_TOOL_NAMES] : []),
-        ...(knowledge && knowledgeClient ? [...KNOWLEDGE_TOOL_NAMES] : []),
-      ],
+      toolNames: sessionToolNames,
       setMemoryRunContext: (value) => {
         memoryRunContext = value;
       },

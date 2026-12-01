@@ -1148,3 +1148,60 @@ describe("PiAgentRuntime", () => {
     }
   });
 });
+
+describe("PiAgentRuntime：工具名不重复", () => {
+  it("发给模型的工具名里 bash 只出现一次（默认内置集里已有一份）", async () => {
+    const requestBodies: Array<{ tools?: Array<{ function?: { name?: string } }> }> = [];
+    const endpoint = createServer((request, response) => {
+      let raw = "";
+      request.on("data", (chunk) => { raw += chunk.toString(); });
+      request.on("end", () => {
+        requestBodies.push(JSON.parse(raw) as typeof requestBodies[number]);
+        response.writeHead(200, { "content-type": "text/event-stream" });
+        response.end([
+          `data: ${JSON.stringify({ id: "names", object: "chat.completion.chunk", model: "nxcore-test-model", choices: [{ index: 0, delta: { content: "ok" }, finish_reason: null }] })}`,
+          `data: ${JSON.stringify({ id: "names", object: "chat.completion.chunk", model: "nxcore-test-model", choices: [{ index: 0, delta: {}, finish_reason: "stop" }] })}`,
+          "data: [DONE]",
+          "",
+        ].join("\n\n"));
+      });
+    });
+    await new Promise<void>((resolvePromise) => endpoint.listen(0, "127.0.0.1", resolvePromise));
+    const address = endpoint.address();
+    if (!address || typeof address === "string") throw new Error("Test endpoint did not bind a TCP port");
+    const dataDir = await mkdtemp(join(tmpdir(), "nxcore-pi-tool-names-test-"));
+    temporaryDirectories.push(dataDir);
+    const runtime = new PiAgentRuntime({
+      provider: "nxcore-test-provider",
+      model: "nxcore-test-model",
+      baseUrl: `http://127.0.0.1:${address.port}/v1`,
+      apiKey: "nxcore-test-key",
+      api: "openai-completions",
+      maxTokens: 1024,
+      contextWindow: 8192,
+      temperature: 0.3,
+      reasoning: "off",
+      sessionsDir: join(dataDir, "sessions"),
+      workingDirectory: join(dataDir, "workspace"),
+      agentDirectory: join(dataDir, "config"),
+    });
+    try {
+      const run = await runtime.start({
+        runId: "run-tool-names",
+        sessionId: "session-tool-names",
+        runtimeSessionRef: null,
+        prompt: "你好",
+        pageLabel: "测试",
+        roomId: null,
+      });
+      for await (const _event of run.events) { /* consume */ }
+      const names = (requestBodies[0]?.tools ?? []).map((tool) => tool.function?.name).filter(Boolean);
+      expect(names).toContain("bash");
+      expect(names.filter((name) => name === "bash")).toHaveLength(1);
+      expect(new Set(names).size).toBe(names.length);
+    } finally {
+      await runtime.dispose();
+      await new Promise<void>((resolvePromise, reject) => endpoint.close((error) => error ? reject(error) : resolvePromise()));
+    }
+  });
+});
