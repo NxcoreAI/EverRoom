@@ -221,7 +221,11 @@ fi
 log "上传到 oss://$OSS_BUCKET/perago/$version/"
 # 先传到服务器，再在服务器上用 ossutil 传 OSS：服务器上 ossutil 是现成的，且离 OSS 更近。
 remote_dir="/tmp/perago-upload-$version"
-ssh -o BatchMode=yes "$deploy_host" "rm -rf $remote_dir && mkdir -p $remote_dir"
+stage_kb=$(du -sk "$stage" | awk '{print $1}')
+ssh -o BatchMode=yes "$deploy_host" "rm -rf /tmp/perago-upload-*; avail_kb=\$(df --output=avail -k /tmp | tail -1); \
+  [ \"\$avail_kb\" -gt $((stage_kb + 524288)) ] || { echo \"服务器 /tmp 空间不够：需要约 $((stage_kb/1024))MB，剩余 \$((avail_kb/1024))MB\" >&2; exit 1; }; \
+  mkdir -p $remote_dir" || die "服务器空间检查没过：先清理服务器磁盘（df -h /）再发布；磁盘满会让 Postgres 起不来、API 502"
+trap 'ssh -o BatchMode=yes "$deploy_host" "rm -rf $remote_dir" >/dev/null 2>&1 || true' EXIT
 rsync -az --exclude index.html "$stage/" "$deploy_host:$remote_dir/"
 env_file="$(mktemp)"
 umask 077
@@ -233,6 +237,7 @@ ssh -o BatchMode=yes "$deploy_host" "set -a; . $remote_dir/.ossenv; set +a; \
   if ! command -v ossutil64 >/dev/null 2>&1; then curl -fsSL -o /usr/local/bin/ossutil64 https://gosspublic.alicdn.com/ossutil/1.7.18/ossutil64 && chmod +x /usr/local/bin/ossutil64; fi; \
   ossutil64 cp $remote_dir/ oss://\$OSS_BUCKET/perago/$version/ -r -f -e \$OSS_ENDPOINT -i \$OSS_ACCESS_KEY_ID -k \$OSS_ACCESS_KEY_SECRET >/dev/null \
   && rm -rf $remote_dir && echo 服务器上传完成"
+trap - EXIT
 
 # ── 7. 生成下载页并发布到 SaaS 服务器 ──
 log "发布下载页"
@@ -242,8 +247,13 @@ VERSION="$version" PRODUCT="$product" OSSBASE="$oss_public_base" OUT="$stage/ind
 ssh -o BatchMode=yes "$deploy_host" "mkdir -p $dl_dir && printf 'Perago 下载页。文件在阿里云 OSS；不同版本的页面互相覆盖。\n' > $dl_dir/README.txt"
 scp -o BatchMode=yes -q "$stage/index.html" "$deploy_host:$dl_dir/index.html"
 scp -o BatchMode=yes -q "$stage/SHA256SUMS.txt" "$deploy_host:$dl_dir/SHA256SUMS.txt"
-ssh -o BatchMode=yes -q "$deploy_host" "systemctl restart everroom-fa-api.service >/dev/null && sleep 3 \
-  && curl -s -o /dev/null -w '下载页状态：%{http_code}\n' http://127.0.0.1:4110/api/v1/perago-dl/$dl_token/"
+ssh -o BatchMode=yes -q "$deploy_host" "systemctl restart everroom-fa-api.service >/dev/null; \
+  for i in \$(seq 1 30); do \
+    code=\$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:4110/api/v1/perago-dl/$dl_token/ || true); \
+    [ \"\$code\" = 200 ] && { echo \"下载页状态：200\"; exit 0; }; \
+    sleep 2; \
+  done; \
+  echo 下载页没有就绪，看 journalctl -u everroom-fa-api -n 50; exit 1"
 
 echo
 echo "下载页：$dl_base/$dl_token/"

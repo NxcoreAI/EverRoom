@@ -136,6 +136,8 @@ spctl -a -vv /Volumes/Perago/Perago.app
 | `pnpm install --frozen-lockfile` 在 win 目录失败 | 不用管：发布脚本不装依赖，只同步源码。 |
 | 上传 403 / 401 | `.env.release` 里 OSS Key 不对或没有该桶权限。 |
 | 下载页 404 | 服务器上 `dl.controller.ts` 的 `TOKEN` 和 `PERAGO_DL_TOKEN` 不一致，或 API 没重启成功（`systemctl status everroom-fa-api`）。 |
+| 下载页 502 / API 起不来 | 先看磁盘：`df -h /`。服务器盘满时 Postgres 写不了锁文件，API 跟着起不来（2026-12-01 出过一次）。发布脚本现在会先检查 `/tmp` 剩余空间，不够直接拒绝上传。清掉 `/tmp/perago-*`、旧的 docker 构建缓存，再 `docker restart 1Panel-postgresql-0LSI` 和 `systemctl restart everroom-fa-api`。 |
+| 上传后脚本报“服务器空间检查没过” | 该机器 `/tmp` 剩余空间小于产物体积 + 512MB。清理后重跑，或用 `--skip-upload` 先收产物。 |
 
 ## 下载页是怎么工作的（别改坏）
 
