@@ -159,12 +159,15 @@ if (( ! skip_win )); then
   electron_ver="$(node -p "require('$win_desktop/node_modules/electron/package.json').version")"
   electron_zip=""
   for c in "$build_root/electron-dist/electron-v$electron_ver-win32-x64.zip" "$build_root/electron-dist/electron-$electron_ver-win32-x64.zip"; do
-    [[ -f "$c" ]] && electron_zip="$c"
+    if [[ -f "$c" ]]; then electron_zip="$c"; fi
   done
   [[ -n "$electron_zip" ]] || die "缺 Windows 的 Electron 运行时：$build_root/electron-dist/electron-v$electron_ver-win32-x64.zip"
   trap 'mv -f "$win_desktop/package.json.buildbak" "$win_desktop/package.json" 2>/dev/null || true' EXIT
-  ( cd "$win_desktop" && rm -rf dist && ./node_modules/.bin/electron-builder --win --x64 --publish never \
-      --config.npmRebuild=false --config.win.signExecutable=false --config.electronDist="$electron_zip" >/dev/null )
+  # 安装包（NSIS）与免安装版分两次打：项目配置的 win.target 只有 nsis。
+  eb_args=(--x64 --publish never --config.npmRebuild=false --config.win.signExecutable=false --config.electronDist="$electron_zip")
+  ( cd "$win_desktop" && rm -rf dist \
+      && ./node_modules/.bin/electron-builder --win nsis "${eb_args[@]}" >/dev/null \
+      && ./node_modules/.bin/electron-builder --win portable "${eb_args[@]}" >/dev/null )
   mv -f "$win_desktop/package.json.buildbak" "$win_desktop/package.json"
   trap - EXIT
   ( cd "$win_desktop/dist" \

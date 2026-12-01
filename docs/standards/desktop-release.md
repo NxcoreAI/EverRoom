@@ -77,11 +77,11 @@ scripts/prepare-win-build.sh
 下载到 `~/build-everroomfa/electron-dist/`：
 
 ```bash
-curl -L -o ~/build-everroomfa/electron-dist/electron-<版本>-win32-x64.zip \
+curl -L -o ~/build-everroomfa/electron-dist/electron-v<版本>-win32-x64.zip \
   https://cdn.npmmirror.com/binaries/electron/<版本>/electron-<版本>-win32-x64.zip
 ```
 
-版本和 `apps/desktop/node_modules/electron/package.json` 里的 `version` 一致。
+版本和 `apps/desktop/node_modules/electron/package.json` 里的 `version` 一致。文件名带不带 `v` 都行，脚本两种都找。
 
 ### 4. OSS 与服务器访问
 
