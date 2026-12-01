@@ -177,6 +177,11 @@ spctl -a -vv /Volumes/Perago/Perago.app
 - 页面放在服务器 `/home/lighthouse/perago-dl/index.html`，每次发布覆盖。**不同版本的页面共用一个地址**，只展示最新一版的产物；旧版本文件仍在 OSS 上，只是页面上不再列出。
 - 之前试过“本机隧道 + 客户端证书”的方案（`dl.perago.vyitec.com` + 本机网关），速度只有几百 KB/s 且依赖本机开机，已经弃用；服务器上的 `dl.perago.vyitec.com` 配置和 `~/.perago-dl/cert.json` 都可以删。
 
+## 复盘
+
+2026-12-01 首次把发布固化成脚本时的踩坑记录（旧源码打包、子模块、磁盘满、隧道限速等）在
+[../design/release-postmortem-2026-12-01.zh-CN.md](../design/release-postmortem-2026-12-01.zh-CN.md)。改发布脚本前先看一遍。
+
 ## 纪律
 
 - 不改 `apps/desktop/package.json` 的版本号就直接发布同名版本，会覆盖上一轮的产物和页面。要保留旧版就用 `--version` 换一个号。
