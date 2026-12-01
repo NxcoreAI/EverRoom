@@ -11,6 +11,57 @@ import { asText } from "../text.js";
 import { namesOf, parseTranscriptText, timeOf, type FaMeetingListResult, type FaMeetingSourceProvider, type FaMeetingStatusResult } from "./provider.js";
 import type { FaMeetingContent, FaMeetingRemote, FaMeetingSegment } from "../types.js";
 
+/** 腾讯会议里还没有这场会的录制：不是故障，记录落成“没有转写”，定时再读。 */
+export class FaMeetingRemoteError extends Error {}
+
+/** record search 的一条结果 → 会议记录。形状随版本变，一律宽容解析。 */
+export function remoteOf(raw: unknown): FaMeetingRemote | null {
+  const record = objectOf(raw);
+  const mapped = mapRecordItem(record);
+  if (!mapped) return null;
+  const info = objectOf(record.meeting_info);
+  // 真实字段是 record_start_time / meeting_start_time（record search 的返回里
+  // 没有 start_time）；漏掉它们时记录的开始时间永远是空，会直接被判成“对不上项目”。
+  const start = timeOf(record.record_start_time) ?? timeOf(record.meeting_start_time)
+    ?? timeOf(record.start_time) ?? timeOf(info.start_time) ?? timeOf(record.start) ?? null;
+  const end = timeOf(record.record_end_time) ?? timeOf(record.end_time) ?? timeOf(info.end_time) ?? timeOf(record.end) ?? null;
+  const creator = objectOf(record.creator);
+  const creatorName = textOf(creator.user_name) ?? textOf(creator.username) ?? textOf(record.creator_name) ?? null;
+  const participants = namesOf(record.participants ?? record.participant_list ?? record.invitees);
+  if (creatorName && !participants.includes(creatorName)) participants.push(creatorName);
+  return {
+    provider: "tencent-meeting",
+    remoteId: mapped.remoteDocumentId,
+    remoteUrl: mapped.sourceUrl,
+    title: mapped.title,
+    startTime: start,
+    endTime: end,
+    participants,
+    meetingId: textOf(record.meeting_id) ?? textOf(info.meeting_id) ?? textOf(record.meeting_code) ?? null,
+    minuteToken: null,
+    noteId: null,
+  };
+}
+
+/** 按会议号找到这场会这次录制对应的 record_file_id。只给“会后定向拉取”用：会议号来自日历，录制可能还没生成。 */
+export function createTencentMeetingRemoteResolver(config: TmeetCliConfig): (meetingId: string) => Promise<FaMeetingRemote | null> {
+  return async (meetingId) => {
+    const until = new Date();
+    const since = new Date(until.getTime() - 7 * 86_400_000);
+    const raw = await runTmeetCli(config, [
+      "record", "search", "--meeting-code", meetingId, "--page-size", "5",
+      "--start", since.toISOString(), "--end", until.toISOString(),
+    ], { timeoutMs: 120_000 }).then((result) => result.data);
+    const records = collectRecords(raw)
+      .map((record) => ({ record, remote: remoteOf(record) }))
+      .filter((item): item is { record: Record<string, unknown>; remote: FaMeetingRemote } => item.remote !== null);
+    if (records.length === 0) return null;
+    // 同一场会可能有视频、转写几个文件：优先转写，其次智能纪要最全的那一个。
+    const preferred = records.find((item) => textOf(item.record.file_type) === "transcript") ?? records[0]!;
+    return preferred.remote;
+  };
+}
+
 export type FaTmeetRun = (args: string[]) => Promise<unknown>;
 
 const PAGE_SIZE = 30;
@@ -18,50 +69,41 @@ const MAX_PAGES = 3;
 const ACTIONS = ["minutes", "todos", "paragraphs", "transcript"] as const;
 const EPOCH_MIN = 1_000_000_000;
 
-/** 把命令行的错误分成三类：没登录、别的命令行错误。 */
+/** 腾讯会议的 MCP/CLI 使用次数用完（随包 CLI 调用云接口按次数计费）。 */
+function isUsageQuotaError(message: string): boolean {
+  return /500246|使用次数已达上限|次数已用完|purchase more|usage (limit|quota)/i.test(message);
+}
+
+/** 把命令行的错误分成四类：没登录、额度用完、别的命令行错误。 */
 export function tmeetFailure(error: unknown): FaMeetingProviderError {
   if (error instanceof FaMeetingProviderError) return error;
   if (error instanceof TmeetCliError) {
-    return new FaMeetingProviderError(error.kind === "auth_required" ? "auth_required" : "cli", error.detail);
+    if (error.kind === "auth_required") return new FaMeetingProviderError("auth_required", error.detail);
+    return new FaMeetingProviderError(isUsageQuotaError(error.detail) ? "quota" : "cli", error.detail);
   }
-  return new FaMeetingProviderError("cli", error instanceof Error ? error.message : String(error));
+  const message = error instanceof Error ? error.message : String(error);
+  return new FaMeetingProviderError(isUsageQuotaError(message) ? "quota" : "cli", message);
 }
 
 /** 生产装配：绑定 tmeet 命令行。config 为空表示没有配命令行。 */
 export function tencentProviderOf(config: TmeetCliConfig | null): FaMeetingSourceProvider {
-  return createTencentMeetingProvider(config, { authorized: async () => (await tmeetAuthStatus(config!)).userAuthorized });
+  return createTencentMeetingProvider(config, {
+    authorized: async () => (await tmeetAuthStatus(config!)).userAuthorized,
+    ...(config ? { resolveMeeting: createTencentMeetingRemoteResolver(config) } : {}),
+  });
 }
 
 export function createTencentMeetingProvider(
   config: Pick<TmeetCliConfig, "executable" | "configDirectory"> | null,
-  deps: { authorized: () => Promise<boolean>; run?: FaTmeetRun },
+  deps: {
+    authorized: () => Promise<boolean>;
+    run?: FaTmeetRun;
+    resolveMeeting?: (meetingId: string) => Promise<FaMeetingRemote | null>;
+  },
 ): FaMeetingSourceProvider {
   const run: FaTmeetRun = deps.run ?? ((args) => runTmeetCli(config!, args, { timeoutMs: 120_000 }).then((result) => result.data));
 
-  const recordOf = (raw: unknown): FaMeetingRemote | null => {
-    const record = objectOf(raw);
-    const mapped = mapRecordItem(record);
-    if (!mapped) return null;
-    const info = objectOf(record.meeting_info);
-    const start = timeOf(record.start_time) ?? timeOf(info.start_time) ?? timeOf(record.start) ?? null;
-    const end = timeOf(record.end_time) ?? timeOf(info.end_time) ?? timeOf(record.end) ?? null;
-    const creator = objectOf(record.creator);
-    const creatorName = textOf(creator.user_name) ?? textOf(creator.username) ?? textOf(record.creator_name) ?? null;
-    const participants = namesOf(record.participants ?? record.participant_list ?? record.invitees);
-    if (creatorName && !participants.includes(creatorName)) participants.push(creatorName);
-    return {
-      provider: "tencent-meeting",
-      remoteId: mapped.remoteDocumentId,
-      remoteUrl: mapped.sourceUrl,
-      title: mapped.title,
-      startTime: start,
-      endTime: end,
-      participants,
-      meetingId: textOf(record.meeting_id) ?? textOf(info.meeting_id) ?? null,
-      minuteToken: null,
-      noteId: null,
-    };
-  };
+  const recordOf = remoteOf;
 
   const search = async (filters: string[], warnings: string[]): Promise<FaMeetingRemote[]> => {
     const out: FaMeetingRemote[] = [];
@@ -107,6 +149,10 @@ export function createTencentMeetingProvider(
       }
     },
     async read(remote): Promise<FaMeetingContent> {
+      // 腾讯会议按天限次：先花 1 次 record search 换一个 record_file_id，内容
+      // 读全了再返回；任何一路都读不到时抛错，记录落成“没有转写”等下一次
+      // 定时重读，不会因为失败而反复花 search 的额度。
+      if (!remote.remoteId) throw new FaMeetingRemoteError(`腾讯会议里还没有这场会的录制：${remote.title}`);
       const id = remote.remoteId;
       const results = await Promise.all(ACTIONS.map((action) => run(["record", "content", "--action", action, "--record-file-id", id])
         .then((value) => ({ action, value, error: null as FaMeetingProviderError | null }), (error: unknown) => ({ action, value: null, error: tmeetFailure(error) }))));
@@ -142,6 +188,17 @@ export function createTencentMeetingProvider(
         .filter(Boolean);
       return { segments, platformMinutes: minutes.body, platformTodos: todos, participants, url: remote.remoteUrl };
     },
+    ...(deps.resolveMeeting
+      ? {
+          async resolveMeeting(meetingId: string): Promise<FaMeetingRemote | null> {
+            try {
+              return await deps.resolveMeeting!(meetingId);
+            } catch (error) {
+              throw tmeetFailure(error);
+            }
+          },
+        }
+      : {}),
     async resolve(text): Promise<FaMeetingRemote[]> {
       const code = /^\d{9,12}$/u.exec(text.trim())?.[0];
       if (!code) return [];

@@ -7,7 +7,7 @@ import type {
 } from "@nxcore/agent-contract";
 import { objectOf, runTmeetCli, TmeetCliError, textOf, type TmeetCliConfig } from "../agent-export/tmeet-cli.js";
 import { ImportConnectorError } from "./oo-runner.js";
-import { DeltaUnsupportedError, type ExternalDocumentProviderAdapter, type ProviderCommentsResult } from "./providers.js";
+import { DeltaUnsupportedError, type ExternalDocumentProviderAdapter, type OlderDocumentsResult, type ProviderCommentsResult, type ProviderListResult } from "./providers.js";
 
 /**
  * 腾讯会议（tmeet CLI）导入适配层。一场有云录制的会议 → 一篇 Room 文档：
@@ -18,12 +18,92 @@ import { DeltaUnsupportedError, type ExternalDocumentProviderAdapter, type Provi
 
 const LIST_PAGE_SIZE = 30;
 const LIST_MAX_PAGES = 400;
+/** 一次列举默认看多长。与 CLI 不带时间范围时的默认一致。 */
+const LIST_RECENT_DAYS = 30;
+/** 单次 record search 的时间窗。CLI 的上限是 730 天，这里留余量。 */
+const LIST_OLDER_WINDOW_DAYS = 180;
 const CONTENT_TIMEOUT_MS = 120_000;
+
+/** 一段时间窗里的录制，按 record_file_id 去重；分页直到 has_more 为假。 */
+async function listWindow(
+  runList: (input: { pageToken?: string; pageSize: number; query?: string; start?: string; end?: string }) => Promise<unknown>,
+  range: { start: string; end: string },
+  signal: AbortSignal | undefined,
+): Promise<{ items: ExternalDocumentListItem[]; seen: number; unparsed: number }> {
+  const byId = new Map<string, ExternalDocumentListItem>();
+  let seen = 0;
+  let unparsed = 0;
+  let pageToken: string | undefined;
+  for (let page = 0; page < LIST_MAX_PAGES; page += 1) {
+    signal?.throwIfAborted();
+    const result = await runList({ pageSize: LIST_PAGE_SIZE, ...(pageToken ? { pageToken } : {}), ...range });
+    let pageSeen = 0;
+    for (const record of collectRecords(result)) {
+      pageSeen += 1;
+      const mapped = mapRecordItem(record);
+      if (!mapped) {
+        unparsed += 1;
+        continue;
+      }
+      byId.set(mapped.remoteDocumentId, mapped);
+    }
+    seen += pageSeen;
+    if (pageSeen === 0) break;
+    const next = pageTokenOf(result);
+    if (!hasMoreOf(result) || !next) break;
+    pageToken = next;
+  }
+  return { items: [...byId.values()], seen, unparsed };
+}
+
+async function listRecentFrom(
+  runList: (input: { pageToken?: string; pageSize: number; query?: string; start?: string; end?: string }) => Promise<unknown>,
+  signal: AbortSignal | undefined,
+  before?: Date,
+): Promise<ProviderListResult> {
+  const end = before ?? new Date();
+  const start = new Date(end.getTime() - LIST_RECENT_DAYS * 86_400_000);
+  const result = await listWindow(runList, { start: start.toISOString(), end: end.toISOString() }, signal);
+  const warnings: ExternalDocumentWarning[] = [];
+  if (result.unparsed > 0) warnings.push({ code: "list_unparsed_items", message: `${String(result.unparsed)} 条录制记录无法解析，已跳过` });
+  if (result.items.length === 0) {
+    warnings.push({
+      code: "list_empty_scope_hint",
+      message: before
+        ? `${before.toLocaleDateString("zh-CN")} 之前的 30 天里没有云录制`
+        : "腾讯会议数据源只能看到当前账号有权限的云录制；个人版账号通常只有近期的录制，更早的要在腾讯会议客户端或网页版里开启云录制或开通会员后才能出现",
+    });
+  }
+  return { items: result.items, truncated: false, warnings };
+}
+
+/** 历史录制：从 cursor 之后往前翻一个窗口。每调一次消耗一次腾讯会议的接口额度。 */
+async function listOlder(
+  runList: (input: { pageToken?: string; pageSize: number; query?: string; start?: string; end?: string }) => Promise<unknown>,
+  before: Date,
+  signal: AbortSignal | undefined,
+): Promise<OlderDocumentsResult> {
+  const end = before;
+  const start = new Date(end.getTime() - LIST_OLDER_WINDOW_DAYS * 86_400_000);
+  const result = await listWindow(runList, { start: start.toISOString(), end: end.toISOString() }, signal);
+  const warnings: ExternalDocumentWarning[] = [];
+  if (result.unparsed > 0) warnings.push({ code: "list_unparsed_items", message: `${String(result.unparsed)} 条录制记录无法解析，已跳过` });
+  return {
+    items: result.items,
+    warnings,
+    // 一整段都没有录制：再往前翻不值得花额度，让调用方停下。
+    exhausted: result.items.length === 0,
+    nextCursor: start.toISOString(),
+  };
+}
 
 export function tmeetErrorToImportConnectorError(error: TmeetCliError): ImportConnectorError {
   switch (error.kind) {
     case "auth_required":
       return new ImportConnectorError("authentication_required", error.detail);
+    case "quota":
+      // 次数用完不是故障：上层要把它当“账号限制”告诉人，别混进普通读取失败。
+      return new ImportConnectorError("quota_exceeded", error.detail);
     case "environment":
       return new ImportConnectorError("connector_unavailable", error.detail);
     case "timeout":
@@ -256,7 +336,7 @@ function demoteHeadings(body: string): string {
 
 export function createTencentMeetingImportAdapter(
   runContent: (action: "minutes" | "todos" | "paragraphs" | "transcript", recordFileId: string) => Promise<unknown>,
-  runList: (input: { pageToken?: string; pageSize: number; query?: string }) => Promise<unknown>,
+  runList: (input: { pageToken?: string; pageSize: number; query?: string; start?: string; end?: string }) => Promise<unknown>,
 ): ExternalDocumentProviderAdapter {
   return {
     provider: "tencent-meeting",
@@ -342,35 +422,13 @@ export function createTencentMeetingImportAdapter(
       return { comments: [], status: "complete", warnings: [] };
     },
     async listAllDocuments(signal) {
-      const state = { byId: new Map<string, ExternalDocumentListItem>(), truncated: false, warnings: [] as ExternalDocumentWarning[] };
-      let pageToken: string | undefined;
-      for (let page = 0; page < LIST_MAX_PAGES; page += 1) {
-        signal?.throwIfAborted();
-        const result = await runList({ pageSize: LIST_PAGE_SIZE, ...(pageToken ? { pageToken } : {}) });
-        let unparsed = 0;
-        let seen = 0;
-        for (const record of collectRecords(result)) {
-          seen += 1;
-          const mapped = mapRecordItem(record);
-          if (!mapped) {
-            unparsed += 1;
-            continue;
-          }
-          state.byId.set(mapped.remoteDocumentId, mapped);
-        }
-        if (unparsed > 0) state.warnings.push({ code: "list_unparsed_items", message: `${String(unparsed)} 条录制记录无法解析，已跳过` });
-        if (seen === 0) break;
-        const next = pageTokenOf(result);
-        if (!hasMoreOf(result) || !next) break;
-        pageToken = next;
-      }
-      if (state.byId.size === 0) {
-        state.warnings.push({
-          code: "list_empty_scope_hint",
-          message: "未列出任何云录制：腾讯会议数据源只能看到当前账号有权限的录制文件（默认最近 30 天）",
-        });
-      }
-      return { items: [...state.byId.values()], truncated: state.truncated, warnings: state.warnings };
+      // 默认只查最近 30 天（1 次调用通常够，账号一个月录不到 30 场）。腾讯会议
+      // 命令行按天限次（个人版 10 次，顶配 80 次），历史录制走 listOlderDocuments
+      // 由用户手动翻，不在每次列举时顺带翻。
+      return listRecentFrom(runList, signal);
+    },
+    async listOlderDocuments(before, signal) {
+      return listOlder(runList, before, signal);
     },
     async listModifiedSince() {
       throw new DeltaUnsupportedError("tmeet record search 无增量语义，走全量列举");
@@ -402,6 +460,8 @@ export function createTencentMeetingImportAdapterFromCli(
         "--page-size", String(input.pageSize),
         ...(input.pageToken ? ["--page-token", input.pageToken] : []),
         ...(input.query ? ["--query", input.query] : []),
+        ...(input.start ? ["--start", input.start] : []),
+        ...(input.end ? ["--end", input.end] : []),
       ]);
     },
   );

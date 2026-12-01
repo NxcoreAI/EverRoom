@@ -246,3 +246,6 @@
 .connector-conflict-confirm footer .primary-button { flex: 1; justify-content: center; }
 .connector-doc-failures.connector-doc-skipped { border-color: color-mix(in srgb, #8a6d1a 30%, var(--border)); background: color-mix(in srgb, #8a6d1a 4%, var(--surface)); }
 .connector-doc-failures.connector-doc-skipped > strong { color: #8a6d1a; }
+
+/* 腾讯会议：接口按天限次，列表上方一行写清账号的限制和这次拉取的时间。 */
+.connector-doc-plan { margin: 2px 0 0; color: var(--subtle); font-size: var(--fs-xs); line-height: 1.5; }

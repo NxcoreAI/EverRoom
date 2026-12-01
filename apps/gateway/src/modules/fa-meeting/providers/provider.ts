@@ -29,6 +29,11 @@ export interface FaMeetingSourceProvider {
   read(remote: FaMeetingRemote): Promise<FaMeetingContent>;
   /** 人贴的一段文字（链接或会议号），找到对应的会。认不出返回空数组。 */
   resolve(text: string): Promise<FaMeetingRemote[]>;
+  /**
+   * 会后定向：日历里这场会刚结束，按会议号找它的录制，不整段搜。
+   * 只给按天限次的平台用（腾讯会议）；没实现就走 list 的全段搜索。
+   */
+  resolveMeeting?(meetingId: string): Promise<FaMeetingRemote | null>;
 }
 
 const SECONDS_EPOCH_MIN = 1_000_000_000;

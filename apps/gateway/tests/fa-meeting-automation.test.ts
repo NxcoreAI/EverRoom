@@ -6,7 +6,7 @@ import { FaMeetingProviderError } from "../src/modules/fa-meeting/errors.js";
 import { briefHashOf, briefLinesOf } from "../src/modules/fa-meeting/brief.js";
 import { faMeetingRoutes } from "../src/modules/fa-meeting/routes.js";
 import { FaMeetingService, type FaMeetingServiceDeps } from "../src/modules/fa-meeting/service.js";
-import { FA_MEETING_BRIEF_LATE_MS, FA_MEETING_RETRY_DELAYS_MS, FA_MEETING_TENCENT_SYNC_MS, nextMonthStart } from "../src/modules/fa-meeting/timing.js";
+import { FA_MEETING_BRIEF_LATE_MS, FA_MEETING_RETRY_DELAYS_MS, nextMonthStart } from "../src/modules/fa-meeting/timing.js";
 import type { FaMeetingRemote } from "../src/modules/fa-meeting/types.js";
 import { createProject } from "./fa-data-testkit.js";
 import {
@@ -317,7 +317,7 @@ describe("会议模块：会前简报", () => {
 });
 
 describe("会议模块：自动搜索", () => {
-  it("连上的平台每小时搜一次；没连上的不搜", async () => {
+  it("腾讯会议按一天切段来搜：同一段不重复搜，跨段才再搜", async () => {
     seedMeeting(test);
     test.feishu.status = async () => ({ ok: false, reason: "飞书账号没有登录" });
     const service = meetingService(test);
@@ -326,7 +326,8 @@ describe("会议模块：自动搜索", () => {
     expect(test.feishu.listCalls).toBe(0);
     await service.tick();
     expect(test.tencent.listCalls).toBe(1);
-    advance(FA_MEETING_TENCENT_SYNC_MS - MINUTE);
+    // 一天切 12 段，每段 2 小时，段从本地零点对齐：11:00 搜过，11:59 还在同一段，12:01 进下一段才再搜。
+    advance(59 * MINUTE);
     await service.tick();
     expect(test.tencent.listCalls).toBe(1);
     advance(2 * MINUTE);
@@ -341,16 +342,30 @@ describe("会议模块：自动搜索", () => {
     ]);
   });
 
+  it("腾讯会议一天最多主动搜 10 次（个人版额度），用完不再搜", async () => {
+    seedMeeting(test);
+    test.feishu.status = async () => ({ ok: false, reason: "飞书账号没有登录" });
+    // 从本地零点开始：一天 12 段都在同一天里，预算只有 10 次。
+    test.clock = new Date("2026-11-27T16:00:00Z");
+    const service = meetingService(test);
+    for (let slice = 0; slice < 12; slice += 1) {
+      await service.tick();
+      advance(2 * HOUR);
+    }
+    expect(test.tencent.listCalls).toBe(10);
+  });
+
   it("搜失败了十分钟后再试，不是每分钟都去撞", async () => {
     seedMeeting(test);
     test.tencent.listError = new Error("命令行超时");
     const service = meetingService(test);
     await service.tick();
     expect(test.tencent.listCalls).toBe(1);
+    // 失败也一样：这一段里不再撞，等下一段（2 小时后）。
     advance(5 * MINUTE);
     await service.tick();
     expect(test.tencent.listCalls).toBe(1);
-    advance(6 * MINUTE);
+    advance(2 * HOUR);
     await service.tick();
     expect(test.tencent.listCalls).toBe(2);
     expect(test.logs.some((line) => line.includes("fa meeting sync failed"))).toBe(true);
@@ -372,7 +387,7 @@ describe("会议模块：自动搜索", () => {
     await service.tick();
     expect(test.feishu.listCalls).toBe(2);
     expect((await service.status()).providers.find((entry) => entry.provider === "feishu")?.pausedUntil).toBeNull();
-    expect(test.logs.some((line) => line.includes("monthly quota exceeded"))).toBe(true);
+    expect(test.logs.some((line) => line.includes("quota exceeded"))).toBe(true);
   });
 
   it("搜到了就收进来：同一场会在两个平台各有一份录制时只整理一份；“今天的会”带上会议记录到了哪一步", async () => {

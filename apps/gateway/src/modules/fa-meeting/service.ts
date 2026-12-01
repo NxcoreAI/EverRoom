@@ -40,7 +40,7 @@ import {
   FA_MEETING_AFTER_MEETING_MS, FA_MEETING_FEISHU_SOON_MS, FA_MEETING_FEISHU_SYNC_MS, FA_MEETING_MAX_ATTEMPTS,
   FA_MEETING_NO_TRANSCRIPT_ITEM_AFTER_READS, FA_MEETING_NO_TRANSCRIPT_MAX_READS, FA_MEETING_NO_TRANSCRIPT_RETRY_MS,
   FA_MEETING_STALE_DRAFTING_MS, FA_MEETING_STATUS_CACHE_MS, FA_MEETING_SYNC_RETRY_MS, FA_MEETING_SYNC_WINDOW_MS,
-  FA_MEETING_TENCENT_SYNC_MS, FA_MEETING_TICK_MS, nextMonthStart, retryDelay,
+  FA_MEETING_TENCENT_DAILY_BUDGET, FA_MEETING_TENCENT_SLICES_PER_DAY, FA_MEETING_TICK_MS, dateInTimezone, nextMonthStart, retryDelay, zonedTimeToUtc,
 } from "./timing.js";
 import { inboxItemViews, inboxViewOf, payloadOf, projectEntriesOf, requirePayload, segmentsOf, stateOfRecord } from "./views.js";
 import type {
@@ -52,6 +52,23 @@ export interface FaMeetingLogger {
   info(obj: unknown, msg: string): void;
   warn(obj: unknown, msg: string): void;
   error(obj: unknown, msg: string): void;
+}
+
+/** 本地时间从零点起算的毫秒数。一天切分就从这一刻算。 */
+function msSinceMidnight(now: Date, timezone: string): number {
+  const midnight = new Date(zonedTimeToUtc(dateInTimezone(now, timezone), "00:00", timezone));
+  return Math.max(0, now.getTime() - midnight.getTime());
+}
+
+/** 日程里写的腾讯会议会议号（9~12 位数字）。地点里先找，其次备注。 */
+function tencentMeetingCodeOf(event: Record<string, unknown>): string | null {
+  for (const text of [event.location_address, event.notes]) {
+    if (typeof text !== "string") continue;
+    if (!/腾讯会议|voovmeeting|meeting\.tencent\.com/i.test(text)) continue;
+    const code = /\b(\d{9,12})\b/.exec(text)?.[1];
+    if (code) return code;
+  }
+  return null;
 }
 
 export interface FaMeetingServiceDeps {
@@ -67,6 +84,8 @@ export interface FaMeetingServiceDeps {
   /** 现在有没有可用的模型。运行时的配置改了以后会变；不给就看 generate 有没有。 */
   modelAvailable?: () => boolean;
   timezone: string;
+  /** 腾讯会议一天可以主动搜几次。个人版 10 次，顶配 80 次。缺省按 10 次。 */
+  tencentDailyBudget?: number;
   /** 可注入时钟，测试用。 */
   now?: () => Date;
   logger?: FaMeetingLogger;
@@ -79,6 +98,10 @@ const silent: FaMeetingLogger = { info: () => undefined, warn: () => undefined, 
 const HOUR_MS = 3_600_000;
 const syncKey = (provider: FaMeetingProvider): string => `fa_meeting:sync:${provider}`;
 const pausedKey = (provider: FaMeetingProvider): string => `fa_meeting:paused:${provider}`;
+/** 今天已经主动搜过腾讯会议的哪几段（一天切成 FA_MEETING_TENCENT_SLICES_PER_DAY 段）。 */
+const slicesKey = (provider: FaMeetingProvider): string => `fa_meeting:slices:${provider}`;
+/** 今天已经按会议号定向拉过哪几场（日历里的会刚结束时）。 */
+const pullsKey = (provider: FaMeetingProvider): string => `fa_meeting:pulls:${provider}`;
 
 export class FaMeetingService {
   /** 会前简报的要点，在 brief-points.ts。 */
@@ -220,26 +243,107 @@ export class FaMeetingService {
     for (const provider of PROVIDERS) {
       const pausedUntil = metaOf(this.deps.db, pausedKey(provider));
       if (pausedUntil && new Date(pausedUntil).getTime() > now.getTime()) continue;
-      const last = metaOf(this.deps.db, syncKey(provider));
-      const interval = await this.syncInterval(provider, now);
-      if (last && now.getTime() - new Date(last).getTime() < interval) continue;
       const status = await this.statusOf(provider);
       if (!status.ok) continue;
+      if (provider === "tencent-meeting") {
+        // 腾讯会议一天只有十几次：按切好的时间段搜。段内失败就等下一段，不在同一段里撞额度。
+        if (this.tencentSliceDue(now)) await this.syncProvider(provider, now);
+        await this.pullEndedMeetings(now);
+        continue;
+      }
+      const last = metaOf(this.deps.db, syncKey(provider));
+      const interval = this.syncInterval(provider, now);
+      if (last && now.getTime() - new Date(last).getTime() < interval) continue;
       await this.syncProvider(provider, now, interval);
     }
   }
 
+  /**
+   * 腾讯会议今天这一次该不该搜。一天切 FA_MEETING_TENCENT_SLICES_PER_DAY 段，
+   * 每段的第一个巡检点算一次；`last` 和之前搜过的时刻记在 syncKey 上，同一段里
+   * 不再搜，失败也等下一段，不在同一段里撞额度。段从本地零点算，与用户的“今天”
+   * 一致；对齐到整点网格，“一小时过几分钟搜一次”不会因为上次的时间抖动。
+   */
+  private tencentSliceDue(now: Date): boolean {
+    const timezone = this.deps.timezone;
+    const sliceMs = 86_400_000 / FA_MEETING_TENCENT_SLICES_PER_DAY;
+    const today = dateInTimezone(now, timezone);
+    const slice = Math.floor(msSinceMidnight(now, timezone) / sliceMs);
+    const last = metaOf(this.deps.db, syncKey("tencent-meeting"));
+    if (!last || dateInTimezone(new Date(last), timezone) !== today) return true;
+    if (Math.floor(msSinceMidnight(new Date(last), timezone) / sliceMs) >= slice) return false;
+    // 预算按段均摊：到第 s 段时最多用到 ceil(预算 × (s+1) / 段数)，一天 10 次不会全挤在早上。
+    const budget = this.deps.tencentDailyBudget ?? FA_MEETING_TENCENT_DAILY_BUDGET;
+    const allowance = Math.ceil((budget * (slice + 1)) / FA_MEETING_TENCENT_SLICES_PER_DAY);
+    return this.tencentSearchesToday(now) < allowance;
+  }
+
+  /** 今天已经主动搜过几次：每次搜成功或失败都记一个时刻，按落在哪几段数。 */
+  private tencentSearchesToday(now: Date): number {
+    const timezone = this.deps.timezone;
+    const sliceMs = 86_400_000 / FA_MEETING_TENCENT_SLICES_PER_DAY;
+    const today = dateInTimezone(now, timezone);
+    const marks = (metaOf(this.deps.db, slicesKey("tencent-meeting")) ?? "").split(",").filter(Boolean);
+    const slices = new Set(marks
+      .map((value) => new Date(value))
+      .filter((value) => !Number.isNaN(value.getTime()) && dateInTimezone(value, timezone) === today)
+      .map((value) => Math.floor(msSinceMidnight(value, timezone) / sliceMs)));
+    return slices.size;
+  }
+
+  /** 记一笔“这个时刻主动搜过腾讯会议”。 */
+  private markTencentSearch(now: Date): void {
+    const marks = (metaOf(this.deps.db, slicesKey("tencent-meeting")) ?? "").split(",").filter(Boolean);
+    setMeta(this.deps.db, slicesKey("tencent-meeting"), [...marks, now.toISOString()].slice(-60).join(","));
+  }
+
   /** 飞书有一场会刚结束、又还没对上录制的那几个小时里搜得勤一点；别的时候省着额度。 */
   private syncInterval(provider: FaMeetingProvider, now: Date): number {
-    if (provider === "tencent-meeting") return FA_MEETING_TENCENT_SYNC_MS;
     const since = now.getTime() - FA_MEETING_AFTER_MEETING_MS;
     const ended = eventsBetween(this.deps.db, new Date(since), now).filter((event) => new Date(String(event.end_time)).getTime() >= since);
     const linked = new Set(recordsByEvents(this.deps.db, ended.map((event) => String(event.id))).map((record) => record.eventId));
     return ended.some((event) => !linked.has(String(event.id))) ? FA_MEETING_FEISHU_SOON_MS : FA_MEETING_FEISHU_SYNC_MS;
   }
 
+  /**
+   * 会后定向：日历里刚结束的会，日程里写着腾讯会议的会议号就按号直接找录制，
+   * 不整段搜。每场每天只拉一次，一次巡检最多一场；读内容花的是 record content，
+   * 不占 search 的预算。
+   */
+  private async pullEndedMeetings(now: Date): Promise<void> {
+    const provider = this.deps.providers["tencent-meeting"];
+    if (!provider.resolveMeeting) return;
+    const since = now.getTime() - FA_MEETING_AFTER_MEETING_MS;
+    const ended = eventsBetween(this.deps.db, new Date(since), now)
+      .filter((event) => new Date(String(event.end_time)).getTime() >= since);
+    if (ended.length === 0) return;
+    const linked = new Set(recordsByEvents(this.deps.db, ended.map((event) => String(event.id))).map((record) => record.eventId));
+    const today = dateInTimezone(now, this.deps.timezone);
+    const pulls = (metaOf(this.deps.db, pullsKey("tencent-meeting")) ?? "").split(",").filter(Boolean).slice(-60);
+    const target = ended.find((event) => {
+      if (linked.has(String(event.id))) return false;
+      const code = tencentMeetingCodeOf(event);
+      return code !== null && !pulls.includes(`${today}#${code}`);
+    });
+    if (!target) return;
+    const code = tencentMeetingCodeOf(target)!;
+    try {
+      const remote = await provider.resolveMeeting(code);
+      if (remote) await this.ingest(remote, String(target.deal_id ?? "") || null);
+    } catch (error) {
+      // 失败也算今天拉过：额度有限，不为了让同一场重试而把一天的次数耗在这。
+      this.logger.warn({ err: errorMessage(error), meetingCode: code }, "fa meeting targeted pull failed");
+    }
+    setMeta(this.deps.db, pullsKey("tencent-meeting"), [...pulls, `${today}#${code}`].slice(-60).join(","));
+  }
+
   /** 搜一遍最近几天的录制，逐个收进来。返回看到的条数。 */
   private async syncProvider(provider: FaMeetingProvider, now: Date, interval = 0): Promise<number> {
+    // 腾讯会议每搜一次（成败都算）都记一笔，一天的预算按它数。
+    if (provider === "tencent-meeting") {
+      this.markTencentSearch(now);
+      setMeta(this.deps.db, syncKey(provider), now.toISOString());
+    }
     try {
       const { items, warnings } = await this.deps.providers[provider].list({
         from: new Date(now.getTime() - FA_MEETING_SYNC_WINDOW_MS), to: now,
@@ -252,9 +356,12 @@ export class FaMeetingService {
       return items.length;
     } catch (error) {
       if (error instanceof FaMeetingProviderError && error.code === "quota") {
-        const until = nextMonthStart(now, this.deps.timezone);
+        // 额度用完：今天停下，明天零点重来。腾讯会议按天计，飞书的按月计（下个月 1 号）。
+        const until = provider === "tencent-meeting"
+          ? new Date(zonedTimeToUtc(dateInTimezone(new Date(now.getTime() + 86_400_000), this.deps.timezone), "00:05", this.deps.timezone)).toISOString()
+          : nextMonthStart(now, this.deps.timezone);
         setMeta(this.deps.db, pausedKey(provider), until);
-        this.logger.warn({ provider, until }, "fa meeting sync paused: monthly quota exceeded");
+        this.logger.warn({ provider, until }, "fa meeting sync paused: quota exceeded");
       } else {
         // 别的失败：隔十分钟再试，不要每分钟都去撞。
         setMeta(this.deps.db, syncKey(provider), new Date(now.getTime() - Math.max(0, interval - FA_MEETING_SYNC_RETRY_MS)).toISOString());

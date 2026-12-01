@@ -15,7 +15,7 @@ export interface TmeetCliConfig {
 }
 
 export class TmeetCliError extends Error {
-  readonly kind: "environment" | "auth_required" | "permission_missing" | "timeout" | "cli";
+  readonly kind: "environment" | "auth_required" | "permission_missing" | "quota" | "timeout" | "cli";
   readonly detail: string;
 
   constructor(kind: TmeetCliError["kind"], detail: string) {
@@ -185,6 +185,10 @@ export function tmeetErrorFromText(text: string, code: number | null): TmeetCliE
   const message = firstLine.replace(/^Error:\s*/i, "") || `tmeet 退出码 ${String(code)}`;
   if (/not logged in|user config is empty|auth login|unauthori[sz]ed|token.*(expired|invalid)|no.*credential/i.test(message)) {
     return new TmeetCliError("auth_required", message);
+  }
+  // 使用次数按天计（个人版 10 次/天，顶配 80 次/天）：用完要停下，别当普通错误重试。
+  if (/500246|使用次数已达上限|次数已用完|usage (limit|quota)/i.test(message)) {
+    return new TmeetCliError("quota", message);
   }
   if (/permission|forbidden|no permission|access denied/i.test(message)) {
     return new TmeetCliError("permission_missing", message);

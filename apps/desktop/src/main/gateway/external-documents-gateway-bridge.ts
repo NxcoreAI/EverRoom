@@ -50,6 +50,22 @@ export class ExternalDocumentsGatewayBridge {
     })
   }
 
+  /** 往前翻一段历史（腾讯会议按天限次，历史由用户手动翻）。 */
+  async importListOlder(
+    provider: ExternalDocumentProvider,
+    connectionName?: string,
+    before?: string,
+  ): Promise<ExternalDocumentListResponse & { exhausted: boolean; nextCursor: string; added: number }> {
+    return this.request('/v1/document-import/list-older', {
+      method: 'POST',
+      body: JSON.stringify({
+        provider,
+        ...(connectionName ? { connectionName } : {}),
+        ...(before ? { before } : {}),
+      }),
+    })
+  }
+
   async importExistingInRoom(
     provider: ExternalDocumentProvider,
     roomId: string,

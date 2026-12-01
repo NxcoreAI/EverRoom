@@ -482,6 +482,7 @@ const api: NxcoreDesktopApi = {
   externalDocuments: {
     importSearch: (provider, query) => invoke('external-documents:import-search', provider, query),
     importList: (provider, connectionName, cachedOnly, mode) => invoke('external-documents:import-list', provider, connectionName, cachedOnly, mode),
+    importListOlder: (provider, connectionName, before) => invoke('external-documents:import-list-older', provider, connectionName, before),
     importExistingInRoom: (provider, roomId, remoteDocumentIds) => invoke('external-documents:import-existing-in-room', provider, roomId, remoteDocumentIds),
     importBatch: (input) => invoke('external-documents:import-batch', input),
     importBatchStatus: (batchId) => invokeQuietly('external-documents:import-batch-status', batchId),
@@ -664,6 +665,8 @@ const api: NxcoreDesktopApi = {
   faSync: {
     status: () => invoke<import('../shared/fa-sync').FaSyncStatus>('fa-sync:status'),
     run: () => invoke<{ pushed: number; failed: number; pulled: number }>('fa-sync:run'),
+    materializeDocument: (documentId: string, roomId?: string) =>
+      invokeFaData<{ fileId: string; cached: boolean }>('fa-sync:materialize-document', documentId, roomId),
   },
   faTeam: {
     members: () => invoke<import('../shared/fa-team').FaTeamMember[]>('fa-team:members'),

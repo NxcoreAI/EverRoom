@@ -362,6 +362,7 @@ const AGENT_AUTH_CHANNELS = {
 const EXTERNAL_DOCUMENT_CHANNELS = {
   importSearch: 'external-documents:import-search',
   importList: 'external-documents:import-list',
+  importListOlder: 'external-documents:import-list-older',
   importExistingInRoom: 'external-documents:import-existing-in-room',
   importBatch: 'external-documents:import-batch',
   importBatchStatus: 'external-documents:import-batch-status',
@@ -2424,6 +2425,12 @@ function registerExternalDocumentHandlers(bridge: ExternalDocumentsGatewayBridge
     if (cachedOnly !== undefined && typeof cachedOnly !== 'boolean') throw new Error('无效的缓存参数。')
     if (mode !== undefined && mode !== 'full' && mode !== 'delta') throw new Error('无效的列举模式。')
     return bridge.importList(externalDocumentProviderOf(provider), connectionName, cachedOnly, mode as 'full' | 'delta' | undefined)
+  })
+  handle(EXTERNAL_DOCUMENT_CHANNELS.importListOlder, (_event, provider: unknown, connectionName: unknown, before: unknown) => {
+    if (typeof provider !== 'string') throw new Error('无效的文档列举请求。')
+    if (connectionName !== undefined && typeof connectionName !== 'string') throw new Error('无效的连接名。')
+    if (before !== undefined && typeof before !== 'string') throw new Error('无效的时间点。')
+    return bridge.importListOlder(externalDocumentProviderOf(provider), connectionName, before)
   })
   handle(EXTERNAL_DOCUMENT_CHANNELS.importExistingInRoom, (_event, provider: unknown, roomId: unknown, ids: unknown) => {
     if (typeof provider !== 'string' || typeof roomId !== 'string' || !Array.isArray(ids)) throw new Error('无效的已导入检查请求。')

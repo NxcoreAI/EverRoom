@@ -37,7 +37,7 @@ export function faMeetingHttpStatus(code: FaMeetingErrorCode): number {
 /** 错误的文字：写进记录、打给模型看的那一句。 */
 export const errorMessage = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
-/** 平台命令行的错误。quota 是飞书的月度额度用完，调用方要停下自动搜索。 */
+/** 平台命令行的错误。quota 是额度用完（飞书按月、腾讯会议按购买的使用次数），调用方要停下自动搜索。 */
 export class FaMeetingProviderError extends Error {
   readonly code: "not_configured" | "auth_required" | "quota" | "not_found" | "cli";
 

@@ -161,6 +161,14 @@ export function ConnectorDocumentImportPanel({
   const [warnings, setWarnings] = useState<string[]>([])
   const [listLoading, setListLoading] = useState(false)
   const [listError, setListError] = useState<string | null>(null)
+  /** 额度用完（腾讯会议按天限次）：常驻一条，不当普通错误一闪而过。 */
+  const [quotaNotice, setQuotaNotice] = useState<string | null>(null)
+  /** 这次列表是实时从平台拉回来的；回显缓存时为 null。腾讯会议靠它说明“查的是哪一段”。 */
+  const [listedAt, setListedAt] = useState<string | null>(null)
+  /** 腾讯会议往前翻历史：翻到哪儿了、是否已经翻完。 */
+  const [olderCursor, setOlderCursor] = useState<string | null>(null)
+  const [olderExhausted, setOlderExhausted] = useState(false)
+  const [olderLoading, setOlderLoading] = useState(false)
   const [filter, setFilter] = useState('')
   const [showImported, setShowImported] = useState(false)
   /** 渲染窗口：上万行列表只先渲染前 200 行，"显示更多"逐批放出。 */
@@ -218,17 +226,53 @@ export function ConnectorDocumentImportPanel({
     if (!external || listLoading) return
     setListLoading(true)
     setListError(null)
+    setQuotaNotice(null)
     try {
       const response = await external.importList(provider, connectionName || undefined, undefined, mode)
       setItems(response.items)
       setWarnings(response.warnings.map((warning) => warning.message))
-      if (mode === 'full') setSelected(new Set())
+      setListedAt(new Date().toISOString())
+      if (mode === 'full') {
+        // 重新拉取 = 从最近 30 天重新开始翻。
+        setSelected(new Set())
+        setOlderCursor(null)
+        setOlderExhausted(false)
+      }
     } catch (error) {
-      setListError(error instanceof Error ? error.message : String(error))
+      const message = error instanceof Error ? error.message : String(error)
+      if (message.includes('IMPORT_QUOTA_EXCEEDED')) setQuotaNotice(message)
+      else setListError(message)
     } finally {
       setListLoading(false)
     }
   }, [external, provider, connectionName, listLoading])
+
+  /**
+   * 腾讯会议往前翻一段历史。每翻一次花掉一次接口额度，所以只由按钮触发，
+   * 不自动翻。翻到的合并进缓存，列表整体换成翻完之后的完整那份。
+   */
+  const loadOlder = useCallback(async () => {
+    if (!external || olderLoading) return
+    setOlderLoading(true)
+    setListError(null)
+    setQuotaNotice(null)
+    try {
+      const response = await external.importListOlder(provider, connectionName || undefined, olderCursor ?? undefined)
+      setItems(response.items)
+      setWarnings(response.warnings.map((warning) => warning.message))
+      setOlderCursor(response.nextCursor)
+      if (response.exhausted) {
+        setOlderExhausted(true)
+        setQuotaNotice(t('surface:connectorSync.meetingOlderExhausted', { date: new Date(response.nextCursor).toLocaleDateString(locale) }))
+      }
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error)
+      if (message.includes('IMPORT_QUOTA_EXCEEDED')) setQuotaNotice(message)
+      else setListError(message)
+    } finally {
+      setOlderLoading(false)
+    }
+  }, [external, provider, connectionName, olderCursor, olderLoading])
 
   // 打开/切换 provider 或连接时先回显上次列举缓存（秒开）；缓存过期则后台
   // 增量刷新，导入后无需手动全量。imported 徽标由服务端按当前库重算。
@@ -699,6 +743,18 @@ export function ConnectorDocumentImportPanel({
               : t('surface:connectorSync.showImported', { count: String(importedCount) })}
           </button>
         ) : null}
+        {provider === 'tencent-meeting' && items.length > 0 && !olderExhausted ? (
+          <button
+            type="button"
+            className="connector-text-btn"
+            disabled={olderLoading || listLoading || batchRunning}
+            title={t('surface:connectorSync.meetingOlderTooltip')}
+            onClick={() => void loadOlder()}
+          >
+            {olderLoading ? <LoaderCircle className="spin" /> : null}
+            {t('surface:connectorSync.meetingOlder')}
+          </button>
+        ) : null}
         <button
           type="button"
           className="connector-icon-btn"
@@ -711,6 +767,21 @@ export function ConnectorDocumentImportPanel({
         </button>
       </div>
       )}
+
+      {provider === 'tencent-meeting' ? (
+        <div className="connector-doc-plan">
+          <span>
+            {t('surface:connectorSync.meetingLimit')}
+            {listedAt ? ` · ${t('surface:connectorSync.meetingListedAt', { time: new Date(listedAt).toLocaleString(locale) })}` : ''}
+          </span>
+        </div>
+      ) : null}
+      {quotaNotice ? (
+        <div className="connector-doc-warning" role="alert" data-quota="true">
+          <TriangleAlert aria-hidden="true" />
+          <span>{quotaNotice}</span>
+        </div>
+      ) : null}
 
       {connectionMissing ? (
         <div className="connector-doc-connect-hint">

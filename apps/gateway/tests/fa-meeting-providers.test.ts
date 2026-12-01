@@ -7,7 +7,7 @@ import { TmeetCliError } from "../src/modules/documents/agent-export/tmeet-cli.j
 import { FaMeetingProviderError } from "../src/modules/fa-meeting/errors.js";
 import { createFeishuMeetingProvider, larkFailure, zonedIso, type FaLarkRun } from "../src/modules/fa-meeting/providers/feishu.js";
 import { namesOf, parseTranscriptText, timeOf } from "../src/modules/fa-meeting/providers/provider.js";
-import { createTencentMeetingProvider, tmeetFailure, type FaTmeetRun } from "../src/modules/fa-meeting/providers/tencent.js";
+import { createTencentMeetingProvider, remoteOf, tmeetFailure, type FaTmeetRun } from "../src/modules/fa-meeting/providers/tencent.js";
 import { MEETING_END, MEETING_START, TZ } from "./fa-meeting-testkit.js";
 
 const START_S = Math.floor(MEETING_START.getTime() / 1000);
@@ -137,6 +137,25 @@ describe("会议模块：腾讯会议的来源", () => {
     expect(await createTencentMeetingProvider({ executable: "tmeet" }, { authorized: async () => true }).status()).toEqual({ ok: true });
     expect(tmeetFailure(new TmeetCliError("auth_required", "x"))).toMatchObject({ code: "auth_required" });
     expect(tmeetFailure(new Error("boom"))).toMatchObject({ code: "cli", message: "boom" });
+    // 腾讯会议云接口按使用次数计费：用完 500246 要算额度错误，停下自动搜索（此前误判成 cli，每分钟重试）。
+    expect(tmeetFailure(new TmeetCliError(
+      "cli",
+      "request failed, http status:400, business err: {\"error_info\":{\"error_code\":500246,\"message\":\"当前 MCP/CLI 使用次数已达上限，购买后可获得更多使用次数\"}}",
+    ))).toMatchObject({ code: "quota" });
+    expect(tmeetFailure(new Error("当前 MCP/CLI 使用次数已达上限"))).toMatchObject({ code: "quota" });
+  });
+
+  it("record search 的真实字段：record_start_time 进开始时间，meeting_code 进会议号", () => {
+    const remote = remoteOf({
+      creator_name: "卡夫卡.", duration_seconds: 36, file_name: "卡夫卡.的快速会议", file_type: "transcript",
+      meeting_code: "950243423", meeting_id: "11071919409954064484", meeting_start_time: "2026-12-01T11:18:55+08:00",
+      record_end_time: "2026-12-01T11:19:41+08:00", record_file_id: "2127603366906654721", record_start_time: "2026-12-01T11:19:05+08:00",
+      subject: "卡夫卡.的快速会议",
+    });
+    // 此前只读 start_time，这个字段真实返回里没有，所以开始时间永远是空、会全被判成“对不上项目”。
+    expect(remote?.startTime?.toISOString()).toBe("2026-12-01T03:19:05.000Z");
+    expect(remote?.endTime?.toISOString()).toBe("2026-12-01T03:19:41.000Z");
+    expect(remote?.meetingId).toBe("11071919409954064484");
   });
 });
 

@@ -318,6 +318,30 @@ describe('tencent-meeting 经 DocumentImportService', () => {
     expect((await cli.callLog()).length).toBe(before)
   })
 
+  it('列举只查最近 30 天（传了时间范围，不吃 CLI 的默认值）', async () => {
+    const cli = await writeFakeTmeetCli()
+    cleanups.push(cli.cleanup)
+    const { imports } = await createHarness(cli.config)
+    await imports.listAllDocuments('tencent-meeting')
+    const calls = await cli.callLog()
+    const search = calls.find((line) => line.includes('record search')) ?? ''
+    expect(search).toContain('--start')
+    expect(search).toContain('--end')
+  })
+
+  it('往前翻历史：窗口合并进缓存，整段没有录制就标 exhausted', async () => {
+    const cli = await writeFakeTmeetCli()
+    cleanups.push(cli.cleanup)
+    const { imports } = await createHarness(cli.config)
+    await imports.listAllDocuments('tencent-meeting')
+    const older = await imports.listOlderDocuments('tencent-meeting', undefined, '2025-09-01T00:00:00.000Z')
+    // 假 CLI 不看时间范围，两次翻页都返回；合并后按编号去重，不会变多。
+    expect(older.items.map((item) => item.remoteDocumentId)).toEqual(['rec1', 'rec-empty', 'rec2'])
+    expect(older.added).toBe(0)
+    const calls = await cli.callLog()
+    expect(calls.some((line) => line.includes('record search') && line.includes('--end 2025-09-01'))).toBe(true)
+  })
+
   it('preview + commit：纪要/待办/参会人/转写落成一篇 Room 文档', async () => {
     const cli = await writeFakeTmeetCli()
     cleanups.push(cli.cleanup)

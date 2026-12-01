@@ -10,8 +10,15 @@ const DAY_MS = 24 * HOUR_MS;
 export const FA_MEETING_TICK_MS = MINUTE_MS;
 /** 自动搜索最近几天的录制。 */
 export const FA_MEETING_SYNC_WINDOW_MS = 3 * DAY_MS;
-/** 腾讯会议多久搜一次。 */
-export const FA_MEETING_TENCENT_SYNC_MS = HOUR_MS;
+/**
+ * 腾讯会议：命令行按天限次（实测个人版 10 次/天，顶配 80 次/天，额度用完报
+ * 500246）。自动搜索按“每天 10 次”的预算切分：一天 12 段，每段 2 小时，
+ * 每段最多主动搜一次。个人版 10 次覆盖 12 段还要留 2 次给会后定向拉取和
+ * 用户手动操作；顶配的账号可以把预算调到 72（留 8 次余量）。
+ */
+export const FA_MEETING_TENCENT_DAILY_BUDGET = 10;
+/** 一天切几段。多切一段是为了让每次落在什么时刻、都被切成固定网格，不受上次调用时间影响。 */
+export const FA_MEETING_TENCENT_SLICES_PER_DAY = 12;
 /** 飞书平时多久搜一次。 */
 export const FA_MEETING_FEISHU_SYNC_MS = 6 * HOUR_MS;
 /** 我有一场会刚结束的那几个小时里，飞书多久搜一次。 */
@@ -42,6 +49,8 @@ export const FA_MEETING_STATUS_CACHE_MS = MINUTE_MS;
 export function retryDelay(attempts: number): number {
   return FA_MEETING_RETRY_DELAYS_MS[Math.min(attempts, FA_MEETING_RETRY_DELAYS_MS.length) - 1] ?? FA_MEETING_RETRY_DELAYS_MS.at(-1)!;
 }
+
+export { dateInTimezone, zonedTimeToUtc };
 
 /** 下个月 1 号零点过十分，本地时间。飞书的额度那时候恢复。 */
 export function nextMonthStart(now: Date, timezone: string): string {
