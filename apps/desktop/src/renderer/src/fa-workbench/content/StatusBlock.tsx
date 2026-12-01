@@ -227,13 +227,18 @@ export function StatusBlock({
             <span className="fa-cx-ov-step">{step}</span>
           </div>
           {actions.length ? (
-            <FaActs>
-              {actions.map((action) => (
-                <FaButton key={action.key} size="sm" variant={action.primary ? 'primary' : 'default'} disabled={action.disabled || write.busy} onClick={action.onClick}>
+            <div className="fa-cx-ov-acts">
+              {actions.map((action) => (action.primary ? (
+                <FaButton key={action.key} size="sm" variant="primary" disabled={action.disabled || write.busy} onClick={action.onClick}>
                   {action.label}
                 </FaButton>
-              ))}
-            </FaActs>
+              ) : (
+                // 其余的是跟着状态走的小动作（暂停、标为丢失、不接）：灰字，不和主操作抢
+                <button key={action.key} type="button" className="fa-cx-ov-act" disabled={action.disabled || write.busy} onClick={action.onClick}>
+                  {action.label}
+                </button>
+              )))}
+            </div>
           ) : null}
         </div>
         <div className="fa-cx-ov-meta">{meta}</div>

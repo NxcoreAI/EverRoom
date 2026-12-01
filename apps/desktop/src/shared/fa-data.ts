@@ -419,12 +419,13 @@ export interface FaActivityEntry {
   created_at: string
 }
 
-/** 概览页上的一条助手成果：助手在项目对话里做完一件事，按一段话写在这里。 */
+/** 概览页上的一条助手成果：助手在项目对话里做完一件事，按一段话写在这里。
+ * meeting 是后台写成的会前简报，一场会一条，session_id 记成 fa-meeting-brief:<会议编号>。 */
 export interface FaDealInsight {
   id: string
   deal_id: string
   /** 做成的是哪一类事。 */
-  kind: 'summary' | 'eval' | 'document' | 'file' | 'task'
+  kind: 'summary' | 'eval' | 'document' | 'file' | 'task' | 'meeting'
   title: string
   /** 几句话的结果。 */
   body: string

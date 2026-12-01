@@ -136,6 +136,7 @@
   "insight.kind.eval": "Assessment",
   "insight.kind.file": "File",
   "insight.kind.summary": "Summary",
+  "insight.kind.meeting": "Meeting brief",
   "insight.kind.task": "Task",
   "insight.title": "Assistant results",
   "insight.summaryAt": "Written {date}",

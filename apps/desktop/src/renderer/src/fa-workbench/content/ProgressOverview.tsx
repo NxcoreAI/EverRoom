@@ -11,7 +11,6 @@ import type { FaInboxItemView } from '../../../../shared/fa-workbench'
 import type { FaListedProject } from './FaProjectList'
 import { isPerson, optionsOf, personName, useFaLibrary, useFaWrite } from './FaLibrary'
 import { faDay, FA_FOLLOWING_AFTER_ROADSHOW, openTodos, tickIsOn } from './model'
-import { FaDash } from '../primitives'
 import { FaCxError, FaInline } from './atoms'
 
 export type OverviewTarget = 'confirm' | 'investors' | 'todo'
@@ -95,6 +94,8 @@ export function OverviewFigures({
           />
         </span>
       </div>
+      {/* 没有数据的数字不摆：等你确认、未完成的待办都没有的时候，这两格不画（2026-12-01 用户定的）。
+          投资人那一格例外：那是去机构清单的入口，还没有收到 TS 也留着 */}
       <div className="fa-cx-ov-stats">
         {project.life === 'leads' ? (
           <Stat label={t('faWorkbench:ov.investors')} value="0" note={t('faWorkbench:ov.noInvestorsYet')} />
@@ -112,18 +113,14 @@ export function OverviewFigures({
             <b>{pending.length}</b>
             <span className="fa-cx-ov-stat-n">{t('faWorkbench:ov.confirmSplit', { single, batch: pending.length - single })}</span>
           </button>
-        ) : (
-          <Stat label={t('faWorkbench:confirm.title')} value="0" note={t('faWorkbench:ov.confirmNone')} />
-        )}
+        ) : null}
         {open.length ? (
           <button type="button" className="fa-cx-ov-stat fa-cx-ov-stat-go" {...go(t('faWorkbench:ov.go'), () => { onOpen('todo') })}>
             <span className="fa-cx-ov-stat-k">{t('faWorkbench:ov.openTodos')}</span>
             <b>{open.length}</b>
             <span className="fa-cx-ov-stat-n">{todoNote}</span>
           </button>
-        ) : (
-          <Stat label={t('faWorkbench:ov.openTodos')} value="0" note={todoNote} />
-        )}
+        ) : null}
       </div>
       {error ? <FaCxError>{error.message}</FaCxError> : null}
     </>
@@ -139,19 +136,26 @@ export function OverviewFacts({ project, plan }: { project: FaListedProject; pla
   // 负责人在前，团队成员在后，不重复
   const who = [deal.deal_owner, ...(deal.team_members ?? []).filter((id) => id !== deal.deal_owner)].filter(isPerson)
     .map((id) => personName(rows, id, t)).join('、')
+  const track = deal.track.join('、')
+  // 没有的不摆：负责人、创始人、赛道里空着的那一项不画（2026-12-01 用户定的），三样都没有就不画这一行
+  const hasFacts = Boolean(who || deal.founder || track)
   return (
     <>
-      <div className="fa-cx-ov-facts">
-        <Fact label={t('faWorkbench:summary.owner')}>{who || <FaDash />}</Fact>
-        <Fact label={t('faWorkbench:summary.founder')}>{deal.founder || <FaDash />}</Fact>
-        <Fact label={t('faWorkbench:summary.track')}>
-          <FaInline
-            label={t('faWorkbench:summary.track')}
-            value={deal.track.join('、')}
-            onSave={(value) => save({ track: value ? value.split(/[、,，]/u).map((item) => item.trim()).filter(Boolean) : [] })}
-          />
-        </Fact>
-      </div>
+      {hasFacts ? (
+        <div className="fa-cx-ov-facts">
+          {who ? <Fact label={t('faWorkbench:summary.owner')}>{who}</Fact> : null}
+          {deal.founder ? <Fact label={t('faWorkbench:summary.founder')}>{deal.founder}</Fact> : null}
+          {track ? (
+            <Fact label={t('faWorkbench:summary.track')}>
+              <FaInline
+                label={t('faWorkbench:summary.track')}
+                value={track}
+                onSave={(value) => save({ track: value ? value.split(/[、,，]/u).map((item) => item.trim()).filter(Boolean) : [] })}
+              />
+            </Fact>
+          ) : null}
+        </div>
+      ) : null}
       {/* 计划和对话区写的“计划”是同一段。写得长的（真实库里最长 194 个字）在窄窗口里要占七行，
           会把下面该处理的事挤出第一屏：长的只画两行，点一下展开 */}
       {plan ? (plan.length > LONG_PLAN

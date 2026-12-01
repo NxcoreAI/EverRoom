@@ -136,6 +136,7 @@
   "insight.kind.eval": "评估",
   "insight.kind.file": "文件",
   "insight.kind.summary": "总结",
+  "insight.kind.meeting": "会前简报",
   "insight.kind.task": "处理",
   "insight.title": "助手成果",
   "insight.summaryAt": "写于 {date}",

@@ -28,6 +28,47 @@
   min-width: 0;
 }
 
+/* 能点开改的值不再默认画一条线（2026-12-01 用户说这一页上全是线，很影响看）。
+   文字本身照常是黑的，鼠标停上去才显出线、给个手形，要改的时候看得出能点。
+   规则要排在 @import 之后才盖得住 content.css 里的那一条。
+   列表页里的下拉框（项目文件类别）同理：平时只画字，停上去才描一个框。 */
+.fa-cx-fval { text-decoration: none; }
+.fa-cx-fval:hover { text-decoration: underline; text-decoration-color: var(--fa-ink-3); text-underline-offset: 3px; }
+.fa-cx-ov-amount-empty { text-decoration: none; }
+.fa-cx-ov-amount:hover .fa-cx-ov-amount-empty { text-decoration: underline dashed var(--fa-rule); text-underline-offset: 3px; }
+
+/* 项目文件那一行的类别：平时是一行字（和可编辑的文件名同一种样子），停上去才描出下拉框，点了才能改。 */
+.fa-cx-pf-kind {
+  width: auto;
+  max-width: none;
+  height: auto;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+  font-size: 12.5px;
+  cursor: pointer;
+  appearance: none;
+  -webkit-appearance: none;
+}
+.fa-cx-pf-kind:hover,
+.fa-cx-pf-kind:focus-visible {
+  padding: 0 4px;
+  background: var(--fa-well-2);
+  box-shadow: inset 0 0 0 1px var(--fa-rule);
+}
+
+/* 行和行之间一条细线（2026-12-01 用户说没有线时分不清哪几个字属于哪一份文件）。
+   只画行与行之间：第一行下面一直有线，空着的时候那块地方也带着一条，所以用 :has 把空清单排除在外。
+   两处清单都只用 fa-cx-pfrow：项目文件、资料整理（关键数据、对不上的地方、缺口）。 */
+.fa-sheet:has(> .fa-cx-pfrow) > .fa-cx-pfrow:not(.fa-cx-pfrow + .fa-cx-pfrow) {
+  border-top: 1px solid var(--fa-rule);
+}
+.fa-sheet:has(> .fa-cx-pfrow) > .fa-cx-pfrow + .fa-cx-pfrow {
+  border-top: 0;
+}
+
 /* 清单的标题行放在卡片里，上边不留空 */
 .fa-sheet > .fa-cx-g.fa-cx-head:first-child {
   border-top: 0;

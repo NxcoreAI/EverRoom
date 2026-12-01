@@ -250,22 +250,13 @@ export function GanttSection({ project }: { project: FaListedProject }) {
   return (
     <FaSection title={t('faWorkbench:item.title')} trailing={<span className="fa-cx-item-meta">{tally}</span>}>
       <div className="fa-gantt" data-can-edit={canEdit}>
-        <div className="fa-gantt-head" aria-hidden="true">
-          <span>{t('faWorkbench:item.workItem')}</span>
-          <span className="fa-gantt-head-plan">{t('faWorkbench:item.plannedShort')}</span>
-          {PICK_ORDER.map((state) => (
-            <span className="fa-gantt-head-pick" key={state}>{t(FA_ITEM_STATE_LABEL[state])}</span>
-          ))}
-        </div>
+        {/* 收起的那一组（签约前的工作）放在表格最上面：它是在做的这几项之前的铺垫，收起来的入口也要在它们之前 */}
         {plan.folded && plan.pre.length ? (
           openPre ? (
-            <>
-              <div className="fa-gantt-group">{t('faWorkbench:item.preSigningGroup')}</div>
-              {plan.pre.map((phase) => row(rowOf(phase, false)))}
-              <button type="button" className="fa-gantt-fold" onClick={() => { setOpenPre(false) }}>
-                <span aria-hidden="true">▾</span>{t('faWorkbench:item.foldPre')}
-              </button>
-            </>
+            <button type="button" className="fa-gantt-fold" onClick={() => { setOpenPre(false) }}>
+              <span aria-hidden="true">▾</span>{t('faWorkbench:item.preSigning')}
+              <span className="fa-gantt-fold-n">{tallyOfRows(plan.pre)}</span>
+            </button>
           ) : (
             <button type="button" className="fa-gantt-fold" aria-expanded="false" onClick={() => { setOpenPre(true) }}>
               <span aria-hidden="true">▸</span>{t('faWorkbench:item.preSigning')}
@@ -273,6 +264,14 @@ export function GanttSection({ project }: { project: FaListedProject }) {
             </button>
           )
         ) : null}
+        <div className="fa-gantt-head" aria-hidden="true">
+          <span>{t('faWorkbench:item.workItem')}</span>
+          <span className="fa-gantt-head-plan">{t('faWorkbench:item.plannedShort')}</span>
+          {PICK_ORDER.map((state) => (
+            <span className="fa-gantt-head-pick" key={state}>{t(FA_ITEM_STATE_LABEL[state])}</span>
+          ))}
+        </div>
+        {plan.folded && plan.pre.length && openPre ? plan.pre.map((phase) => row(rowOf(phase, false))) : null}
         {body.map((phase) => row(rowOf(phase, false)))}
         {reviewRow ? (
           <>

@@ -226,12 +226,12 @@ describe('进展最上面的概览带', () => {
     expect(scrolled).toEqual(['fa-sec-confirm', 'fa-sec-todo'])
   })
 
-  it('没有事的时候写短横，不能点；投资人那一格再少也能点（去看那一块）', async () => {
+  it('没有事的数字不摆：等你确认、未完成的待办都没有的时候不画这两格；投资人那一格再少也留着（去看那一块）', async () => {
     const { renderer } = await mountProgress({ rows: rowsOf([deal('d1', '执行中')], runProgress('d1'), [], []) })
     expect(textOf(byClass(renderer, 'fa-cx-ov-main')[0]!)).toBe('B轮拟融资2 亿')
     const figures = byClass(renderer, 'fa-cx-ov-stat')
-    expect(figures.map(textOf)).toEqual(['在接触的投资人0还没有收到 TS', '等你确认0现在没有', '未完成的待办0没有待办'])
-    expect(figures.map((node) => node.type)).toEqual(['button', 'span', 'span'])
+    expect(figures.map(textOf)).toEqual(['在接触的投资人0还没有收到 TS'])
+    expect(figures.map((node) => node.type)).toEqual(['button'])
   })
 
   it('线索：没有“投资人”那一块，这一格写“还没有开始接触”，不能点；按钮是不接、生成评估、去争取（灰的）', async () => {
@@ -275,9 +275,14 @@ describe('进展最上面的概览带', () => {
     expect(byClass(none.renderer, 'fa-cx-ov-plan')).toHaveLength(0)
   })
 
-  it('负责人是线上库的占位 N（真实库里 34 个项目是这样）：概览带里当作没填，写短横', async () => {
+  it('负责人是线上库的占位 N（真实库里 34 个项目是这样）：概览带里当作没填，这一项不画，后面的照常', async () => {
     const { renderer } = await mountProgress({ rows: rowsOf([deal('d1', '执行中', { deal_owner: 'N', team_members: [] })], runProgress('d1'), [], []) })
-    expect(byClass(renderer, 'fa-cx-ov-fact').map(textOf)[0]).toBe('负责人—')
+    expect(byClass(renderer, 'fa-cx-ov-fact').map(textOf)[0]).toBe('创始人程叙')
+  })
+
+  it('负责人、创始人、赛道都没有：这一行整行不画', async () => {
+    const { renderer } = await mountProgress({ rows: rowsOf([deal('d1', '执行中', { deal_owner: 'N', team_members: [], founder: null, track: [] })], runProgress('d1'), [], []) })
+    expect(byClass(renderer, 'fa-cx-ov-facts')).toHaveLength(0)
   })
 
   it('组件里写死的每个 fa-cx- 类名，内容区的样式文件里都有对应的规则', () => {
