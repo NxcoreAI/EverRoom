@@ -83,6 +83,17 @@ sync_tree() {
 log "同步源码到构建目录"
 sync_tree "$mac_dir"
 sync_tree "$win_dir"
+# 签名/公证那一段目前只在本机构建目录的 package-mac-local.sh 里（仓库版本还是旧的）。
+# 同步后如果工作树里的版本没有这段，就把构建目录里原来的换回来。
+mac_script="$mac_dir/scripts/package-mac-local.sh"
+if ! grep -q "notarize_if_configured" "$mac_script" 2>/dev/null; then
+  if [[ -f "$build_root/.package-mac-local.signed.sh" ]]; then
+    cp -f "$build_root/.package-mac-local.signed.sh" "$mac_script"
+  else
+    die "构建目录里的 package-mac-local.sh 没有签名公证段，也没有备份 $build_root/.package-mac-local.signed.sh。先按 docs/standards/desktop-release.md 修好再发布。"
+  fi
+fi
+echo "mac 打包脚本：$(grep -c notarize_if_configured "$mac_script") 处公证调用"
 # 子模块（genoffice）不是普通文件，rsync 跳过，单独同步；缺了 prepare-genoffice-runtime 会直接失败。
 # 子模块（genoffice）：构建目录里放一份独立 git 仓库（prepare-genoffice-runtime 要 git rev-parse HEAD）。
 # 同步文件时不动它自己的 .git 和 node_modules。
