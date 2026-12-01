@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import type { FaPresence, FaSidebarProject } from '../src/shared/fa-workbench'
 import { FaWorkbenchFrame } from '../src/renderer/src/fa-workbench/FaWorkbenchFrame'
+import { FaChatCollapse, FaChatReopen } from '../src/renderer/src/fa-workbench/chat/chatPanel'
 import { FaGeneralChat } from '../src/renderer/src/fa-workbench/chat/FaGeneralChat'
 import { FaProjectChat } from '../src/renderer/src/fa-workbench/chat/FaProjectChat'
 import { resetFaChatOpenForTests, toggleFaChatPanel, useFaChatOpen } from '../src/renderer/src/fa-workbench/chat/chatPanel'
@@ -764,10 +765,12 @@ describe('对话区收起', () => {
         removeItem: (key: string) => { store.delete(key) },
       },
     })
-    const view = await mount()
+    const view = await show(<ProjectSurface />)
     expect(view.button('收起对话')).toBeDefined()
     await view.click(view.button('收起对话'))
     expect(store.get('everroom:fa:chat-open:v1')).toBe('closed')
+    // 收起以后按钮还在同一个地方，只是换成了展开。
+    expect(view.button('展开对话')).toBeDefined()
 
     const onState = vi.fn()
     function Probe() {
@@ -782,11 +785,46 @@ describe('对话区收起', () => {
     expect(onState).toHaveBeenLastCalledWith(expect.objectContaining({ open: true }))
   })
 
-  it('项目对话和总助手对话都有收起按钮', async () => {
-    const general = await mountGeneral()
-    expect(general.button('收起对话')).toBeDefined()
+  it('总助手的身份行里也有收起按钮', async () => {
+    setup()
+    const view = await show(<GeneralSurface />)
+    expect(view.button('收起对话')).toBeDefined()
   })
 })
+
+/** 一个项目的整页：身份行（右上角是收放按钮）加对话区。内容区用替身：这里只测收放按钮，不测项目数据。 */
+function ProjectSurface() {
+  return (
+    <FaWorkbenchFrame layout="chat" chat content={(
+      <header className="fa-who">
+        <div className="fa-who-text"><div className="fa-who-name">星析科技</div></div>
+        <div className="fa-who-tools"><RailToggle /></div>
+      </header>
+    )}>
+      <FaProjectChat roomId={ROOM} title="星析科技" onOpenDocument={vi.fn()} />
+    </FaWorkbenchFrame>
+  )
+}
+
+/** 总助手的整页：身份行加对话区。 */
+function GeneralSurface() {
+  return (
+    <FaWorkbenchFrame layout="chat" chat content={(
+      <header className="fa-who">
+        <div className="fa-who-text"><div className="fa-who-name">总助手</div></div>
+        <div className="fa-who-tools"><RailToggle /></div>
+      </header>
+    )}>
+      <FaGeneralChat projects={[XINGXI, YAOTU]} onOpenProject={vi.fn()} onOpenDocument={vi.fn()} />
+    </FaWorkbenchFrame>
+  )
+}
+
+/** 身份行右上角的那一个钮：开着是收起，收了是展开。和 RailHeader 里的摆法一样。 */
+function RailToggle() {
+  const { open } = useFaChatOpen()
+  return open ? <FaChatCollapse /> : <FaChatReopen fromRail />
+}
 
 describe('工作台框架：对话区收起和展开', () => {
   const frameOf = (view: Awaited<ReturnType<typeof show>>) => view.root()
@@ -794,20 +832,22 @@ describe('工作台框架：对话区收起和展开', () => {
   const showFrame = async (layout: 'chat' | 'page', content: ReactElement | null) => {
     setup()
     return show(
-      <FaWorkbenchFrame layout={layout} content={content}>
+      <FaWorkbenchFrame layout={layout} chat content={content}>
         <FaProjectChat roomId={ROOM} title="星析科技" onOpenDocument={vi.fn()} />
       </FaWorkbenchFrame>,
     )
   }
 
-  it('收起后那一栏不占位，对话还在；点细边上的按钮放回来', async () => {
-    const view = await showFrame('chat', <p>内容区</p>)
+  it('收起后那一栏不占位，对话还在；收起以后按钮还在同一个角落', async () => {
+    setup()
+    const view = await show(<ProjectSurface />)
     expect(frameOf(view).props['data-chat']).toBe('open')
     expect(view.button('收起对话')).toBeDefined()
     expect(view.button('展开对话')).toBeUndefined()
 
     await view.click(view.button('收起对话'))
     expect(frameOf(view).props['data-chat']).toBe('closed')
+    // 身份行还在：展开按钮在原来那个角落。
     expect(view.button('展开对话')).toBeDefined()
     // 对话区只是藏起来：会话还在，助手正在写的回复不会断。
     expect(view.root().findAll((node) => node.type === 'textarea')).toHaveLength(1)
@@ -817,12 +857,17 @@ describe('工作台框架：对话区收起和展开', () => {
     expect(view.button('展开对话')).toBeUndefined()
   })
 
-  it('换到另一页还记着收起；没有对话区的页面（机构页）照常整页显示', async () => {
-    const first = await showFrame('chat', <p>内容区</p>)
-    await first.click(first.button('收起对话'))
-    act(() => { renderers.pop()!.unmount() })
+  it('身份行不在、内容区还没读出来：不出细边，按钮也不收（收了就放不回来）', async () => {
+    await act(async () => { toggleFaChatPanel(false, null) })
+    const loading = await showFrame('chat', null)
+    expect(frameOf(loading).props['data-chat']).toBe('open')
+    expect(loading.button('展开对话')).toBeUndefined()
+  })
 
-    const again = await showFrame('chat', <p>内容区</p>)
+  it('换到另一页还记着收起；没有对话区的页面（机构页）照常整页显示', async () => {
+    act(() => { toggleFaChatPanel(false, null) })
+
+    const again = await showFrame('chat', <ProjectSurface />)
     expect(frameOf(again).props['data-chat']).toBe('closed')
     expect(again.button('展开对话')).toBeDefined()
     act(() => { renderers.pop()!.unmount() })
@@ -832,7 +877,7 @@ describe('工作台框架：对话区收起和展开', () => {
     expect(page.button('展开对话')).toBeUndefined()
   })
 
-  it('内容区还没读出来时不留细边，读出来以后再按记着的样子摆', async () => {
+  it('身份行不在、内容区还没读出来：不收，也不出按钮', async () => {
     await act(async () => { toggleFaChatPanel(false, null) })
     const loading = await showFrame('chat', null)
     expect(frameOf(loading).props['data-chat']).toBe('open')

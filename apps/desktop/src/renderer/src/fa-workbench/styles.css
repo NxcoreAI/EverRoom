@@ -147,8 +147,10 @@
 .fa-wb {
   --fa-ring: var(--fa-paper);
   --fa-pad: 28px;
-  /* 对话区收起以后右边留的细边，展开按钮在这条细边中间。 */
+  /* 内容区右上角给收放按钮留的一列。展开按钮收起时落在这一列里，收起以后内容区让到这里，按钮的位置不跳。 */
   --fa-chat-edge: 34px;
+  /* 对话区顶部的一条，和内容区的身份行同高：两边的收放按钮在一条线上。 */
+  --fa-chat-head: 54px;
   display: grid;
   height: 100%;
   min-height: 0;
@@ -178,7 +180,8 @@
   min-width: 0;
   min-height: 0;
   overflow-y: auto;
-  padding: 40px 40px 90px;
+  /* 对话区的头让它和内容区的身份行同高：两边的收放按钮在一条线上 */
+  padding: var(--fa-chat-head) var(--fa-chat-edge) 90px 40px;
 }
 
 /* 对话区：整块不滚动，滚动发生在消息流里。 */
@@ -206,44 +209,9 @@
   margin: 0 auto;
 }
 
-/* 对话区顶上的一条：目前只有右上角的收起按钮，压在对话区上方的一小条里，不压消息。 */
-.fa-chat-head {
-  display: flex;
-  flex: none;
-  justify-content: flex-end;
-  height: 30px;
-  padding: 0 2px;
-}
-
-.fa-chat-head-btn {
-  display: grid;
-  width: 28px;
-  height: 28px;
-  place-items: center;
-  border: 0;
-  border-radius: 50%;
-  background: none;
-  color: var(--fa-ink-3);
-  cursor: pointer;
-  transition: background .15s ease, color .15s ease;
-}
-
-.fa-chat-head-btn:hover {
-  background: var(--fa-well);
-  color: var(--fa-ink);
-}
-
-.fa-chat-head-btn svg {
-  width: 16px;
-  height: 16px;
-}
-
-/* 收起以后，右边那一细条中间的圆按钮：点它把对话区放回来。 */
-.fa-chat-edge {
-  display: grid;
-  place-items: center;
-}
-
+/* 内容区右上角的收放按钮：收起和展开是同一个位置、同一个样子。
+   对话区展开时在身份行的右上角（.fa-who-tools），收起以后内容区一直排到这里，还在原处（2026-12-01 用户提的）。
+   不画线：中间栏和对话区之间除了按钮什么都不放，两栏同底色，靠排版分开。 */
 .fa-chat-reopen {
   display: grid;
   width: 26px;
@@ -251,20 +219,30 @@
   place-items: center;
   border: 0;
   border-radius: 50%;
-  background: var(--fa-paper);
-  box-shadow: 0 0 0 1px var(--fa-line), 0 2px 8px rgba(10, 10, 11, .06);
+  background: none;
+  box-shadow: 0 0 0 1px var(--fa-line);
   color: var(--fa-ink-3);
   cursor: pointer;
-  transition: color .15s ease;
+  transition: color .15s ease, box-shadow .15s ease;
 }
 
 .fa-chat-reopen:hover {
   color: var(--fa-ink);
+  box-shadow: 0 0 0 1px var(--fa-ink-3);
 }
 
 .fa-chat-reopen svg {
   width: 15px;
   height: 15px;
+}
+
+/* 收起来、身份行又不在（内容区还没读出来）时的兜底：窗口右上角。 */
+.fa-chat-edge {
+  position: absolute;
+  top: 40px;
+  right: 4px;
+  display: grid;
+  place-items: center;
 }
 
 /* ===== 消息流 ===== */
@@ -743,18 +721,32 @@
 
 .fa-who {
   --fa-ring: var(--fa-paper);
-  display: flex;
+  display: grid;
   width: 100%;
-  max-width: calc(var(--fa-focus) + 2 * var(--fa-pad));
+  max-width: calc(var(--fa-focus) + 2 * var(--fa-pad) + var(--fa-chat-edge));
   flex: none;
-  flex-wrap: wrap;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
   align-items: center;
   gap: 10px 16px;
   margin: 0 auto;
-  padding: 28px var(--fa-pad) 8px;
+  padding: 28px var(--fa-chat-edge) 8px var(--fa-pad);
+}
+
+/* 名单没读出来时的替身身份行：只有名字和收放按钮 */
+.fa-who-alone {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+
+/* 身份行右上角的收放按钮：放在右边那条给按钮留的列里，和对话区顶上同高 */
+.fa-who-tools {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-self: end;
 }
 
 .fa-who-text {
+  grid-column: 2;
   min-width: 0;
   flex: 1 1 200px;
 }
@@ -802,6 +794,7 @@
 .fa-tabrow {
   flex: 0 1 240px;
   min-width: 200px;
+  justify-self: end;
 }
 
 .fa-tabs {

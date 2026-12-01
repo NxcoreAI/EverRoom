@@ -1,4 +1,4 @@
-import { PanelRightOpen } from 'lucide-react'
+import { PanelRightClose, PanelRightOpen } from 'lucide-react'
 import { useCallback, useEffect, useRef, useSyncExternalStore } from 'react'
 import { useLocale } from '@/i18n/LocaleContext'
 
@@ -75,8 +75,31 @@ export function resetFaChatOpenForTests(): void {
   emit()
 }
 
-/** 对话区收起时右边细边中间的展开按钮。 */
-export function FaChatReopen({ onOpen }: { onOpen: (button: HTMLElement | null) => void }) {
+/** 中间栏右上角的收起按钮。它和收起后的展开按钮在同一个角落：收起以后内容区一直排到这里，
+ * 按钮留在原处，位置不跳（2026-12-01 用户提的）。摆在身份行的右上角（RailHeader 的 chat 那一块）。 */
+export function FaChatCollapse() {
+  const { t } = useLocale()
+  const label = t('faWorkbench:chat.hide')
+  const buttonRef = useRef<HTMLButtonElement>(null)
+  useEffect(() => {
+    if (takeFocusAfterToggle() === 'collapse') buttonRef.current?.focus()
+  }, [])
+  return (
+    <button
+      ref={buttonRef}
+      type="button"
+      className="fa-chat-reopen"
+      aria-label={label}
+      title={label}
+      onClick={() => { toggleFaChatPanel(false, buttonRef.current) }}
+    >
+      <PanelRightClose aria-hidden="true" strokeWidth={1.8} />
+    </button>
+  )
+}
+
+/** 对话区收起时，那个位置上的展开按钮。在身份行里是同一个角落；内容区读不出来、身份行不在时由框架画在窗口右上角。 */
+export function FaChatReopen({ fromRail = false }: { fromRail?: boolean }) {
   const { t } = useLocale()
   const label = t('faWorkbench:chat.show')
   const buttonRef = useRef<HTMLButtonElement>(null)
@@ -90,7 +113,8 @@ export function FaChatReopen({ onOpen }: { onOpen: (button: HTMLElement | null) 
       className="fa-chat-reopen"
       aria-label={label}
       title={label}
-      onClick={() => { onOpen(buttonRef.current) }}
+      {...(fromRail ? { 'data-fa-chat-toggle': 'rail' } : {})}
+      onClick={() => { toggleFaChatPanel(true, buttonRef.current) }}
     >
       <PanelRightOpen aria-hidden="true" strokeWidth={1.8} />
     </button>
