@@ -103,8 +103,16 @@ export function ganttPlan(life: FaLife | null, items: readonly string[], lostFro
   return { folded: false, pre, items: [], review: false }
 }
 
+/**
+ * 一项工作的记录。先按名字直接对；对不上时按“名字结尾”对：从线上库导进来的第三项叫“某某管理层访谈”，
+ * 产品里统一叫“管理层访谈”（见网关 work-items.ts）。对不上会让这一项在表里永远是未开始，记录还看不见。
+ * 结尾那一段不拿“工作”这种词，免得“回写工作”误配到别的项。
+ */
 export function progressOf(progress: readonly FaDealProgress[], phase: string): FaDealProgress | undefined {
-  return progress.find((row) => row.phase === phase)
+  const exact = progress.find((row) => row.phase === phase)
+  if (exact) return exact
+  if (phase.length < 4) return undefined
+  return progress.find((row) => row.phase.endsWith(phase))
 }
 
 /** 正在做的工作：在进行中和重做中的那些，照项目表的顺序。 */
@@ -204,6 +212,40 @@ export function openTodos(todos: readonly FaDealTodo[]): FaDealTodo[] {
   return todos.filter((todo) => !todo.completed).sort((a, b) => String(a.deadline).localeCompare(String(b.deadline)))
 }
 
+/* ── 工作项的状态变化 ── */
+
+/** 把记录上的叫法换回产品里的叫法：“某某管理层访谈”对到“管理层访谈”。清单里找不到的原样返回。 */
+export const canonicalPhase = (items: readonly string[], phase: string): string =>
+  items.find((item) => item === phase || (item.length >= 4 && phase.endsWith(item))) ?? phase
+
+/** 一项工作现在是什么状态、上一次变化是什么时候。 */
+export interface FaItemMove {
+  phase: string
+  next: FaItemState
+  at: string
+}
+
+/**
+ * 工作项的状态变化，新的在前。同名（含“某某管理层访谈”这种导进来的叫法）的几行只留最新的一笔。
+ * 一行只有一个改动时间，所以只收“改动的日子晚于打勾的日子”的那些：这一天里改的只可能是状态。
+ * 分不清的不硬凑。
+ */
+export function itemMoves(progress: readonly FaDealProgress[], items: readonly string[]): FaItemMove[] {
+  const moves = new Map<string, FaItemMove>()
+  for (const row of progress) {
+    if (!(row.started || row.ended || row.not_applicable || row.redo_at)) continue
+    if (!row.updated_at) continue
+    const marks = [row.started_at, row.ended_at, row.redo_at].filter((value): value is string => Boolean(value)).sort()
+    const latestMark = marks[marks.length - 1]
+    if (latestMark && row.updated_at.slice(0, 10) <= latestMark.slice(0, 10)) continue
+    const phase = canonicalPhase(items, row.phase)
+    const move: FaItemMove = { phase, next: itemState(row), at: row.updated_at }
+    const seen = moves.get(phase)
+    if (!seen || seen.at < move.at) moves.set(phase, move)
+  }
+  return [...moves.values()].sort((a, b) => b.at.localeCompare(a.at))
+}
+
 /** 头像的眼睛和角标跟着它走。暂停和已结束的项目不打扰。 */
 export function nearness(life: FaLife | null, plan: FaGanttPlan, signals: FaSignals, now = new Date()): FaNearness {
   const base: FaPresence = {
@@ -211,8 +253,9 @@ export function nearness(life: FaLife | null, plan: FaGanttPlan, signals: FaSign
   }
   if (lifeKind(life) !== 'active') return { ...base, why: { reason: 'calm' } }
   const open = openTodos(signals.todos)
-  const late = open.filter((todo) => new Date(todo.deadline).getTime() < now.getTime())
-  const soon = open.filter((todo) => !late.includes(todo) && new Date(todo.deadline).getTime() < now.getTime() + 3 * DAY_MS)
+  // 超期按天算：今天到期的还在今天，过完今天才算超期
+  const late = open.filter((todo) => faDay(new Date(todo.deadline)) < faDay(now))
+  const soon = open.filter((todo) => !late.includes(todo) && faDay(new Date(todo.deadline)) < faDay(new Date(now.getTime() + 3 * DAY_MS)))
   const presence: FaPresence = {
     ...base,
     overdueTasks: late.length,

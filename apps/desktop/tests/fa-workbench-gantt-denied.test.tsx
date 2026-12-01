@@ -218,7 +218,8 @@ describe('甘特图：保存被拦下时报错画在点过的那一行下面', (
     expect(expanded.map((row) => row.props['data-phase'])).toEqual([...PRE, ...BODY])
     // 签约前三项都做完了。
     expect(pressed(expanded[1]!)).toEqual([false, false, false, true, false])
-    await fire(dots(expanded[1]!)[0], '那一组里第二行“未开始”的圆点', () => { dots(expanded[1]!)[0]!.props.onClick() })
+    // 点“进行中”：这一种直接写。做完的项点“未开始”会先问为什么重做，不写，见甘特图的走查
+    await fire(dots(expanded[1]!)[1], '那一组里第二行“进行中”的圆点', () => { dots(expanded[1]!)[1]!.props.onClick() })
     expect(failNotes(renderer)).toEqual([`${ITEMS[1]}=权限不足`])
     expect(rowOfNote(byClass(renderer, 'fa-gantt-fail')[0]!)).toBe(expanded[1])
     await fire(foldButton(renderer), '收起签约前的工作', () => { foldButton(renderer)!.props.onClick() })
