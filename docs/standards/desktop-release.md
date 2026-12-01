@@ -34,6 +34,7 @@ scripts/release-desktop-local.sh
 | `--version 0.2.0` | 产物文件名用这个版本号（不改 `package.json`） |
 | `--skip-mac` / `--skip-win` | 只打一个平台 |
 | `--skip-upload` | 只在本地产物，不上传、不发布 |
+| `--reuse-mac` | 直接复用构建目录里刚打好的 mac 产物（跳过 mac 重新打包；适合“mac 已经单独打好了，只差点 Windows 和上传”） |
 
 预计耗时：完整一轮约 20～25 分钟：mac 签名公证约 10 分钟，Windows 交叉打包约 8 分钟（NSIS 与免安装版各打一次），上传约 1 分钟。运行期间不要关电脑。只打一个平台会明显更快（`--skip-mac` 约 10 分钟）。
 
@@ -72,6 +73,11 @@ scripts/prepare-win-build.sh
 它从 `fa` 复制一份到 `~/build-everroomfa/win`，再把 Windows 版的原生模块装进 `win/.win-native`。
 之后每次发布脚本都会自己把 `win/.win-native` 里的模块拷到正确位置，不用重新跑这个脚本。
 **只有原生依赖升版本时才需要重跑**，并把 `prepare-win-build.sh` 里的版本号一起改。
+
+### 2b. genoffice 子模块
+
+`apps/desktop/vendor/genoffice` 是 git 子模块，编译时 `prepare-genoffice-runtime.mjs` 要在它里面跑 `git rev-parse HEAD` 生成缓存 key。
+发布脚本会把子模块同步进两个构建目录，并在需要时用 `git clone --shared` 现建一份独立仓库；**子模块里的 `node_modules` 不随同步走**，依赖升级后要在构建目录里重装。
 
 ### 3. Windows 的 Electron 运行时
 
