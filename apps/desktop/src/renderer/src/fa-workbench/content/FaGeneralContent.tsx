@@ -18,6 +18,7 @@ import { listProjects } from './FaProjectList'
 import { FA_STATUS, faShortDay, type FaLife } from './model'
 import { FaDistributionDonut } from './DistributionDonut'
 import { InboxConfirmSection } from './ConfirmBlock'
+import { MaterialsOverview } from './general/MaterialsOverview'
 import { FaCxError, FaFold, FaLink, FaSection } from './atoms'
 
 export function FaGeneralContent({
@@ -97,6 +98,8 @@ export function FaGeneralContent({
       />
 
       {meetings.length ? <TodayMeetings meetings={meetings} onOpenProject={onOpenProject} onOpenBrief={brief.open} /> : null}
+
+      <MaterialsOverview onOpenProject={onOpenProject} />
 
       {due.length ? (
         <FaSection title={t('faWorkbench:general.due', { n: due.length })}>

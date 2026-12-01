@@ -3,6 +3,7 @@
  * 状态放在模块里，不放在组件里：切到机构页或项目页时总助手这一栏整个卸载，回来还要接着看。
  */
 import { createStore, useStore } from './store'
+import { FA_INBOX_OPEN_EVENT, requestInboxOpen } from '../inbox-details'
 
 export type FaGeneralTab = 'overview' | 'investors' | 'events' | 'calendar' | 'contacts'
 
@@ -20,6 +21,18 @@ export const useFaGeneralTab = (): FaGeneralTab => useStore(tabStore).tab
 
 export function setFaGeneralTab(tab: FaGeneralTab): void {
   tabStore.set({ tab })
+}
+
+/**
+ * 别处把一条待确认项展开：先切回概览，再请“等你确认”那一块把它展开。
+ * 已经挂在概览上时靠事件；刚从别的页切回来时清单还没挂上，事件会丢，所以另记一份，清单挂上来时取走。
+ */
+export function openGeneralInboxItem(id: string): void {
+  requestInboxOpen(id)
+  setFaGeneralTab('overview')
+  window.setTimeout(() => {
+    window.dispatchEvent(new CustomEvent(FA_INBOX_OPEN_EVENT, { detail: { id } }))
+  }, 0)
 }
 
 /**

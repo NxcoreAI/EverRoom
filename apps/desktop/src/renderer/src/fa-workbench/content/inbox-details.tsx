@@ -38,5 +38,21 @@ export function inboxDetailOf(kind: string): FaInboxDetail | null {
 export const FA_INBOX_OPEN_EVENT = 'fa:inbox-open'
 export const FA_INBOX_ITEM_ID = 'fa-inbox-item'
 
+/**
+ * 换一页再展开某一条（总助手的“资料整理”点“去处理”）：那一页的清单还没挂上，事件会丢。
+ * 先记在这里，清单挂上来时取走，用它当“点过的那一条”。
+ */
+let requestedOpenId: string | null = null
+
+export function requestInboxOpen(id: string): void {
+  requestedOpenId = id
+}
+
+export function takeRequestedInboxOpen(): string | null {
+  const id = requestedOpenId
+  requestedOpenId = null
+  return id
+}
+
 /** 画出来的那一条的 id：事件找到它，滚过去、把焦点给它。 */
 export const faInboxItemDomId = (itemId: string): string => `${FA_INBOX_ITEM_ID}-${itemId}`

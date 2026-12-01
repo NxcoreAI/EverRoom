@@ -19,6 +19,7 @@ export function FaProjectChat({
   notes,
   onRemoveNote,
   onOpenDocument,
+  onOpenInstitution,
 }: {
   roomId: string
   title: string
@@ -28,6 +29,8 @@ export function FaProjectChat({
   notes?: readonly FaChatNote[]
   onRemoveNote?: (id: string) => void
   onOpenDocument: (target: { roomId: string; documentId: string }) => void
+  /** 对话和简报里的机构名：打开机构页。 */
+  onOpenInstitution?: (roomId: string) => void
 }) {
   const { session, send } = useFaProjectChat(roomId)
   const face = faAvatarOf(roomId)
@@ -68,6 +71,7 @@ export function FaProjectChat({
       onRemoveNote={onRemoveNote}
       projects={[]}
       onOpenDocument={(owner, documentId) => { onOpenDocument({ roomId: owner, documentId }) }}
+      onOpenInstitution={onOpenInstitution}
     />
   )
 }

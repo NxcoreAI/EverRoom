@@ -10,12 +10,15 @@ export function FaGeneralView({
   todayError,
   onOpenProject,
   onOpenDocument,
+  onOpenInstitution,
 }: {
   projects: FaSidebarView['projects']
   today: FaTodayView | null
   todayError: string | null
   onOpenProject: (roomId: string) => void
   onOpenDocument: (target: { roomId: string; documentId: string }) => void
+  /** 简报里投资人那一段的机构名：打开机构页。 */
+  onOpenInstitution?: (roomId: string) => void
 }) {
   const { t, locale } = useLocale()
   const brief = today ? generalBrief(today, t, locale) : []
@@ -26,6 +29,7 @@ export function FaGeneralView({
       loadError={todayError}
       onOpenProject={onOpenProject}
       onOpenDocument={onOpenDocument}
+      onOpenInstitution={onOpenInstitution}
     />
   )
 }

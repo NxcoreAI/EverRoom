@@ -31,6 +31,7 @@ export function FaGeneralChat({
   loadError,
   onOpenProject,
   onOpenDocument,
+  onOpenInstitution,
 }: {
   projects: FaSidebarView['projects']
   /** 按数据写出来的几条消息（markdown）。 */
@@ -38,6 +39,8 @@ export function FaGeneralChat({
   loadError: string | null
   onOpenProject: (roomId: string) => void
   onOpenDocument: (target: { roomId: string; documentId: string }) => void
+  /** 简报里投资人那一段的机构名：打开机构页。 */
+  onOpenInstitution?: (roomId: string) => void
 }) {
   const { t } = useLocale()
   const { session, send } = useFaGeneralChat(projects)
@@ -111,6 +114,7 @@ export function FaGeneralChat({
       onOpenDocument={(roomId, documentId) => { onOpenDocument({ roomId, documentId }) }}
       onHandOff={handOff}
       onOpenProject={onOpenProject}
+      onOpenInstitution={onOpenInstitution}
       asides={asides}
     />
   )
