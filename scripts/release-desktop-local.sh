@@ -9,6 +9,7 @@
 #   scripts/release-desktop-local.sh --skip-win       # 只打 mac
 #   scripts/release-desktop-local.sh --skip-upload    # 只在本地产物，不上传、不发布
 #   scripts/release-desktop-local.sh --reuse-mac      # 直接用构建目录里刚打好的 mac 产物（跳过 mac 重新打包）
+#   scripts/release-desktop-local.sh --reuse-win      # 同上，用构建目录里刚打好的 Windows 产物
 #
 # 环境变量（放 .env.release，一行一个 KEY=VALUE，不进仓库；已有的环境变量优先）：
 #   OSS_ENDPOINT / OSS_BUCKET / OSS_ACCESS_KEY_ID / OSS_ACCESS_KEY_SECRET   阿里云 OSS
@@ -36,7 +37,7 @@ if [[ -f .env.release ]]; then
   done < <(grep -E '^[A-Za-z_][A-Za-z0-9_]*=' .env.release)
 fi
 
-skip_mac=0; skip_win=0; skip_upload=0; reuse_mac=0; version=""
+skip_mac=0; skip_win=0; skip_upload=0; reuse_mac=0; reuse_win=0; version=""
 built_mac=0; built_win=0
 while (($#)); do
   case "$1" in
@@ -45,6 +46,7 @@ while (($#)); do
     --skip-win) skip_win=1; shift ;;
     --skip-upload) skip_upload=1; shift ;;
     --reuse-mac) reuse_mac=1; shift ;;
+    --reuse-win) reuse_win=1; shift ;;
     -h|--help) sed -n '2,22p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) die "不认识的参数：$1" ;;
   esac
@@ -156,7 +158,11 @@ fi
 
 # ── 3. Windows：交叉编译 + 免安装 + 安装包 ──
 win_desktop="$win_dir/apps/desktop"
-if (( ! skip_win )); then
+if (( ! skip_win )) && (( reuse_win )); then
+  log "复用已打好的 Windows 产物（--reuse-win）"
+  built_win=1
+  [[ -f "$win_desktop/dist/Perago Setup $version.exe" ]] || die "--reuse-win 但 $win_desktop/dist 里没有安装包"
+elif (( ! skip_win )); then
   log "Windows 交叉打包"
   built_win=1
   win_gateway="$win_dir/apps/gateway"
