@@ -14,7 +14,7 @@ import { FaArchiveService } from "../fa-archive/service.js";
 import { notFromArtifactFile } from "../files/file-kind.js";
 import { institutionStatus, pendingInboxCounts, type FaInstitutionStatus } from "./queries.js";
 import { dayRange, iso, requireRoomOfKind, roomRefsById, type FaWorkbenchEnv } from "./shared.js";
-import { engagementViewsByInstitution, type FaEngagementView } from "./view-items.js";
+import { engagementViewsByInstitution, type FaEngagementView } from "./engagement-views.js";
 
 type Confirmable = { confirmedAt: Date | null };
 type WithConfirm<T extends Confirmable> = Omit<T, "confirmedAt"> & { confirmedAt: string | null; confirmed: boolean };

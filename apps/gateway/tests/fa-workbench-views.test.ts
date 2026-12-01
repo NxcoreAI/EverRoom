@@ -1,10 +1,13 @@
 import Fastify from "fastify";
 import type { TypeBoxTypeProvider } from "@fastify/type-provider-typebox";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { eq, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import {
   documents,
+  faDealTracklog,
   faInvestmentFirms,
+  faInvestorContacts,
+  faExtDealTracklog,
   faProjects,
   fileEntries,
   roomDocumentLinks,
@@ -157,6 +160,31 @@ function seedNewTables(db: FaTestDb["db"]): void {
   };
   const lanfeng = firmOf(I1, "澜峰资本");
   const hengyao = firmOf(I2, "恒曜资本");
+  // 澜峰这条接触记录：旧表里有一行，新表里也有一行（线上库导入后的样子）。读的时候以新表为准，不重复。
+  const wang = db.select({ id: faInvestorContacts.id }).from(faInvestorContacts).where(eq(faInvestorContacts.roomId, PERSON)).get();
+  const lanfengTracklog = db.select({ id: faDealTracklog.id }).from(faDealTracklog)
+    .where(and(eq(faDealTracklog.dealId, dealOf(P1)), eq(faDealTracklog.firmId, lanfeng))).get();
+  const lanfengValues = {
+    follow_status: "持续跟进中",
+    disposition: "interest", reasons: [], step: "推进中", next_action: "发数据室清单",
+    owed: "数据室清单", last_contact_at: "2026-11-24",
+    ...(wang?.id ? { contact_id: wang.id } : {}),
+  };
+  if (lanfengTracklog) {
+    db.update(faDealTracklog).set({
+      followStatus: "持续跟进中",
+      contactId: wang?.id ?? null,
+      updatedAt: FA_TEST_NOW,
+    }).where(eq(faDealTracklog.id, lanfengTracklog.id)).run();
+    db.update(faExtDealTracklog).set({
+      disposition: "interest", reasons: [], step: "推进中", nextAction: "发数据室清单",
+      owed: "数据室清单", lastContactAt: "2026-11-24",
+    }).where(eq(faExtDealTracklog.recordId, lanfengTracklog.id)).run();
+  } else {
+    insertRow(db, resourceOf("deal_tracklog"), {
+      id: "tl-lanfeng", deal_id: dealOf(P1), firm_id: lanfeng, investor_feedbacks: [], contact_ids: [], ...stamps, ...lanfengValues,
+    });
+  }
   const event = (id: string, roomId: string, values: Record<string, unknown>) => insertRow(db, resourceOf("calendar_events"), {
     id, deal_id: dealOf(roomId), is_custom: false, custom_meeting_name: "", location_type: "线下", location_address: "",
     attendees: [], notes: "", ...stamps, ...values,

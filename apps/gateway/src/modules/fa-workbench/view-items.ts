@@ -1,19 +1,12 @@
 /**
- * 工作台的条目视图：接触记录与待确认条目的对外形状（日期转 ISO，补机构与人物名称）。
+ * 待确认条目的视图：日期转 ISO，补机构与人物名称。
+ * 接触记录的视图在 engagement-views.ts。
  */
-import { and, desc, eq, inArray, isNull } from "drizzle-orm";
+import { and, inArray, isNull } from "drizzle-orm";
 import type { GatewayDatabase } from "../../infrastructure/database/client.js";
 import { faEngagements, faMeetingFeedbacks } from "../../infrastructure/database/schema.js";
-import type { FaEngagementDisposition, FaEngagementRow } from "./engagements.js";
-import {
-  asRecord,
-  asString,
-  engagementFieldsOf,
-  feedbackPayloadOf,
-  signalPayloadOf,
-  taskOf,
-  type FaInboxTask,
-} from "./inbox-payload.js";
+import { legacyEngagementViews, tracklogViewsByProject, type FaEngagementView } from "./engagement-views.js";
+import { asRecord, asString, engagementFieldsOf, feedbackPayloadOf, signalPayloadOf, taskOf, type FaInboxTask } from "./inbox-payload.js";
 import { FA_MEETING_UNASSIGNED } from "../fa-meeting/types.js";
 import type { FaInboxKind, FaInboxRow, FaInboxStatus, FaInboxTier } from "./inbox-types.js";
 import { faPairKey } from "./queries.js";
@@ -22,26 +15,7 @@ import { iso, roomRefsById, type FaRoomRef } from "./shared.js";
 type RoomLookup = Map<string, FaRoomRef>;
 type FeedbackRow = typeof faMeetingFeedbacks.$inferSelect;
 
-export interface FaEngagementView {
-  id: string;
-  projectRoomId: string;
-  institutionRoomId: string;
-  institutionTitle: string;
-  personRoomId: string | null;
-  personName: string | null;
-  step: string | null;
-  disposition: FaEngagementDisposition;
-  /** 这个项目对这家机构还有待确认的会后反馈时显示 pending。 */
-  displayDisposition: FaEngagementDisposition | "pending";
-  reasons: string[] | null;
-  lastContactAt: string | null;
-  nextAction: string | null;
-  nextDueAt: string | null;
-  owed: string | null;
-  reopenCondition: string | null;
-  note: string | null;
-  status: FaEngagementRow["status"];
-}
+export type { FaEngagementView } from "./engagement-views.js";
 
 export interface FaInboxProposal {
   lead: string | null;
@@ -89,63 +63,6 @@ const NO_PROPOSAL: FaInboxProposal = { lead: null, scheduleActionId: null, engag
 
 const titleOf = (rooms: RoomLookup, roomId: string | null): string | null =>
   roomId ? rooms.get(roomId)?.title ?? roomId : null;
-
-function engagementViewOf(row: FaEngagementRow, rooms: RoomLookup, pendingPairs: Set<string>): FaEngagementView {
-  return {
-    id: row.id,
-    projectRoomId: row.projectRoomId,
-    institutionRoomId: row.institutionRoomId,
-    institutionTitle: titleOf(rooms, row.institutionRoomId) ?? row.institutionRoomId,
-    personRoomId: row.personRoomId,
-    personName: titleOf(rooms, row.personRoomId),
-    step: row.step,
-    disposition: row.disposition,
-    displayDisposition: pendingPairs.has(faPairKey(row.projectRoomId, row.institutionRoomId))
-      ? "pending"
-      : row.disposition,
-    reasons: row.reasons,
-    lastContactAt: iso(row.lastContactAt),
-    nextAction: row.nextAction,
-    nextDueAt: iso(row.nextDueAt),
-    owed: row.owed,
-    reopenCondition: row.reopenCondition,
-    note: row.note,
-    status: row.status,
-  };
-}
-
-const roomsForEngagements = (db: GatewayDatabase, rows: FaEngagementRow[]): RoomLookup => roomRefsById(db, [
-  ...rows.map((row) => row.projectRoomId),
-  ...rows.map((row) => row.institutionRoomId),
-  ...rows.flatMap((row) => (row.personRoomId ? [row.personRoomId] : [])),
-]);
-
-export function engagementViews(
-  db: GatewayDatabase,
-  rows: FaEngagementRow[],
-  pendingPairs: Set<string>,
-): FaEngagementView[] {
-  const rooms = roomsForEngagements(db, rows);
-  return rows.map((row) => engagementViewOf(row, rooms, pendingPairs));
-}
-
-/** 某家机构的接触，连同各项目名称。进行中的排在出局的前面。 */
-export function engagementViewsByInstitution(
-  db: GatewayDatabase,
-  institutionRoomId: string,
-  pendingPairs: Set<string>,
-): Array<{ engagement: FaEngagementView; projectTitle: string }> {
-  const rows = db.select().from(faEngagements).where(and(
-    eq(faEngagements.institutionRoomId, institutionRoomId),
-    isNull(faEngagements.deletedAt),
-  )).orderBy(desc(faEngagements.lastContactAt)).all();
-  const rooms = roomsForEngagements(db, rows);
-  const activeFirst = [...rows.filter((row) => row.status === "active"), ...rows.filter((row) => row.status !== "active")];
-  return activeFirst.map((row) => ({
-    engagement: engagementViewOf(row, rooms, pendingPairs),
-    projectTitle: titleOf(rooms, row.projectRoomId) ?? row.projectRoomId,
-  }));
-}
 
 function feedbackViewOf(feedback: FeedbackRow): NonNullable<FaInboxItemView["feedback"]> {
   return {
@@ -199,15 +116,24 @@ export function inboxItemViews(db: GatewayDatabase, items: FaInboxRow[]): FaInbo
   const pendingPairs = new Set(items
     .filter((item) => item.kind === "feedback" && item.status === "pending" && item.institutionRoomId)
     .map((item) => faPairKey(item.projectRoomId, item.institutionRoomId!)));
-  const engagementByPair = new Map(engagementRows.map((row) => [
-    faPairKey(row.projectRoomId, row.institutionRoomId),
-    engagementViewOf(row, rooms, pendingPairs),
-  ]));
+  // 待确认条目要的是"这个项目对这家机构现在记着什么"：新表的对接记录为主；
+// 详情里写了联系人的，带上联系人。
+  const currentByPair = new Map([...tracklogViewsByProject(db, projectIds, pendingPairs).values()].flat()
+    .map((view) => [faPairKey(view.projectRoomId, view.institutionRoomId), view]));
+  const legacyByPair = new Map(legacyEngagementViews(db, engagementRows, [...currentByPair.values()], pendingPairs)
+    .map((view) => [faPairKey(view.projectRoomId, view.institutionRoomId), view]));
+  const engagementOf = (item: FaInboxRow): FaEngagementView | null => {
+    if (!item.institutionRoomId) return null;
+    const key = faPairKey(item.projectRoomId, item.institutionRoomId);
+    const view = currentByPair.get(key) ?? legacyByPair.get(key) ?? null;
+    if (view && item.personRoomId && view.personRoomId !== item.personRoomId) {
+      return { ...view, personRoomId: item.personRoomId, personName: titleOf(rooms, item.personRoomId) };
+    }
+    return view;
+  };
 
   return items.map((item): FaInboxItemView => {
-    const engagement = item.institutionRoomId
-      ? engagementByPair.get(faPairKey(item.projectRoomId, item.institutionRoomId)) ?? null
-      : null;
+    const engagement = engagementOf(item);
     const base = {
       id: item.id,
       kind: item.kind,

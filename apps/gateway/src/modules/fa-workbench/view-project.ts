@@ -17,7 +17,13 @@ import {
   requireRoomOfKind,
   type FaWorkbenchEnv,
 } from "./shared.js";
-import { engagementViews, type FaEngagementView } from "./view-items.js";
+import {
+  byLastContactDesc,
+  legacyEngagementViews,
+  owedCountsByProject,
+  tracklogViewsByProject,
+  type FaEngagementView,
+} from "./engagement-views.js";
 
 export interface FaProjectDeal {
   id: string;
@@ -64,10 +70,15 @@ export function buildProjectWorkbench(
 
   const deal = new FaDealService(db, env.now).activeForProject(projectRoomId);
   const pending = pendingInboxCounts(db);
-  const engagementRows = db.select().from(faEngagements)
+  const legacyRows = db.select().from(faEngagements)
     .where(and(eq(faEngagements.projectRoomId, projectRoomId), isNull(faEngagements.deletedAt)))
     .orderBy(desc(faEngagements.lastContactAt)).all();
-  const engagements = engagementViews(db, engagementRows, pending.feedbackPairs);
+  // 对接记录落在新表；旧表里有余下的行也并进来。新表已经有同一对的，以新表为准。
+  const current = tracklogViewsByProject(db, [projectRoomId], pending.feedbackPairs).get(projectRoomId) ?? [];
+  const engagements = [
+    ...current,
+    ...legacyEngagementViews(db, legacyRows, current, pending.feedbackPairs),
+  ].sort(byLastContactDesc);
   const tasks = (openTasksByRoom(db, [projectRoomId]).get(projectRoomId) ?? []).map((task) => ({
     ...task,
     overdueDays: task.dueAt !== null && task.dueAt.getTime() < today.start.getTime()
@@ -76,7 +87,8 @@ export function buildProjectWorkbench(
   }));
 
   const overdueTasks = tasks.filter((task) => task.overdueDays !== null).length;
-  const owed = engagementRows.filter((row) => row.status === "active" && row.owed).length;
+  // 还欠对方：只数机构在界面里有房间的行，和名单同一口径。
+  const owed = owedCountsByProject(db, [projectRoomId]).get(projectRoomId) ?? 0;
   const pendingInbox = pending.byProject.get(projectRoomId) ?? 0;
   const presence = faPresence({
     pendingInbox,
@@ -104,7 +116,7 @@ export function buildProjectWorkbench(
     step: faStepView(deal, project.createdAt, today, env.timezone),
     presence,
     counts: {
-      engagements: engagementRows.filter((row) => row.status === "active").length,
+      engagements: engagements.filter((view) => view.status === "active").length,
       pendingFeedback: [...pending.feedbackPairs].filter((pair) => pair.startsWith(`${projectRoomId}\u0000`)).length,
       pendingInbox,
       openTasks: tasks.length,

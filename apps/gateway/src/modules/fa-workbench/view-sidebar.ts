@@ -1,15 +1,15 @@
 /**
  * 侧栏名单：项目按在场状态和环节排序，投资人按名称。
  */
-import { and, eq, isNull, isNotNull, ne } from "drizzle-orm";
+import { isNull } from "drizzle-orm";
 import type { GatewayDatabase } from "../../infrastructure/database/client.js";
 import {
-  faEngagements,
   faInvestments,
   faPositions,
   type faFunds,
 } from "../../infrastructure/database/schema.js";
 import { FaDealService, type FaDealType } from "./deals.js";
+import { owedCountsByProject } from "./engagement-views.js";
 import { faPresence, type FaPresence } from "./presence.js";
 import {
   fundsByInstitution,
@@ -54,17 +54,6 @@ export interface FaSidebarView {
 
 const DAY_MS = 86_400_000;
 
-function owedCountsByProject(db: GatewayDatabase): Map<string, number> {
-  const rows = db.select({ projectRoomId: faEngagements.projectRoomId }).from(faEngagements).where(and(
-    isNull(faEngagements.deletedAt),
-    eq(faEngagements.status, "active"),
-    isNotNull(faEngagements.owed),
-    ne(faEngagements.owed, ""),
-  )).all();
-  const counts = new Map<string, number>();
-  for (const row of rows) counts.set(row.projectRoomId, (counts.get(row.projectRoomId) ?? 0) + 1);
-  return counts;
-}
 
 function unconfirmedCounts(db: GatewayDatabase): Map<string, number> {
   const unconfirmed = (rows: Array<{ institutionRoomId: string; confirmedAt: Date | null }>) =>
@@ -89,7 +78,7 @@ export function buildSidebar(db: GatewayDatabase, env: FaWorkbenchEnv): FaSideba
   const deals = new FaDealService(db, env.now).activeByProject();
   const tasks = openTasksByRoom(db, projects.map((project) => project.id));
   const pending = pendingInboxCounts(db);
-  const owed = owedCountsByProject(db);
+  const owed = owedCountsByProject(db, projects.map((project) => project.id));
 
   const projectViews = projects.map((project): FaSidebarProject => {
     const deal = deals.get(project.id) ?? null;
