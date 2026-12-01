@@ -299,10 +299,13 @@ button.fa-cx-tick.fa-cx-is-on:hover { box-shadow: inset 0 0 0 1px var(--fa-ink-3
 .fa-cx-icon-btn.fa-cx-is-turn, .fa-cx-icon-btn.fa-cx-is-turn-r { width: 28px; height: 28px; background: var(--fa-well); }
 .fa-cx-icon-btn.fa-cx-is-turn .fa-cx-ico { transform: rotate(-90deg); }
 .fa-cx-icon-btn.fa-cx-is-turn-r .fa-cx-ico { transform: rotate(90deg); }
-.fa-cx-week-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 2px; }
-.fa-cx-wd { min-height: 96px; padding: 8px 6px; border-radius: 10px; background: var(--fa-well); }
-.fa-cx-wd > b { display: block; color: var(--fa-ink-2); font: 500 12px/1.4 var(--fa-mono); }
+/* 一周一张卡，一天一行：内容区多宽都不挤成七条窄栏，机构名不会断成两字一行 */
+.fa-cx-week-body { display: flex; flex-direction: column; gap: 2px; }
+.fa-cx-wd { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 0 12px; align-items: start; min-height: 44px; padding: 8px 12px; border-radius: 10px; background: var(--fa-well); }
+.fa-cx-wd > b { display: block; padding-top: 6px; color: var(--fa-ink-2); font: 500 12px/1.4 var(--fa-mono); }
 .fa-cx-wd.fa-cx-is-today { background: var(--fa-well-2); }
+.fa-cx-wd-items { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.fa-cx-wd .fa-cx-wm { margin-top: 0; }
 .fa-cx-wm { display: flex; flex-direction: column; gap: 1px; width: 100%; margin-top: 6px; padding: 4px 6px; border: 0; border-radius: 8px; background: #fff; color: var(--fa-ink); font-size: 12px; text-align: left; cursor: pointer; }
 .fa-cx-wm span { color: var(--fa-ink-2); }
 .fa-cx-wm .fa-cx-wm-note { margin-top: 3px; color: var(--fa-ink); white-space: normal; }
@@ -329,7 +332,6 @@ span.fa-cx-wm { cursor: default; }
 @media (max-width: 1180px) {
 .fa-cx-ov { padding: 16px 16px 14px; }
 .fa-cx-seven { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-.fa-cx-week-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .fa-cx-g.fa-cx-inv2 { --fa-cx-min: 520px; }
 }
 .fa-cx-grow.fa-cx-is-open { background: var(--fa-well-2); }

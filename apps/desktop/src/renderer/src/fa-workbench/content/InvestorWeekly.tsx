@@ -9,7 +9,7 @@ import type { FaListedProject } from './FaProjectList'
 import { useFaLibrary, useFaWrite } from './FaLibrary'
 import { faDay, faShortDay, shiftDay, weekStart } from './model'
 import { faClock } from '../format'
-import { FaActs, FaButton, FaConfirm, FaCxError, FaFold, FaLink, FaSection, FaTextarea } from './atoms'
+import { FaActs, FaButton, FaCxError, FaConfirm, FaFold, FaLink, FaSection, FaTextarea } from './atoms'
 import { dayOf, firmNameOf, weekdayOf } from './investor-shared'
 
 /* ── 按周的安排和路演小结 ── */
@@ -105,14 +105,16 @@ function WeeklySection({
         <FaButton size="sm" variant="ghost" aria-label={t('faWorkbench:inv.nextWeek')} onClick={() => { setOffset(offset + 1) }}>{t('faWorkbench:inv.nextWeek')}</FaButton>
         {offset !== 0 ? <FaLink onClick={() => { setOffset(0) }}>{t('faWorkbench:inv.thisWeek')}</FaLink> : null}
       </div>
-      <div className="fa-cx-week-grid">
+      <div className="fa-cx-week-body">
         {days.map((day) => {
           const dayEvents = events
             .filter((event) => dayOf(event.start_time) === day)
             .sort((a, b) => a.start_time.localeCompare(b.start_time))
+          if (dayEvents.length === 0 && day !== today) return null
           return (
             <div key={day} className={`fa-cx-wd${day === today ? ' fa-cx-is-today' : ''}`}>
               <b>{faShortDay(day)} {weekdayOf(day, locale)}</b>
+              <span className="fa-cx-wd-items">
               {dayEvents.map((event) => {
                 const editing = noteFor === event.id
                 const label = (
@@ -150,6 +152,8 @@ function WeeklySection({
                   </span>
                 )
               })}
+              {dayEvents.length === 0 ? <span className="fa-dash">{t('faWorkbench:inv.noMeeting')}</span> : null}
+              </span>
             </div>
           )
         })}

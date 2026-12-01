@@ -12,9 +12,9 @@ import type { FaListedProject } from './FaProjectList'
 import { meKey, optionsOf, useFaLibrary } from './FaLibrary'
 import {
   FA_FOLLOWING_AFTER_ROADSHOW,
-  FA_MEETING_KINDS,
   followOrder,
   followRank,
+  kindOf,
   shiftDay,
   tickDateOf,
   tickIsOn,
@@ -42,6 +42,7 @@ export function InvestorsBlock({
   const [filter, setFilter] = useState('all')
   const [openId, setOpenId] = useState<string | null>(null)
   const [panel, setPanel] = useState<'' | 'add' | 'import' | 'dist'>('')
+  const [exporting, setExporting] = useState(false)
   // 从搜索点过来某一条对接记录：筛选和面板收掉，把那一行展开。
   const reveal = useCallback((request: FaSearchReveal) => { setFilter('all'); setPanel(''); setOpenId(request.id) }, [])
   useFaReveal('tracklog', reveal)
@@ -72,18 +73,19 @@ export function InvestorsBlock({
     }
     return [
       [t('faWorkbench:inv.seven.recommended'), engagements.filter((row) => row.follow_status !== '待推荐' || tickIsOn(row, 'teaser_sent')).length],
-      [t('faWorkbench:inv.seven.roadshowPlanned'), engagements.filter((row) => row.follow_status === '待路演').length],
+      [t('faWorkbench:inv.seven.roadshowPlanned'), engagements.filter((row) => row.follow_status === '待路演' || events.some((event) => event.firm_id === row.firm_id && kindOf(event.meeting_type) === 'roadshow' && new Date(event.start_time).getTime() >= Date.now())).length],
       [t('faWorkbench:inv.seven.following'), engagements.filter((row) => FA_FOLLOWING_AFTER_ROADSHOW.includes(row.follow_status)).length],
       [t('faWorkbench:inv.seven.ts'), engagements.filter((row) => tickIsOn(row, 'ts_issued')).length],
       [t('faWorkbench:inv.seven.spa'), engagements.filter((row) => tickIsOn(row, 'spa_sha_issued')).length],
       [t('faWorkbench:inv.seven.newThisWeek'), engagements.filter((row) => inWeek(tickDateOf(row, 'teaser_sent'))).length],
-      [t('faWorkbench:inv.seven.roadshowThisWeek'), events.filter((event) => event.meeting_type === FA_MEETING_KINDS[0] && inWeek(event.start_time)).length],
+      [t('faWorkbench:inv.seven.roadshowThisWeek'), events.filter((event) => kindOf(event.meeting_type) === 'roadshow' && inWeek(event.start_time)).length],
     ] as const
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [engagements, events, t, rows])
 
   /** 导出：把筛过的清单交给网关生成表格。 */
   const exportList = async () => {
+    setExporting(true)
     const query = `/v1/fa/tracklog/export?deal_id=${encodeURIComponent(project.dealId)}${filter === 'all' ? '' : `&follow_status=${encodeURIComponent(filter)}`}`
     try {
       const result = await data.save([{ path: query, name: `${project.title}-投资人清单.xlsx` }])
@@ -91,6 +93,8 @@ export function InvestorsBlock({
       if (saved) showToast({ title: t('faWorkbench:inv.exported', { path: saved.path }) })
     } catch (error: unknown) {
       showToast({ variant: 'error', title: error instanceof Error ? error.message : String(error) })
+    } finally {
+      setExporting(false)
     }
   }
 
@@ -123,7 +127,7 @@ export function InvestorsBlock({
               <FaButton size="sm" onClick={() => { setPanel(panel === 'import' ? '' : 'import') }}>{t('faWorkbench:inv.import')}</FaButton>
             </>
           )}
-          <FaButton size="sm" onClick={() => { void exportList() }}>{t('faWorkbench:inv.export')}</FaButton>
+          <FaButton size="sm" disabled={exporting} onClick={() => { void exportList() }}>{t('faWorkbench:inv.export')}</FaButton>
         </div>
 
         {panel === 'add' ? (

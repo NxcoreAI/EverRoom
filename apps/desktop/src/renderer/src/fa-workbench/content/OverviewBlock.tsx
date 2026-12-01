@@ -15,6 +15,7 @@ import type { FaMaterialItem } from '../../../../shared/fa-workbench'
 import { useFaMaterials } from '../FaWorkbenchContext'
 import type { FaListedProject } from './FaProjectList'
 import { optionsOf, personName, useFaLibrary, workItemsOf } from './FaLibrary'
+import { legacyFeedbackOf } from './investor-shared'
 import { faDay, faDaysBetween, followRank, ganttPlan, openTodos, progressOf, tickIsOn, workingItems } from './model'
 import { faClock, faDayBucket, faMonthDay, faMonthDayTime } from '../format'
 import { FaLink, FaSection } from './atoms'
@@ -116,8 +117,10 @@ export function OverviewBlock({
     .sort((a, b) => followRank(options, b.follow_status) - followRank(options, a.follow_status))
     .slice(0, 6)
     .map((row) => {
+      // 导入的历史只有旧字段 investor_feedback 里有内容，条目数组是空的：数组空时读旧字段的最后一段。
       const feedbacks = Array.isArray(row.investor_feedbacks) ? row.investor_feedbacks : []
-      const last = feedbacks[feedbacks.length - 1] as { text?: string } | undefined
+      const last = (feedbacks[feedbacks.length - 1] as { text?: string } | undefined)
+        ?? legacyFeedbackOf(row).at(-1)
       return {
         id: row.id,
         name: firms.find((item) => item.id === row.firm_id)?.org_name ?? row.firm_id,

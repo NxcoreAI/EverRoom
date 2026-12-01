@@ -2,7 +2,7 @@
  * 机构清单里点开的一行：改跟进状态、选联系人、删除；十一个带日期的勾；反馈历史；会议。
  * 勾和日期、跟进状态的前进、排会以后的自动前进，都由网关的规则做；这里只管发请求和重取。
  */
-import { useState, type KeyboardEvent } from 'react'
+import { Children, isValidElement, useEffect, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { useLocale } from '@/i18n/LocaleContext'
 import { showToast } from '@/state/toast'
 import type { FaCalendarEvent, FaDealTracklog, FaFields, FaInvestmentFirm, FaInvestorContact } from '../../../../shared/fa-data'
@@ -24,7 +24,7 @@ import {
 } from './model'
 import { faClock } from '../format'
 import { FaDash, FaStatus } from '../primitives'
-import { DISPOSITIONS, DISPOSITION_LABEL, FOLLOW_TONE, clockOf, dayOf, feedbacksOf, snapshotOf, type FeedbackEntry } from './investor-shared'
+import { DISPOSITIONS, DISPOSITION_LABEL, FOLLOW_TONE, clockOf, dayOf, feedbacksOf, legacyFeedbackOf, meetingTypesOf, snapshotOf, type FeedbackEntry } from './investor-shared'
 import {
   FaActs,
   FaButton,
@@ -39,6 +39,22 @@ import {
 } from './atoms'
 
 /* ── 一行机构 ── */
+
+/**
+ * 单选下拉。值不在选项里时（线上库导过来的跟进状态、会议类型还带着原来的叫法）也把它自己列出来，
+ * 免得下拉框显示成第一项、和这一行的真实值对不上；选了就写回去，等于保持原样。
+ */
+function Choices({ value, onChange, children }: { value: string; onChange: (next: string) => void; children: ReactNode }) {
+  const [current, setCurrent] = useState(value)
+  useEffect(() => { setCurrent(value) }, [value])
+  const listed = Children.toArray(children).some((child) => isValidElement<{ value?: string }>(child) && String(child.props.value ?? '') === current)
+  return (
+    <FaSelect value={current} onChange={(event) => { const next = event.currentTarget.value; setCurrent(next); onChange(next) }}>
+      {listed ? null : <option value={current}>{current || '—'}</option>}
+      {children}
+    </FaSelect>
+  )
+}
 
 function InvestorRow({
   row, project, readOnly, firm, contacts, firmName, events, meId, open, onToggle, onOpenInstitution,
@@ -58,6 +74,11 @@ function InvestorRow({
   const { t, locale } = useLocale()
   const next = nextMeeting(events, row.firm_id)
   const contact = contacts.find((entry) => entry.id === row.contact_id)
+  // 线上的宽表，一家机构能勾好几位投资人。这一行只记得一位时，剩下的名字也写出来，不丢。
+  const others = (row.contact_ids ?? [])
+    .filter((id) => id !== row.contact_id)
+    .map((id) => contacts.find((entry) => entry.id === id)?.name)
+    .filter((name): name is string => Boolean(name))
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.key === 'Enter' || event.key === ' ') {
       event.preventDefault()
@@ -82,6 +103,7 @@ function InvestorRow({
         </span>
         <span>
           {contact ? contact.name : '—'}
+          {others.length ? <FaCxSub>{t('faWorkbench:inv.also', { names: others.join('、') })}</FaCxSub> : null}
           {row.step ? <FaCxSub>{row.step}</FaCxSub> : null}
         </span>
         <span>
@@ -126,7 +148,7 @@ function InvestorDetail({
   onOpenInstitution: (roomId: string) => void
 }) {
   const { t, locale } = useLocale()
-  const { rows, reload } = useFaLibrary()
+  const { rows } = useFaLibrary()
   const write = useFaWrite()
   // 开会时间那一刻（开始或结束）早于它，这场会就算开过了。在事件处理里取一次，渲染不读当前时间。
   const [cutoff, setCutoff] = useState(0)
@@ -138,13 +160,17 @@ function InvestorDetail({
   const [deleting, setDeleting] = useState<'eng' | 'meeting' | null>(null)
   const options = optionsOf(rows)
   const meetings = events.filter((event) => event.firm_id === row.firm_id).sort((a, b) => a.start_time.localeCompare(b.start_time))
+  // 开会要选的会议类型：选项表里没有带客户机构名字的那几项时补上中性的叫法，否则这一类在这台机器上根本选不到。
+  const meetingTypes = meetingTypesOf(options.meeting_type?.length ? options.meeting_type : FA_MEETING_TYPE_OPTIONS)
+  // 反馈条目和旧的那一段字合并成一条时间线。旧字段是条目的快照；只有一条条目都没有的行才读它，免得同一段出现两遍。
   const feedbacks = feedbacksOf(row)
+  const legacy = feedbacks.length ? [] : legacyFeedbackOf(row)
 
   const saveRow = (fields: FaFields<'deal_tracklog'>) => {
     void write.run(async (data, rowsApi) => {
       const saved = await data.update('deal_tracklog', row.id, fields)
       rowsApi.apply('deal_tracklog', saved)
-    }).then((ok) => { if (ok) reload() })
+    })
   }
 
   const setTick = (key: FaTickKey, day: string | null) => {
@@ -191,7 +217,6 @@ function InvestorDetail({
     }).then((ok) => {
       if (!ok) return
       setMeeting(null)
-      reload()
       showToast({ title: t('faWorkbench:common.saved') })
     })
   }
@@ -220,9 +245,9 @@ function InvestorDetail({
         <div className="fa-cx-ed-tools">
           <label className="fa-cx-sel">
             {t('faWorkbench:inv.follow')}
-            <FaSelect value={row.follow_status} onChange={(event) => { saveRow({ follow_status: event.currentTarget.value }) }}>
+            <Choices value={row.follow_status} onChange={(next) => { saveRow({ follow_status: next }) }}>
               {followOrder(options).map((status) => <option key={status} value={status}>{status}</option>)}
-            </FaSelect>
+            </Choices>
           </label>
           <label className="fa-cx-sel">
             {t('faWorkbench:inv.contact')}
@@ -244,7 +269,7 @@ function InvestorDetail({
             <FaConfirm
               text={t('faWorkbench:inv.deleteConfirm')}
               onOk={() => {
-                void write.run(async (data, rowsApi) => { await data.remove('deal_tracklog', row.id); rowsApi.drop('deal_tracklog', row.id); reload() })
+                void write.run(async (data, rowsApi) => { await data.remove('deal_tracklog', row.id); rowsApi.drop('deal_tracklog', row.id) })
                 setDeleting(null)
               }}
               onCancel={() => { setDeleting(null) }}
@@ -277,7 +302,6 @@ function InvestorDetail({
               }).then((ok) => {
                 if (!ok) return
                 setNewContact(null)
-                reload()
                 showToast({ title: t('faWorkbench:common.saved') })
               })
             }}
@@ -324,7 +348,13 @@ function InvestorDetail({
       <div className="fa-cx-ed-sec">
         <span className="fa-tag">{t('faWorkbench:inv.feedback')}</span>
         <span className="fa-cx-ed-fbs">
-          {feedbacks.length === 0 ? <span className="fa-dash">{t('faWorkbench:inv.noFeedback')}</span> : null}
+          {feedbacks.length === 0 && legacy.length === 0 ? <span className="fa-dash">{t('faWorkbench:inv.noFeedback')}</span> : null}
+          {legacy.map((entry, index) => (
+            <div key={`legacy-${String(index)}`} className="fa-cx-ed-fb">
+              <span className="fa-cx-tl-time">{entry.date ? faShortDay(entry.date) : t('faWorkbench:inv.legacy')}</span>
+              <span className="fa-cx-ef-text">{entry.text}</span>
+            </div>
+          ))}
           {feedbacks.map((entry, index) => (
             <div key={`${entry.date}-${String(index)}`} className="fa-cx-ed-fb">
               <span className="fa-cx-tl-time">{faShortDay(entry.date)}</span>
@@ -356,9 +386,11 @@ function InvestorDetail({
                 size="sm" variant="primary" disabled={!feedback.text.trim() || write.busy}
                 onClick={() => {
                   const text = feedback.text.trim()
+                  // 旧字段里的历史先并进来再写，免得第一次保存就把它们冲掉。
+                  const base = feedbacks.length ? feedbacks : legacy
                   const next = feedback.index === null
-                    ? [...feedbacks, { date: faDay(new Date()), text, created_by: meId }]
-                    : feedbacks.map((item, at) => (at === feedback.index ? { ...item, text, updated_by: meId } : item))
+                    ? [...base, { date: faDay(new Date()), text, created_by: meId }]
+                    : base.map((item, at) => (at === feedback.index ? { ...item, text, updated_by: meId } : item))
                   saveFeedback(next, feedback.disposition)
                 }}
               >
@@ -388,7 +420,7 @@ function InvestorDetail({
                       text={t('faWorkbench:inv.meetingDeleteConfirm')}
                       onOk={() => {
                         void write.run(async (data, rowsApi) => { await data.remove('calendar_events', event.id); rowsApi.drop('calendar_events', event.id) })
-                          .then((ok) => { if (ok) reload() })
+                          
                         setDeleting(null)
                       }}
                       onCancel={() => { setDeleting(null) }}
@@ -406,9 +438,9 @@ function InvestorDetail({
                   <FaInput value={meeting.title} onChange={(event) => { setMeeting({ ...meeting, title: event.currentTarget.value }) }} />
                 </FaField>
                 <FaField label={t('faWorkbench:inv.mtgType')}>
-                  <FaSelect value={meeting.type} onChange={(event) => { setMeeting({ ...meeting, type: event.currentTarget.value }) }}>
-                    {(options.meeting_type?.length ? options.meeting_type : FA_MEETING_TYPE_OPTIONS).map((type) => <option key={type} value={type}>{type}</option>)}
-                  </FaSelect>
+                  <Choices value={meeting.type} onChange={(next) => { setMeeting({ ...meeting, type: next }) }}>
+                    {meetingTypes.map((type) => <option key={type} value={type}>{type}</option>)}
+                  </Choices>
                 </FaField>
                 <FaField label={t('faWorkbench:inv.mtgPerson')}>
                   <FaSelect value={meeting.contactId} onChange={(event) => { setMeeting({ ...meeting, contactId: event.currentTarget.value }) }}>
@@ -426,9 +458,9 @@ function InvestorDetail({
                   <FaInput type="time" value={meeting.end} onChange={(event) => { setMeeting({ ...meeting, end: event.currentTarget.value }) }} />
                 </FaField>
                 <FaField label={t('faWorkbench:inv.place')}>
-                  <FaSelect value={meeting.place} onChange={(event) => { setMeeting({ ...meeting, place: event.currentTarget.value }) }}>
+                  <Choices value={meeting.place} onChange={(next) => { setMeeting({ ...meeting, place: next }) }}>
                     {(options.location_type?.length ? options.location_type : ['线上', '线下']).map((place) => <option key={place} value={place}>{place}</option>)}
-                  </FaSelect>
+                  </Choices>
                 </FaField>
                 {meeting.place === '线下' ? (
                   <FaField label={t('faWorkbench:inv.address')}>

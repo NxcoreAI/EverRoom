@@ -1,16 +1,18 @@
-import type { ReactNode } from 'react'
+import type { CSSProperties, ReactNode } from 'react'
 
 export function FaSheet({
   children,
   className = '',
   role,
+  style,
 }: {
   children: ReactNode
   className?: string
   role?: 'table'
+  style?: CSSProperties
 }) {
   return (
-    <div className={`fa-sheet${className ? ` ${className}` : ''}`} role={role}>{children}</div>
+    <div className={`fa-sheet${className ? ` ${className}` : ''}`} role={role} style={style}>{children}</div>
   )
 }
 
@@ -59,8 +61,28 @@ export function FaGrid({
   head: ReactNode[]
   rows: ReactNode[][]
 }) {
+  const className = `fa-grid fa-grid-${layout}`
+  return <FaGridRows className={className} head={head} rows={rows} />
+}
+
+/** 按调用方给的列宽排，不套固定的几种：机构页里联系人那一栏的列和任职不同。 */
+export function FaGridAt({
+  cols,
+  min = '0',
+  head,
+  rows,
+}: {
+  cols: string
+  min?: string
+  head: ReactNode[]
+  rows: ReactNode[][]
+}) {
+  return <FaGridRows className="fa-grid" style={{ '--fa-cols': cols, '--fa-min': min } as CSSProperties} head={head} rows={rows} />
+}
+
+function FaGridRows({ className, style, head, rows }: { className: string; style?: CSSProperties; head: ReactNode[]; rows: ReactNode[][] }) {
   return (
-    <FaSheet className={`fa-grid fa-grid-${layout}`} role="table">
+    <FaSheet className={className} role="table" style={style}>
       <div className="fa-grid-row fa-grid-head" role="row">
         {head.map((cell, index) => <span key={index} role="columnheader">{cell}</span>)}
       </div>

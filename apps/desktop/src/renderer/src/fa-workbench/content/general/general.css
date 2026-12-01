@@ -25,6 +25,10 @@ button.fa-g-row, button.fa-g-cal-proj { font: inherit; color: inherit; }
 /* 机构页顶上的“返回” */
 .fa-g-back { display: flex; align-items: center; gap: 12px; margin: 0 0 10px; }
 .fa-g-back-link { display: inline-flex; align-items: center; gap: 6px; color: var(--fa-ink); font-weight: 500; }
+/* 机构页的匹配条件：一条灰卡里三样，名目在前、值在后 */
+.fa-inst-match { display: flex; flex-wrap: wrap; gap: 4px 24px; padding: 10px 18px; border-radius: var(--fa-radius); background: var(--fa-well); font-size: 13.5px; line-height: 1.6; }
+.fa-inst-match b { margin-right: 4px; color: var(--fa-ink-2); font-size: 12.5px; font-weight: 500; }
+.fa-inst-ic { margin: 6px 0 0; }
 
   /* ---------- 总助手三个标签页共用的骨架：工具行、筛选行、清单的一行、展开块 ---------- */
   /* 工具行：左边是页内的切换和搜索，右边是这一页的按钮。窄了自动换行 */
