@@ -320,7 +320,7 @@ const NOTES: Readonly<Record<FaResourceName, Readonly<Record<string, string>>>> 
   deal_insights: {
     id: "编号",
     deal_id: DEAL,
-    kind: "做成的是哪一类事：summary 总结、eval 评估、document 文档、file 文件、task 其他",
+    kind: "做成的是哪一类事：summary 总结、eval 评估、document 文档、file 文件、meeting 会前简报、task 其他",
     title: "一句话说做成了什么",
     body: "结果本身：关键数字、结论、还没做的",
     document_id: "结果所在的文件。项目文件的编号",

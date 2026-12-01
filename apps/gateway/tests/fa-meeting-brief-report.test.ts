@@ -59,6 +59,21 @@ describe("会议模块：参会简报和导出", () => {
     expect(issues?.claims.map((claim) => claim.sources.length)).toEqual([1, 1, 0]);
     expect(brief.report.shareable).toBeNull();
     expect(brief.exports).toEqual({ docx: null, pdf: null });
+    // 写成了的项目概览上留一条成果：一场会一条，点开能回到这份简报。
+    const insights = rowsOf(test, "fa_ext_deal_insights");
+    expect(insights).toHaveLength(1);
+    expect(insights[0]).toMatchObject({
+      deal_id: seeded.dealId,
+      kind: "meeting",
+      session_id: `fa-meeting-brief:${seeded.eventId}`,
+    });
+    expect(String(insights[0]!.title)).toContain("会前简报");
+    expect(String(insights[0]!.body)).toContain("澜峰");
+    // 点开这一条：界面上按这个编号找会议（renderer 的 InsightsBlock 认这段前缀）。
+    expect(String(insights[0]!.session_id)).toBe(`fa-meeting-brief:${seeded.eventId}`);
+    // 重写一次：还是这一条，不叠。
+    await service.refreshBriefReport(seeded.eventId);
+    expect(rowsOf(test, "fa_ext_deal_insights")).toHaveLength(1);
   });
 
   it("导出：Word 生成一次，PDF 转一次；再导不再生成，记回简报行", async () => {

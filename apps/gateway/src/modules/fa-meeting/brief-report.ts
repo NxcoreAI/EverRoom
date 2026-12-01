@@ -16,7 +16,7 @@ import { briefByEvent, briefsOfEvents, insertBrief, updateBrief, type FaMeetingB
 import {
   FA_MEETING_BRIEF_LATE_MS, FA_MEETING_BRIEF_STALE_MS, FA_MEETING_REPORT_BEFORE_MS, FA_MEETING_REPORT_MAX_ATTEMPTS, FA_MEETING_REPORT_RETRY_DELAYS_MS,
 } from "./timing.js";
-import type { FaMeetingBriefReport, FaMeetingReport } from "./types.js";
+import type { FaMeetingBrief, FaMeetingBriefReport, FaMeetingReport } from "./types.js";
 import type { FaRow } from "../fa-data/rows.js";
 
 const EMPTY: FaMeetingBriefReport = { state: "none", report: null, shareable: null, generatedAt: null };
@@ -153,6 +153,7 @@ export class FaBriefReports {
         reportNextAt: null,
         error: null,
       });
+      this.recordInsight(row.eventId, brief, parsed.report?.opening ?? "", now);
     } catch (error) {
       const attempts = row.reportAttempts + 1;
       const stop = attempts >= FA_MEETING_REPORT_MAX_ATTEMPTS || !this.parts.hasModel();
@@ -165,4 +166,33 @@ export class FaBriefReports {
       this.parts.logger.warn({ err: errorMessage(error), eventId: row.eventId, attempts }, "fa meeting brief report failed");
     }
   }
+
+  /**
+   * 参会简报写成了，在项目的概览页留一条助手成果：本场会一条，重写不叠。
+   * 没配模型、写不出来的人那边也看得到一行说明。写不进去不让简报失败：简报已经写成了。
+   */
+  private recordInsight(eventId: string, brief: FaMeetingBrief, opening: string, now: Date): void {
+    const dealId = brief.project?.dealId;
+    const roomId = brief.project?.roomId;
+    if (!dealId || !roomId) return;
+    const firm = brief.firm ? ` · ${brief.firm.title}` : "";
+    try {
+      const existing = this.parts.deps.faData
+        .list("deal_insights", { deal_id: dealId, pageSize: "100" })
+        .items.find((item) => item.session_id === insightSessionOf(eventId));
+      const fields = {
+        kind: "meeting",
+        title: `会前简报 · ${brief.meeting.title}${firm}`,
+        body: opening,
+        document_id: null,
+      };
+      if (existing) this.parts.deps.faData.update("deal_insights", String(existing.id), fields, { source: "agent" });
+      else this.parts.deps.faData.create("deal_insights", { deal_id: dealId, ...fields, session_id: insightSessionOf(eventId) }, { source: "agent" });
+    } catch (error) {
+      this.parts.logger.warn({ err: errorMessage(error), eventId, dealId, at: now.toISOString() }, "fa meeting brief insight not recorded");
+    }
+  }
 }
+
+/** 会前简报那一行成果挂在哪个“会话”上：一场会一个，重写认得出是同一条。 */
+const insightSessionOf = (eventId: string): string => `fa-meeting-brief:${eventId}`;

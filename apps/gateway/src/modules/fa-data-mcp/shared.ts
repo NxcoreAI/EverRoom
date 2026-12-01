@@ -128,7 +128,7 @@ export function writeContextOf(caller: Parameters<typeof evidenceOf>[0]): { sour
  * 助手做完一件事，在项目的概览页留一条成果。只记项目对话里的运行：总助手的写入不落到某个项目的概览上。
  * 写不进去（比如表还没迁移）也不让工具失败：事情已经做成了。
  */
-export function recordInsightOf(deps: FaDataMcpDeps, caller: Parameters<typeof evidenceOf>[0], dealId: string, insight: { kind: "summary" | "eval" | "document" | "file" | "task"; title: string; body?: string; documentId?: string | null }): void {
+export function recordInsightOf(deps: FaDataMcpDeps, caller: Parameters<typeof evidenceOf>[0], dealId: string, insight: { kind: "summary" | "eval" | "document" | "file" | "task" | "meeting"; title: string; body?: string; documentId?: string | null }): void {
   try {
     deps.service.create("deal_insights", {
       deal_id: dealId,
