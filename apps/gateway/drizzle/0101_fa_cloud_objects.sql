@@ -5,4 +5,5 @@ CREATE TABLE IF NOT EXISTS `fa_cloud_objects` (
   `local_file_id` text NOT NULL,
   `updated_at` integer NOT NULL
 );
+--> statement-breakpoint
 CREATE INDEX IF NOT EXISTS `fa_cloud_objects_local_file_idx` ON `fa_cloud_objects` (`local_file_id`);
