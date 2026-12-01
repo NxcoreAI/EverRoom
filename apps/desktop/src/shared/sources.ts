@@ -1289,6 +1289,7 @@ export interface NxcoreDesktopApi {
   faMaterials: import('./fa-materials').FaMaterialsApi
   faData: import('./fa-data').FaDataApi
   faSync: import('./fa-sync').FaSyncApi
+  faTeam: import('./fa-team').FaTeamApi
   faMeeting: import('./fa-meeting').FaMeetingApi
   contextRooms: {
     list(): Promise<ContextRoomSnapshot>

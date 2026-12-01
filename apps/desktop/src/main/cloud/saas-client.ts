@@ -11,6 +11,13 @@ import type { App } from 'electron'
 import WebSocket from 'ws'
 
 import { OIDC_LOGIN_CANCELLED_MESSAGE } from '../../shared/sources'
+import type {
+  FaTeamInviteInput,
+  FaTeamMember,
+  FaTeamOffboardInput,
+  FaTeamProfilePatch,
+  FaTeamRole,
+} from '../../shared/fa-team'
 
 import type {
   AiGatewayStatus,
@@ -651,6 +658,54 @@ export class SaasClient {
       data: { currentPassword, newPassword },
     })
     this.mustChangePassword = false
+  }
+
+  /* ---------- 团队：管理员在本机管理本团队 ---------- */
+
+  private teamMember(raw: Record<string, unknown>): FaTeamMember {
+    const text = (value: unknown): string => (typeof value === 'string' ? value : '')
+    const role = raw.role === 'admin' || raw.role === 'super_admin' || raw.role === 'user' ? raw.role : null
+    return {
+      userId: text(raw.userId),
+      email: typeof raw.email === 'string' ? raw.email : null,
+      chineseName: text(raw.chineseName),
+      englishName: text(raw.englishName),
+      phone: text(raw.phone),
+      title: text(raw.title),
+      joinedAt: text(raw.joinedAt),
+      offboardedAt: typeof raw.offboardedAt === 'string' ? raw.offboardedAt : null,
+      offboardReason: text(raw.offboardReason),
+      rehireEligibility: text(raw.rehireEligibility),
+      canViewContacts: raw.canViewContacts === true,
+      role,
+      mustChangePassword: raw.mustChangePassword === true,
+    }
+  }
+
+  async listTeamMembers(): Promise<FaTeamMember[]> {
+    const rows = await this.request<Array<Record<string, unknown>>>('/fa/team')
+    return rows.map((row) => this.teamMember(row))
+  }
+
+  async inviteTeamMember(input: FaTeamInviteInput): Promise<FaTeamMember> {
+    const created = await this.request<{ userId: string }>('/fa/team/invite', { method: 'POST', data: input })
+    return this.teamMember(await this.request<Record<string, unknown>>(`/fa/team/${encodeURIComponent(created.userId)}`))
+  }
+
+  async updateTeamProfile(userId: string, patch: FaTeamProfilePatch): Promise<FaTeamMember> {
+    return this.teamMember(await this.request<Record<string, unknown>>(`/fa/team/${encodeURIComponent(userId)}`, { method: 'PATCH', data: patch }))
+  }
+
+  async changeTeamRole(userId: string, role: FaTeamRole): Promise<FaTeamMember> {
+    return this.teamMember(await this.request<Record<string, unknown>>(`/fa/team/${encodeURIComponent(userId)}/role`, { method: 'PATCH', data: { role } }))
+  }
+
+  async offboardTeamMember(userId: string, input: FaTeamOffboardInput): Promise<FaTeamMember> {
+    return this.teamMember(await this.request<Record<string, unknown>>(`/fa/team/${encodeURIComponent(userId)}/offboard`, { method: 'POST', data: input }))
+  }
+
+  async reactivateTeamMember(userId: string): Promise<FaTeamMember> {
+    return this.teamMember(await this.request<Record<string, unknown>>(`/fa/team/${encodeURIComponent(userId)}/reactivate`, { method: 'POST', data: {} }))
   }
 
   /** 放弃当前准入挑战（用户取消设备选择）。 */

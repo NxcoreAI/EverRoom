@@ -665,6 +665,14 @@ const api: NxcoreDesktopApi = {
     status: () => invoke<import('../shared/fa-sync').FaSyncStatus>('fa-sync:status'),
     run: () => invoke<{ pushed: number; failed: number; pulled: number }>('fa-sync:run'),
   },
+  faTeam: {
+    members: () => invoke<import('../shared/fa-team').FaTeamMember[]>('fa-team:members'),
+    invite: (input: import('../shared/fa-team').FaTeamInviteInput) => invoke<import('../shared/fa-team').FaTeamMember>('fa-team:invite', input),
+    updateProfile: (userId: string, patch: import('../shared/fa-team').FaTeamProfilePatch) => invoke<import('../shared/fa-team').FaTeamMember>('fa-team:update-profile', userId, patch),
+    changeRole: (userId: string, role: import('../shared/fa-team').FaTeamRole) => invoke<import('../shared/fa-team').FaTeamMember>('fa-team:change-role', userId, role),
+    offboard: (userId: string, input: import('../shared/fa-team').FaTeamOffboardInput) => invoke<import('../shared/fa-team').FaTeamMember>('fa-team:offboard', userId, input),
+    reactivate: (userId: string) => invoke<import('../shared/fa-team').FaTeamMember>('fa-team:reactivate', userId),
+  },
   faMeeting: {
     brief: (eventId: string) => invokeFaMeeting('fa-meeting:brief', eventId),
     refreshBrief: (eventId: string) => invokeFaMeeting('fa-meeting:brief-refresh', eventId),

@@ -787,6 +787,16 @@ const FA_SYNC_CHANNELS = {
   run: 'fa-sync:run',
 } as const
 
+/** FA 团队：管理员在本机管理本团队的在职成员。 */
+const FA_TEAM_CHANNELS = {
+  members: 'fa-team:members',
+  invite: 'fa-team:invite',
+  updateProfile: 'fa-team:update-profile',
+  changeRole: 'fa-team:change-role',
+  offboard: 'fa-team:offboard',
+  reactivate: 'fa-team:reactivate',
+} as const
+
 /** FA 会议：会前简报、会议条目的确认和驳回、按链接导入、项目里的会议。 */
 const FA_MEETING_CHANNELS = {
   brief: 'fa-meeting:brief',
@@ -914,6 +924,7 @@ function installIpcRouters(): void {
     FA_MATERIALS_CHANNELS,
     FA_DATA_CHANNELS,
     FA_SYNC_CHANNELS,
+    FA_TEAM_CHANNELS,
     FA_MEETING_CHANNELS,
     AGENT_SCHEDULER_CHANNELS,
     AGENT_ACCESS_CHANNELS,
@@ -4384,6 +4395,58 @@ function registerFaSyncHandlers(): void {
   })
 }
 
+/** FA 团队的通道：管理员在本机管理本团队成员。桌面端令牌直连 SaaS 的 /fa/team。 */
+function registerFaTeamHandlers(): void {
+  const client = () => {
+    if (!saasClient) throw new Error('账号服务尚未就绪。')
+    return saasClient
+  }
+  const text = (value: unknown): string | undefined => (typeof value === 'string' && value ? value : undefined)
+  handle(FA_TEAM_CHANNELS.members, () => rateLimitAware(() => client().listTeamMembers()))
+  handle(FA_TEAM_CHANNELS.invite, (_event, input: unknown) => {
+    const value = input as Record<string, unknown> | null
+    const email = text(value?.email)
+    const password = text(value?.password)
+    if (!email || !password) throw new Error('请填写邮箱和初始密码。')
+    return rateLimitAware(() => client().inviteTeamMember({
+      email, password,
+      chineseName: text(value?.chineseName),
+      englishName: text(value?.englishName),
+      phone: text(value?.phone),
+      title: text(value?.title),
+      role: value?.role === 'admin' || value?.role === 'super_admin' ? value.role : 'user',
+    }))
+  })
+  handle(FA_TEAM_CHANNELS.updateProfile, (_event, userId: unknown, patch: unknown) => {
+    if (typeof userId !== 'string') throw new Error('缺少成员编号。')
+    const value = (patch ?? {}) as Record<string, unknown>
+    return rateLimitAware(() => client().updateTeamProfile(userId, {
+      chineseName: typeof value.chineseName === 'string' ? value.chineseName : undefined,
+      englishName: typeof value.englishName === 'string' ? value.englishName : undefined,
+      phone: typeof value.phone === 'string' ? value.phone : undefined,
+      title: typeof value.title === 'string' ? value.title : undefined,
+      canViewContacts: typeof value.canViewContacts === 'boolean' ? value.canViewContacts : undefined,
+    }))
+  })
+  handle(FA_TEAM_CHANNELS.changeRole, (_event, userId: unknown, role: unknown) => {
+    if (typeof userId !== 'string') throw new Error('缺少成员编号。')
+    if (role !== 'admin' && role !== 'user') throw new Error('只能设成管理员或普通成员。')
+    return rateLimitAware(() => client().changeTeamRole(userId, role))
+  })
+  handle(FA_TEAM_CHANNELS.offboard, (_event, userId: unknown, input: unknown) => {
+    if (typeof userId !== 'string') throw new Error('缺少成员编号。')
+    const value = (input ?? {}) as Record<string, unknown>
+    return rateLimitAware(() => client().offboardTeamMember(userId, {
+      reason: typeof value.reason === 'string' ? value.reason : undefined,
+      rehireEligibility: typeof value.rehireEligibility === 'string' ? value.rehireEligibility : undefined,
+    }))
+  })
+  handle(FA_TEAM_CHANNELS.reactivate, (_event, userId: unknown) => {
+    if (typeof userId !== 'string') throw new Error('缺少成员编号。')
+    return rateLimitAware(() => client().reactivateTeamMember(userId))
+  })
+}
+
 /** FA 会议的通道。网关没办成的事带着代码和说明交回去，不靠抛错过通道。 */
 function registerFaMeetingHandlers(): void {
   const call = async <T>(step: (bridge: FaMeetingGatewayBridge) => Promise<T>): Promise<T | FaMeetingFailure> => {
@@ -5243,6 +5306,7 @@ if (hasSingleInstanceLock) app.whenReady().then(async () => {
     registerFaDataHandlers()
     faSyncGatewayBridge = new FaSyncGatewayBridge(gatewaySupervisor)
     registerFaSyncHandlers()
+    registerFaTeamHandlers()
     faMeetingGatewayBridge = new FaMeetingGatewayBridge(gatewaySupervisor)
     registerFaMeetingHandlers()
     registerPerceptionAndDiaryHandlers()

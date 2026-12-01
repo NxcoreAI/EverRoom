@@ -48,7 +48,8 @@ import { DataManagementSettingsSection } from '../settings/DataManagementSetting
 import { DataMigrationSettingsSection } from '../settings/DataMigrationSettingsSection'
 import { FaSyncSettingsSection } from '../settings/FaSyncSettingsSection'
 import { ChangePasswordPanel } from '../settings/ChangePasswordPanel'
-import { TeamInfoCard } from '../settings/TeamInfoCard'
+import { AccountAdmission, AccountDevices, AccountFoldRow, AccountIdentity, AccountSecurity, AccountTeamRow, AccountUsage } from '@/components/account/AccountSections'
+import { FaTeamDialog } from '@/fa-workbench/dialogs/FaTeamDialog'
 import type { AccountKeyringStatus, CloudDevice, PerceptionSettings, WindowScreenshotStatus } from '../../../../shared/sources'
 import { PageHeader } from './PageHeader'
 import { McpSettingsSection } from '@/components/settings/McpSettingsSection'
@@ -171,6 +172,7 @@ export function SettingsPage({ onStartFullOnboarding, lazySections = false }: {
   const [aiRelayStatus, setAiRelayStatus] = useState<AiGatewayStatus | null>(null)
   const redeemCode = useRedeemCode()
   const [qrActive, setQrActive] = useState(false)
+  const [teamDialogOpen, setTeamDialogOpen] = useState(false)
 
   useEffect(() => {
     if (!account?.authenticated || !window.nxcore) {
@@ -630,112 +632,32 @@ export function SettingsPage({ onStartFullOnboarding, lazySections = false }: {
 
         {account?.authenticated ? (
           <div className="cloud-account-connected">
-            <div className="cloud-account-session">
-              <span className="cloud-account-avatar" aria-hidden="true">
-                {accountName.slice(0, 1).toUpperCase()}
-              </span>
-              <div className="cloud-account-identity">
-                <strong>{accountName}</strong>
-                {accountDetail ? <span>{accountDetail}</span> : null}
-              </div>
-              <button className="secondary-button" type="button" disabled={isBusy} onClick={logout}>
-                {pending === 'logout'
-                  ? <LoaderCircle className="spin" aria-hidden="true" />
-                  : <LogOut aria-hidden="true" />}
-                {t('surface:settings.signOut')}
-              </button>
-            </div>
-
-            {account.team ? <TeamInfoCard team={account.team} apiBaseUrl={account.apiBaseUrl} /> : null}
-
-            <ChangePasswordPanel
-              required={account.mustChangePassword === true}
-              onChanged={(next) => { setAccount(next) }}
+            <AccountIdentity
+              name={accountName}
+              detail={accountDetail}
+              busy={isBusy}
+              onRefresh={() => void refreshAccountStatus()}
+              onLogout={() => void logout()}
             />
 
+            {account.team ? (
+              <AccountTeamRow
+                team={account.team}
+                onManage={() => { setTeamDialogOpen(true) }}
+              />
+            ) : null}
+
             {account.admission ? (
-              <div className="qr-login-panel qr-login-admission" role="alert">
-                <div className="qr-login-admission-heading">
-                  <ShieldAlert aria-hidden="true" />
-                  <div>
-                    <strong>{t('surface:qrLogin.deviceLimitTitle', { maxDevices: account.admission.maxDevices })}</strong>
-                    <small>{t('surface:qrLogin.deviceLimitDescription')}</small>
-                  </div>
-                </div>
-                <div className="qr-login-devices">
-                  {account.admission.devices.map((device) => (
-                    <button
-                      key={device.id}
-                      type="button"
-                      className="qr-login-device"
-                      disabled={isBusy}
-                      onClick={() => void replaceAdmissionDevice(device.id)}
-                    >
-                      <Smartphone aria-hidden="true" />
-                      <span>
-                        <strong>{device.name}</strong>
-                        <small>{device.platform}{device.appVersion ? ` · ${device.appVersion}` : ''}</small>
-                      </span>
-                      <em>{t('surface:qrLogin.replaceDevice')}</em>
-                    </button>
-                  ))}
-                </div>
-              </div>
+              <AccountAdmission admission={account.admission} busy={isBusy} onReplace={(id) => void replaceAdmissionDevice(id)} />
             ) : null}
 
             {account.subscription ? (
-              <div className="cloud-subscription">
-                <div className="cloud-subscription-plan">
-                  <span><WalletCards aria-hidden="true" />{t('surface:settings.currentPlan')}</span>
-                  <strong>{account.subscription.planName}</strong>
-                  <small>{subscriptionStatusLabel(account.subscription.status, t)}</small>
-                </div>
-                <div className="cloud-subscription-quota">
-                  <div>
-                    <span>{t('surface:settings.transcriptionRemaining')}</span>
-                    <strong>{formatMinutes(account.subscription.remainingSeconds, locale, t, 'up')}</strong>
-                  </div>
-                  <progress
-                    aria-label={t('surface:settings.transcriptionRemainingThisPeriod')}
-                    max={Math.max(1, account.subscription.quotaSeconds)}
-                    value={Math.min(
-                      Math.max(0, account.subscription.remainingSeconds),
-                      account.subscription.quotaSeconds,
-                    )}
-                  />
-                  <small>
-                    {t('surface:settings.usedUsedTotalTotal', {
-                      used: formatMinutes(account.subscription.usedSeconds, locale, t),
-                      total: formatMinutes(account.subscription.quotaSeconds, locale, t),
-                    })}
-                  </small>
-                </div>
-                {aiRelayStatus?.configured && aiRelayStatus.llmCredits ? (
-                  <div className="cloud-subscription-quota">
-                    <div>
-                      <span>{t('surface:settings.llmRemaining')}</span>
-                      <strong>{formatLlmUsd(aiRelayStatus.remainingCredits, locale)}</strong>
-                    </div>
-                    <progress
-                      aria-label={t('surface:settings.llmRemaining')}
-                      max={Math.max(1, aiRelayStatus.llmCredits)}
-                      value={Math.min(Math.max(0, aiRelayStatus.remainingCredits), aiRelayStatus.llmCredits)}
-                    />
-                    <small>
-                      {aiRelayStatus.remainingCredits <= 0
-                        ? t('surface:settings.llmQuotaExhausted')
-                        : t('surface:settings.usedUsedTotalTotal', {
-                            used: formatLlmUsd(aiRelayStatus.usedCredits ?? 0, locale),
-                            total: formatLlmUsd(aiRelayStatus.llmCredits, locale),
-                          })}
-                    </small>
-                  </div>
-                ) : null}
-                <div className="cloud-subscription-period">
-                  <span><CalendarClock aria-hidden="true" />{t('surface:settings.periodEnds')}</span>
-                  <strong>{formatPeriodEnd(account.subscription.periodEnd, locale)}</strong>
-                </div>
-              </div>
+              <AccountUsage
+                subscription={account.subscription}
+                relay={aiRelayStatus}
+                formatMinutes={(seconds) => formatMinutes(seconds, locale, t, 'up')}
+                formatUsd={(value) => formatLlmUsd(value, locale)}
+              />
             ) : null}
 
             {!(account.subscription?.planCode === 'pro' && ['active', 'trialing'].includes(account.subscription.status)) ? (
@@ -747,63 +669,29 @@ export function SettingsPage({ onStartFullOnboarding, lazySections = false }: {
               />
             ) : null}
 
-            <div className="cloud-devices" aria-label={t('surface:settings.connectedDevices')}>
-              <div className="cloud-devices-heading">
-                <div>
-                  <strong>{t('surface:settings.connectedDevices')}</strong>
-                  <small>{devices.length ? t('surface:settings.countDevicesCanSyncPrivateData', { count: devices.length }) : t('surface:settings.loadingDevices')}</small>
-                </div>
-                <Laptop aria-hidden="true" />
-              </div>
-              {devices.length ? (
-                <div className="cloud-device-list">
-                  {devices.map((device) => {
-                    const isCurrent = device.id === account.device?.id
-                    const isOnline = device.connectionStatus === 'online'
-                    return (
-                      <div key={device.id} className="cloud-device-row">
-                        <span className="cloud-device-icon" aria-hidden="true">
-                          {device.platform.toLowerCase().includes('ios') ? <Smartphone /> : <Laptop />}
-                        </span>
-                        <div className="cloud-device-info">
-                          <strong>{device.name || (device.platform.toLowerCase().includes('ios') ? 'iPhone' : 'Mac')}</strong>
-                          <span>{device.platform}{device.appVersion ? ` · v${device.appVersion}` : ''}{isCurrent ? ` · ${t('surface:settings.thisDevice')}` : ''}</span>
-                        </div>
-                        <div className="cloud-device-status" data-online={String(isOnline)}>
-                          <span aria-hidden="true" />
-                          <small>{t(isOnline ? 'surface:settings.online' : 'surface:settings.offline')}</small>
-                          <em>{deviceLastSeen(device.lastSeenAt, locale, t)}</em>
-                        </div>
-                      </div>
-                    )
-                  })}
-                </div>
-              ) : <small className="cloud-device-empty">{t('surface:settings.noConnectedDevicesFound')}</small>}
-            </div>
+            <AccountFoldRow title={t('surface:settings.connectedDevices')} hint={t('surface:settings.countDevicesCanSyncPrivateData', { count: devices.length })}>
+              <AccountDevices devices={devices} currentId={account.device?.id ?? null} lastSeen={(device) => deviceLastSeen(device.lastSeenAt, locale, t)} />
+            </AccountFoldRow>
 
-            <div className="cloud-keyring" aria-label={t('surface:settings.cloudSync')}>
-              <div className="cloud-keyring-main">
-                <div className="cloud-keyring-heading">
-                  <span><ShieldCheck aria-hidden="true" /></span>
-                  <div>
-                    <strong>{t('surface:settings.cloudSync')}</strong>
-                  </div>
-                </div>
-                {syncedCount !== null ? <small className="cloud-keyring-result">{t('surface:settings.syncedCountTranscriptsAndFoundAudiocountAudioClips', { count: syncedCount, audioCount: syncedAudioCount ?? 0 })}</small> : null}
-              </div>
-              <div className="cloud-keyring-actions">
-                <button
-                  className="secondary-button cloud-keyring-sync"
-                  type="button"
-                  disabled={isBusy}
-                  onClick={() => void syncPrivate()}
-                >
+            <AccountFoldRow title={t('surface:settings.cloudSync')} hint={syncedCount !== null ? t('surface:settings.syncedCountTranscriptsAndFoundAudiocountAudioClips', { count: syncedCount, audioCount: syncedAudioCount ?? 0 }) : undefined}>
+              <div className="account-sync-row">
+                <button className="account-secondary" type="button" disabled={isBusy} onClick={() => void syncPrivate()}>
                   {pending === 'sync' ? <LoaderCircle className="spin" aria-hidden="true" /> : <RefreshCw aria-hidden="true" />}
                   {t('surface:settings.syncDeviceData')}
                 </button>
-                <small className="cloud-keyring-last-sync">{formatSyncTime(lastSyncAt, locale, t)}</small>
+                <small>{formatSyncTime(lastSyncAt, locale, t)}</small>
               </div>
-            </div>
+            </AccountFoldRow>
+
+            {account.mustChangePassword === true ? (
+              <div className="account-must-change">
+                <ChangePasswordPanel required onChanged={(next) => { setAccount(next) }} />
+              </div>
+            ) : (
+              <AccountFoldRow title={t('surface:settings.changePassword')} hint={t('surface:settings.accountSecurityHint')}>
+                <ChangePasswordPanel onChanged={(next) => { setAccount(next) }} />
+              </AccountFoldRow>
+            )}
           </div>
         ) : (
           <div className="cloud-login-content">
@@ -865,6 +753,15 @@ export function SettingsPage({ onStartFullOnboarding, lazySections = false }: {
           </div>
         )}
       </section>
+      ) : null}
+
+      {account?.authenticated && account.team && account.team.role !== 'user' ? (
+        <FaTeamDialog
+          open={teamDialogOpen}
+          onOpenChange={setTeamDialogOpen}
+          role={account.team.role}
+          selfUserId={account.user?.id ?? null}
+        />
       ) : null}
 
       {sectionOn('settings-editor') ? (
