@@ -116,6 +116,11 @@ export class FaBriefReports {
       }
       // 写过：数据变了才重写，一小时以内不管。
       if (row.reportState !== "ready") continue;
+      // 已经写好了、概览上还没有这一条（升级以前写的、当时没记上）：补一条，不必等下一次重写。
+      if (row.report) {
+        const brief = buildBrief({ db: this.parts.deps.db, event, timezone: this.parts.deps.timezone, now, points: { state: "none", items: [] } });
+        this.recordInsight(row.eventId, brief, (row.report as unknown as FaMeetingReport).opening ?? "", now);
+      }
       if (row.reportGeneratedAt && now.getTime() - row.reportGeneratedAt.getTime() < FA_MEETING_BRIEF_STALE_MS) continue;
       const brief = buildBrief({ db: this.parts.deps.db, event, timezone: this.parts.deps.timezone, now, points: { state: "none", items: [] } });
       if (!row.inputHash || briefHashOf(brief) !== row.inputHash) await this.generate(event, row, now);
