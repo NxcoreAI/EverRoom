@@ -17,14 +17,14 @@
 import { and, count, desc, eq, gte, inArray, isNull, lt, type SQL } from "drizzle-orm";
 import { randomUUID } from "node:crypto";
 import type { GatewayDatabase } from "../../infrastructure/database/client.js";
-import { faExtIdMap, faInboxItems, roomEntityFacts, roomLocalActions } from "../../infrastructure/database/schema.js";
+import { faInboxItems, roomEntityFacts, roomLocalActions } from "../../infrastructure/database/schema.js";
 import { dateInTimezone } from "../diary/utils.js";
 import { FaFeedbackService, writeConfirmedFact, type FaFeedbackDraftInput } from "../fa-archive/feedback.js";
 import { ensureFaLocalData } from "../fa-data/backfill.js";
 import { FaDataError } from "../fa-data/errors.js";
 import type { FaWriteSource } from "../fa-data/rules.js";
 import { FaDataService, type FaWriteContext } from "../fa-data/service.js";
-import { FaEngagementService, type FaEngagementFields } from "./engagements.js";
+import { ensureFirmRowOfRoom, type FaEngagementFields } from "./engagement-views.js";
 import {
   asRecord,
   asString,
@@ -115,7 +115,6 @@ type FaNewTableRef = { dealId: string | null; firmId: string | null; contactId: 
 export class FaInboxService {
   private readonly db: GatewayDatabase;
   private readonly feedback: FaFeedbackService;
-  private readonly engagements: FaEngagementService;
   /** 确认时写新表走它：规则和活动记录都在那条接口里。 */
   private readonly faData: FaDataService;
   private readonly now: () => Date;
@@ -133,7 +132,6 @@ export class FaInboxService {
     this.now = env.now;
     this.timezone = env.timezone;
     this.feedback = new FaFeedbackService(db);
-    this.engagements = new FaEngagementService(db);
     this.faData = faData ?? new FaDataService(db, this.now);
     this.handlers = handlers;
   }
@@ -351,26 +349,9 @@ export class FaInboxService {
     const fresh: FaConfirmNewTables = { tracklogId: null, todoId: null, skipped: [] };
     const { lastContactAt, personRoomId, ...rest } = engagementFields ?? {};
     const contactRoomId = personRoomId !== undefined ? personRoomId : draft.personRoomId ?? null;
+    const out = (rest.status ?? (draft.disposition === "pass" && !reopenConditions ? "out" : "active")) === "out";
 
-    // 1) 接触记录：幂等，重试安全。带了参会机构的反馈一定会更新接触记录——
-    //    态度、原因、重启条件来自反馈本身，拒绝本身就是接触结论；拟定内容有则一并写入。
-    let engagementId: string | null = null;
-    if (draft.institutionRoomId) {
-      const engagement = this.engagements.upsert({
-        projectRoomId: draft.roomId,
-        institutionRoomId: draft.institutionRoomId,
-        ...rest,
-        personRoomId: contactRoomId,
-        disposition: draft.disposition,
-        reasons,
-        reopenCondition: reopenConditions,
-        lastContactAt: lastContactAt ?? item.occurredAt,
-        status: rest.status ?? (draft.disposition === "pass" && !reopenConditions ? "out" : "active"),
-      });
-      engagementId = engagement.id;
-    }
-
-    // 2) 反馈回写：草稿才回写；已确认的复用结果（上一次在回写后中断的重试）。
+    // 1) 反馈回写：草稿才回写；已确认的复用结果（上一次在回写后中断的重试）。
     let taskId: string | null;
     let writtenFacts: string[] = [];
     if (draft.status === "draft") {
@@ -402,10 +383,12 @@ export class FaInboxService {
       taskId = typeof draft.applyResult?.taskId === "string" ? draft.applyResult.taskId : null;
     }
 
-    // 3) 新表：先是对接记录，再是跟进待办。旧表都写完了，所以新表写不进去不算确认失败。
+    // 2) 接触记录：带了参会机构的反馈一定会更新接触记录——态度、原因、重启条件来自反馈本身，
+    //    拒绝本身就是接触结论；拟定内容有则一并写入。幂等，重试安全。写不进去记进 skipped，不算确认失败。
+    //    然后是新表的跟进待办。
     const ref: FaNewTableRef = this.newTableRefOf(draft, contactRoomId, fresh.skipped);
     if (draft.institutionRoomId) {
-      fresh.tracklogId = this.writeTracklog(context, ref, engagementId, {
+      fresh.tracklogId = this.writeTracklog(context, ref, {
         disposition: draft.disposition,
         reasons,
         reopenCondition: reopenConditions,
@@ -415,7 +398,8 @@ export class FaInboxService {
         owed: rest.owed,
         note: rest.note,
         lastContactAt: lastContactAt ?? item.occurredAt,
-        out: (rest.status ?? (draft.disposition === "pass" && !reopenConditions ? "out" : "active")) === "out",
+        contactRoomId,
+        out,
       }, fresh.skipped);
     }
     // 旧任务建成了才建新表的待办。确认在落队列状态以前中断的话，队列行上已经记着编号，重试不再建第二条。
@@ -423,8 +407,8 @@ export class FaInboxService {
     if (knownTodoId !== null) fresh.todoId = knownTodoId;
     else if (taskId !== null) fresh.todoId = this.writeTodo(item, context, ref.dealId, taskId, fresh.skipped);
 
-    // 4) 队列状态最后落。
-    return this.resolve(item, "confirmed", confirmedBy, { feedbackId: draft.id, engagementId, taskId, writtenFacts, ...fresh });
+    // 3) 队列状态最后落。
+    return this.resolve(item, "confirmed", confirmedBy, { feedbackId: draft.id, taskId, writtenFacts, ...fresh });
   }
 
   /**
@@ -453,7 +437,16 @@ export class FaInboxService {
     }
     if (ref.dealId === null) skipped.push({ table: "fa_projects", reason: `项目房间 ${draft.roomId} 在新表里没有对应的行` });
     if (firmRoomId !== null && ref.firmId === null) {
-      skipped.push({ table: "fa_investment_firms", reason: `机构房间 ${firmRoomId} 在新表里没有对应的行` });
+      // 应用里直接建的机构没有任职、抄旧数据不建行：按房间补一行再写。
+      try {
+        const firmId = ensureFirmRowOfRoom(this.db, firmRoomId);
+        if (firmId !== null) ref.firmId = firmId;
+      } catch (error) {
+        this.noteSkipped(skipped, "fa_investment_firms", error);
+      }
+      if (ref.firmId === null) {
+        skipped.push({ table: "fa_investment_firms", reason: `机构房间 ${firmRoomId} 在新表里没有对应的行` });
+      }
     }
     if (personRoomId !== null && ref.contactId === null) {
       skipped.push({ table: "investor_contacts", reason: `人物房间 ${personRoomId} 在新表里没有对应的行，对接记录不带联系人` });
@@ -461,14 +454,10 @@ export class FaInboxService {
     return ref;
   }
 
-  /**
-   * 新表的对接记录：一个项目乘一家机构一行，有就改、没有就建。
-   * 顺带在旧编号对照表里记一笔，抄旧数据时就知道这条接触记录已经抄过，不会再建一行。
-   */
+  /** 新表的对接记录：一个项目乘一家机构一行，有就改、没有就建。 */
   private writeTracklog(
     context: FaWriteContext,
     ref: FaNewTableRef,
-    engagementId: string | null,
     fields: {
       disposition: string;
       reasons: string[];
@@ -479,6 +468,8 @@ export class FaInboxService {
       owed: string | null | undefined;
       note: string | null | undefined;
       lastContactAt: Date;
+      /** 反馈里写到的联系人房间；对应到新表就带上，对应不到不带。 */
+      contactRoomId: string | null;
       /** 明确拒绝且没有重启条件：跟进状态记 Pass。 */
       out: boolean;
     },
@@ -498,22 +489,21 @@ export class FaInboxService {
       owed: fields.owed,
       note: fields.note,
       last_contact_at: dateInTimezone(fields.lastContactAt, this.timezone),
-      contact_id: ref.contactId ?? undefined,
+      contact_id: this.contactIdOf(fields.contactRoomId) ?? undefined,
       follow_status: fields.out ? "Pass" : undefined,
     });
     try {
       const existing = this.faData.list("deal_tracklog", { deal_id: ref.dealId, firm_id: ref.firmId }).items[0];
       if (existing === undefined) {
         const created = this.faData.create("deal_tracklog", { deal_id: ref.dealId, firm_id: ref.firmId, ...values }, context);
-        this.mapEngagement(engagementId, String(created.id));
         return String(created.id);
       }
       const id = String(existing.id);
       // 联系人补进清单，已有的不清掉。
       const known = contactIdsOf(existing);
-      if (ref.contactId !== null && !known.includes(ref.contactId)) values.contact_ids = [...known, ref.contactId];
+      const contactId = this.contactIdOf(fields.contactRoomId);
+      if (contactId !== null && !known.includes(contactId)) values.contact_ids = [...known, contactId];
       this.faData.update("deal_tracklog", id, values, context);
-      this.mapEngagement(engagementId, id);
       return id;
     } catch (error) {
       this.noteSkipped(skipped, "deal_tracklog", error);
@@ -552,11 +542,10 @@ export class FaInboxService {
     }
   }
 
-  /** 旧的接触记录对应新表的哪一行。有了这一笔，抄旧数据时就不会为它再建一行。 */
-  private mapEngagement(engagementId: string | null, tracklogId: string): void {
-    if (engagementId === null) return;
-    this.db.insert(faExtIdMap).values({ id: randomUUID(), kind: "engagement", oldId: engagementId, newId: tracklogId })
-      .onConflictDoNothing().run();
+  /** 人物房间在新表里的投资人行；找不到不带联系人。 */
+  private contactIdOf(personRoomId: string | null): string | null {
+    if (personRoomId === null) return null;
+    return asString(this.faData.list("investor_contacts", { room_id: personRoomId }).items[0]?.id);
   }
 
   /** 新表的写入被接口拦下不算确认失败，记下原因；接口之外的错误照旧抛出。 */

@@ -15,6 +15,7 @@ import { faLinkTarget } from '../brief'
 import { FA_MATERIALS_CHANGED_EVENT } from '../rail/FaMaterialsList'
 import { FaMarkdown, FaMessage, FaThread } from '../thread'
 import { noteExcerpt, noteWords, withNotes, type FaChatNote } from './notes'
+import { friendlyRunError } from './runError'
 import {
   dismissedRequests, findPendingProjectRequest, rememberDismissal, type FaChatProject, type FaProjectRequest,
 } from './pickers'
@@ -159,7 +160,7 @@ export function FaChat({
   const collapseButtonRef = useRef<HTMLButtonElement>(null)
   const {
     messages, activeRunId, toolCallsByRun, pendingApprovals, resolvingApprovalIds,
-    cancelledRunIds, interruptedRunIds, error, loading, resolveApproval, stop,
+    cancelledRunIds, interruptedRunIds, failedRunErrors, error, loading, resolveApproval, stop,
   } = session
   const busy = Boolean(activeRunId)
 
@@ -341,20 +342,29 @@ export function FaChat({
     stickToBottom.current = true
     setDraft('')
     setPickError(null)
-    // 发不出去时对话逻辑已经把原因摆出来了，这里不再往外抛；批注留在清单里，可以再发。
-    const sent = await send(
+    // 发不出去时对话逻辑已经把原因记在 error / failedRunErrors 里；这里把原话放回输入框，
+    // 用户改完能直接再发，不用重打。
+    const result = await send(
       round.prompt,
       activeDocument,
       withQueued && queued.length > 0 ? round.display : undefined,
-    ).then(() => true, () => false)
-    if (withQueued && sent) queued.forEach((note) => onRemoveNote?.(note.id))
+    ).then((runId) => runId, () => 'failed' as const)
+    if (result === 'failed') {
+      setDraft((current) => (current.trim() ? current : round.prompt))
+      return
+    }
+    // 返回 null 是排队（或会话还在起步），还没真正发出：批注留着，发出以后再移除。
+    if (withQueued && result !== null) queued.forEach((note) => onRemoveNote?.(note.id))
   }
 
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return
     event.preventDefault()
     const prompt = draft.trim()
-    if ((prompt || queued.length > 0) && !busy && !loading) void submit(prompt)
+    if (!prompt && queued.length === 0) return
+    if (loading) { setPickError(t('faWorkbench:chat.busyHint')); return }
+    if (busy) { setPickError(t('faWorkbench:chat.busyHint')); return }
+    void submit(prompt)
   }
 
   const pickDocument = async (selection: PendingAgentDocumentSelection, document: AgentDocumentSelectionItem) => {
@@ -401,9 +411,12 @@ export function FaChat({
             if (message.role === 'user') {
               const body = message.displayContent ?? message.content
               // 这一轮被停下或断了，助手一个字都没来得及说（重新打开项目时只有用户的话）：补一句说明。
+              const failure = failedRunErrors.get(message.runId)
               const note = cancelledRunIds.has(message.runId)
                 ? t('faWorkbench:chat.stopped')
-                : interruptedRunIds.has(message.runId) ? t('faWorkbench:chat.interrupted') : null
+                : interruptedRunIds.has(message.runId)
+                  ? t('faWorkbench:chat.interrupted')
+                  : failure ? t('faWorkbench:chat.failedRun', { reason: friendlyRunError(failure, t) }) : null
               const silentEnd = runEnds.last.get(message.runId) === message.id && !runEnds.answered.has(message.runId)
               return (
                 <Fragment key={key}>
@@ -426,6 +439,9 @@ export function FaChat({
                 {outputs.length ? <FaMarkdown markdown={outputsMarkdown(outputs, t)} onLink={onLink} /> : null}
                 {cancelledRunIds.has(message.runId) ? <p className="fa-chat-note">{t('faWorkbench:chat.stopped')}</p> : null}
                 {interruptedRunIds.has(message.runId) ? <p className="fa-chat-note">{t('faWorkbench:chat.interrupted')}</p> : null}
+                {failedRunErrors.has(message.runId)
+                  ? <p className="fa-chat-note">{t('faWorkbench:chat.failedRun', { reason: friendlyRunError(failedRunErrors.get(message.runId) ?? '', t) })}</p>
+                  : null}
               </FaMessage>
             )
           })}
@@ -489,7 +505,7 @@ export function FaChat({
             />
           ) : null}
           {pickError ? <p className="fa-error" role="alert">{pickError}</p> : null}
-          {error ? <p className="fa-error" role="alert">{error}</p> : null}
+          {error ? <p className="fa-error" role="alert">{friendlyRunError(error, t)}</p> : null}
           <div ref={endRef} className="fa-chat-end" />
         </FaThread>
         <div className="fa-chat-fade" aria-hidden="true" />

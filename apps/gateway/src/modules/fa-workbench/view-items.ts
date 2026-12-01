@@ -4,8 +4,8 @@
  */
 import { and, inArray, isNull } from "drizzle-orm";
 import type { GatewayDatabase } from "../../infrastructure/database/client.js";
-import { faEngagements, faMeetingFeedbacks } from "../../infrastructure/database/schema.js";
-import { legacyEngagementViews, tracklogViewsByProject, type FaEngagementView } from "./engagement-views.js";
+import { faMeetingFeedbacks } from "../../infrastructure/database/schema.js";
+import { ensureFirmRowOfRoom, tracklogViewsByProject, type FaEngagementView } from "./engagement-views.js";
 import { asRecord, asString, engagementFieldsOf, feedbackPayloadOf, signalPayloadOf, taskOf, type FaInboxTask } from "./inbox-payload.js";
 import { FA_MEETING_UNASSIGNED } from "../fa-meeting/types.js";
 import type { FaInboxKind, FaInboxRow, FaInboxStatus, FaInboxTier } from "./inbox-types.js";
@@ -101,31 +101,26 @@ export function inboxItemViews(db: GatewayDatabase, items: FaInboxRow[]): FaInbo
   const feedbackById = new Map(feedbackRows.map((row) => [row.id, row]));
 
   const projectIds = [...new Set(items.map((item) => item.projectRoomId))];
-  const engagementRows = projectIds.length === 0
-    ? []
-    : db.select().from(faEngagements)
-      .where(and(inArray(faEngagements.projectRoomId, projectIds), isNull(faEngagements.deletedAt))).all();
   const rooms = roomRefsById(db, [
     ...projectIds,
     ...items.map((item) => item.institutionRoomId ?? ""),
     ...items.map((item) => item.personRoomId ?? ""),
-    ...engagementRows.map((row) => row.institutionRoomId),
-    ...engagementRows.flatMap((row) => (row.personRoomId ? [row.personRoomId] : [])),
   ]);
   // 待确认的会后反馈让对应接触记录显示"反馈待确认"。
   const pendingPairs = new Set(items
     .filter((item) => item.kind === "feedback" && item.status === "pending" && item.institutionRoomId)
     .map((item) => faPairKey(item.projectRoomId, item.institutionRoomId!)));
-  // 待确认条目要的是"这个项目对这家机构现在记着什么"：新表的对接记录为主；
-// 详情里写了联系人的，带上联系人。
+  // 待确认条目要的是"这个项目对这家机构现在记着什么"，和项目页、机构页读同一份。
+  if (items.some((item) => item.institutionRoomId)) {
+    for (const roomId of new Set(items.flatMap((item) => item.institutionRoomId ? [item.institutionRoomId] : []))) {
+      try { ensureFirmRowOfRoom(db, roomId) } catch { /* 补不上照常给视图 */ }
+    }
+  }
   const currentByPair = new Map([...tracklogViewsByProject(db, projectIds, pendingPairs).values()].flat()
-    .map((view) => [faPairKey(view.projectRoomId, view.institutionRoomId), view]));
-  const legacyByPair = new Map(legacyEngagementViews(db, engagementRows, [...currentByPair.values()], pendingPairs)
     .map((view) => [faPairKey(view.projectRoomId, view.institutionRoomId), view]));
   const engagementOf = (item: FaInboxRow): FaEngagementView | null => {
     if (!item.institutionRoomId) return null;
-    const key = faPairKey(item.projectRoomId, item.institutionRoomId);
-    const view = currentByPair.get(key) ?? legacyByPair.get(key) ?? null;
+    const view = currentByPair.get(faPairKey(item.projectRoomId, item.institutionRoomId)) ?? null;
     if (view && item.personRoomId && view.personRoomId !== item.personRoomId) {
       return { ...view, personRoomId: item.personRoomId, personName: titleOf(rooms, item.personRoomId) };
     }

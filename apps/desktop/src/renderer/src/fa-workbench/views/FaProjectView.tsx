@@ -2,7 +2,7 @@ import type { FaProjectWorkbenchView, FaSidebarView, FaTodayView } from '../../.
 import { useLocale } from '@/i18n/LocaleContext'
 import { FaFace } from '../avatar'
 import { faLinkTarget, projectBrief } from '../brief'
-import { faAvatarOf } from '../config'
+import { whoOf } from '../roster'
 import { FaProjectChat } from '../chat/FaProjectChat'
 import type { FaChatNote } from '../chat/notes'
 import { FaMarkdown, FaMessage } from '../thread'
@@ -29,7 +29,7 @@ export function FaProjectView({
   onOpenDocument: (target: { roomId: string; documentId: string }) => void
 }) {
   const { t, locale } = useLocale()
-  const face = faAvatarOf(listed.projectRoomId)
+  const who = whoOf(listed.projectRoomId, listed.title)
   const pending = today
     ? [...today.batch, ...today.single].filter((item) => item.projectRoomId === listed.projectRoomId)
     : []
@@ -50,7 +50,7 @@ export function FaProjectView({
         <>
           {projectError ? <p className="fa-error">{t('faWorkbench:loadFailed', { message: projectError })}</p> : null}
           {messages.map((markdown, index) => (
-            <FaMessage key={index} avatar={<FaFace shape={face.shape} tone={face.tone} mood="calm" />}>
+            <FaMessage key={index} avatar={<FaFace who={who} mood="calm" />}>
               <FaMarkdown markdown={markdown} onLink={onLink} />
             </FaMessage>
           ))}

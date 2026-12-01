@@ -4,7 +4,7 @@
  * 放在设置页里，选一份备份，先看清里面有什么，再决定导哪些表。导入以后：
  * 1. 每个项目、机构、投资人各建一个房间（旧侧栏看的是房间和旧模型的两张表）。
  * 2. 镜像表逐行写进去。旧编号照用，所以再导一次不会多出两份。
- * 3. 旧模型的两张表（fa_deals、fa_engagements）各补一行，旧侧栏、对话区和机构页照常能读。
+ * 3. 旧模型的交易表（fa_deals）补一行。旧接触记录表 fa_engagements 不补：对接记录只认新表。
  * 4. 按线上版的触发器补两件规则会自动做的事：分发过了的打勾、排了路演或访谈的跟进状态往前走。
  * 5. 导进来的项目，成员记的是线上账号。导过备份的库，本地当前用户是全局的超级管理员，什么项目都能改（见 fa-data/actor.ts）。
  *
@@ -545,18 +545,10 @@ export class FaSourceImportService {
         }
       })
 
-      // 10. 旧模型的对接记录：旧侧栏、对话区、机构页按它读。
-      for (const [id, entry] of tracklogSent) {
-        if (db.get(sql`select id from fa_engagements where id = ${id}`)) continue
-        const roomId = dealIds.get(entry.dealId) ?? entry.dealId
-        db.run(sql`insert into fa_engagements (id, deal_id, project_room_id, institution_room_id, step, disposition, status, created_at, updated_at)
-          values (${id}, ${entry.dealId}, ${roomId}, ${entry.firmId}, ${null}, ${entry.follow === "Pass" ? "pass" : "interest"}, ${entry.follow === "Pass" ? "out" : "active"}, ${now.getTime()}, ${now.getTime()})`)
-      }
-
-      // 11. 线上版触发器会做的事：分发过的打勾，排了路演和访谈的往前走。
+      // 10. 线上版触发器会做的事：分发过的打勾，排了路演和访谈的往前走。
       this.applyTriggers(db, tracklogSent)
 
-      // 12. 记一条流水。
+      // 11. 记一条流水。
       db.run(sql`insert into fa_source_imports (id, file_name, file_size, tables, result, created_at)
         values (${crypto.randomUUID()}, ${basename(filePath)}, ${statSync(filePath).size}, ${JSON.stringify(IMPORT_ORDER.filter((name) => dumped.has(name)))}, ${JSON.stringify({
           projects: result.projects, firms: result.firms, contacts: result.contacts, tracklog: result.tracklog,

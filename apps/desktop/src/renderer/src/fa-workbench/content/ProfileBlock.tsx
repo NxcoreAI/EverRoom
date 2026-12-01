@@ -16,7 +16,7 @@ import { isPerson, optionsOf, personKey, personName, useFaLibrary, useFaWrite } 
 import { faMoney } from '../format'
 import { useFaWorkbench } from '../FaWorkbenchContext'
 import { FaFace } from '../avatar'
-import { faAvatarOf } from '../config'
+import { faLogoUrl } from '../roster'
 import {
   FaActs,
   FaButton,
@@ -124,7 +124,6 @@ export function ProfileBlock({ project }: { project: FaListedProject }) {
   const write = useFaWrite()
   const { renameProject } = useFaWorkbench()
   const deal = project.deal
-  const face = faAvatarOf(deal.room_id)
   const options = optionsOf(rows)
   const externalSources = ['投资人', '创始人', '其他']
   // 负责人、内部来源、团队：线上库没填的人记成一位字符 N，在这里当作没填
@@ -165,7 +164,8 @@ export function ProfileBlock({ project }: { project: FaListedProject }) {
           </FaFieldRow>
           <FaFieldRow name={t('faWorkbench:prof.logo')}>
             <span className="fa-cx-is-logo">
-              <FaFace shape={face.shape} tone={face.tone} mood="calm" />
+              {/* 项目的 logo 直接取项目表里的字段，这里只用来显示；没有时是名字的缩写。 */}
+              <FaFace who={{ roomId: deal.room_id, name: deal.short_name, logo: faLogoUrl(deal.logo_url) }} mood="calm" />
             </span>
           </FaFieldRow>
         </div>

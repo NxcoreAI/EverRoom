@@ -256,10 +256,11 @@ describe('FA 工作台：名单', () => {
   it('列出总助手和项目，没有录音和设置的入口，不列投资人；点一行就切到对应的视图', async () => {
     const { renderer, click, onNavigate } = await mount(clientOf())
     const rows = renderer.root.findAll((node) => node.type === 'button' && node.props.className === 'fa-row')
+    // 行首是头像：没有 logo 的项目放名字的缩写。
     expect(rows.map(textOf)).toEqual([
       '总助手2 个项目 · 等你确认 2 项',
-      '星析科技环节 11 · 会后反馈与跟进第 38 天',
-      '曜途科技环节 7 · BP 与融资材料制作第 21 天',
+      '星析星析科技环节 11 · 会后反馈与跟进第 38 天',
+      '曜途曜途科技环节 7 · BP 与融资材料制作第 21 天',
     ])
     expect(renderer.root.findAll((node) => node.props['data-current'] === 'true').map(textOf)).toEqual(['总助手2 个项目 · 等你确认 2 项'])
 
@@ -456,7 +457,7 @@ describe('FA 工作台：新建项目', () => {
     expect(predicate()).toBe(true)
   }
 
-  it('点加号先打开新建项目弹窗：放大的头像预览、起名框（预填不重名的默认名）、六个形状、六个颜色', async () => {
+  it('点加号先打开新建项目弹窗：起名框（预填不重名的默认名），不选头像', async () => {
     const { renderer, addButton, dialog, nameInput, createButton } = await mountCreating(async () => undefined)
     expect(addButton().props['aria-label']).toBe('新建项目')
     await act(async () => { addButton().props.onClick() })
@@ -469,24 +470,18 @@ describe('FA 工作台：新建项目', () => {
     expect(text).toContain('取消')
     expect(text).toContain('创建')
     expect(nameInput()!.props.placeholder).toBe('给你的项目起个名字')
-    // 预览里一个头像，形状六个，颜色六个。
-    expect(renderer.root.findAll((node) => typeof node.props.className === 'string' && node.props.className.includes('fa-new-face')).length).toBe(1)
-    expect(renderer.root.findAll((node) => node.type === 'button' && node.props.className === 'fa-new-shape')).toHaveLength(6)
-    expect(renderer.root.findAll((node) => node.type === 'button' && node.props.className === 'fa-new-tone')).toHaveLength(6)
+    // 头像由项目的 logo 或名字决定，弹窗里不再选形状和颜色。
+    expect(renderer.root.findAll((node) => typeof node.props.className === 'string' && node.props.className.includes('fa-new-face'))).toHaveLength(0)
+    expect(renderer.root.findAll((node) => node.type === 'button' && node.props.className === 'fa-new-shape')).toHaveLength(0)
+    expect(renderer.root.findAll((node) => node.type === 'button' && node.props.className === 'fa-new-tone')).toHaveLength(0)
     expect(nameInput()!.props.value).toBe('新项目')
     expect(createButton()!.props.disabled).toBe(false)
   })
 
-  it('选好形状和颜色、起名，点创建才建项目：打开新项目，名单里是输入的名字', async () => {
+  it('起名，点创建才建项目：打开新项目，名单里是输入的名字和名字的缩写', async () => {
     const { renderer, pageText, register, addButton, dialog, setName, submit, createButton, createdId } = await mountCreating(async () => undefined)
     await act(async () => { addButton().props.onClick() })
     await until(() => Boolean(dialog()))
-    const shapes = dialog()!.findAll((node) => node.type === 'button' && node.props.className === 'fa-new-shape')
-    const tones = dialog()!.findAll((node) => node.type === 'button' && node.props.className === 'fa-new-tone')
-    await act(async () => { shapes[3]!.props.onClick() })
-    await act(async () => { tones[4]!.props.onClick() })
-    expect(shapes[3]!.props['aria-pressed']).toBe(true)
-    expect(tones[4]!.props['aria-pressed']).toBe(true)
     await setName('星析二期')
     expect(createButton()!.props.disabled).toBe(false)
     await submit()
@@ -503,9 +498,10 @@ describe('FA 工作台：新建项目', () => {
     expect(roomStore.rooms[0]).toMatchObject({ id: created.id, title: '星析二期', kind: '项目' })
     expect(viewOf(renderer)).toEqual({ kind: 'project', roomId: created.id })
     expect(pageText()).toContain('星析二期现在的进展：')
-    // 弹窗关掉了，并把这行头像记在本机。
+    // 弹窗关掉了；新项目没有 logo，名单里这一行的头像是名字的前两个字。
     expect(dialog()).toBeUndefined()
-    expect(String(window.localStorage.getItem('everroom:fa:project-avatar:v1'))).toContain(created.id)
+    const row = renderer.root.findAll((node) => node.type === 'button' && node.props.className === 'fa-row').find((item) => textOf(item).includes('星析二期'))!
+    expect(row.findAll((node) => node.props.className === 'fa-face-initials')[0]!.findAll((node) => node.type === 'text')[0].children).toEqual(['星析'])
   })
 
   it('不改默认名就点创建：只登记一次，项目建好并打开', async () => {

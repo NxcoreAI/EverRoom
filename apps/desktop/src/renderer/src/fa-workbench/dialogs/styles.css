@@ -938,21 +938,6 @@ body:has(.fa-dlg) .app-toast { z-index: 1010; pointer-events: auto; }
   overflow-y: auto;
 }
 
-.fa-new-face {
-  display: grid;
-  width: 176px;
-  height: 176px;
-  flex: none;
-  place-items: center;
-  border-radius: 24px;
-  background: var(--fa-well);
-}
-
-.fa-new-face .fa-face {
-  width: 148px;
-  height: 148px;
-}
-
 .fa-new-name {
   width: 100%;
   height: 52px;
@@ -975,72 +960,6 @@ body:has(.fa-dlg) .app-toast { z-index: 1010; pointer-events: auto; }
 .fa-new-name:focus-visible {
   outline: none;
   box-shadow: 0 0 0 1.5px var(--fa-ink-2);
-}
-
-.fa-new-shapes {
-  display: grid;
-  width: 100%;
-  grid-template-columns: repeat(6, minmax(0, 1fr));
-  gap: 8px;
-  margin: 0;
-  padding: 0;
-  border: 0;
-}
-
-.fa-new-shape {
-  display: grid;
-  place-items: center;
-  aspect-ratio: 1;
-  padding: 10px;
-  border: 0;
-  border-radius: 16px;
-  background: none;
-  cursor: pointer;
-  transition: background var(--shell-motion-duration) var(--shell-motion-easing);
-}
-
-.fa-new-shape .fa-face {
-  width: 100%;
-  height: 100%;
-}
-
-.fa-new-shape:hover {
-  background: var(--fa-well);
-}
-
-.fa-new-shape[aria-pressed='true'] {
-  background: var(--fa-well-2);
-}
-
-.fa-new-tones {
-  display: grid;
-  grid-template-columns: repeat(6, 34px);
-  justify-content: center;
-  gap: 12px;
-  margin: 0;
-  padding: 0;
-  border: 0;
-}
-
-.fa-new-tone {
-  width: 34px;
-  height: 34px;
-  border: 0;
-  border-radius: 50%;
-  background: var(--fa-avatar-slate);
-  cursor: pointer;
-  transition: box-shadow var(--shell-motion-duration) var(--shell-motion-easing);
-}
-
-.fa-new-tone[data-tone='ink'] { background: var(--fa-avatar-ink); }
-.fa-new-tone[data-tone='slate'] { background: var(--fa-avatar-slate); }
-.fa-new-tone[data-tone='clay'] { background: var(--fa-avatar-clay); }
-.fa-new-tone[data-tone='moss'] { background: var(--fa-avatar-moss); }
-.fa-new-tone[data-tone='plum'] { background: var(--fa-avatar-plum); }
-.fa-new-tone[data-tone='teal'] { background: var(--fa-avatar-teal); }
-
-.fa-new-tone[aria-pressed='true'] {
-  box-shadow: 0 0 0 2px var(--fa-paper), 0 0 0 3.5px var(--fa-ink-3);
 }
 
 .fa-new-error {

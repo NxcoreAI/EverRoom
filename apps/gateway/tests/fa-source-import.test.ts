@@ -183,9 +183,9 @@ describe("数据迁移：从线上库的备份导入", () => {
     expect(counts("fa_investment_firms")).toBe(1);
     expect(counts("fa_investor_contacts")).toBe(1);
 
-    // 旧模型的两张表也补了：旧侧栏、对话区和机构页照常能读。
+    // 旧模型的交易表也补了；旧接触记录表不补，对接记录只认新表。
     expect(counts("fa_deals")).toBe(1);
-    expect(counts("fa_engagements")).toBe(1);
+    expect(counts("fa_engagements")).toBe(0);
 
     // 房间：项目、机构、人物各一个。
     const rooms = test.db.all(sql`select kind, count(*) c from rooms group by kind order by kind`) as Array<{ kind: string; c: number }>;
@@ -231,16 +231,15 @@ describe("数据迁移：从线上库的备份导入", () => {
     expect(actorOf(raw()).id).toBe(localActorId)
   })
 
-  it("导入以后再启动：导进来的项目在界面的房间表里补上一行；补数据不报错，旧模型里那行接触记录不再抄一份，只把对照记上", () => {
+  it("导入以后再启动：导进来的项目在界面的房间表里补上一行；补数据不报错，不另抄接触记录", () => {
     // 导入只在知识库登记了房间。界面的房间表里没有这一行，在这个项目里就发不出话。
     expect(uiRoom(test.db, PROJECT)).toBeUndefined();
     expect(ensureFaLocalData(test.db, new Date("2026-11-28T03:00:00Z"))).toEqual({ projects: 0, progress: 0, firms: 0, contacts: 0, tracklog: 0, rooms: 1 });
     expect(uiRoom(test.db, PROJECT)).toMatchObject({ title: "测试项目", kind: "项目", lifecycle: "active", deletedAt: null });
     expect(counts("fa_deal_tracklog")).toBe(1);
-    expect(test.db.all(sql`select old_id, new_id from fa_ext_id_map where kind = 'engagement'`)).toEqual([{ old_id: TRACK, new_id: TRACK }]);
     // 再启动一次也不变。
     expect(ensureFaLocalData(test.db, new Date("2026-11-28T03:00:01Z"))).toEqual({ projects: 0, progress: 0, firms: 0, contacts: 0, tracklog: 0, rooms: 0 });
-    expect(counts("fa_ext_id_map")).toBe(1);
+    expect(counts("fa_deal_tracklog")).toBe(1);
   });
 
   it("项目对话每一轮都带着项目：界面房间里没有这个项目时被拒，补上以后发得出去", async () => {

@@ -6,7 +6,8 @@ import { useEffect, useState } from 'react'
 import { LoaderCircle, RefreshCw } from 'lucide-react'
 
 import { useLocale } from '@/i18n/LocaleContext'
-import type { FaSyncStatus } from '../../../../shared/fa-sync'
+import { notifyFaLibraryChanged } from '@/fa-workbench/content/FaLibrary'
+import type { FaLogoImportSummary, FaSyncStatus } from '../../../../shared/fa-sync'
 
 export function FaSyncSettingsSection(): React.JSX.Element | null {
   const { t } = useLocale()
@@ -14,6 +15,8 @@ export function FaSyncSettingsSection(): React.JSX.Element | null {
   const [status, setStatus] = useState<FaSyncStatus | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [logosBusy, setLogosBusy] = useState(false)
+  const [logos, setLogos] = useState<FaLogoImportSummary | null>(null)
 
   const refresh = async (): Promise<void> => {
     if (!api) return
@@ -47,6 +50,20 @@ export function FaSyncSettingsSection(): React.JSX.Element | null {
     }
   }
 
+  const importLogos = async (): Promise<void> => {
+    setLogosBusy(true)
+    try {
+      setLogos(await api.importLogos())
+      setError(null)
+      // 头像补到本地以后，工作台按房间编号取到的是新的一行。
+      notifyFaLibraryChanged()
+    } catch (cause) {
+      setError((cause as Error).message)
+    } finally {
+      setLogosBusy(false)
+    }
+  }
+
   const errored = status.resources.filter((row) => row.error)
   return (
     <section id="settings-fa-sync" className="reality-settings-section settings-anchor-section" aria-labelledby="fa-sync-settings-title">
@@ -72,6 +89,19 @@ export function FaSyncSettingsSection(): React.JSX.Element | null {
         <button type="button" className="secondary-button" disabled={busy} onClick={() => void run()}>
           {busy ? <LoaderCircle className="spin" aria-hidden="true" /> : <RefreshCw aria-hidden="true" />}
           {t('surface:settings.faSyncRun')}
+        </button>
+      </div>
+
+      <div className="reality-setting-row">
+        <div>
+          <strong>{t('surface:settings.faLogosTitle')}</strong>
+          {logos ? (
+            <small>{t('surface:settings.faLogosDone', { imported: logos.imported, missing: logos.missing, failed: logos.failed })}</small>
+          ) : null}
+        </div>
+        <button type="button" className="secondary-button" disabled={logosBusy} onClick={() => void importLogos()}>
+          {logosBusy ? <LoaderCircle className="spin" aria-hidden="true" /> : <RefreshCw aria-hidden="true" />}
+          {t('surface:settings.faLogosRun')}
         </button>
       </div>
 

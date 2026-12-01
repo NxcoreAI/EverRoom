@@ -236,6 +236,8 @@ export function useAgentSession(
   const [cancelledRunIds, setCancelledRunIds] = useState<ReadonlySet<string>>(() => new Set<string>())
   /** 网关重启/异常中断的 run（有 run.interrupted、无 run.completed）：同上。 */
   const [interruptedRunIds, setInterruptedRunIds] = useState<ReadonlySet<string>>(() => new Set<string>())
+  /** 失败那一轮的原因，按 runId 记：失败的说明挂在那一轮末尾，重开对话还在。 */
+  const [failedRunErrors, setFailedRunErrors] = useState<ReadonlyMap<string, string>>(() => new Map<string, string>())
   /** 停止后的中性回执（不伪装成错误），由 AgentPanel 以 info toast 展示。 */
   const [runNotice, setRunNotice] = useState<{ id: string; message: string } | null>(null)
   const [pendingApprovals, setPendingApprovals] = useState<PendingShellApproval[]>([])
@@ -564,7 +566,11 @@ export function useAgentSession(
       }
       if (event.type === 'run.failed') {
         const message = (event.payload as { message?: unknown }).message
-        setError(typeof message === 'string' ? message : t('surface:useAgentSession.runFailed'))
+        const text = typeof message === 'string' && message.trim()
+          ? message
+          : t('surface:useAgentSession.runFailed')
+        setFailedRunErrors((current) => new Map(current).set(event.runId, text))
+        setError(text)
       } else if (event.type === 'run.interrupted') {
         const message = (event.payload as { message?: unknown }).message
         setError(typeof message === 'string' ? message : t('surface:useAgentSession.runInterrupted'))
@@ -629,6 +635,8 @@ export function useAgentSession(
     const nextApprovals: PendingShellApproval[] = []
     const nextCancelledRunIds = new Set<string>()
     const nextInterruptedRunIds = new Set<string>()
+    const nextFailedRunErrors = new Map<string, string>()
+    let nextError: string | null = null
     const reducedByRun = new Map<string, ReducedAgentRunEvents>()
     for (const group of eventGroups) {
       const reduced = reduceAgentRunEvents(group.events)
@@ -642,6 +650,18 @@ export function useAgentSession(
       }
       if (!hasCompleted && group.events.some((event) => event.type === 'run.interrupted')) {
         nextInterruptedRunIds.add(group.runId)
+      }
+      // 失败的那一轮重开以后也要说明原因；最近一次失败同时留在底部错误行。
+      if (!hasCompleted) {
+        const failed = group.events.find((event) => event.type === 'run.failed')
+        const failedMessage = (failed?.payload as { message?: unknown } | undefined)?.message
+        if (failed) {
+          const text = typeof failedMessage === 'string' && failedMessage.trim()
+            ? failedMessage
+            : t('surface:useAgentSession.runFailed')
+          nextFailedRunErrors.set(group.runId, text)
+          nextError = text
+        }
       }
       reducedByRun.set(group.runId, reduced)
       sequenceByRun.current.set(group.runId, reduced.lastSequence)
@@ -696,6 +716,8 @@ export function useAgentSession(
     setResolvingApprovalIds(new Set())
     setCancelledRunIds(nextCancelledRunIds)
     setInterruptedRunIds(nextInterruptedRunIds)
+    setFailedRunErrors(nextFailedRunErrors)
+    setError(nextError)
     setRunNotice(null)
     setContextUsage(contextState.usage)
     setContextCompacting(contextState.compacting)
@@ -778,6 +800,7 @@ export function useAgentSession(
     setError(null)
     setCancelledRunIds(new Set())
     setInterruptedRunIds(new Set())
+    setFailedRunErrors(new Map())
     setRunNotice(null)
 
     if (api) {
@@ -917,6 +940,7 @@ export function useAgentSession(
     setError(null)
     setCancelledRunIds(new Set())
     setInterruptedRunIds(new Set())
+    setFailedRunErrors(new Map())
     setRunNotice(null)
   }, [activeRunId, api, t])
 
@@ -1446,6 +1470,7 @@ export function useAgentSession(
     resolvingApprovalIds,
     cancelledRunIds,
     interruptedRunIds,
+    failedRunErrors,
     runNotice,
     markSessionLinkReturned,
     selectSession,

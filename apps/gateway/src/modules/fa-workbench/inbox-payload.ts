@@ -4,7 +4,7 @@
  * 日期在 JSON 里存 ISO 字符串，读出时还原成 Date。结构不合法时抛领域错误，
  * 不静默当成空值——队列条目是写档案的依据，宁可报错也不猜。
  */
-import type { FaEngagementFields } from "./engagements.js";
+import type { FaEngagementFields } from "./engagement-views.js";
 import type { FaInboxRow } from "./inbox-types.js";
 import { FaWorkbenchError } from "./shared.js";
 

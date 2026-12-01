@@ -199,7 +199,7 @@ function dealDocDrafts(ctx: FaIndexContext): FaSearchDraft[] {
       avatar: { type: 'icon', icon: 'file' },
       target: {
         kind: 'project', roomId: listed.roomId, block: 'materials',
-        preview: { fileId: row.file_url, name: row.file_name },
+        preview: { fileId: row.local_file_id ?? row.file_url, name: row.file_name, documentId: row.id },
       },
       at: time(row.created_at),
       fields: [field(W.name, row.file_name), field(W.related, listed.title), field(W.label, kind)],

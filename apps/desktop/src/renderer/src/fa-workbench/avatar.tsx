@@ -1,66 +1,114 @@
+/**
+ * 项目头像：有 logo 就显示图片，没有就显示名字的缩写。
+ *
+ * 项目表里的 logo：别的站点上的完整地址（直接给 img）、本地文件库的条目（按编号读出内容换成 data 地址），
+ * 和云端对象路径（头像的唯一权威在 SaaS，按路径从云端取，取到的这份只当缓存）。
+ * 读文件是异步的：先画缩写，图片读到了再换上，不留空圆。
+ */
+import { useEffect, useState } from 'react'
 import { Sparkles } from 'lucide-react'
-import type { CSSProperties } from 'react'
 import type { FaPresenceMood } from '../../../shared/fa-workbench'
-import type { FaShape, FaTone } from './config'
+import { faInitials, type FaProjectWho } from './roster'
 
-const SHAPES: Record<FaShape, { path: string; eyeY: number }> = {
-  round: { path: 'M50 4A46 46 0 1 1 50 96A46 46 0 0 1 50 4Z', eyeY: 50 },
-  square: { path: 'M34 6H66Q94 6 94 34V66Q94 94 66 94H34Q6 94 6 66V34Q6 6 34 6Z', eyeY: 50 },
-  pill: { path: 'M27 27H73A23 23 0 0 1 73 73H27A23 23 0 0 1 27 27Z', eyeY: 50 },
-  drop: { path: 'M50 5C50 5 95 44 95 67A45 45 0 0 1 5 67C5 44 50 5 50 5Z', eyeY: 66 },
-  tri: { path: 'M50 7C55 7 58 10 61 16L94 77A13 13 0 0 1 82 96H18A13 13 0 0 1 6 77L39 16C42 10 45 7 50 7Z', eyeY: 68 },
-  diamond: { path: 'M50 6L92 48A10 10 0 0 1 92 52L50 94L8 52A10 10 0 0 1 8 48Z', eyeY: 50 },
+const LOCAL_FILE = /^file-[0-9a-f-]{12,}$/u
+/** 云端对象路径（SaaS 的对象存储里那个位置）。头像的唯一权威在这里。 */
+const CLOUD_KEY = /^fa-deal-files\/[^\s]+$/u
+const WEB_URL = /^(https?:|data:)/i
+
+/** 同一份文件读一次，多个头像共用一份结果；读不到的记下来，不再重试。 */
+const cache = new Map<string, Promise<string | null>>()
+
+function readLocalFile(fileId: string): Promise<string | null> {
+  const cached = cache.get(fileId)
+  if (cached) return cached
+  const files = window.nxcore?.files
+  const task = (files?.readDataUrl
+    ? files.readDataUrl(fileId).then(({ dataUrl }) => dataUrl)
+    : Promise.resolve(null)
+  ).catch(() => null)
+  cache.set(fileId, task)
+  return task
 }
 
-/** 眼睛是状态：等你确认时睁圆眼，超期或欠材料时眯成一条线，其余是平时。 */
-function eyes(mood: FaPresenceMood, cy: number) {
-  if (mood === 'need') {
-    return [37, 63].map((cx) => <circle key={cx} cx={cx} cy={cy} r={8} fill="#fff" />)
-  }
-  if (mood === 'alert') {
-    return [37, 63].map((cx) => (
-      <rect key={cx} x={cx - 8} y={cy - 2.5} width={16} height={5} rx={2.5} fill="#fff" />
-    ))
-  }
-  return [37, 63].map((cx) => (
-    <rect
-      key={cx}
-      x={cx - 4}
-      y={cy - 9}
-      width={8}
-      height={18}
-      rx={4}
-      fill="#fff"
-      transform={`rotate(-30 ${String(cx)} ${String(cy)})`}
-    />
-  ))
+/** 这张头像先画什么：完整的网址直接给，本地文件要先读，云端对象路径要先从云端取，剩下的（没有、旧路径）给 null。 */
+function directSourceOf(logo: string | null): { kind: 'url'; url: string } | { kind: 'local'; fileId: string } | { kind: 'cloud'; key: string } | null {
+  const text = logo?.trim() ?? ''
+  if (!text) return null
+  if (LOCAL_FILE.test(text)) return { kind: 'local', fileId: text }
+  if (WEB_URL.test(text)) return { kind: 'url', url: text }
+  if (CLOUD_KEY.test(text)) return { kind: 'cloud', key: text }
+  return null
 }
 
+/**
+ * 项目的头像。圆点是状态：等你确认、超期或欠材料时亮出来，平时不画。
+ */
 export function FaFace({
-  shape,
-  tone,
+  who,
   mood,
   large = false,
 }: {
-  shape: FaShape
-  tone: FaTone
+  who: FaProjectWho
   mood: FaPresenceMood
   large?: boolean
 }) {
-  const form = SHAPES[shape]
+  const source = directSourceOf(who.logo)
+  const localId = source?.kind === 'local' ? source.fileId : null
+  const cloudKey = source?.kind === 'cloud' ? source.key : null
+  const [cloudUrl, setCloudUrl] = useState<{ key: string; url: string } | null>(null)
+  const [localUrl, setLocalUrl] = useState<{ fileId: string; url: string } | null>(null)
+  const [broken, setBroken] = useState<string | null>(null)
+
+  /* 云端对象路径：让网关按路径取一次（取到会缓存到本地文件库，下次从缓存读）。 */
+  useEffect(() => {
+    if (!cloudKey) return
+    let cancelled = false
+    const sync = window.nxcore?.faSync
+    void (sync?.materializeLogo ? sync.materializeLogo(cloudKey).catch(() => null) : Promise.resolve(null))
+      .then((result) => {
+        if (cancelled || !result) return
+        return readLocalFile(result.fileId).then((url) => {
+          if (!cancelled && url) setCloudUrl({ key: cloudKey, url })
+        })
+      })
+    return () => { cancelled = true }
+  }, [cloudKey])
+
+  useEffect(() => {
+    if (!localId) return
+    let cancelled = false
+    void readLocalFile(localId).then((url) => {
+      if (!cancelled && url) setLocalUrl({ fileId: localId, url })
+    })
+    return () => { cancelled = true }
+  }, [localId])
+
+  const src = source?.kind === 'url'
+    ? source.url
+    : source?.kind === 'cloud'
+      ? cloudUrl?.key === cloudKey ? cloudUrl.url : null
+      : localUrl?.fileId === localId ? localUrl.url : null
+  const showImage = src !== null && src !== broken
   return (
     <span
       className={large ? 'fa-face fa-face-lg' : 'fa-face'}
       data-mood={mood}
-      style={{ '--fa-tone': `var(--fa-avatar-${tone})` } as CSSProperties}
       aria-hidden="true"
     >
-      <svg viewBox="0 0 100 100">
-        <path d={form.path} fill="var(--fa-tone)" />
-        <g className="fa-face-eyes">{eyes(mood, form.eyeY)}</g>
-      </svg>
+      {showImage
+        ? <img className="fa-face-img" src={src} alt="" loading="lazy" onError={() => { setBroken(src) }} />
+        : <Initials name={who.name} />}
       {mood === 'calm' ? null : <i className="fa-face-dot" />}
     </span>
+  )
+}
+
+/** 名字的缩写：灰底深色字。 */
+function Initials({ name }: { name: string }) {
+  return (
+    <svg className="fa-face-initials" viewBox="0 0 100 100" aria-hidden="true">
+      <text x="50" y="50" textAnchor="middle" dominantBaseline="central">{faInitials(name)}</text>
+    </svg>
   )
 }
 

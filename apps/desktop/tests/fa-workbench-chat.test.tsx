@@ -441,13 +441,44 @@ describe('FA 项目对话：接着上次的对话', () => {
     expect(view.text()).not.toContain('要改哪一篇文档？')
   })
 
-  it('出错时在对话里说明原因', async () => {
+  it('出错时在对话里说明原因，原话回到输入框，能直接再发', async () => {
     const { agent } = setup()
     agent.startRun.mockRejectedValueOnce(new Error('模型没有配置'))
     const view = await mount()
     await view.type('你好')
     await view.pressEnter()
     expect(view.text()).toContain('模型没有配置')
+    expect(view.root().findByType('textarea').props.value).toBe('你好')
+  })
+
+  it('失败那一轮在对话里说清楚，重开项目还在', async () => {
+    const messages: AgentSessionSnapshot['messages'] = [
+      { id: 'm1', sessionId: 'session-old', runId: 'run-old', role: 'user', content: '总结一下这个项目', createdAt: AT },
+    ]
+    setup({
+      sessions: [sessionOf('session-old')],
+      snapshot: { session: sessionOf('session-old'), participants: [], activeRun: null, messages, lastEventSeq: 3 },
+      events: [
+        { ...event('run-old', 1, 'run.started'), sessionId: 'session-old' },
+        { ...event('run-old', 2, 'message.started'), sessionId: 'session-old' },
+        { ...event('run-old', 3, 'run.failed', { message: 'runtime_config_not_ready' }), sessionId: 'session-old' },
+      ],
+    })
+    const view = await mount()
+    expect(view.text()).toContain('总结一下这个项目')
+    expect(view.text()).toContain('这一轮失败了：模型服务还没有配置。到设置里配置模型后重试。')
+  })
+
+  it('助手正在回复时回车，给一句提示，草稿不丢', async () => {
+    const { emit } = setup()
+    const view = await mount()
+    await view.type('第一问')
+    await view.pressEnter()
+    await emit(event('run-1', 1, 'run.started'))
+    await view.type('第二问')
+    await view.pressEnter()
+    expect(view.text()).toContain('助手正在回复，等这一轮说完再发。')
+    expect(view.root().findByType('textarea').props.value).toBe('第二问')
   })
 })
 

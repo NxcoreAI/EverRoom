@@ -1,9 +1,9 @@
 /**
  * 项目页：工作台详情（进展、接触记录、待办）与时间线（右侧栏"动态"）。
  */
-import { and, desc, eq, inArray, isNull } from "drizzle-orm";
+import { and, eq, inArray, isNull } from "drizzle-orm";
 import type { GatewayDatabase } from "../../infrastructure/database/client.js";
-import { faEngagements, faMeetingFeedbacks, roomLocalActions } from "../../infrastructure/database/schema.js";
+import { faMeetingFeedbacks, roomLocalActions } from "../../infrastructure/database/schema.js";
 import { FaDealService, type FaDealType } from "./deals.js";
 import { asString } from "./inbox-payload.js";
 import type { FaInboxKind, FaInboxStatus } from "./inbox-types.js";
@@ -17,13 +17,7 @@ import {
   requireRoomOfKind,
   type FaWorkbenchEnv,
 } from "./shared.js";
-import {
-  byLastContactDesc,
-  legacyEngagementViews,
-  owedCountsByProject,
-  tracklogViewsByProject,
-  type FaEngagementView,
-} from "./engagement-views.js";
+import { owedCountsByProject, tracklogViewsByProject, type FaEngagementView } from "./engagement-views.js";
 
 export interface FaProjectDeal {
   id: string;
@@ -70,15 +64,7 @@ export function buildProjectWorkbench(
 
   const deal = new FaDealService(db, env.now).activeForProject(projectRoomId);
   const pending = pendingInboxCounts(db);
-  const legacyRows = db.select().from(faEngagements)
-    .where(and(eq(faEngagements.projectRoomId, projectRoomId), isNull(faEngagements.deletedAt)))
-    .orderBy(desc(faEngagements.lastContactAt)).all();
-  // 对接记录落在新表；旧表里有余下的行也并进来。新表已经有同一对的，以新表为准。
-  const current = tracklogViewsByProject(db, [projectRoomId], pending.feedbackPairs).get(projectRoomId) ?? [];
-  const engagements = [
-    ...current,
-    ...legacyEngagementViews(db, legacyRows, current, pending.feedbackPairs),
-  ].sort(byLastContactDesc);
+  const engagements = tracklogViewsByProject(db, [projectRoomId], pending.feedbackPairs).get(projectRoomId) ?? [];
   const tasks = (openTasksByRoom(db, [projectRoomId]).get(projectRoomId) ?? []).map((task) => ({
     ...task,
     overdueDays: task.dueAt !== null && task.dueAt.getTime() < today.start.getTime()
@@ -87,7 +73,6 @@ export function buildProjectWorkbench(
   }));
 
   const overdueTasks = tasks.filter((task) => task.overdueDays !== null).length;
-  // 还欠对方：只数机构在界面里有房间的行，和名单同一口径。
   const owed = owedCountsByProject(db, [projectRoomId]).get(projectRoomId) ?? 0;
   const pendingInbox = pending.byProject.get(projectRoomId) ?? 0;
   const presence = faPresence({

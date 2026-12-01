@@ -12,6 +12,20 @@ export interface FaCloudSessionView {
   baseUrl: string
   accessToken: string
   userId: string
+  /** 旧头像下载程序的地址和口令；由主进程补上。 */
+  logoBaseUrl?: string
+  logoToken?: string
+}
+
+/** 补旧系统头像的结果：本地项目总数、本来就能显示的、要补的、补好的、桶里没有的、出错的。 */
+export interface FaLogoImportSummaryView {
+  total: number
+  ready: number
+  wanted: number
+  imported: number
+  missing: number
+  failed: number
+  items: Array<{ roomId: string; dealId: string; source: string | null; done: 'skipped' | 'imported' | 'missing' | 'failed'; message: string | null }>
 }
 
 /** FA 云端同步：状态、立即同步、把登录态交给网关。 */
@@ -54,6 +68,25 @@ export class FaSyncGatewayBridge {
       { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(roomId ? { roomId } : {}) },
     )
     return response.data
+  }
+
+  /** 旧系统的项目头像补到本地：线上存的项目 logo 下进本地文件库，项目表的 logo_url 改成本地条目。 */
+  async importLogos(): Promise<FaLogoImportSummaryView> {
+    const response = await this.request<{ data: FaLogoImportSummaryView }>('/v1/fa-sync/import-logos', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: '{}',
+    })
+    return response.data
+  }
+
+  /** 按云端对象路径取一份文件（头像等），网关把它缓存到本地文件库。 */
+  async materializeLogo(objectKey: string): Promise<{ fileId: string; cached: boolean } | null> {
+    const response = await this.request<{ data: { fileId: string; cached: boolean } | null }>(
+      `/v1/fa-sync/objects/materialize`,
+      { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ objectKey }) },
+    )
+    return response.data ?? null
   }
 
   private async request<T>(path: string, init: RequestInit = {}): Promise<T> {

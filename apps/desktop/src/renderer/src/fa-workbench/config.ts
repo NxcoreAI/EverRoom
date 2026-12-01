@@ -3,8 +3,6 @@ import { FileText, Globe2, Table2 } from 'lucide-react'
 import type { FaEngagementDisposition, FaMaterialKind } from '../../../shared/fa-workbench'
 
 export type FaMaterialFilter = 'all' | FaMaterialKind
-export type FaShape = 'round' | 'square' | 'pill' | 'drop' | 'tri' | 'diamond'
-export type FaTone = 'ink' | 'slate' | 'clay' | 'moss' | 'plum' | 'teal'
 
 export const FA_MATERIAL_ICONS: Record<FaMaterialKind, LucideIcon> = {
   doc: FileText,
@@ -93,81 +91,4 @@ export const FA_PASS_REASON_LABEL: Record<string, string> = {
   no_dry_powder: 'faWorkbench:reason.no_dry_powder',
   timing: 'faWorkbench:reason.timing',
   other: 'faWorkbench:reason.other',
-}
-
-export const FA_SHAPES: ReadonlyArray<FaShape> = ['round', 'square', 'pill', 'drop', 'tri', 'diamond']
-export const FA_TONES: ReadonlyArray<FaTone> = ['ink', 'slate', 'clay', 'moss', 'plum', 'teal']
-
-export type FaAvatar = { shape: FaShape; tone: FaTone }
-
-/*
- * 用户给项目选过的头像记在本机。没选过的项目，头像由项目编号算出来，每次都一样。
- * 以后项目表有了形状和颜色两个字段，加载名单时调 setFaAvatarChoice 登记进来，调用处不用改。
- */
-const CHOSEN_AVATARS_KEY = 'everroom:fa:project-avatar:v1'
-const chosenAvatars = new Map<string, FaAvatar>()
-let chosenAvatarsLoaded = false
-
-function avatarStorage(): Storage | null {
-  try {
-    return typeof window === 'undefined' ? null : window.localStorage
-  } catch {
-    return null
-  }
-}
-
-function isAvatar(value: unknown): value is FaAvatar {
-  if (!value || typeof value !== 'object') return false
-  const { shape, tone } = value as Record<string, unknown>
-  return FA_SHAPES.includes(shape as FaShape) && FA_TONES.includes(tone as FaTone)
-}
-
-function loadChosenAvatars(): void {
-  if (chosenAvatarsLoaded) return
-  chosenAvatarsLoaded = true
-  try {
-    const raw = avatarStorage()?.getItem(CHOSEN_AVATARS_KEY)
-    const parsed: unknown = raw ? JSON.parse(raw) : null
-    if (parsed && typeof parsed === 'object') {
-      for (const [roomId, avatar] of Object.entries(parsed)) {
-        if (isAvatar(avatar)) chosenAvatars.set(roomId, avatar)
-      }
-    }
-  } catch {
-    // 本机存储读不了：按没选过处理。
-  }
-}
-
-export function setFaAvatarChoice(roomId: string, avatar: FaAvatar): void {
-  loadChosenAvatars()
-  chosenAvatars.set(roomId, avatar)
-  try {
-    avatarStorage()?.setItem(CHOSEN_AVATARS_KEY, JSON.stringify(Object.fromEntries(chosenAvatars)))
-  } catch {
-    // 写不进去就先用着，下次启动回到按编号算出来的头像。
-  }
-}
-
-/** 随机一个头像形状和颜色：新建项目弹窗打开时的默认预览。 */
-export function randomAvatar(): FaAvatar {
-  return {
-    shape: FA_SHAPES[Math.floor(Math.random() * FA_SHAPES.length)]!,
-    tone: FA_TONES[Math.floor(Math.random() * FA_TONES.length)]!,
-  }
-}
-
-/** 头像：用户选过的用选的，没选过的由项目编号决定。 */
-export function faAvatarOf(roomId: string): FaAvatar {
-  loadChosenAvatars()
-  const chosen = chosenAvatars.get(roomId)
-  if (chosen) return chosen
-  let hash = 0x811c9dc5
-  for (const char of roomId) {
-    hash ^= char.codePointAt(0) ?? 0
-    hash = Math.imul(hash, 0x01000193) >>> 0
-  }
-  return {
-    shape: FA_SHAPES[hash % FA_SHAPES.length]!,
-    tone: FA_TONES[(hash >>> 8) % FA_TONES.length]!,
-  }
 }

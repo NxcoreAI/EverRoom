@@ -29,7 +29,7 @@ function progressDrafts(ctx: FaIndexContext): FaSearchDraft[] {
       ]),
       note: t('search:kind.progress'),
       alert: late > 0,
-      avatar: { type: 'face', roomId: listed.roomId },
+      avatar: { type: 'face', roomId: listed.roomId, name: listed.title },
       target: { kind: 'project', roomId: listed.roomId, block: 'progress', anchor: '#fa-sec-gantt' },
       at: time(row.updated_at),
       fields: [
@@ -57,7 +57,7 @@ function reportDrafts(ctx: FaIndexContext): FaSearchDraft[] {
       kind: 'report', id: row.id,
       title,
       sub: join([listed.title, row.meeting_date]),
-      avatar: { type: 'face', roomId: listed.roomId },
+      avatar: { type: 'face', roomId: listed.roomId, name: listed.title },
       target: { kind: 'project', roomId: listed.roomId, block: 'profile', anchor: '.fa-srch-at-eval' },
       at: time(row.updated_at),
       fields: [
@@ -91,7 +91,7 @@ function closingDrafts(ctx: FaIndexContext): FaSearchDraft[] {
         row.investor_type,
         `${t('faWorkbench:closing.amount')} ${row.investment_amount.toLocaleString(locale)} ${t('faWorkbench:closing.unit')}`,
       ]),
-      avatar: { type: 'face', roomId: listed.roomId },
+      avatar: { type: 'face', roomId: listed.roomId, name: listed.title },
       target: { kind: 'project', roomId: listed.roomId, block: 'profile', anchor: '.fa-srch-at-closing' },
       at: time(row.updated_at),
       fields: [
@@ -116,7 +116,7 @@ function summaryDrafts(ctx: FaIndexContext): FaSearchDraft[] {
       kind: 'summary', id: row.id,
       title: join([title, faShortDay(row.week_start)]),
       sub: listed.title,
-      avatar: { type: 'face', roomId: listed.roomId },
+      avatar: { type: 'face', roomId: listed.roomId, name: listed.title },
       target: { kind: 'project', roomId: listed.roomId, block: 'investors', anchor: '.fa-srch-at-weekly' },
       at: time(row.updated_at),
       fields: [
@@ -139,7 +139,7 @@ function inboxDrafts(ctx: FaIndexContext): FaSearchDraft[] {
       title: item.title,
       sub: join([item.projectTitle, faMonthDayTime(item.occurredAt, locale, nowDate)]),
       note: t('faWorkbench:inboxStatus.pending'),
-      avatar: { type: 'face', roomId: item.projectRoomId },
+      avatar: { type: 'face', roomId: item.projectRoomId, name: item.projectTitle },
       target: { kind: 'project', roomId: item.projectRoomId, block: 'progress', anchor: '#fa-sec-confirm' },
       at: time(item.occurredAt),
       fields: [
@@ -164,7 +164,7 @@ export function projectDrafts(ctx: FaIndexContext): FaSearchDraft[] {
       kind: 'deal', id: deal.id,
       title: deal.short_name || deal.company_full_name || listed.title,
       sub: listed.note || deal.status,
-      avatar: { type: 'face', roomId: listed.roomId },
+      avatar: { type: 'face', roomId: listed.roomId, name: listed.title },
       target: { kind: 'project', roomId: listed.roomId },
       at: time(deal.updated_at),
       fields: [

@@ -8,7 +8,7 @@ import { useLocale } from '@/i18n/LocaleContext'
 import { showToast } from '@/state/toast'
 import type { FaInboxItemView, FaTodayView } from '../../../../shared/fa-workbench'
 import { FaFace } from '../avatar'
-import { faAvatarOf } from '../config'
+import { whoOf } from '../roster'
 import { FaMeetingBriefView } from '../meeting/FaMeetingBriefView'
 import { useBriefOpener } from '../meeting/hooks'
 import { TodayMeetings } from '../meeting/TodayMeetings'
@@ -126,7 +126,7 @@ export function FaGeneralContent({
           <div className="fa-sheet">
             {need.map((project) => (
               <button key={project.roomId} type="button" className="fa-cx-trow" onClick={() => { onOpenProject(project.roomId) }}>
-                <FaFace shape={faAvatarOf(project.roomId).shape} tone={faAvatarOf(project.roomId).tone} mood={project.near.mood} />
+                <FaFace who={whoOf(project.roomId, project.title)} mood={project.near.mood} />
                 <span className="fa-cx-tname">{project.title}</span>
                 <FaStatus tone={project.near.mood === 'need' ? 'pending' : project.near.mood === 'alert' ? 'alert' : 'live'}>
                   {project.attention || t('faWorkbench:side.noAttention')}

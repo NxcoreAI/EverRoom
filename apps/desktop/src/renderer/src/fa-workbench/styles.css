@@ -29,7 +29,7 @@
   flex: 1;
 }
 
-/* ===== 头像：形状是身份，眼睛和角标是状态 ===== */
+/* ===== 头像：项目用 logo 或名字的缩写，圆点是状态 ===== */
 
 .fa-face {
   --fa-ring: var(--fa-paper);
@@ -45,10 +45,31 @@
   height: 48px;
 }
 
-.fa-face svg {
+/* 圆里装的是 logo 或缩写；圆点是角标，要伸出圆外，所以不跟着裁。 */
+.fa-face-img,
+.fa-face-initials {
   display: block;
   width: 100%;
   height: 100%;
+  overflow: hidden;
+  border-radius: 50%;
+  background: #efeff2;
+}
+
+/* 有 logo 时铺满这个圆，不改变 logo 自己的比例。 */
+.fa-face-img {
+  object-fit: cover;
+}
+
+/* 名字的缩写：灰底深色字，字号按圆的大小走。 */
+.fa-face-initials text {
+  fill: var(--fa-ink);
+  font-size: 40px;
+  font-weight: 600;
+}
+
+.fa-face-lg .fa-face-initials text {
+  font-size: 34px;
 }
 
 .fa-face-dot {
@@ -64,15 +85,6 @@
 .fa-face[data-mood='need'] .fa-face-dot { background: var(--fa-need); }
 .fa-face[data-mood='alert'] .fa-face-dot { background: var(--fa-alert); }
 .fa-face[data-mood='live'] .fa-face-dot { background: var(--fa-live); }
-
-.fa-face-eyes {
-  transform-box: fill-box;
-  transform-origin: center;
-}
-
-.fa-face[data-mood='live'] .fa-face-eyes {
-  animation: fa-blink 4.6s infinite;
-}
 
 .fa-gram {
   display: grid;
@@ -955,11 +967,6 @@ button.fa-rowitem:hover {
   outline: 2px solid var(--fa-live);
   outline-offset: 2px;
   border-radius: 10px;
-}
-
-@keyframes fa-blink {
-  0%, 93%, 100% { transform: scaleY(1); }
-  96.5% { transform: scaleY(.1); }
 }
 
 @media (max-width: 1180px) {

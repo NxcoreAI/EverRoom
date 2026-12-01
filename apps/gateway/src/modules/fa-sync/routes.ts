@@ -17,7 +17,9 @@ import type { FaDb } from "../fa-data/rows.js";
 import type { FaCloudClient } from "./sync.js";
 import { selectById, type FaRow } from "../fa-data/rows.js";
 import { resourceOf } from "../fa-data/resources.js";
-import type { FaCloudSession } from "./session.js";
+import type { FaCloudSession, FaCloudSessionInput } from "./session.js";
+import { request as httpRequest, type IncomingMessage } from "node:http";
+import { request as httpsRequest } from "node:https";
 import {
   FA_SYNC_RESOURCES,
   adoptRemoteSelfRow,
@@ -35,14 +37,15 @@ import {
   syncAccountMap,
 } from "./sync.js";
 import { selectResourceAll } from "./read.js";
+import { fetcherViaBridge, importProjectLogos, loadLocalLogos } from "../fa-workbench/import-logos.js";
 
 const Tag = ["fa-sync"];
 
 export interface FaSyncRouteOptions {
   service: FaDataService;
   session: FaCloudSession;
-  /** 云端取回的原件进本地文件库；不传时云端取文件接口返回 409。 */
-  files?: () => Pick<FilesService, "importFile" | "contentOf" | "catalogContentOf"> | null;
+  /** 云端取回的原件进本地文件库；不传时云端取文件接口返回 409。补旧系统头像也走这里存文件。 */
+  files?: () => Pick<FilesService, "importFile" | "contentOf" | "catalogContentOf" | "upload"> | null;
 }
 
 /** 云端取文件接口的入参：房间可不给，自己按项目查。 */
@@ -147,6 +150,8 @@ const SessionBody = Type.Object({
   baseUrl: Type.String({ minLength: 1, maxLength: 512 }),
   accessToken: Type.String({ minLength: 1, maxLength: 8192 }),
   userId: Type.String({ minLength: 1, maxLength: 128 }),
+  logoBaseUrl: Type.Optional(Type.String({ minLength: 1, maxLength: 512 })),
+  logoToken: Type.Optional(Type.String({ minLength: 1, maxLength: 512 })),
 });
 
 export function faSyncRoutes(db: GatewayDatabase, options: FaSyncRouteOptions): FastifyPluginAsyncTypebox {
@@ -234,7 +239,7 @@ export function faSyncRoutes(db: GatewayDatabase, options: FaSyncRouteOptions): 
 
     // 桌面端登录后、换令牌后把登录态推进来；登出时传 clear。
     app.post("/v1/fa-sync/session", { schema: { tags: Tag, body: Type.Union([SessionBody, Type.Object({ clear: Type.Literal(true) })]) } }, async (request, reply) => {
-      const body = request.body as { clear?: boolean; baseUrl?: string; accessToken?: string; userId?: string };
+      const body = request.body as { clear?: boolean; baseUrl?: string; accessToken?: string; userId?: string; logoBaseUrl?: string; logoToken?: string };
       if (body.clear) {
         options.session.clear();
         return { data: { connected: false } };
@@ -243,10 +248,116 @@ export function faSyncRoutes(db: GatewayDatabase, options: FaSyncRouteOptions): 
         void reply.code(422);
         return { error: "invalid_value", message: "缺少登录信息" };
       }
-      options.session.set({ baseUrl: body.baseUrl, accessToken: body.accessToken, userId: body.userId });
+      options.session.set({
+        baseUrl: body.baseUrl,
+        accessToken: body.accessToken,
+        userId: body.userId,
+        ...(body.logoBaseUrl ? { logoBaseUrl: body.logoBaseUrl } : {}),
+        ...(body.logoToken ? { logoToken: body.logoToken } : {}),
+      });
       return { data: { connected: true } };
     });
+
+    /* 旧系统的项目头像补到本地：把线上存的项目 logo 下载进本地文件库，项目表的 logo_url 改成本地条目。
+       from 是这台机器上已经下好的头像目录（脚本先下载再整批交过来）；没有 from 时交给桌面端的下载程序；
+       两样都没有时只整理路径、报出要补多少。 */
+    app.post("/v1/fa-sync/import-logos", { schema: { tags: Tag, querystring: Type.Object({ from: Type.Optional(Type.String({ minLength: 1, maxLength: 1024 })) }), body: Type.Object({}) } }, async (request, reply) => {
+      const files = options.files?.() ?? null;
+      const session = options.session.currentSession();
+      const fetcher = session?.logoBaseUrl && session.logoToken
+        ? fetcherViaBridge(session.logoBaseUrl, session.logoToken)
+        : null;
+      try {
+        const from = request.query.from;
+        if (from) {
+          const local = await loadLocalLogos(from);
+          const fromDisk = { fetch: async (path: string) => local.get(path) ?? null };
+          return { data: await importProjectLogos(db, files, fromDisk) };
+        }
+        return { data: await importProjectLogos(db, files, fetcher) };
+      } catch (error) {
+        return sendMaterializeError(reply, error);
+      }
+    });
+    /* 云端对象直接取：项目头像等小文件。按对象路径下载、缓存到本地文件库，返回本地条目编号。
+       云端没有这份对象时给 null，界面按没有头像画。 */
+    app.post("/v1/fa-sync/objects/materialize", { schema: { tags: Tag, body: Type.Object({ objectKey: Type.String({ minLength: 1, maxLength: 1024 }) }), response: { 200: Envelope, 409: Type.Unknown() } } }, async (request, reply) => {
+      const session = options.session.currentSession();
+      if (!session) {
+        void reply.code(409);
+        return { error: "not_connected", message: "还没有连上云端 FA" };
+      }
+      const files = options.files?.() ?? null;
+      if (!files) {
+        void reply.code(409);
+        return { error: "not_ready", message: "文件服务还没准备好，重启应用后再试" };
+      }
+      try {
+        return { data: await materializeCloudObject(db, session, files, request.body.objectKey) };
+      } catch (error) {
+        sendMaterializeError(reply, error);
+      }
+    });
   };
+}
+
+/** 已有这份云端对象时不再重复下载。 */
+function cachedLocalOf(db: GatewayDatabase, objectKey: string): string | null {
+  const runner = db as unknown as FaDb;
+  const row = runner.get(sql`select local_file_id from fa_cloud_objects where object_key = ${objectKey}`) as { local_file_id: string } | undefined;
+  return row?.local_file_id ?? null;
+}
+
+/** 按云端对象路径取一份文件（头像等）：下载后进本地文件库，记下路径到本地条目的对应，返回本地编号。 */
+async function materializeCloudObject(
+  db: GatewayDatabase,
+  session: FaCloudSessionInput,
+  files: Pick<FilesService, "importFile">,
+  objectKey: string,
+): Promise<{ fileId: string; cached: boolean } | null> {
+  if (!objectKey.startsWith("fa-deal-files/")) throw new FaDataError("invalid_value", "不是云端对象路径", "objectKey");
+  const cached = cachedLocalOf(db, objectKey);
+  if (cached && isLocalLibraryFile(db, cached)) return { fileId: cached, cached: true };
+  const downloaded = await downloadCloudObject(session, objectKey);
+  if (downloaded === "missing") return null;
+  const name = objectKey.split("/").pop() || "object";
+  const imported = await files.importFile({
+    sourceKind: "migration",
+    sourceKey: `fa-cloud-object:${objectKey}`,
+    originalName: name,
+    buffer: downloaded.buffer,
+    mime: downloaded.mime,
+  });
+  const runner = db as unknown as FaDb;
+  runner.run(sql`insert into fa_cloud_objects (object_key, local_file_id, updated_at) values (${objectKey}, ${imported.fileEntryId}, ${new Date().toISOString()})
+    on conflict(object_key) do update set local_file_id = excluded.local_file_id, updated_at = excluded.updated_at`);
+  return { fileId: imported.fileEntryId, cached: false };
+}
+
+/** 从云端下载一份对象；云端没有时返回 missing。 */
+function downloadCloudObject(session: FaCloudSessionInput, objectKey: string): Promise<{ buffer: Buffer; mime: string } | "missing"> {
+  const base = new URL(session.baseUrl);
+  const requester = base.protocol === "https:" ? httpsRequest : httpRequest;
+  return new Promise((resolve, reject) => {
+    const request = requester({
+      protocol: base.protocol,
+      hostname: base.hostname,
+      port: base.port || (base.protocol === "https:" ? 443 : 80),
+      path: `/fa/objects/${objectKey.split("/").map(encodeURIComponent).join("/")}`,
+      method: "GET",
+      headers: { Authorization: `Bearer ${session.accessToken}` },
+    }, (response: IncomingMessage) => {
+      if (response.statusCode === 404) { response.resume(); resolve("missing"); return }
+      if ((response.statusCode ?? 500) >= 400) { response.resume(); reject(new FaDataError("not_ready", `云端取头像失败（${String(response.statusCode)}）`)); return }
+      const chunks: Buffer[] = [];
+      response.on("data", (chunk: Buffer) => { chunks.push(chunk) });
+      response.on("end", () => resolve({ buffer: Buffer.concat(chunks), mime: String(response.headers["content-type"] ?? "application/octet-stream").split(";")[0]!.trim() }));
+      response.on("error", reject);
+    });
+    request.setTimeout(60_000, () => request.destroy(new Error("取头像超时")));
+    request.on("error", reject);
+    request.end();
+  });
 }
 
 /** 云端取文件接口的错误一律按 FA 数据接口的形状回，界面在出事的地方显示。 */

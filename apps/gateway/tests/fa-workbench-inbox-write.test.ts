@@ -29,7 +29,6 @@ const LAST_CONTACT = new Date("2026-11-24T07:00:00Z");
 type DraftInput = Parameters<FaInboxService["createFromFeedbackDraft"]>[0];
 interface ConfirmWrites {
   feedbackId: string;
-  engagementId: string | null;
   taskId: string | null;
   tracklogId: string | null;
   todoId: string | null;
@@ -54,7 +53,6 @@ const tracklogOf = (id: string) => one(sql`select * from fa_deal_tracklog where 
 const extOf = (id: string) => one(sql`select * from fa_ext_deal_tracklog where record_id = ${id}`);
 const writesOf = (item: FaInboxRow): ConfirmWrites => inbox.get(item.id)!.writes as unknown as ConfirmWrites;
 const businessCounts = () => ({
-  engagements: count("fa_engagements"),
   tracklog: count("fa_deal_tracklog"),
   tracklogExt: count("fa_ext_deal_tracklog"),
   todos: count("fa_deal_todos"),
@@ -87,7 +85,7 @@ beforeAll(() => {
   inbox = new FaInboxService(testDb.db, FA_TEST_ENV, faData);
   actorId = String(faData.list("profiles", {}).items[0]!.id);
   dealId = String(faData.list("deals", { room_id: PROJECT }).items[0]!.id);
-  // 抄旧数据只为有任职或有接触记录的机构建行；这里直接建机构和投资人。
+  // 抄旧数据只为有任职的机构建行；这里直接建机构和投资人。
   firmId = String(faData.create("investment_firms", { room_id: INSTITUTION, org_name: "澜峰资本" }).id);
   contactId = String(faData.create("investor_contacts", { room_id: PERSON, firm_id: firmId, name: "王珉", title: "董事总经理" }).id);
 });
@@ -101,7 +99,7 @@ afterEach(() => {
 });
 
 describe("FA 工作台：确认会后反馈时写新表", () => {
-  it("新表多一行对接记录、一条待办；活动记录来源是人工，依据带这条待确认项的编号；旧表照旧写了", () => {
+  it("新表多一行对接记录、一条待办；活动记录来源是人工，依据带这条待确认项的编号", () => {
     const item = draftItem();
     const confirmed = inbox.confirm(item.id, OWNER);
     const writes = writesOf(confirmed);
@@ -130,16 +128,14 @@ describe("FA 工作台：确认会后反馈时写新表", () => {
     }
     expect(writes).toMatchObject({ tracklogId: tracklog!.id, todoId: todos[0]!.id, skipped: [] });
 
-    // 旧表照旧：接触记录、反馈、事实、跟进任务都写了。
-    expect(one(sql`select disposition, next_action, status, step from fa_engagements where id = ${String(writes.engagementId)}`))
-      .toMatchObject({ disposition: "interest", next_action: "发数据室清单", step: "二次会议", status: "active" });
+    // 反馈、事实、跟进任务照旧写了；接触记录只写新表。
     expect(oldTask!.title).toContain("发数据室清单给王珉");
     expect(one(sql`select status from fa_meeting_feedbacks where id = ${writes.feedbackId}`)!.status).toBe("confirmed");
     expect(count("room_entity_facts", sql`room_id = ${PROJECT}`)).toBeGreaterThan(0);
   });
 
   it("明确拒绝且没有重启条件：对接记录的跟进状态记 Pass，原因照抄；同一家的下一条反馈改的是这一行", () => {
-    // 旧的反馈权稿只收它那份原因代码，原因原样抄到新表。
+    // 反馈草稿只收它那份原因代码，原因原样抄到新表。
     const pass = draftItem({ disposition: "pass", passReasons: ["sector_no_thesis"], task: null });
     const passed = writesOf(inbox.confirm(pass.id, OWNER));
     expect(tracklogOf(String(passed.tracklogId))!.follow_status).toBe("Pass");
@@ -154,7 +150,7 @@ describe("FA 工作台：确认会后反馈时写新表", () => {
     expect(extOf(String(second.tracklogId))).toMatchObject({ disposition: "interest", step: "初会", next_action: "发数据室清单" });
   });
 
-  it("应用里新建、还没抄进新表的项目和机构：确认时先抄一遍再写；人物在新表里没有行时不带联系人，原因记在 writes 里", () => {
+  it("应用里新建、还没抄进新表的项目和机构：确认时先抄一遍再写；人物在新表里没有行时不带联系人，记进 skipped", () => {
     seedRoom(testDb.db, LATE_PROJECT, "曜途科技", "项目");
     seedRoom(testDb.db, LATE_INSTITUTION, "青楝资本", "机构");
     seedRoom(testDb.db, LATE_PERSON, "顾言", "人物");
@@ -164,6 +160,8 @@ describe("FA 工作台：确认会后反馈时写新表", () => {
       roomId: LATE_PROJECT, institutionRoomId: LATE_INSTITUTION, personRoomId: LATE_PERSON, tier: "single", task: null,
       engagement: { step: "电话初筛" },
     });
+    // 机构没有任职时抄数据不建行，确认时按房间补一行机构。
+    expect(count("fa_investment_firms", sql`room_id = ${LATE_INSTITUTION}`)).toBe(0);
     const writes = writesOf(inbox.confirm(item.id, OWNER));
     const lateDeal = one(sql`select id from fa_projects where room_id = ${LATE_PROJECT}`)!;
     const lateFirm = one(sql`select id from fa_investment_firms where room_id = ${LATE_INSTITUTION}`)!;
@@ -191,18 +189,8 @@ describe("FA 工作台：确认会后反馈时写新表", () => {
     expect(writesOf(confirmed)).toMatchObject({ tracklogId: null, todoId: null });
     expect(writesOf(confirmed).skipped.map((entry) => entry.table)).toEqual(["fa_projects", "deal_tracklog", "deal_todos"]);
     expect({ tracklog: count("fa_deal_tracklog"), todos: count("fa_deal_todos") }).toEqual(before);
-    // 旧表不受影响。
-    expect(one(sql`select id from fa_engagements where id = ${String(writesOf(confirmed).engagementId)}`)).not.toBeNull();
   });
 
-  it("抄过旧数据以后不会为同一条接触记录再建一行：旧编号对照表里有它的记录", () => {
-    const item = draftItem();
-    const writes = writesOf(inbox.confirm(item.id, OWNER));
-    const map = one(sql`select new_id from fa_ext_id_map where kind = 'engagement' and old_id = ${String(writes.engagementId)}`);
-    expect(map?.new_id).toBe(writes.tracklogId);
-    const copied = ensureFaLocalData(testDb.db, FA_TEST_NOW);
-    expect(copied).toMatchObject({ projects: 0, firms: 0, contacts: 0, tracklog: 0 });
-  });
 });
 
 describe("FA 工作台：驳回、批量确认、撤销", () => {

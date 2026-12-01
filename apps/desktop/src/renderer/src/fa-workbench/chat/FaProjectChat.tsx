@@ -1,6 +1,6 @@
 import { useEffect, useRef, type ReactNode } from 'react'
 import { FaFace } from '../avatar'
-import { faAvatarOf } from '../config'
+import { whoOf } from '../roster'
 import { listenFaOfficeAsk } from '../preview/officeAsk'
 import { FaChat } from './FaChat'
 import { useFaChatOpen } from './chatPanel'
@@ -33,7 +33,7 @@ export function FaProjectChat({
   onOpenInstitution?: (roomId: string) => void
 }) {
   const { session, send } = useFaProjectChat(roomId)
-  const face = faAvatarOf(roomId)
+  const who = whoOf(roomId, title)
   const handOff = useProjectHandOff(roomId)
   const { setOpen: setChatOpen } = useFaChatOpen()
   const consumed = useRef<ReadonlySet<string>>(new Set())
@@ -62,7 +62,7 @@ export function FaProjectChat({
   return (
     <FaChat
       title={title}
-      avatar={(live) => <FaFace shape={face.shape} tone={face.tone} mood={live ? 'live' : 'calm'} />}
+      avatar={(live) => <FaFace who={who} mood={live ? 'live' : 'calm'} />}
       brief={brief}
       session={session}
       send={send}

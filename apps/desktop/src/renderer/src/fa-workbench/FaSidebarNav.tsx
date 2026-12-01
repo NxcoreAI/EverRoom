@@ -4,16 +4,14 @@ import type { PageId } from '@/data/navigation'
 import { useLocale } from '@/i18n/LocaleContext'
 import type { FaSidebarProject } from '../../../shared/fa-workbench'
 import { FaFace, FaGeneralFace } from './avatar'
-import { faAvatarOf, type FaShape, type FaTone } from './config'
 import { openFaDialog } from './dialogs/store'
 import { useFaProjectList, type FaListedProject } from './content/FaProjectList'
 import { useFaWorkbench } from './FaWorkbenchContext'
+import { whoOf } from './roster'
 
 /** 刚建好的项目：这一行是输入框，回车或点到别处就定名，Esc 保留默认名。 */
-function NamingRow({ project, shape, tone, current }: {
+function NamingRow({ project, current }: {
   project: FaSidebarProject
-  shape: FaShape
-  tone: FaTone
   current: boolean
 }) {
   const { t } = useLocale()
@@ -38,7 +36,7 @@ function NamingRow({ project, shape, tone, current }: {
 
   return (
     <div className="fa-row" data-current={String(current)} data-naming="true">
-      <FaFace shape={shape} tone={tone} mood={project.presence.mood} />
+      <FaFace who={whoOf(project.projectRoomId, project.title)} mood={project.presence.mood} />
       <input
         ref={inputRef}
         className="fa-row-input"
@@ -65,7 +63,6 @@ function ProjectRow({
   onKeyDown: (event: KeyboardEvent<HTMLButtonElement>) => void
 }) {
   const { t } = useLocale()
-  const face = faAvatarOf(project.projectRoomId)
   const ended = listed?.kind === 'ended'
   const sub = listed?.note || t('faWorkbench:step.label', { n: project.step.n, name: project.step.name })
   return (
@@ -83,7 +80,7 @@ function ProjectRow({
       onClick={onOpen}
       onKeyDown={onKeyDown}
     >
-      <FaFace shape={face.shape} tone={face.tone} mood={project.presence.mood} />
+      <FaFace who={whoOf(project.projectRoomId, project.title)} mood={project.presence.mood} />
       <span className="fa-row-text">
         <span className="fa-row-name">{project.title}</span>
         <span className="fa-row-sub">{sub}</span>
@@ -216,9 +213,8 @@ export function FaSidebarNav({ activePage, onNavigate, collapsed = false, onTogg
           {projects.length ? <span className="fa-label-n">{projects.length}</span> : null}
         </div>
         {live.map((project) => {
-          const face = faAvatarOf(project.projectRoomId)
           if (project.projectRoomId === namingProjectId) {
-            return <NamingRow key={project.projectRoomId} project={project} shape={face.shape} tone={face.tone} current={currentRoom === project.projectRoomId} />
+            return <NamingRow key={project.projectRoomId} project={project} current={currentRoom === project.projectRoomId} />
           }
           const key = project.projectRoomId
           return (
@@ -251,9 +247,8 @@ export function FaSidebarNav({ activePage, onNavigate, collapsed = false, onTogg
               <ChevronDown size={14} strokeWidth={1.8} aria-hidden="true" />
             </button>
             {showEnded ? ended.map((project) => {
-              const face = faAvatarOf(project.projectRoomId)
               if (project.projectRoomId === namingProjectId) {
-                return <NamingRow key={project.projectRoomId} project={project} shape={face.shape} tone={face.tone} current={currentRoom === project.projectRoomId} />
+                return <NamingRow key={project.projectRoomId} project={project} current={currentRoom === project.projectRoomId} />
               }
               const key = project.projectRoomId
               return (

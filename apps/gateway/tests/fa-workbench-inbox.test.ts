@@ -1,15 +1,16 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { eq } from "drizzle-orm";
 import {
-  faEngagements,
-  faMeetingFeedbacks,
   roomEntityFacts,
   roomLocalActions,
 } from "../src/infrastructure/database/schema.js";
 import { FaFeedbackService } from "../src/modules/fa-archive/feedback.js";
 import { dayRange } from "../src/modules/fa-workbench/shared.js";
 import { feedbackPayloadOf } from "../src/modules/fa-workbench/inbox-payload.js";
+import { ensureFaLocalData } from "../src/modules/fa-data/backfill.js";
+import { FaDataService } from "../src/modules/fa-data/service.js";
 import { FaInboxService } from "../src/modules/fa-workbench/inbox.js";
+import { tracklogViewsByProject } from "../src/modules/fa-workbench/engagement-views.js";
 import {
   FA_TEST_ENV,
   FA_TEST_NOW,
@@ -37,8 +38,10 @@ const factsIn = (roomId: string) => testDb.db.select({
 }).from(roomEntityFacts).where(eq(roomEntityFacts.roomId, roomId)).all();
 const tasksIn = (roomId: string) => testDb.db.select().from(roomLocalActions)
   .where(eq(roomLocalActions.roomId, roomId)).all();
-const engagementWith = (institutionRoomId: string) => testDb.db.select().from(faEngagements)
-  .where(eq(faEngagements.institutionRoomId, institutionRoomId)).get();
+/** 确认以后这家机构在项目页上看到的对接记录（只读新表）。 */
+const engagementWith = (institutionRoomId: string) =>
+  (tracklogViewsByProject(testDb.db, [PROJECT], new Set()).get(PROJECT) ?? [])
+    .find((view) => view.institutionRoomId === institutionRoomId);
 const feedbackRowOf = (itemId: string) => {
   const item = inbox.get(itemId)!;
   return feedback().get(feedbackPayloadOf(item).feedbackId)!;
@@ -52,6 +55,14 @@ beforeAll(() => {
   seedRoom(testDb.db, INSTITUTION_3, "启林创投", "机构");
   seedRoom(testDb.db, PERSON, "王珉", "人物");
   inbox = new FaInboxService(testDb.db, FA_TEST_ENV);
+  // 确认时的接触记录只写新表：项目、机构、投资人的新表行先备好。
+  ensureFaLocalData(testDb.db, FA_TEST_NOW);
+  const faData = new FaDataService(testDb.db, () => FA_TEST_NOW);
+  const firmId = (constName: string): string => String(
+    faData.list("investment_firms", { room_id: constName }).items[0]?.id
+      ?? faData.create("investment_firms", { room_id: constName, org_name: constName }).id,
+  );
+  faData.create("investor_contacts", { room_id: PERSON, firm_id: firmId(INSTITUTION), name: "王珉" });
 });
 
 afterAll(() => {
@@ -106,13 +117,14 @@ describe("FA 工作台：待确认队列", () => {
     expect(task.assignee).toBe(OWNER);
     expect(task.dueAt?.getTime()).toBe(due().getTime());
 
-    expect(engagementWith(INSTITUTION)).toMatchObject({
+    const engagement = engagementWith(INSTITUTION)!;
+    expect(engagement).toMatchObject({
       disposition: "interest", step: "推进中", nextAction: "发数据室清单",
       owed: "数据室清单", status: "active", personRoomId: PERSON,
     });
-    const writes = confirmed.writes as { feedbackId: string; taskId: string; engagementId: string };
+    const writes = confirmed.writes as { feedbackId: string; taskId: string; tracklogId: string };
     expect(writes.taskId).toBe(task.id);
-    expect(writes.engagementId).toBe(engagementWith(INSTITUTION)!.id);
+    expect(writes.tracklogId).toBe(engagement.id);
     expect(writes.feedbackId).toBe(item.sourceRef);
   });
 

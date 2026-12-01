@@ -23,6 +23,7 @@ import {
   type FaNearness,
 } from './model'
 import { optionsOf, useFaLibrary, workItemsOf, type FaLibraryRows, type FaOptions } from './FaLibrary'
+import { rememberProjects } from '../roster'
 
 export interface FaListedProject {
   roomId: string
@@ -182,7 +183,9 @@ export function useFaProjectList(): FaListedProject[] {
   const { rows } = useFaLibrary()
   const { sidebar } = useFaWorkbench()
   const pendingByRoom = useMemo(() => pendingByRoomOf(sidebar?.projects ?? []), [sidebar])
-  return useMemo(() => (rows ? listProjects(rows, optionsOf(rows), pendingByRoom, t) : []), [rows, pendingByRoom, t])
+  const listed = useMemo(() => (rows ? listProjects(rows, optionsOf(rows), pendingByRoom, t) : []), [rows, pendingByRoom, t])
+  // 外壳和内容区不在这一层的下面，按房间编号找项目和头像的地方从这里取最新的。
+  return useMemo(() => { rememberProjects(listed); return listed }, [listed])
 }
 
 /** 这次会话里已经试着补建过的房间。补建只试一次，失败了也不再反复重试。 */

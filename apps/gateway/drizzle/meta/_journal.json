@@ -686,6 +686,13 @@
       "when": 1794030104000,
       "tag": "0100_fa_deal_document_local_file",
       "breakpoints": true
+    },
+    {
+      "idx": 102,
+      "version": "7",
+      "when": 1794030105000,
+      "tag": "0101_fa_cloud_objects",
+      "breakpoints": true
     }
   ]
 }

@@ -1,12 +1,11 @@
 /**
  * 把网关里原有的数据抄到新表，并建好本地当前用户和选项表的预置。启动时和新建项目时跑；
- * 每一步都先看有没有，重复执行不会有变化。旧表一列不动，旧界面照常能读。
- * 旧编号到新编号的对照记在 fa_ext_id_map：旧的待确认项确认以后，写回要按它找新的对接记录。
+ * 每一步都先看有没有，重复执行不会有变化。旧表一列不动。
+ * 旧模型的接触记录（fa_engagements）不抄：对接记录以新表为准，投资人页和项目页都只读新表。
+ * 旧编号到新编号的对照记在 fa_ext_id_map：旧的待确认项确认以后，写回要按它找新的行。
  *
  * 抄的规则（方案第 6 节，对照表由架构会话起草）：
  * - 项目：每个项目的房间一行。状态和工作项按旧模型的当前环节换算，见 work-items.ts。
- * - 对接记录：旧的接触记录一行对一行。标了出局的跟进状态记 Pass，其余记“待推荐”；态度、原因、下一步进扩展表。
- *   导入备份时照着对接记录在旧模型里建的接触记录，新表里已经有了同编号的那一行：不再抄，只把对照记上。
  * - 界面上的房间：项目在界面的房间表里也有一行。备份导进来的项目只在知识库登记了房间，缺的这里补上。
  * - 机构：每个机构的房间一行。投资人：每个人物房间一行，职级和所属机构取第一条任职。
  * 这张对照表只用于本机的旧数据。线上版的旧数据自带三个勾和日期，同步过来时照抄，不用推。
@@ -14,7 +13,7 @@
 import { and, eq, inArray, isNull } from "drizzle-orm";
 import { sql } from "drizzle-orm";
 import type { GatewayDatabase } from "../../infrastructure/database/client.js";
-import { faDeals, faEngagements, faPositions, rooms } from "../../infrastructure/database/schema.js";
+import { faDeals, faPositions, rooms } from "../../infrastructure/database/schema.js";
 import { ensureLocalActor } from "./actor.js";
 import { ensureFaPresets } from "./options.js";
 import { emptyProjectRoom } from "./project-room.js";
@@ -35,11 +34,6 @@ export interface FaBackfillSummary {
 function localDay(date: Date): string {
   const pad = (value: number): string => String(value).padStart(2, "0");
   return `${String(date.getFullYear())}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
-}
-
-function mappedId(db: FaDb, kind: string, oldId: string): string | null {
-  const row = db.get(sql`select new_id from fa_ext_id_map where kind = ${kind} and old_id = ${oldId}`) as { new_id: string } | undefined;
-  return row?.new_id ?? null;
 }
 
 function mapId(db: FaDb, kind: string, oldId: string, newId: string): void {
@@ -131,45 +125,6 @@ export function ensureFaLocalData(db: GatewayDatabase, now: Date = new Date(), r
         ...stamps,
       });
       summary.contacts += 1;
-    }
-
-    // 对接记录
-    for (const engagement of tx.select().from(faEngagements).all()) {
-      if (mappedId(runner, "engagement", engagement.id)) continue;
-      const dealId = projectOfRoom(engagement.projectRoomId);
-      const firmId = firmOfRoom(engagement.institutionRoomId);
-      if (!dealId || !firmId) continue;
-      // 新表里已经有这个项目、这家机构的对接记录（导入进来的，旧模型那一行多半和它同编号）：一个项目一家机构只有一行，不再抄，只把对照记上。
-      const existing = runner.get(
-        sql`select id from fa_deal_tracklog where id = ${engagement.id} or (deal_id = ${dealId} and firm_id = ${firmId})`,
-      ) as { id: string } | undefined;
-      if (existing) {
-        mapId(runner, "engagement", engagement.id, existing.id);
-        continue;
-      }
-      const id = crypto.randomUUID();
-      insertRow(runner, resourceOf("deal_tracklog"), {
-        id,
-        deal_id: dealId,
-        firm_id: firmId,
-        priority: "中",
-        follow_status: engagement.status === "out" ? "Pass" : "待推荐",
-        created_by: actorId,
-        updated_by: actorId,
-        created_at: engagement.createdAt.toISOString(),
-        updated_at: at,
-        disposition: engagement.disposition === "none" ? null : engagement.disposition,
-        reasons: engagement.reasons ?? [],
-        step: engagement.step,
-        next_action: engagement.nextAction,
-        next_due_at: engagement.nextDueAt?.toISOString() ?? null,
-        owed: engagement.owed,
-        reopen_condition: engagement.reopenCondition,
-        note: engagement.note,
-        last_contact_at: engagement.lastContactAt ? localDay(engagement.lastContactAt) : null,
-      });
-      mapId(runner, "engagement", engagement.id, id);
-      summary.tracklog += 1;
     }
 
     // 界面上的房间。对话和助手写文档认的是界面房间表里的那一行，缺着的时候在项目里发一句话会被拒。

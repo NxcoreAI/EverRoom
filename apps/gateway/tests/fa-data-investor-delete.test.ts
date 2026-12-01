@@ -5,6 +5,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { sql } from "drizzle-orm";
 import { ensureFaLocalData } from "../src/modules/fa-data/backfill.js";
+import { ensureFirmRowOfRoom } from "../src/modules/fa-workbench/engagement-views.js";
 import { FaDataError } from "../src/modules/fa-data/errors.js";
 import type { FaDb } from "../src/modules/fa-data/rows.js";
 import { FaDataService } from "../src/modules/fa-data/service.js";
@@ -332,18 +333,18 @@ describe("机构、投资人带着房间的，房间跟着删", () => {
     }
   });
 
-  it("对照：只删新表那一行、房间留着的话，启动补数据会按房间把机构和它的对接记录补回来", () => {
+  it("对照：只删新表那一行、房间留着，启动补数据不会凭空补回来；这个机构再被用到时按房间补行", () => {
     const test = createFaDataDb();
     try {
       seedRoom(test.db, "inst-back", "又回来的机构", "机构");
       const firm = test.service.create("investment_firms", { org_name: "又回来的机构", room_id: "inst-back" });
-      oldModelRows(test, "inst-back", "机构");
       // 绕开接口的规则，只删新表那一行。
       test.db.run(sql`delete from fa_investment_firms where id = ${String(firm.id)}`);
 
-      const copied = ensureFaLocalData(test.db, new Date(NOW.getTime() + 60_000));
-      expect(copied.firms).toBe(1);
-      expect(copied.tracklog).toBe(1);
+      expect(ensureFaLocalData(test.db, new Date(NOW.getTime() + 60_000)).firms).toBe(0);
+      expect(test.service.list("investment_firms", { room_id: "inst-back" }).total).toBe(0);
+      // 下次写这个机构的接触记录时按房间补行。
+      expect(ensureFirmRowOfRoom(test.db, "inst-back")).toEqual(expect.any(String));
       expect(test.service.list("investment_firms", { room_id: "inst-back" }).total).toBe(1);
     } finally {
       test.cleanup();

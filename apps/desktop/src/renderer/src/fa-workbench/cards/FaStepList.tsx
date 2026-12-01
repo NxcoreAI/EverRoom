@@ -1,7 +1,8 @@
 import type { FaSidebarView } from '../../../../shared/fa-workbench'
 import { useLocale } from '@/i18n/LocaleContext'
 import { FaFace } from '../avatar'
-import { FA_PRESENCE_LABEL, faAvatarOf } from '../config'
+import { FA_PRESENCE_LABEL } from '../config'
+import { whoOf } from '../roster'
 
 function StepChips({ sidebar, step, onOpenProject }: {
   sidebar: FaSidebarView
@@ -14,21 +15,18 @@ function StepChips({ sidebar, step, onOpenProject }: {
     .sort((a, b) => a.step.days - b.step.days)
   return (
     <>
-      {projects.map((project) => {
-        const avatar = faAvatarOf(project.projectRoomId)
-        return (
-          <button
-            key={project.projectRoomId}
-            type="button"
-            className="fa-pchip"
-            title={t(FA_PRESENCE_LABEL[project.presence.mood], { n: project.presence.pendingInbox })}
-            onClick={() => { onOpenProject(project.projectRoomId) }}
-          >
-            <FaFace shape={avatar.shape} tone={avatar.tone} mood={project.presence.mood} />
-            <span>{project.title}</span>
-          </button>
-        )
-      })}
+      {projects.map((project) => (
+        <button
+          key={project.projectRoomId}
+          type="button"
+          className="fa-pchip"
+          title={t(FA_PRESENCE_LABEL[project.presence.mood], { n: project.presence.pendingInbox })}
+          onClick={() => { onOpenProject(project.projectRoomId) }}
+        >
+          <FaFace who={whoOf(project.projectRoomId, project.title)} mood={project.presence.mood} />
+          <span>{project.title}</span>
+        </button>
+      ))}
     </>
   )
 }

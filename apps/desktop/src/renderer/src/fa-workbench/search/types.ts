@@ -51,7 +51,7 @@ export interface FaSearchField {
 export type FaSearchIcon = 'meeting' | 'todo' | 'file' | 'web' | 'send' | 'round'
 
 export type FaSearchAvatar =
-  | { type: 'face'; roomId: string }
+  | { type: 'face'; roomId: string; name: string }
   | { type: 'gram'; name: string }
   | { type: 'general' }
   | { type: 'icon'; icon: FaSearchIcon; alert?: boolean }
@@ -64,8 +64,8 @@ export type FaSearchTarget =
     block?: FaContentBlock
     /** 到了那一块以后滚到并高亮的元素。 */
     anchor?: string
-    /** 进了项目以后在内容区原位预览的文件。 */
-    preview?: { fileId: string; name: string }
+    /** 进了项目以后在内容区原位预览的文件；documentId 给本地没有原件时去云端取。 */
+    preview?: { fileId: string; name: string; documentId?: string }
     /** 交给那一块的请求：把某一行展开、把某一天的日程选上。 */
     reveal?: FaSearchReveal
   }

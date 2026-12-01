@@ -11,6 +11,9 @@ export interface FaCloudSessionInput {
   accessToken: string;
   /** 登录账号的云端编号（users.id）。 */
   userId: string;
+  /** 下载旧系统头像的本地地址和一次性口令；桌面端每次交登录态时一起给。不传时补头像只能报出要补多少。 */
+  logoBaseUrl?: string;
+  logoToken?: string;
 }
 
 const DEFAULT_TIMEOUT_MS = 30_000;
@@ -19,7 +22,13 @@ export class FaCloudSession {
   private current: FaCloudSessionInput | null = null;
 
   set(input: FaCloudSessionInput): void {
-    this.current = { baseUrl: input.baseUrl.replace(/\/+$/, ""), accessToken: input.accessToken, userId: input.userId };
+    this.current = {
+      baseUrl: input.baseUrl.replace(/\/+$/, ""),
+      accessToken: input.accessToken,
+      userId: input.userId,
+      ...(input.logoBaseUrl ? { logoBaseUrl: input.logoBaseUrl } : {}),
+      ...(input.logoToken ? { logoToken: input.logoToken } : {}),
+    };
   }
 
   clear(): void {

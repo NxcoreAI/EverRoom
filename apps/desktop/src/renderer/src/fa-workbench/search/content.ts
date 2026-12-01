@@ -112,7 +112,7 @@ export function contentGroups(
         sub: item.snippet,
         note: when,
         alert: false,
-        avatar: project && roomId ? { type: 'face', roomId } : { type: 'general' },
+        avatar: project && roomId ? { type: 'face', roomId, name: project.title } : { type: 'general' },
         target: mine
           ? { kind: 'message', roomId: project && roomId ? roomId : null, messageId: item.refId }
           : { kind: 'message', roomId: null, messageId: null, legacy: item },

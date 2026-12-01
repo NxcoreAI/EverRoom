@@ -43,9 +43,9 @@ export function useFaSearchOpen(deps: FaSearchOpenDeps): (hit: FaSearchHit) => v
         if (target.reveal) requestFaReveal(target.reveal)
         if (target.preview) {
           // 进了项目再把文件交给内容区：文件的原位预览只认挂在当前项目上的那一块。
-          const { fileId, name } = target.preview
+          const { fileId, name, documentId } = target.preview
           whenDrawn('.fa-rail', () => {
-            window.dispatchEvent(new CustomEvent(OFFICE_OPEN_EVENT, { detail: { fileId, originalName: name } }))
+            window.dispatchEvent(new CustomEvent(OFFICE_OPEN_EVENT, { detail: { fileId, originalName: name, ...(documentId ? { documentId } : {}) } }))
           })
         } else if (target.anchor) {
           revealNode(target.anchor)

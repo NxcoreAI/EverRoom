@@ -7,7 +7,7 @@ import type { LucideIcon } from 'lucide-react'
 import { splitHighlight } from '@/components/search/search-highlight'
 import type { FaPresenceMood } from '../../../../shared/fa-workbench'
 import { FaGeneralFace, FaFace, FaGram } from '../avatar'
-import { faAvatarOf } from '../config'
+import { whoOf } from '../roster'
 import type { FaSearchAvatar, FaSearchHit, FaSearchIcon } from './types'
 
 const ICONS: Record<FaSearchIcon, LucideIcon> = {
@@ -46,11 +46,10 @@ export const FaSearchRow = memo(function FaSearchRow({ id, hit, query, selected,
   )
 })
 
-/** 头像照界面上别处的画法：项目用它自己的那个头像，机构和人是名字的第一个字，别的用一个图标。 */
+/** 头像照界面上别处的画法：项目用它自己的那个头像（有 logo 用 logo，没有用名字的缩写），机构和人是名字的第一个字，别的用一个图标。 */
 function FaSearchAvatar({ avatar, moodOf }: { avatar: FaSearchAvatar; moodOf: (roomId: string) => FaPresenceMood }) {
   if (avatar.type === 'face') {
-    const face = faAvatarOf(avatar.roomId)
-    return <FaFace shape={face.shape} tone={face.tone} mood={moodOf(avatar.roomId)} />
+    return <FaFace who={whoOf(avatar.roomId, avatar.name)} mood={moodOf(avatar.roomId)} />
   }
   if (avatar.type === 'gram') return <FaGram name={avatar.name} />
   if (avatar.type === 'general') return <FaGeneralFace />

@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import Fastify from "fastify";
@@ -8,6 +9,7 @@ import { faDataRoutes } from "../src/modules/fa-data/routes.js";
 import { faSyncRoutes } from "../src/modules/fa-sync/routes.js";
 import { FaCloudSession } from "../src/modules/fa-sync/session.js";
 import { createFaDataDb, createProject, type FaDataDb } from "./fa-data-testkit.js";
+import { importProjectLogos, logoSupabasePath } from "../src/modules/fa-workbench/import-logos.js";
 import { fileEntries } from "../src/infrastructure/database/schema.js";
 
 /**
@@ -135,6 +137,13 @@ beforeAll(async () => {
       catalogContentOf: async (fileId: string) => {
         const entry = importedFiles.get(fileId);
         return entry ? { buffer: entry.bytes, mime: "application/pdf", filename: entry.name } : null;
+      },
+      upload: async (input: { filename: string; buffer: Buffer }) => {
+        /* 文件库按内容去重：同一份字节给同一个编号。 */
+        const contentHash = createHash("sha256").update(input.buffer).digest("hex").slice(0, 12);
+        const fileId = `file-${contentHash}`;
+        if (!importedFiles.has(fileId)) importedFiles.set(fileId, { name: input.filename, bytes: input.buffer, roomId: undefined });
+        return { fileId, contentHash, deduped: importedFiles.size > 0, versionUpdated: false, bytes: input.buffer.byteLength, originalName: input.filename };
       },
       importFile: async (input: { originalName: string; buffer: Buffer; roomId?: string; sourceKind: string; sourceKey: string }) => {
         /* 本地文件库的编号形状：file- 加 uuid（和真实的导入结果一样）。 */
@@ -284,5 +293,67 @@ describe("FA 云端同步接口", () => {
     const again = await app.inject({ method: "POST", url: `/v1/fa-sync/documents/${documentId}/materialize`, payload: { roomId: "room-file" } });
     expect((again.json() as { data: { cached: boolean } }).data.cached).toBe(true);
     expect(cloud.seen.some((call) => call.startsWith("GET /deal-documents"))).toBe(false);
+  });
+});
+
+describe("旧系统的项目头像补到本地", () => {
+  it("完整地址和相对路径归成桶里的同一个路径；别的站点和本地条目原样保留", () => {
+    expect(logoSupabasePath("https://x.supabase.co/storage/v1/object/public/deal-files/logos/a/1.png")).toBe("logos/a/1.png");
+    expect(logoSupabasePath("https://x.supabase.co/storage/v1/object/sign/deal-files/logos/a/1.png?token=1")).toBe("logos/a/1.png");
+    expect(logoSupabasePath("logos/b/2.jpg")).toBe("logos/b/2.jpg");
+    expect(logoSupabasePath("https://cdn.example.com/a.png")).toBeNull();
+    expect(logoSupabasePath("")).toBeNull();
+    expect(logoSupabasePath(null)).toBeNull();
+  });
+
+  it("没有下载程序时只报出要补多少；有下载程序时按路径去重下载、存进文件库、改项目行", async () => {
+    /* 三个项目：两个指向桶里同一份头像，一个用别的站点的完整地址。再各放一个旧路径的项目。 */
+    const shared = createProject(test, "room-logo-a", "星识科技", {
+      logo_url: "https://x.supabase.co/storage/v1/object/public/deal-files/logos/shared/1.png",
+    });
+    const second = createProject(test, "room-logo-b", "星识科技二", {
+      logo_url: "https://x.supabase.co/storage/v1/object/public/deal-files/logos/shared/1.png",
+    });
+    createProject(test, "room-logo-c", "思博威视", { logo_url: "logos/sibo/2.png" });
+    createProject(test, "room-logo-d", "别的站点", { logo_url: "https://cdn.example.com/logo.png" });
+
+    const files = {
+      upload: async (input: { filename: string; buffer: Buffer }) => {
+        /* 文件库按内容去重：同一份字节给同一个编号。 */
+        const fileId = `file-${createHash("sha256").update(input.buffer).digest("hex").slice(0, 12)}`;
+        if (!importedFiles.has(fileId)) importedFiles.set(fileId, { name: input.filename, bytes: input.buffer, roomId: undefined });
+        return { fileId };
+      },
+    };
+
+    /* 只整理路径：知道有几个要补，不改任何行。 */
+    const preview = await importProjectLogos(test.db, files, null);
+    expect(preview.items.find((item) => item.roomId === "room-logo-a")?.source).toBe("logos/shared/1.png");
+    expect(preview.items.find((item) => item.roomId === "room-logo-d")?.done).toBe("skipped");
+    expect(test.service.get("deals", String(shared.id)).logo_url).toContain("logos/shared/1.png");
+
+    /* 下载程序按路径给字节：shared 有，sibo 没有。 */
+    const requested: string[] = [];
+    const downloader = {
+      fetch: async (path: string) => {
+        requested.push(path);
+        return path === "logos/shared/1.png" ? Buffer.from("png-bytes") : null;
+      },
+    };
+    {
+      const done = await importProjectLogos(test.db, files, downloader);
+      const byRoom = new Map(done.items.map((item) => [item.roomId, item]));
+      expect(byRoom.get("room-logo-a")?.done).toBe("imported");
+      expect(byRoom.get("room-logo-b")?.done).toBe("imported");
+      expect(byRoom.get("room-logo-c")?.done).toBe("missing");
+      expect(byRoom.get("room-logo-d")?.done).toBe("skipped");
+      /* 同一份头像只下一份、只存一份：两个项目用的是同一个本地文件编号。 */
+      const a = String(test.service.get("deals", String(shared.id)).logo_url);
+      const b = String(test.service.get("deals", String(second.id)).logo_url);
+      expect(a).toMatch(/^file-/);
+      expect(b).toBe(a);
+      /* 同一份头像只下一次。 */
+      expect(requested.filter((path) => path === "logos/shared/1.png")).toHaveLength(1);
+    }
   });
 });

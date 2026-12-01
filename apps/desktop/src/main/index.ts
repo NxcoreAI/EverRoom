@@ -85,6 +85,7 @@ import { FaMaterialsGatewayBridge, isFaMaterialsId, isFaMaterialsRoomId } from '
 import type { FaDataFailure, FaFields, FaListQuery, FaResourceName, FaSaveRequest, FaSaveResult } from '../shared/fa-data'
 import { FaDataGatewayBridge, FaDataRequestError, isFaDataFields, isFaDataQuery, isFaDataRecordId, isFaDataResource } from './gateway/fa-data-gateway-bridge'
 import { FaSyncGatewayBridge } from './gateway/fa-sync-gateway-bridge'
+import { FaLogoDownloader } from './gateway/fa-logo-downloader'
 import {
   FaMeetingGatewayBridge,
   FaMeetingRequestError,
@@ -787,6 +788,7 @@ const FA_SYNC_CHANNELS = {
   status: 'fa-sync:status',
   run: 'fa-sync:run',
   materializeDocument: 'fa-sync:materialize-document',
+  importLogos: 'fa-sync:import-logos',
 } as const
 
 /** FA 团队：管理员在本机管理本团队的在职成员。 */
@@ -1019,6 +1021,7 @@ let faDataGatewayBridge: FaDataGatewayBridge | null = null
 let faSyncGatewayBridge: FaSyncGatewayBridge | null = null
 /** FA 云同步的后台同步器：登录后每 5 分钟一次，登出停。 */
 let faSyncScheduler: ReturnType<typeof setInterval> | null = null
+let faLogoDownloader: FaLogoDownloader | null = null
 let faMeetingGatewayBridge: FaMeetingGatewayBridge | null = null
 let writingStyleGatewayBridge: WritingStyleGatewayBridge | null = null
 let agentSchedulerGatewayBridge: AgentSchedulerGatewayBridge | null = null
@@ -4367,7 +4370,7 @@ function startFaSyncLoop(): void {
     const session = saasClient?.cloudSession()
     if (!bridge || !session) return
     try {
-      await bridge.setSession(session)
+      await bridge.setSession(cloudSessionWithLogos(session))
       await bridge.run()
     } catch (error) {
       // 网关重启时登录态会丢一次，下一轮补；网络错误同样下一轮重试。
@@ -4398,7 +4401,7 @@ function registerFaSyncHandlers(): void {
     if (!faSyncGatewayBridge) throw new Error('FA 同步服务尚未就绪。')
     const session = saasClient?.cloudSession()
     if (!session) throw new Error('还没有登录云端账号。')
-    await faSyncGatewayBridge.setSession(session)
+    await faSyncGatewayBridge.setSession(cloudSessionWithLogos(session))
     return faSyncGatewayBridge.run()
   })
   handle(FA_SYNC_CHANNELS.materializeDocument, async (_event, documentId: unknown, roomId: unknown) => {
@@ -4406,9 +4409,28 @@ function registerFaSyncHandlers(): void {
     if (typeof documentId !== 'string' || !documentId) throw new Error('缺少项目文件编号。')
     const session = saasClient?.cloudSession()
     if (!session) throw new Error('还没有登录云端账号，取不了原件。')
-    await faSyncGatewayBridge.setSession(session)
+    await faSyncGatewayBridge.setSession(cloudSessionWithLogos(session))
     return faSyncGatewayBridge.materializeDocument(documentId, typeof roomId === 'string' && roomId ? roomId : undefined)
   })
+  handle(FA_SYNC_CHANNELS.importLogos, async () => {
+    if (!faSyncGatewayBridge) throw new Error('FA 同步服务尚未就绪。')
+    const session = saasClient?.cloudSession()
+    if (!session) throw new Error('还没有登录云端账号。')
+    await faSyncGatewayBridge.setSession(cloudSessionWithLogos(session))
+    return faSyncGatewayBridge.importLogos()
+  })
+}
+
+/** 交登录态时带上旧头像下载程序：网关补头像时按桶里的路径来这里取。 */
+function cloudSessionWithLogos(session: { baseUrl: string; accessToken: string; userId: string }): {
+  baseUrl: string
+  accessToken: string
+  userId: string
+  logoBaseUrl?: string
+  logoToken?: string
+} {
+  const logo = faLogoDownloader?.connection
+  return logo ? { ...session, logoBaseUrl: logo.baseUrl, logoToken: logo.token } : session
 }
 
 /** FA 团队的通道：管理员在本机管理本团队成员。桌面端令牌直连 SaaS 的 /fa/team。 */
@@ -5328,7 +5350,13 @@ if (hasSingleInstanceLock) app.whenReady().then(async () => {
     faDataGatewayBridge = new FaDataGatewayBridge(gatewaySupervisor)
     registerFaDataHandlers()
     faSyncGatewayBridge = new FaSyncGatewayBridge(gatewaySupervisor)
+    faLogoDownloader = new FaLogoDownloader(join(dataDirectory, 'fa-logo-downloader.json'))
     registerFaSyncHandlers()
+    await faLogoDownloader?.start().catch((error: unknown) => {
+      // 没配旧桶的密钥就不起：补头像时会报出要补多少，不在这里拦启动。
+      console.warn('旧头像下载程序没起来；补项目头像时只会报出要补多少。', error)
+      faLogoDownloader = null
+    })
     registerFaTeamHandlers()
     faMeetingGatewayBridge = new FaMeetingGatewayBridge(gatewaySupervisor)
     registerFaMeetingHandlers()
@@ -5805,6 +5833,7 @@ if (hasSingleInstanceLock) app.whenReady().then(async () => {
 })
 
 app.on('before-quit', (event) => {
+  faLogoDownloader?.stop()
   if (shutdownStarted) return
   event.preventDefault()
   shutdownStarted = true

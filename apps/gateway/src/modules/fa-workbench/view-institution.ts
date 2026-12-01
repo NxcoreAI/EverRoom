@@ -14,7 +14,7 @@ import { FaArchiveService } from "../fa-archive/service.js";
 import { notFromArtifactFile } from "../files/file-kind.js";
 import { institutionStatus, pendingInboxCounts, type FaInstitutionStatus } from "./queries.js";
 import { dayRange, iso, requireRoomOfKind, roomRefsById, type FaWorkbenchEnv } from "./shared.js";
-import { engagementViewsByInstitution, type FaEngagementView } from "./engagement-views.js";
+import { tracklogViewsByInstitution, type FaEngagementView } from "./engagement-views.js";
 
 type Confirmable = { confirmedAt: Date | null };
 type WithConfirm<T extends Confirmable> = Omit<T, "confirmedAt"> & { confirmedAt: string | null; confirmed: boolean };
@@ -107,7 +107,7 @@ export function buildInstitutionProfile(
 
   const pending = pendingInboxCounts(db);
   const status = institutionStatus(funds, Number(today.date.slice(0, 4)));
-  const inPlay = engagementViewsByInstitution(db, institutionRoomId, pending.feedbackPairs);
+  const inPlay = tracklogViewsByInstitution(db, institutionRoomId, pending.feedbackPairs);
 
   const feedbackRows = db.select({
     id: faMeetingFeedbacks.id,

@@ -21,7 +21,6 @@ import { resourceOf } from "../src/modules/fa-data/resources.js";
 import { insertRow } from "../src/modules/fa-data/rows.js";
 import { FaArchiveService } from "../src/modules/fa-archive/service.js";
 import { FaDealService } from "../src/modules/fa-workbench/deals.js";
-import { FaEngagementService } from "../src/modules/fa-workbench/engagements.js";
 import { FaInboxService } from "../src/modules/fa-workbench/inbox.js";
 import { faWorkbenchRoutes } from "../src/modules/fa-workbench/routes.js";
 import { FaWorkbenchError } from "../src/modules/fa-workbench/shared.js";
@@ -89,10 +88,7 @@ beforeAll(() => {
   archive.upsertFund({ institutionRoomId: I1, name: "澜峰创投二期", status: "active", investmentPeriodEnd: 2027 });
   archive.upsertFund({ institutionRoomId: I3, name: "启林一期", status: "inactive", investmentPeriodEnd: 2024 });
   archive.upsertPosition({ personRoomId: PERSON, institutionRoomId: I1, title: "合伙人", icMember: true });
-  new FaEngagementService(db).upsert({
-    projectRoomId: P1, institutionRoomId: I1, personRoomId: PERSON,
-    step: "推进中", disposition: "interest", nextAction: "发数据室清单", owed: "数据室清单",
-  });
+  // 接触记录只认新表，在 seedNewTables 里造。
 
   overdueTaskId = "task-overdue";
   addTask(P1, overdueTaskId, "发前五大客户续约补充材料", new Date(FA_TEST_NOW.getTime() - DAY));

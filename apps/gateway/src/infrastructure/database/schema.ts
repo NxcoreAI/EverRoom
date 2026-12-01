@@ -2572,6 +2572,17 @@ export const faDealDocuments = sqliteTable(
   (table) => [index("fa_deal_documents_deal_idx").on(table.dealId), index("fa_deal_documents_local_file_idx").on(table.localFileId)],
 );
 
+/** 云端对象到本地缓存的对应：同一个对象路径只下载一次。 */
+export const faCloudObjects = sqliteTable(
+  "fa_cloud_objects",
+  {
+    objectKey: text("object_key").primaryKey(),
+    localFileId: text("local_file_id").notNull(),
+    updatedAt: faAt("updated_at").notNull(),
+  },
+  (table) => [index("fa_cloud_objects_local_file_idx").on(table.localFileId)],
+);
+
 /** 分发记录：一份打了水印的文件发给了谁。 */
 export const faWatermarkLogs = sqliteTable(
   "fa_watermark_logs",

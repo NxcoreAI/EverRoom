@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { faAvatarOf, type FaShape, type FaTone } from '../src/renderer/src/fa-workbench/config'
+import { faInitials, faLogoUrl } from '../src/renderer/src/fa-workbench/roster'
 import { faClock, faDayBucket, faMoney, faMonthDay, faMonthDayTime, faTimeRange } from '../src/renderer/src/fa-workbench/format'
 import { translate } from '../src/renderer/src/i18n/LocaleContext'
 
@@ -55,15 +55,19 @@ describe('FA 工作台：金额格式', () => {
 })
 
 describe('FA 工作台：项目头像', () => {
-  it('同一个项目编号每次得到同样的形状和颜色，取值都在允许的范围里', () => {
-    const shapes: FaShape[] = ['round', 'square', 'pill', 'drop', 'tri', 'diamond']
-    const tones: FaTone[] = ['ink', 'slate', 'clay', 'moss', 'plum', 'teal']
-    for (const id of ['proj-xingxi', 'proj-yaotu', 'auto-d83c1a39', 'x']) {
-      const first = faAvatarOf(id)
-      expect(faAvatarOf(id)).toEqual(first)
-      expect(shapes).toContain(first.shape)
-      expect(tones).toContain(first.tone)
-    }
-    expect(new Set(['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'].map((id) => faAvatarOf(id).shape)).size).toBeGreaterThan(1)
+  it('没有 logo 的项目用名字的缩写：中文取前两个字，英文取词首，空名字给问号', () => {
+    expect(faInitials('星析科技')).toBe('星析')
+    expect(faInitials('Pavo 适境创新')).toBe('P适')
+    expect(faInitials('Cyplore')).toBe('CY')
+    expect(faInitials('   ')).toBe('?')
+  })
+
+  it('logo 是完整的网址或本地文件库的条目才能当头像；旧系统的相对路径按没有头像处理', () => {
+    expect(faLogoUrl('https://example.com/logo.png')).toBe('https://example.com/logo.png')
+    expect(faLogoUrl('data:image/png;base64,abc')).toBe('data:image/png;base64,abc')
+    expect(faLogoUrl('file-0123456789ab')).toBe('file-0123456789ab')
+    expect(faLogoUrl('logos/abc/123.png')).toBeNull()
+    expect(faLogoUrl('')).toBeNull()
+    expect(faLogoUrl(null)).toBeNull()
   })
 })
