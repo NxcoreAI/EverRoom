@@ -2766,6 +2766,8 @@ export const faProfiles = sqliteTable("fa_profiles", {
   englishName: text("english_name").notNull().default(""),
   title: text("title").notNull().default(""),
   joinedAt: faDay("joined_at"),
+  /** 在职同事目录里有这一行。离职不删档案行：历史记录里的负责人还要靠它显示姓名。 */
+  inDirectory: integer("in_directory", { mode: "boolean" }).notNull().default(true),
   createdAt: faAt("created_at").notNull().$defaultFn(() => new Date()),
   updatedAt: faAt("updated_at").notNull().$defaultFn(() => new Date()),
 });

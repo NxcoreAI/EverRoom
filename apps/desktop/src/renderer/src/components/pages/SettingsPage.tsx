@@ -47,6 +47,8 @@ import { ScreenMemorySettingsSection } from '../settings/ScreenMemorySettingsSec
 import { DataManagementSettingsSection } from '../settings/DataManagementSettingsSection'
 import { DataMigrationSettingsSection } from '../settings/DataMigrationSettingsSection'
 import { FaSyncSettingsSection } from '../settings/FaSyncSettingsSection'
+import { ChangePasswordPanel } from '../settings/ChangePasswordPanel'
+import { TeamInfoCard } from '../settings/TeamInfoCard'
 import type { AccountKeyringStatus, CloudDevice, PerceptionSettings, WindowScreenshotStatus } from '../../../../shared/sources'
 import { PageHeader } from './PageHeader'
 import { McpSettingsSection } from '@/components/settings/McpSettingsSection'
@@ -643,6 +645,13 @@ export function SettingsPage({ onStartFullOnboarding, lazySections = false }: {
                 {t('surface:settings.signOut')}
               </button>
             </div>
+
+            {account.team ? <TeamInfoCard team={account.team} apiBaseUrl={account.apiBaseUrl} /> : null}
+
+            <ChangePasswordPanel
+              required={account.mustChangePassword === true}
+              onChanged={(next) => { setAccount(next) }}
+            />
 
             {account.admission ? (
               <div className="qr-login-panel qr-login-admission" role="alert">

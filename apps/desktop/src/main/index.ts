@@ -533,6 +533,7 @@ const ACCOUNT_CHANNELS = {
   status: 'account:status',
   devices: 'account:devices',
   login: 'account:login',
+  changePassword: 'account:change-password',
   oidcLogin: 'account:oidc-login',
   invitationCodeValidate: 'account:invitation-code-validate',
   invitationCodeRedeem: 'account:invitation-code-redeem',
@@ -3657,6 +3658,19 @@ function registerAccountHandlers(
     return account
   }))
   handle(ACCOUNT_CHANNELS.devices, () => rateLimitAware(() => client.listDevices()))
+  handle(ACCOUNT_CHANNELS.changePassword, (_event, input: unknown) => {
+    if (!input || typeof input !== 'object') throw new Error('无效的密码。')
+    const value = input as { currentPassword?: unknown; newPassword?: unknown }
+    if (typeof value.currentPassword !== 'string' || typeof value.newPassword !== 'string') {
+      throw new Error('请输入当前密码和新密码。')
+    }
+    return rateLimitAware(async () => {
+      await client.changePassword(value.currentPassword as string, value.newPassword as string)
+      const account = await syncAccountMonitoring(client.status())
+      onAccountChanged?.(account)
+      return account
+    })
+  })
   handle(ACCOUNT_CHANNELS.login, (_event, input: unknown) => {
     if (!input || typeof input !== 'object') throw new Error('无效的登录信息。')
     const value = input as { identifier?: unknown; password?: unknown }

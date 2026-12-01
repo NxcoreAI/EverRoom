@@ -67,7 +67,7 @@ const CLIENT_SKIP = new Set([
 const AUTHOR_COLUMNS = new Set(["created_by", "updated_by", "uploaded_by", "distributed_by", "feedback_updated_by"]);
 
 /** 拉取时不接的本地独有列。 */
-const LOCAL_ONLY_COLUMNS = new Set(["tenant_id", "contact_ids", "investor_feedbacks", "disposition", "reasons", "next_action", "next_due_at", "owed", "reopen_condition", "note", "step", "last_contact_at", "fa_fee"]);
+const LOCAL_ONLY_COLUMNS = new Set(["tenant_id", "contact_ids", "investor_feedbacks", "disposition", "reasons", "next_action", "next_due_at", "owed", "reopen_condition", "note", "step", "last_contact_at", "fa_fee", "in_directory"]);
 
 /** 值是人员编号（本地人员编号）的列：推送时换成云端用户编号。 */
 const PERSON_FIELDS = ["deal_owner", "internal_source", "team_members", "assignees", "attendees", "internal_attendees"] as const;
@@ -84,7 +84,7 @@ export function pushOrderOf(resource: string): number {
 export function pushableOf(resource: string, row: FaRow): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(row)) {
-    if (CLIENT_SKIP.has(key) || value === null || value === undefined) continue;
+    if (CLIENT_SKIP.has(key) || LOCAL_ONLY_COLUMNS.has(key) || value === null || value === undefined) continue;
     out[key] = value;
   }
   return out;
@@ -404,9 +404,10 @@ function removeLocalRow(runner: FaDb, resource: string, id: string, at: Date): v
 }
 
 /**
- * 在职同事目录下来以后，把不在这份名单里的本地同事行删掉。
+ * 在职同事目录下来以后，把不在名单里的本地同事标记为不在职。
  * 人员档案表不区分在职，离职成员的档案行云端一直在，拉全量会把它镜像下来。
- * 名单和本地当前用户都没对上（老接口、没返回、或者还没导入成员）时什么也不删。
+ * 不删行：历史记录里的负责人、参会人还要靠这一行显示姓名。
+ * 名单和本地当前用户都没对上（老接口、没返回、或者还没导入成员）时什么也不改。
  */
 export function pruneOffboardedProfiles(runner: FaDb, members: readonly { userId: string }[], now: () => Date = () => new Date()): number {
   const local = runner.all(sql`select id, user_id as userId from fa_profiles`) as Array<{ id: string; userId: string | null }>;
@@ -416,16 +417,16 @@ export function pruneOffboardedProfiles(runner: FaDb, members: readonly { userId
   const self = localActorRowOf(runner)?.id ?? null;
   if (local.some((row) => row.userId && directory.has(row.userId))) {
     // 对得上：名单以外的人都不在职。
-    let removed = 0;
+    let changed = 0;
     for (const row of local) {
-      if (row.userId && directory.has(row.userId)) continue;
       if (row.id === self) continue;
-      removeLocalRow(runner, "profiles", row.id, now());
-      removed += 1;
+      const inDirectory = Boolean(row.userId && directory.has(row.userId));
+      runner.run(sql`update fa_profiles set in_directory = ${inDirectory ? 1 : 0}, updated_at = ${now().getTime()} where id = ${row.id} and in_directory = ${inDirectory ? 0 : 1}`);
+      changed += 1;
     }
-    return removed;
+    return changed;
   }
-  // 一个都没对上：多半是云端还没导入成员，或者账号编号改了。什么也不删，不猜。
+  // 一个都没对上：多半是云端还没导入成员，或者账号编号改了。什么也不改，不猜。
   return 0;
 }
 

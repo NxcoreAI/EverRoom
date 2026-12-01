@@ -386,6 +386,20 @@ export interface CloudAccountStatus {
     expiresAt: string
     devices: CloudDevice[]
   }
+  /** 团队：登录人是哪个团队、什么角色、还有几个空位。FA 接口读不到时整组缺省，界面不显示。 */
+  team?: {
+    tenantId: string
+    name: string
+    role: 'user' | 'admin' | 'super_admin'
+    activeCount: number
+    /** 套餐设了席位上限时是数字；不限是 null。 */
+    seatLimit: number | null
+    planName: string | null
+    /** 套餐到期日（ISO）。 */
+    planEnd: string | null
+  }
+  /** 管理员设的初始密码还没改过：登录后要先改密。 */
+  mustChangePassword?: boolean
 }
 
 export interface CloudDevice {
@@ -1309,6 +1323,8 @@ export interface NxcoreDesktopApi {
     status(options?: { quiet?: boolean }): Promise<CloudAccountStatus>
     devices(options?: { quiet?: boolean }): Promise<CloudDevice[]>
     login(input:{identifier:string;password:string}): Promise<CloudAccountStatus>
+    /** 改自己的密码。成功后其他设备会话注销，本机继续用。 */
+    changePassword(input: { currentPassword: string; newPassword: string }): Promise<CloudAccountStatus>
     validateInvitationCode(invitationCode: string): Promise<{ valid: true }>
     redeemInvitationCode(invitationCode: string): Promise<{ applied: boolean; rejected?: 'pro_plan_active' }>
     loginWithOidc(provider: CloudOidcProvider, invitationCode?: string): Promise<CloudAccountStatus>

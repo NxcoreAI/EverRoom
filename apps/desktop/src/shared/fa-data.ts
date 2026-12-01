@@ -385,6 +385,8 @@ export interface FaProfile {
   english_name: string
   title: string
   joined_at: string | null
+  /** 在职同事目录里有这一行。离职的人留行不删，历史记录还要靠它显示姓名。 */
+  in_directory: boolean
   created_at: string
   updated_at: string
 }

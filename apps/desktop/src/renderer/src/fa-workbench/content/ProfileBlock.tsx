@@ -83,7 +83,8 @@ function PeopleSelect({ rows, value, label, exclude, onPick, onClear }: {
   onClear?: () => void
 }) {
   const { t } = useLocale()
-  const people = (rows?.profiles ?? []).filter((profile) => !exclude.includes(personKey(profile)))
+  // 离职的人不进下拉框；已经选中的人靠上面那条“名单外的值”也留得住。
+  const people = (rows?.profiles ?? []).filter((profile) => profile.in_directory !== false && !exclude.includes(personKey(profile)))
   const known = people.some((profile) => personKey(profile) === value)
   const values = ['', ...(value && !known ? [value] : []), ...people.map(personKey)]
   return (

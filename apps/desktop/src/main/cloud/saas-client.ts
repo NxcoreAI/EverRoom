@@ -68,6 +68,8 @@ const REQUEST_TIMEOUT_MS = 15_000
 const UPLOAD_TIMEOUT_MS = 5 * 60_000
 const OIDC_LOGIN_TIMEOUT_MS = 3 * 60_000
 const SUBSCRIPTION_CACHE_TTL_MS = 60_000
+/** 团队信息变得慢（改名、席位、套餐），一天读一次就够；登录和手动刷新时强制重读。 */
+const TEAM_CACHE_TTL_MS = 24 * 60 * 60_000
 const SUBSCRIPTION_RETRY_DELAY_MS = 30_000
 const http = createLoggedHttpClient('saas', { timeout: REQUEST_TIMEOUT_MS })
 
@@ -100,6 +102,19 @@ interface LoginResult {
   device: { id: string; name?: string; platform?: string }
   session?: { id: string; leaseExpiresAt?: string }
   registration?: { accountCreated: boolean; invitationApplied: boolean; invitationRejected?: 'pro_plan_active' }
+  /** 管理员设的初始密码还没改过。 */
+  mustChangePassword?: boolean
+}
+
+/** `/fa/org` 与 `/fa/me` 里团队信息用的字段。 */
+interface FaTeamInfo {
+  tenantId: string
+  name: string
+  role: string
+  activeCount: number
+  seatLimit: number | null
+  planName: string | null
+  planEnd: string | null
 }
 
 /** 设备额度已满时服务端返回的准入挑战：桌面需展示设备列表并让用户选择替换。 */
@@ -473,7 +488,11 @@ function saasErrorDetail(response: AxiosResponse): { message: string; errorCode?
   const friendly = errorCode === 'ASR_QUOTA_INSUFFICIENT' ? '本期转写额度已用完，可升级套餐或等待额度重置。'
     : errorCode === 'ASR_DEVICE_MISMATCH' ? '当前登录的设备与会话不一致，请退出登录后重新登录。'
       : errorCode === 'ASR_PENDING_UPLOAD_LIMIT' ? '待上传的转写任务过多，请先处理或取消。'
-        : undefined
+        : /Current password is incorrect/i.test(body?.detail ?? '') || /Current password is incorrect/i.test(body?.message ?? '')
+          ? '当前密码不对。'
+          : /New password must be different/i.test(body?.detail ?? '') || /New password must be different/i.test(body?.message ?? '')
+            ? '新密码和当前密码一样，请换一个。'
+            : undefined
   return { message: friendly ?? body?.detail ?? body?.message ?? `SaaS 请求失败（${response.status}）`, errorCode }
 }
 
@@ -521,6 +540,11 @@ export class SaasClient {
   private subscriptionLoadedAt = 0
   private subscriptionRetryAfter = 0
   private subscriptionPromise: Promise<void> | null = null
+  private team: CloudAccountStatus['team'] | null = null
+  private teamLoadedAt = 0
+  private teamPromise: Promise<void> | null = null
+  /** 管理员设的初始密码还没改过。登录响应带来；改密成功后清掉。 */
+  private mustChangePassword = false
   private initializePromise: Promise<void> | null = null
   /** 未登录态日志去重：轮询每 5s 重跑 restoreSession，无 token 时只打一次。 */
   private noSessionLogged = false
@@ -575,6 +599,7 @@ export class SaasClient {
       } catch (error) {
         if (refreshSubscription) throw error
       }
+      await this.loadTeam(refreshSubscription)
     }
     return this.currentStatus()
   }
@@ -594,6 +619,38 @@ export class SaasClient {
   /** 当前待处理的设备准入挑战（额度已满时登录/刷新返回）。 */
   get admissionChallenge(): AdmissionRequired | null {
     return this.pendingAdmission
+  }
+
+  /** 团队信息：团队名、角色、在职人数、席位、套餐。读 `/fa/org` 和 `/fa/me`；读不到返回 null，界面不显示这一组。 */
+  async teamInfo(): Promise<CloudAccountStatus['team'] | null> {
+    if (!this.account) return null
+    try {
+      const [org, me] = await Promise.all([
+        this.request<{ tenantId: string; name: string; activeCount: number; seatLimit?: number | null; planName?: string | null; planEnd?: string | null }>('/fa/org'),
+        this.request<{ role?: string }>('/fa/me'),
+      ])
+      const role = me.role === 'admin' || me.role === 'super_admin' ? me.role : 'user'
+      return {
+        tenantId: org.tenantId,
+        name: org.name,
+        role,
+        activeCount: org.activeCount,
+        seatLimit: org.seatLimit ?? null,
+        planName: org.planName ?? null,
+        planEnd: org.planEnd ?? null,
+      }
+    } catch {
+      return null
+    }
+  }
+
+  /** 改自己的密码。成功后其他设备会话注销，本机继续用；初始密码标记清掉。 */
+  async changePassword(currentPassword: string, newPassword: string): Promise<void> {
+    await this.request<{ success: boolean }>('/fa/auth/change-password', {
+      method: 'POST',
+      data: { currentPassword, newPassword },
+    })
+    this.mustChangePassword = false
   }
 
   /** 放弃当前准入挑战（用户取消设备选择）。 */
@@ -1633,6 +1690,8 @@ export class SaasClient {
       ...(this.subscription ? { subscription: this.subscription } : {}),
       ...(this.account?.registration ? { registration: this.account.registration } : {}),
       ...(this.pendingAdmission ? { admission: { ...this.pendingAdmission } } : {}),
+      ...(this.team ? { team: this.team } : {}),
+      ...(this.mustChangePassword ? { mustChangePassword: true } : {}),
     }
   }
 
@@ -1673,7 +1732,10 @@ export class SaasClient {
     }
     this.pendingAdmission = null
     this.authBlockedReason = null
-    await this.acceptSession(data)
+    /* 续租不经过 acceptSession：这里只换令牌，别把团队信息、初始密码标记清掉。 */
+    this.accessToken = data.accessToken
+    this.account = data
+    await this.credentials.setSecureText(REFRESH_TOKEN_KEY, data.refreshToken)
   }
 
   /** 清空本地会话（不通知服务端——会话在服务端已经无效，登出接口同样会拒绝）。 */
@@ -1684,6 +1746,10 @@ export class SaasClient {
     this.subscriptionLoadedAt = 0
     this.subscriptionRetryAfter = 0
     this.subscriptionPromise = null
+    this.team = null
+    this.teamLoadedAt = 0
+    this.teamPromise = null
+    this.mustChangePassword = false
     await this.credentials.delete(REFRESH_TOKEN_KEY)
   }
 
@@ -1714,6 +1780,10 @@ export class SaasClient {
     this.subscriptionLoadedAt = 0
     this.subscriptionRetryAfter = 0
     this.subscriptionPromise = null
+    this.team = null
+    this.teamLoadedAt = 0
+    this.teamPromise = null
+    this.mustChangePassword = data.mustChangePassword === true
     await this.credentials.setSecureText(REFRESH_TOKEN_KEY, data.refreshToken)
     await this.credentials.setPlainText(ACCOUNT_PROFILE_KEY, JSON.stringify({
       userId: data.user.id,
@@ -1721,6 +1791,20 @@ export class SaasClient {
       phone: data.user.phone,
       name: data.user.name,
     } satisfies StoredAccountProfile))
+  }
+
+  /** 团队信息每天最多读一次；登录或手动刷新时强制重读。读失败不清旧值，界面继续显示上一次的。 */
+  private async loadTeam(force = false): Promise<void> {
+    if (!force && this.team && Date.now() - this.teamLoadedAt < TEAM_CACHE_TTL_MS) return
+    if (this.teamPromise) return this.teamPromise
+    this.teamPromise = (async () => {
+      const next = await this.teamInfo()
+      if (next) {
+        this.team = next
+        this.teamLoadedAt = Date.now()
+      }
+    })().catch(() => undefined).finally(() => { this.teamPromise = null })
+    return this.teamPromise
   }
 
   private async loadSubscription(force = false): Promise<void> {

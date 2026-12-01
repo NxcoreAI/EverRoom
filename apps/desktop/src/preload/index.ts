@@ -721,6 +721,7 @@ const api: NxcoreDesktopApi = {
     status: (options) => options?.quiet ? invokeQuietly('account:status', false) : invoke('account:status', true),
     devices: (options) => options?.quiet ? invokeQuietly('account:devices') : invoke('account:devices'),
     login: (input) => invoke('account:login', input),
+    changePassword: (input) => invoke('account:change-password', input),
     validateInvitationCode: (invitationCode) => invokeQuietly('account:invitation-code-validate', invitationCode),
     redeemInvitationCode: (invitationCode) => invokeQuietly('account:invitation-code-redeem', invitationCode),
     loginWithOidc: (provider, invitationCode) => invoke('account:oidc-login', { provider, invitationCode }),
