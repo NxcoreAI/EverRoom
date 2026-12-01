@@ -330,6 +330,54 @@
   height: 15px;
 }
 
+/* 空对话时悬浮在消息区正中的开场建议：几条胶囊竖着排，点了直接发出去。
+   建议从后台模型来，生成要等一会儿；没生成好之前这块不画，对话区看着和平时一样。 */
+.fa-starters {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 20px;
+  pointer-events: none;
+}
+
+.fa-starter {
+  max-width: 100%;
+  pointer-events: auto;
+  min-height: 34px;
+  padding: 7px 16px;
+  border: 1px solid var(--fa-line);
+  border-radius: 999px;
+  background: var(--fa-paper);
+  color: var(--fa-ink-2);
+  font: 400 13px/20px var(--fa-font);
+  text-align: center;
+  text-wrap: balance;
+  box-shadow: 0 1px 2px rgba(10, 10, 11, .04);
+  cursor: pointer;
+  transition: border-color .15s ease, background .15s ease, color .15s ease, transform .15s ease;
+}
+
+.fa-starter:hover {
+  border-color: var(--fa-rule);
+  background: var(--fa-well);
+  color: var(--fa-ink);
+  transform: translateY(-1px);
+}
+
+.fa-starter:active {
+  transform: translateY(0);
+}
+
+.fa-starter:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 1.5px var(--fa-ink);
+}
+
 @media (prefers-reduced-motion: reduce) {
   .fa-typing i {
     animation: none;

@@ -22,6 +22,7 @@ import {
   findPendingProjectRequest, onlyProjectMentioned, resetDismissedRequests,
 } from '../src/renderer/src/fa-workbench/chat/pickers'
 import { projectLine } from '../src/renderer/src/fa-workbench/chat/runContext'
+import { resetStarterPromptsForTests } from '../src/renderer/src/fa-workbench/chat/starterPrompts'
 import { translate } from '../src/renderer/src/i18n/LocaleContext'
 
 vi.mock('../src/renderer/src/components/context-room/ContextRoomStateProvider', () => ({
@@ -49,11 +50,16 @@ const event = (runId: string, seq: number, type: AgentEvent['type'], payload: un
 })
 
 /** 一条假的助手通道：记下每一次调用，事件由测试按需推给界面。 */
-function setup(options: { sessions?: AgentSession[]; snapshot?: AgentSessionSnapshot; events?: AgentEvent[] } = {}) {
+function setup(options: { sessions?: AgentSession[]; snapshot?: AgentSessionSnapshot; events?: AgentEvent[]; starters?: string[] | Error } = {}) {
   let listener: ((frame: unknown) => void) | null = null
   let sessions = options.sessions ?? []
   let runs = 0
+  const starters = options.starters ?? []
   const agent = {
+    suggestStarterPrompts: vi.fn(async () => {
+      if (starters instanceof Error) throw starters
+      return { prompts: starters }
+    }),
     listSessions: vi.fn(async () => sessions),
     createSession: vi.fn(async (input: { pageLabel: string; roomId?: string | null }) => {
       const created = sessionOf(SESSION, input.roomId ?? null, input.pageLabel)
@@ -115,6 +121,7 @@ afterEach(() => {
   resetHandOffs()
   resetDismissedRequests()
   resetFaChatOpenForTests()
+  resetStarterPromptsForTests()
   vi.unstubAllGlobals()
 })
 
@@ -240,6 +247,30 @@ describe('FA 项目对话：认出这一轮生成的东西', () => {
 
   it('两份清单合并时同一个东西只留一条', () => {
     expect(mergeOutputs([doc], [word, { ...doc, key: 'another' }])).toEqual([doc, word])
+  })
+})
+
+describe('FA 项目对话：空对话时的开场建议', () => {
+  it('空对话时列出后台模型给的几条建议，点一条直接发出去', async () => {
+    const fake = setup({ starters: ['整理一份尽调清单', '把上周的会写进进展'] })
+    const view = await show(<FaProjectChat roomId={ROOM} title="星析科技" onOpenDocument={vi.fn()} />)
+    expect(fake.agent.suggestStarterPrompts).toHaveBeenCalledWith(expect.objectContaining({
+      pageLabel: 'FA 项目', roomTitle: '星析科技', language: 'zh-CN',
+    }))
+    expect(view.text()).toContain('整理一份尽调清单')
+    expect(view.text()).toContain('把上周的会写进进展')
+
+    await view.click(view.buttonNamed('整理一份尽调清单'))
+    expect(fake.agent.startRun).toHaveBeenCalledTimes(1)
+    expect(fake.agent.startRun.mock.calls[0]![1].prompt).toContain('整理一份尽调清单')
+  })
+
+  it('建议生成失败、或者没有配模型时不显示，输入框照常能用', async () => {
+    const fake = setup({ starters: new Error('suggestion_runtime_unavailable') })
+    const view = await show(<FaProjectChat roomId={ROOM} title="星析科技" onOpenDocument={vi.fn()} />)
+    expect(fake.agent.suggestStarterPrompts).toHaveBeenCalled()
+    expect(view.root().findAll((node) => node.type === 'button' && node.props.className === 'fa-starter')).toHaveLength(0)
+    expect(view.root().findByType('textarea')).toBeDefined()
   })
 })
 

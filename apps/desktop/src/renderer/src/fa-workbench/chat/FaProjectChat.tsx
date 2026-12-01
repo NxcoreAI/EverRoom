@@ -6,7 +6,7 @@ import { FaChat } from './FaChat'
 import { useFaChatOpen } from './chatPanel'
 import { clearProjectHandOff, handOffToProject, useProjectHandOff } from './handoff'
 import type { FaChatNote } from './notes'
-import { useFaProjectChat } from './useFaProjectChat'
+import { useFaProjectChat, FA_CHAT_PAGE_LABEL } from './useFaProjectChat'
 
 /**
  * 项目的对话区。每一轮都带着这个项目，所以助手写出的文档和文件归得到项目下面。
@@ -63,6 +63,8 @@ export function FaProjectChat({
       session={session}
       send={send}
       roomId={roomId}
+      pageLabel={FA_CHAT_PAGE_LABEL}
+      roomTitle={title}
       notes={notes}
       onRemoveNote={onRemoveNote}
       projects={[]}

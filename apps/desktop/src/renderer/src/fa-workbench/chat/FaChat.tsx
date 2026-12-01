@@ -20,6 +20,7 @@ import {
   dismissedRequests, findPendingProjectRequest, rememberDismissal, type FaChatProject, type FaProjectRequest,
 } from './pickers'
 import { takeFocusAfterToggle, toggleFaChatPanel, useFaChatOpen } from './chatPanel'
+import { useStarterPrompts } from './starterPrompts'
 import {
   mergeOutputs,
   outputsMarkdown,
@@ -112,7 +113,7 @@ const threadOf = (anchor: HTMLElement | null): HTMLElement | null => (
 )
 
 /**
- * 工作台的对话：前面是按数据写出来的几条消息，后面是用户和助手的对话，最下面是输入框。
+ * 工作台的对话：用户和助手的对话，最下面是输入框。空对话时消息区正中浮着几条开场建议。
  * 项目的对话固定属于一个项目，每一轮都带着它；总助手不固定属于哪个项目，
  * 遇到只跟一个项目有关的事就转交给那个项目（onHandOff）。
  */
@@ -122,6 +123,8 @@ export function FaChat({
   session,
   send,
   roomId,
+  pageLabel,
+  roomTitle,
   projects,
   onOpenDocument,
   notes,
@@ -138,6 +141,10 @@ export function FaChat({
   send: (prompt: string, activeDocument?: AgentActiveDocumentContext, display?: string) => Promise<string | null>
   /** 这段对话固定属于的项目；总助手没有。 */
   roomId: string | null
+  /** 空对话时生成开场建议用的页面名（总助手或项目）。 */
+  pageLabel: string
+  /** 空对话时生成开场建议用的项目名；总助手没有。 */
+  roomTitle: string | null
   /** 攒着还没发给助手的批注：在文件里选中一段写下的话。发下一条消息时一并带过去。 */
   notes?: readonly FaChatNote[]
   onRemoveNote?: (id: string) => void
@@ -152,14 +159,24 @@ export function FaChat({
   /** 插在对话里的旁白（总助手的转交记录），按时间和消息排在一起。 */
   asides?: FaChatAside[]
 }) {
-  const { t } = useLocale()
+  const { t, locale } = useLocale()
   /** 收起按钮。按钮被按下的那一刻是它自己带着焦点，收起后它藏起来，焦点要交给细边上的展开按钮。 */
   const collapseButtonRef = useRef<HTMLButtonElement>(null)
   const {
     messages, activeRunId, toolCallsByRun, pendingApprovals, resolvingApprovalIds,
-    cancelledRunIds, interruptedRunIds, failedRunErrors, error, loading, resolveApproval, stop,
+    cancelledRunIds, interruptedRunIds, failedRunErrors, error, loading, resolveApproval, stop, sessions,
   } = session
   const busy = Boolean(activeRunId)
+  // 空对话时浮在消息区正中的开场建议：后台模型按最近的会话记录生成，点了直接发出去。
+  // 转交记录也算对话内容，有它在就不提开场建议。
+  const startable = !busy && !loading && messages.length === 0 && (asides?.length ?? 0) === 0
+  const starterPrompts = useStarterPrompts({
+    pageLabel,
+    roomTitle,
+    locale,
+    enabled: startable,
+    sessions,
+  })
 
   /** 主进程通知的生成文件，记下当时是哪一轮。PPT 走子代理时工具结果里没有文件。 */
   const [noticed, setNoticed] = useState<Array<{ runId: string | null; output: FaChatOutput }>>([])
@@ -505,6 +522,20 @@ export function FaChat({
           <div ref={endRef} className="fa-chat-end" />
         </FaThread>
         <div className="fa-chat-fade" aria-hidden="true" />
+        {startable && !draft.trim() && starterPrompts.length ? (
+          <div className="fa-starters" role="group" aria-label={t('faWorkbench:chat.starters')}>
+            {starterPrompts.map((prompt) => (
+              <button
+                key={prompt}
+                type="button"
+                className="fa-starter"
+                onClick={() => { void submit(prompt) }}
+              >
+                {prompt}
+              </button>
+            ))}
+          </div>
+        ) : null}
       </div>
       <div className="fa-composer">
         {queued.length ? (

@@ -8,7 +8,7 @@ import { FaChat, type FaChatAside } from './FaChat'
 import { projectLine } from './runContext'
 import { handOffToProject, useHandOffNotes } from './handoff'
 import { onlyProjectMentioned } from './pickers'
-import { useFaGeneralChat } from './useFaGeneralChat'
+import { useFaGeneralChat, FA_GENERAL_CHAT_PAGE_LABEL } from './useFaGeneralChat'
 
 interface HandOffTarget {
   roomId: string
@@ -94,6 +94,8 @@ export function FaGeneralChat({
       session={session}
       send={sendToAssistant}
       roomId={null}
+      pageLabel={FA_GENERAL_CHAT_PAGE_LABEL}
+      roomTitle={null}
       projects={list}
       onOpenDocument={(roomId, documentId) => { onOpenDocument({ roomId, documentId }) }}
       onHandOff={handOff}
