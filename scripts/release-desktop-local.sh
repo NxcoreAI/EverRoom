@@ -8,6 +8,7 @@
 #   scripts/release-desktop-local.sh --skip-mac       # 只打 Windows
 #   scripts/release-desktop-local.sh --skip-win       # 只打 mac
 #   scripts/release-desktop-local.sh --skip-upload    # 只在本地产物，不上传、不发布
+#   scripts/release-desktop-local.sh --reuse-mac      # 直接用构建目录里刚打好的 mac 产物（跳过 mac 重新打包）
 #
 # 环境变量（放 .env.release，一行一个 KEY=VALUE，不进仓库；已有的环境变量优先）：
 #   OSS_ENDPOINT / OSS_BUCKET / OSS_ACCESS_KEY_ID / OSS_ACCESS_KEY_SECRET   阿里云 OSS
@@ -35,7 +36,7 @@ if [[ -f .env.release ]]; then
   done < <(grep -E '^[A-Za-z_][A-Za-z0-9_]*=' .env.release)
 fi
 
-skip_mac=0; skip_win=0; skip_upload=0; version=""
+skip_mac=0; skip_win=0; skip_upload=0; reuse_mac=0; version=""
 built_mac=0; built_win=0
 while (($#)); do
   case "$1" in
@@ -43,6 +44,7 @@ while (($#)); do
     --skip-mac) skip_mac=1; shift ;;
     --skip-win) skip_win=1; shift ;;
     --skip-upload) skip_upload=1; shift ;;
+    --reuse-mac) reuse_mac=1; shift ;;
     -h|--help) sed -n '2,22p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) die "不认识的参数：$1" ;;
   esac
@@ -81,9 +83,20 @@ sync_tree() {
 log "同步源码到构建目录"
 sync_tree "$mac_dir"
 sync_tree "$win_dir"
+# 子模块（genoffice）不是普通文件，rsync 跳过，单独同步；缺了 prepare-genoffice-runtime 会直接失败。
+if [[ -d "$repo_root/apps/desktop/vendor/genoffice" ]]; then
+  rsync -a --delete "$repo_root/apps/desktop/vendor/genoffice/" "$mac_dir/apps/desktop/vendor/genoffice/"
+  rsync -a --delete "$repo_root/apps/desktop/vendor/genoffice/" "$win_dir/apps/desktop/vendor/genoffice/"
+fi
 
 # ── 2. macOS：编译、打包、逐层签名、公证、重打成带票据的 dmg/zip ──
-if (( ! skip_mac )); then
+if (( ! skip_mac )) && (( reuse_mac )); then
+  log "复用已打好的 macOS 产物（--reuse-mac）"
+  built_mac=1
+  app_dir="$(ls -d "$mac_dir"/release/mac-arm64/*.app 2>/dev/null | head -1)"
+  [[ -n "$app_dir" ]] || die "--reuse-mac 但 $mac_dir/release/mac-arm64 里没有 .app"
+  echo "app 时间：$(stat -f '%Sm' "$app_dir")"
+elif (( ! skip_mac )); then
   log "macOS 打包（签名 + 公证）"
   built_mac=1
   # 仓库根没有 .env 时沿用构建目录里已有的（构建目录是长期存在的，只需要准备一次）。
