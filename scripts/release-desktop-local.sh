@@ -87,8 +87,9 @@ sync_tree "$win_dir"
 # 同步后如果工作树里的版本没有这段，就把构建目录里原来的换回来。
 mac_script="$mac_dir/scripts/package-mac-local.sh"
 if ! grep -q "notarize_if_configured" "$mac_script" 2>/dev/null; then
-  if [[ -f "$build_root/.package-mac-local.signed.sh" ]]; then
-    cp -f "$build_root/.package-mac-local.signed.sh" "$mac_script"
+  signed_script="${MAC_SCRIPT_SIGNED:-$build_root/.package-mac-local.signed.sh}"
+  if [[ -f "$signed_script" ]]; then
+    cp -f "$signed_script" "$mac_script"
   else
     die "构建目录里的 package-mac-local.sh 没有签名公证段，也没有备份 $build_root/.package-mac-local.signed.sh。先按 docs/standards/desktop-release.md 修好再发布。"
   fi
