@@ -105,7 +105,7 @@ export function FaDistributionDonut({
           {shownPending > 0 ? (
             <p className="fa-dist-sub">{shown ? '其中' : '一共'} {shownPending} 个要你处理</p>
           ) : (
-            <p className="fa-dist-sub is-quiet">{shown ? '没有要你处理的' : '现在都没有要你处理的'}</p>
+            <p className="fa-dist-sub is-quiet">{shown ? '暂时没有要处理的事务' : '现在都没有要处理的事务'}</p>
           )}
           {shown ? (
             <p className="fa-dist-names">

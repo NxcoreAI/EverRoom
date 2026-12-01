@@ -33,6 +33,7 @@ function GeneralWorkbench({
   return (
     <FaWorkbenchFrame
       layout="chat"
+      chat
       content={sidebar ? <FaGeneralRail sidebar={sidebar} onOpenProject={onOpenProject} onOpenInstitution={openInstitution} onOpenDocument={onOpenDocument} today={today} confirmInbox={confirmInbox} /> : null}
     >
       {sidebar ? (
@@ -76,6 +77,7 @@ function ProjectWorkbench({
   return (
     <FaWorkbenchFrame
       layout="chat"
+      chat
       content={sidebar && listed ? (
         <FaProjectRail
           project={listed}

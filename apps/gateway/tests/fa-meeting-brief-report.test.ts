@@ -1,3 +1,4 @@
+import { sql } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { OfficeBridgeClient } from "../src/modules/documents/capabilities/office-bridge-client.js";
 import { briefHtml, briefFileName } from "../src/modules/fa-meeting/brief-export.js";
@@ -59,6 +60,21 @@ describe("会议模块：参会简报和导出", () => {
     expect(issues?.claims.map((claim) => claim.sources.length)).toEqual([1, 1, 0]);
     expect(brief.report.shareable).toBeNull();
     expect(brief.exports).toEqual({ docx: null, pdf: null });
+    // 写成了的项目概览上留一条成果：一场会一条，点开能回到这份简报。
+    const insights = rowsOf(test, "fa_ext_deal_insights");
+    expect(insights).toHaveLength(1);
+    expect(insights[0]).toMatchObject({
+      deal_id: seeded.dealId,
+      kind: "meeting",
+      session_id: `fa-meeting-brief:${seeded.eventId}`,
+    });
+    expect(String(insights[0]!.title)).toContain("会前简报");
+    expect(String(insights[0]!.body)).toContain("澜峰");
+    // 点开这一条：界面上按这个编号找会议（renderer 的 InsightsBlock 认这段前缀）。
+    expect(String(insights[0]!.session_id)).toBe(`fa-meeting-brief:${seeded.eventId}`);
+    // 重写一次：还是这一条，不叠。
+    await service.refreshBriefReport(seeded.eventId);
+    expect(rowsOf(test, "fa_ext_deal_insights")).toHaveLength(1);
   });
 
   it("导出：Word 生成一次，PDF 转一次；再导不再生成，记回简报行", async () => {
@@ -138,5 +154,23 @@ describe("会议模块：参会简报和导出", () => {
     expect(brief.points.items).toHaveLength(1);
     expect(brief.report.state).toBe("pending");
     expect(briefRow(seeded.eventId)).toMatchObject({ report_state: "pending", report_attempts: 1, state: "ready" });
+  });
+
+  it("已经写好的简报漏记了成果（升级以前写的）：下次巡检补一条，不必等重写", async () => {
+    const seeded = seedMeeting(test);
+    const service = meetingService(test);
+    await service.brief(seeded.eventId);
+    expect(rowsOf(test, "fa_ext_deal_insights")).toHaveLength(1);
+    // 模拟升级以前写好的那份：报告还在，概览上还没有这一条。
+    test.db.run(sql`delete from fa_ext_deal_insights`);
+    expect(rowsOf(test, "fa_ext_deal_insights")).toHaveLength(0);
+    // 简报刚写好不到一小时：巡检不会重写，只补这一条。
+    await service.tick();
+    const insights = rowsOf(test, "fa_ext_deal_insights");
+    expect(insights).toHaveLength(1);
+    expect(String(insights[0]!.session_id)).toBe(`fa-meeting-brief:${seeded.eventId}`);
+    // 再巡检一次：还是这一条，不叠。
+    await service.tick();
+    expect(rowsOf(test, "fa_ext_deal_insights")).toHaveLength(1);
   });
 });

@@ -2848,13 +2848,14 @@ export const faExtActivityLog = sqliteTable(
 /**
  * 概览页上的助手成果：助手在项目对话里做完一件事，按一段话写在这里，概览页按时间倒序读。
  * 对话记录本身不在这里；这里只放“这件做完了、结果是什么”。人自己写的写入不产生这一行。
+ * meeting 是后台写成的会前简报（一场会一条，session_id 记成 fa-meeting-brief:<会议编号>）。
  */
 export const faExtDealInsights = sqliteTable(
   "fa_ext_deal_insights",
   {
     id: text("id").primaryKey(),
     dealId: text("deal_id").notNull(),
-    kind: text("kind", { enum: ["summary", "eval", "document", "file", "task"] }).notNull().default("task"),
+    kind: text("kind", { enum: ["summary", "eval", "document", "file", "task", "meeting"] }).notNull().default("task"),
     title: text("title").notNull(),
     body: text("body").notNull().default(""),
     /** 点开能回到出处：项目的哪一份文档、哪一次会话。 */

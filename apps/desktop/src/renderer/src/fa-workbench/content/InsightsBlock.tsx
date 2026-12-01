@@ -22,6 +22,14 @@ const KIND_LABEL: Record<FaDealInsight['kind'], string> = {
   document: 'faWorkbench:insight.kind.document',
   file: 'faWorkbench:insight.kind.file',
   task: 'faWorkbench:insight.kind.task',
+  meeting: 'faWorkbench:insight.kind.meeting',
+}
+
+/** 会前简报那一行的 session_id 里带着会议编号（网关写的，见 brief-report.ts），点开去看那一份简报。 */
+function briefEventOf(item: FaDealInsight): string | null {
+  return item.kind === 'meeting' && item.session_id?.startsWith('fa-meeting-brief:')
+    ? item.session_id.slice('fa-meeting-brief:'.length)
+    : null
 }
 
 /** 总结过时的时候，打开着多久看一次。 */
@@ -31,10 +39,13 @@ export function InsightsBlock({
   project,
   items,
   onOpenDocument,
+  onOpenBrief,
 }: {
   project: FaListedProject
   items: readonly FaDealInsight[]
   onOpenDocument: (target: { roomId: string; documentId: string }) => void
+  /** 会前简报那一条：打开那一份简报的阅读页。 */
+  onOpenBrief: (eventId: string) => void
 }) {
   const { t, locale } = useLocale()
   const { client } = useFaWorkbench()
@@ -53,6 +64,11 @@ export function InsightsBlock({
 
   const hasSummary = Boolean(summary && (summary.overview || summary.status || summary.nextSteps.length))
   const open = (item: FaDealInsight) => {
+    const eventId = briefEventOf(item)
+    if (eventId) {
+      onOpenBrief(eventId)
+      return
+    }
     if (item.document_id) {
       onOpenDocument({ roomId: project.roomId, documentId: item.document_id })
       return

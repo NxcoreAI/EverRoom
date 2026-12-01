@@ -156,7 +156,7 @@ export function FaProjectContent({
   return (
     <div className="fa-cx fa-cx-cbody" data-block={block}>
       {block === 'overview' ? (
-        <InsightsBlock project={project} items={insights} onOpenDocument={onOpenDocument} />
+        <InsightsBlock project={project} items={insights} onOpenDocument={onOpenDocument} onOpenBrief={(eventId) => { brief.open(eventId) }} />
       ) : null}
       {block === 'progress' ? (
         <>

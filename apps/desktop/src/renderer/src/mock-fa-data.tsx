@@ -484,10 +484,11 @@ const stateChanges: FaDealStateChange[] = [
   { id: 'sc-7', deal_id: 'deal-shixing', from_status: 'Leads', to_status: 'Pass', reason: '赛道不看', actor_id: 'p-lizp', created_at: at(22) },
 ]
 
-/** 助手在项目对话里做完的事：概览页只显示这些。 */
+/** 助手在项目对话里做完的事：概览页只显示这些。会前简报也在这里，一场会一条。 */
 const insights: FaDealInsight[] = [
   { id: 'ins-1', deal_id: 'deal-xingxi', kind: 'summary', title: '本周进展总结', body: '两家机构回了反馈，澜峰资本要补数据室清单；路演安排在周四。', document_id: null, session_id: 's-mock', actor_id: 'p-lizp', created_at: at(0, 9) },
   { id: 'ins-2', deal_id: 'deal-xingxi', kind: 'document', title: '起草了给澜峰资本的一页纸', body: '按最新拟融资额 2 亿重写了融资用途，等待你过目。', document_id: null, session_id: 's-mock', actor_id: 'p-lizp', created_at: at(1, 16) },
+  { id: 'ins-3', deal_id: 'deal-xingxi', kind: 'meeting', title: '会前简报 · 澜峰资本 · 二次会议', body: '今天这一场接着聊数据包清单，续约口径和毛利率先不定数字。', document_id: null, session_id: 'fa-meeting-brief:meet-1', actor_id: 'p-lizp', created_at: at(0, 8) },
 ]
 
 const activity: FaActivityEntry[] = [

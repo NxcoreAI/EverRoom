@@ -147,7 +147,7 @@
 .fa-wb {
   --fa-ring: var(--fa-paper);
   --fa-pad: 28px;
-  /* 对话区收起以后右边留的细边，展开按钮在这条细边中间。 */
+  /* 对话区收起以后右边留的那一条，收放按钮压在它的右上角。 */
   --fa-chat-edge: 34px;
   display: grid;
   height: 100%;
@@ -164,7 +164,7 @@
   grid-template-columns: minmax(0, 1fr) var(--fa-chat);
 }
 
-/* 对话区收起：那一栏不占宽度，内容区一直排到右边的细边。对话区只是藏起来（下面那条），
+/* 对话区收起：那一栏不占宽度，内容区一直排到窗口右边（只留一条窄边）。对话区只是藏起来（下面那条），
    里面的会话一直在，助手还在写的那一轮不会断。 */
 .fa-wb[data-content='true'][data-chat='closed'] {
   grid-template-columns: minmax(0, 1fr) var(--fa-chat-edge);
@@ -206,42 +206,20 @@
   margin: 0 auto;
 }
 
-/* 对话区顶上的一条：目前只有右上角的收起按钮，压在对话区上方的一小条里，不压消息。 */
+/* 对话区顶上的一条：让出收放按钮的高度，按钮压在中间栏的最右边，和这一条同高。 */
 .fa-chat-head {
-  display: flex;
   flex: none;
-  justify-content: flex-end;
   height: 30px;
-  padding: 0 2px;
 }
 
-.fa-chat-head-btn {
-  display: grid;
-  width: 28px;
-  height: 28px;
-  place-items: center;
-  border: 0;
-  border-radius: 50%;
-  background: none;
-  color: var(--fa-ink-3);
-  cursor: pointer;
-  transition: background .15s ease, color .15s ease;
-}
-
-.fa-chat-head-btn:hover {
-  background: var(--fa-well);
-  color: var(--fa-ink);
-}
-
-.fa-chat-head-btn svg {
-  width: 16px;
-  height: 16px;
-}
-
-/* 收起以后，右边那一细条中间的圆按钮：点它把对话区放回来。 */
-.fa-chat-edge {
-  display: grid;
-  place-items: center;
+/* 窗口右上角的收放按钮：收起和展开是同一个位置、同一个样子。
+   展开时压在身份行的顶边上、对话区的头上，收起以后内容区一直排到这里，按钮还在原处（2026-12-01 用户提的）。
+   不画线：中间栏和对话区之间除了按钮什么都不放，两栏同底色，靠排版分开。 */
+.fa-chat-toggle {
+  position: absolute;
+  top: 36px;
+  right: 8px;
+  z-index: 2;
 }
 
 .fa-chat-reopen {

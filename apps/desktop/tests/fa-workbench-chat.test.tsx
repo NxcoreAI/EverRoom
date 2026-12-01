@@ -764,10 +764,12 @@ describe('对话区收起', () => {
         removeItem: (key: string) => { store.delete(key) },
       },
     })
-    const view = await mount()
+    const view = await show(<ProjectSurface />)
     expect(view.button('收起对话')).toBeDefined()
     await view.click(view.button('收起对话'))
     expect(store.get('everroom:fa:chat-open:v1')).toBe('closed')
+    // 收起以后按钮还在同一个地方，只是换成了展开。
+    expect(view.button('展开对话')).toBeDefined()
 
     const onState = vi.fn()
     function Probe() {
@@ -782,33 +784,47 @@ describe('对话区收起', () => {
     expect(onState).toHaveBeenLastCalledWith(expect.objectContaining({ open: true }))
   })
 
-  it('项目对话和总助手对话都有收起按钮', async () => {
-    const general = await mountGeneral()
-    expect(general.button('收起对话')).toBeDefined()
+  it('总助手的身份行里也有收起按钮', async () => {
+    setup()
+    const view = await show(<GeneralSurface />)
+    expect(view.button('收起对话')).toBeDefined()
   })
 })
+
+/** 一个项目的整页：内容区用替身，收放按钮在窗口右上角，由框架画。这里只测收放，不测项目数据。 */
+function ProjectSurface() {
+  return (
+    <FaWorkbenchFrame layout="chat" chat content={<div className="fa-rail"><p>内容区</p></div>}>
+      <FaProjectChat roomId={ROOM} title="星析科技" onOpenDocument={vi.fn()} />
+    </FaWorkbenchFrame>
+  )
+}
+
+/** 总助手的整页。 */
+function GeneralSurface() {
+  return (
+    <FaWorkbenchFrame layout="chat" chat content={<div className="fa-rail"><p>内容区</p></div>}>
+      <FaGeneralChat projects={[XINGXI, YAOTU]} onOpenProject={vi.fn()} onOpenDocument={vi.fn()} />
+    </FaWorkbenchFrame>
+  )
+}
 
 describe('工作台框架：对话区收起和展开', () => {
   const frameOf = (view: Awaited<ReturnType<typeof show>>) => view.root()
     .findAll((node) => node.type === 'div' && node.props.className === 'fa-wb')[0]!
-  const showFrame = async (layout: 'chat' | 'page', content: ReactElement | null) => {
-    setup()
-    return show(
-      <FaWorkbenchFrame layout={layout} content={content}>
-        <FaProjectChat roomId={ROOM} title="星析科技" onOpenDocument={vi.fn()} />
-      </FaWorkbenchFrame>,
-    )
-  }
 
-  it('收起后那一栏不占位，对话还在；点细边上的按钮放回来', async () => {
-    const view = await showFrame('chat', <p>内容区</p>)
+  it('收起后那一栏不占位，对话还在；收起和展开是同一个位置上的一个钮', async () => {
+    setup()
+    const view = await show(<ProjectSurface />)
     expect(frameOf(view).props['data-chat']).toBe('open')
     expect(view.button('收起对话')).toBeDefined()
     expect(view.button('展开对话')).toBeUndefined()
 
     await view.click(view.button('收起对话'))
     expect(frameOf(view).props['data-chat']).toBe('closed')
+    // 同一个位置上换成了展开。
     expect(view.button('展开对话')).toBeDefined()
+    expect(view.button('收起对话')).toBeUndefined()
     // 对话区只是藏起来：会话还在，助手正在写的回复不会断。
     expect(view.root().findAll((node) => node.type === 'textarea')).toHaveLength(1)
 
@@ -818,25 +834,33 @@ describe('工作台框架：对话区收起和展开', () => {
   })
 
   it('换到另一页还记着收起；没有对话区的页面（机构页）照常整页显示', async () => {
-    const first = await showFrame('chat', <p>内容区</p>)
-    await first.click(first.button('收起对话'))
-    act(() => { renderers.pop()!.unmount() })
+    act(() => { toggleFaChatPanel(false, null) })
 
-    const again = await showFrame('chat', <p>内容区</p>)
+    setup()
+    const again = await show(<ProjectSurface />)
     expect(frameOf(again).props['data-chat']).toBe('closed')
     expect(again.button('展开对话')).toBeDefined()
     act(() => { renderers.pop()!.unmount() })
 
-    const page = await showFrame('page', null)
+    setup()
+    const page = await show(
+      <FaWorkbenchFrame layout="page" content={null}>
+        <p>机构页</p>
+      </FaWorkbenchFrame>,
+    )
     expect(frameOf(page).props['data-chat']).toBe('open')
     expect(page.button('展开对话')).toBeUndefined()
   })
 
-  it('内容区还没读出来时不留细边，读出来以后再按记着的样子摆', async () => {
-    await act(async () => { toggleFaChatPanel(false, null) })
-    const loading = await showFrame('chat', null)
-    expect(frameOf(loading).props['data-chat']).toBe('open')
-    expect(loading.button('展开对话')).toBeUndefined()
+  it('不传 chat 的页（没有对话区可收）不摆这个钮', async () => {
+    setup()
+    const view = await show(
+      <FaWorkbenchFrame layout="chat" content={<p>内容区</p>}>
+        <FaProjectChat roomId={ROOM} title="星析科技" onOpenDocument={vi.fn()} />
+      </FaWorkbenchFrame>,
+    )
+    expect(view.button('收起对话')).toBeUndefined()
+    expect(view.button('展开对话')).toBeUndefined()
   })
 })
 

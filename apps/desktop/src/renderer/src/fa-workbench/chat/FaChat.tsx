@@ -1,4 +1,4 @@
-import { ArrowUp, PanelRightClose, Square, X } from 'lucide-react'
+import { ArrowUp, Square, X } from 'lucide-react'
 import {
   Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode,
 } from 'react'
@@ -19,7 +19,7 @@ import { friendlyRunError } from './runError'
 import {
   dismissedRequests, findPendingProjectRequest, rememberDismissal, type FaChatProject, type FaProjectRequest,
 } from './pickers'
-import { takeFocusAfterToggle, toggleFaChatPanel, useFaChatOpen } from './chatPanel'
+import { useFaChatOpen } from './chatPanel'
 import { useStarterPrompts } from './starterPrompts'
 import {
   mergeOutputs,
@@ -160,8 +160,6 @@ export function FaChat({
   asides?: FaChatAside[]
 }) {
   const { t, locale } = useLocale()
-  /** 收起按钮。按钮被按下的那一刻是它自己带着焦点，收起后它藏起来，焦点要交给细边上的展开按钮。 */
-  const collapseButtonRef = useRef<HTMLButtonElement>(null)
   const {
     messages, activeRunId, toolCallsByRun, pendingApprovals, resolvingApprovalIds,
     cancelledRunIds, interruptedRunIds, failedRunErrors, error, loading, resolveApproval, stop, sessions,
@@ -291,7 +289,6 @@ export function FaChat({
     if (!chatOpen) return
     const thread = threadOf(endRef.current)
     if (thread && stickToBottom.current) thread.scrollTop = thread.scrollHeight
-    if (takeFocusAfterToggle() === 'collapse') collapseButtonRef.current?.focus()
   }, [chatOpen])
 
   useEffect(() => {
@@ -402,20 +399,9 @@ export function FaChat({
 
   return (
     <div className="fa-chat">
-      {/* 顶上一条只有右上角的收起按钮。收起后那一栏不占宽度，内容区排到右边的细边。 */}
-      <div className="fa-chat-head">
-        <button
-          ref={collapseButtonRef}
-          type="button"
-          className="fa-chat-head-btn"
-          aria-label={t('faWorkbench:chat.hide')}
-          title={t('faWorkbench:chat.hide')}
-          onClick={() => { toggleFaChatPanel(false, collapseButtonRef.current) }}
-        >
-          <PanelRightClose aria-hidden="true" strokeWidth={1.8} />
-        </button>
-      </div>
-      {/* 消息流和底边的淡出层放在一起，淡出层才能跟着消息流的滚动走。 */}
+      {/* 顶部让出收放按钮的高度：那个按钮由框架压在窗口右上角，和这一条同高。
+          消息流和底边的淡出层放在一起，淡出层才能跟着消息流的滚动走。 */}
+      <div className="fa-chat-head" aria-hidden="true" />
       <div className="fa-chat-body">
         <FaThread label={title}>
           {flow.map(({ key, message, aside }) => {

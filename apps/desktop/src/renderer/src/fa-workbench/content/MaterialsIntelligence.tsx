@@ -113,16 +113,25 @@ export function MaterialsIntelligence({ roomId, onOpenDocument }: {
   // 一次整理可能一条都没定：逐条数的“定了几个”比 data.counts.decisions（表里决策的条数）更对得上关键数据那一段。
   const decidedItems = data.items.filter((item) => item.decided).length
   const totalItems = data.items.length
+  // 没有东西的段不画（2026-12-01 用户定的）：关键数据、对不上的地方、缺口、联网核对各自空了就不出这一段，
+  // 四样都空就只留上面那一段（份数、缺口、重新整理）。份数里也把联网核对算进去。
+  const hasItems = data.items.length > 0
+  const hasConflicts = openConflicts.length > 0
+  const hasGaps = data.gaps.length > 0
+  const hasWeb = data.web.length > 0
+  // 份数里只写有数的几样：没有冲突的不写“未决冲突 0 处”，关键数据一条没有时不写“已定 0 / 0”
+  const counts = [
+    t('faWorkbench:matx.countFiles', { n: data.counts.files }),
+    ...(hasConflicts ? [t('faWorkbench:matx.countConflicts', { n: openConflicts.length })] : []),
+    ...(hasGaps ? [t('faWorkbench:matx.countGaps', { n: data.gaps.length })] : []),
+    ...(hasWeb ? [t('faWorkbench:matx.countWeb', { n: data.web.length })] : []),
+    ...(hasItems ? [t('faWorkbench:matx.decidedCount', { decided: decidedItems, n: totalItems })] : []),
+  ].join(' · ')
   return (
     <>
       <FaSection title={t('faWorkbench:matx.title')} count={data.counts.evidences}>
         <p className="fa-cx-item-meta">
-          {t('faWorkbench:matx.counts', {
-            files: data.counts.files,
-            conflicts: openConflicts.length,
-            gaps: data.gaps.length,
-          })}
-          {` · ${t('faWorkbench:matx.decidedCount', { decided: decidedItems, n: totalItems })}`}
+          {counts}
           {polling ? ` · ${t('faWorkbench:matx.running')}` : ''}
           {data.lastRun?.status === 'failed' ? ` · ${t('faWorkbench:matx.failed', { message: data.lastRun.error ?? '' })}` : ''}
         </p>
@@ -132,63 +141,65 @@ export function MaterialsIntelligence({ roomId, onOpenDocument }: {
         {notice ? <p className="fa-cx-item-meta" role="status">{notice}</p> : null}
       </FaSection>
 
-      <FaSection title={t('faWorkbench:matx.items')} count={data.items.length} trailing={(
-        <label className="fa-cx-item-meta">
-          <input type="checkbox" checked={onlyDecided} onChange={(event) => { setOnlyDecided(event.currentTarget.checked) }} />
-          {' '}{t('faWorkbench:matx.onlyDecided')}
-        </label>
-      )}>
-        <div className="fa-sheet">
-          {items.length ? items.map((item) => {
-            const key = `${item.itemKey}:${item.period}`
-            const open = openItem === key
-            return (
-              <div key={key} className="fa-cx-pfrow" data-fa-item={key}>
-                <span className="fa-cx-ico" aria-hidden="true"><Hash size={15} strokeWidth={1.8} /></span>
-                <span className="fa-cx-pf-main">
-                  <span className="fa-cx-pf-name">{item.itemName}{item.period ? ` · ${item.period}` : ''}</span>
-                  <span className="fa-cx-c-sub">
-                    {shownValueFor(item)}
-                    {item.basis !== 'unknown' ? ` · ${t(BASIS[item.basis])}` : ''}
-                    {item.decided ? ` · ${t('faWorkbench:matx.decided')}` : item.hasConflict ? ` · ${t('faWorkbench:matx.undecided')}` : ''}
+      {hasItems ? (
+        <FaSection title={t('faWorkbench:matx.items')} count={data.items.length} trailing={(
+          <label className="fa-cx-item-meta">
+            <input type="checkbox" checked={onlyDecided} onChange={(event) => { setOnlyDecided(event.currentTarget.checked) }} />
+            {' '}{t('faWorkbench:matx.onlyDecided')}
+          </label>
+        )}>
+          <div className="fa-sheet">
+            {items.length ? items.map((item) => {
+              const key = `${item.itemKey}:${item.period}`
+              const open = openItem === key
+              return (
+                <div key={key} className="fa-cx-pfrow" data-fa-item={key}>
+                  <span className="fa-cx-ico" aria-hidden="true"><Hash size={15} strokeWidth={1.8} /></span>
+                  <span className="fa-cx-pf-main">
+                    <span className="fa-cx-pf-name">{item.itemName}{item.period ? ` · ${item.period}` : ''}</span>
+                    <span className="fa-cx-c-sub">
+                      {shownValueFor(item)}
+                      {item.basis !== 'unknown' ? ` · ${t(BASIS[item.basis])}` : ''}
+                      {item.decided ? ` · ${t('faWorkbench:matx.decided')}` : item.hasConflict ? ` · ${t('faWorkbench:matx.undecided')}` : ''}
+                    </span>
                   </span>
-                </span>
-                <span className="fa-cx-pf-acts">
-                  <FaLink onClick={() => { setOpenItem(open ? null : key) }}>{t('faWorkbench:matx.sources', { n: item.sources.length })}</FaLink>
-                </span>
-                {open ? (
-                  <div className="fa-cx-pf-recs">
-                    {item.sources.map((source) => (
-                      <div key={source.evidenceId} className="fa-cx-ed-fb">
-                        <span>
-                          {source.value !== null || source.text !== null
-                            ? `${item.kind === 'money' ? faMoneyText(source.value, source.currency) : faMaterialValue(source.value, source.text, source.unit, source.currency, source.approx)} · `
-                            : ''}
-                          <FaLink onClick={() => { onOpenDocument({ roomId, documentId: source.fileId }) }}>{sourceText(source)}</FaLink>
-                        </span>
-                        <FaCxSub>{source.quote}</FaCxSub>
-                      </div>
-                    ))}
-                  </div>
-                ) : null}
-              </div>
-            )
-          }) : <p className="fa-empty">{t('faWorkbench:matx.noItems')}</p>}
-        </div>
-      </FaSection>
+                  <span className="fa-cx-pf-acts">
+                    <FaLink onClick={() => { setOpenItem(open ? null : key) }}>{t('faWorkbench:matx.sources', { n: item.sources.length })}</FaLink>
+                  </span>
+                  {open ? (
+                    <div className="fa-cx-pf-recs">
+                      {item.sources.map((source) => (
+                        <div key={source.evidenceId} className="fa-cx-ed-fb">
+                          <span>
+                            {source.value !== null || source.text !== null
+                              ? `${item.kind === 'money' ? faMoneyText(source.value, source.currency) : faMaterialValue(source.value, source.text, source.unit, source.currency, source.approx)} · `
+                              : ''}
+                            <FaLink onClick={() => { onOpenDocument({ roomId, documentId: source.fileId }) }}>{sourceText(source)}</FaLink>
+                          </span>
+                          <FaCxSub>{source.quote}</FaCxSub>
+                        </div>
+                      ))}
+                    </div>
+                  ) : null}
+                </div>
+              )
+            }) : <p className="fa-empty">{t('faWorkbench:matx.noItems')}</p>}
+          </div>
+        </FaSection>
+      ) : null}
 
-      <FaSection title={t('faWorkbench:matx.conflicts')} count={openConflicts.length}>
-        {openConflicts.length ? (
+      {hasConflicts ? (
+        <FaSection title={t('faWorkbench:matx.conflicts')} count={openConflicts.length}>
           <div className="fa-sheet">
             {openConflicts.map((conflict) => (
               <ConflictRow key={conflict.id} conflict={conflict} openDocument={(fileId) => { onOpenDocument({ roomId, documentId: fileId }) }} />
             ))}
           </div>
-        ) : <p className="fa-empty">{t('faWorkbench:matx.noConflicts')}</p>}
-      </FaSection>
+        </FaSection>
+      ) : null}
 
-      <FaSection title={t('faWorkbench:matx.gaps')} count={data.gaps.length}>
-        {data.gaps.length ? (
+      {hasGaps ? (
+        <FaSection title={t('faWorkbench:matx.gaps')} count={data.gaps.length}>
           <div className="fa-sheet">
             {data.gaps.map((gap) => (
               <GapRow key={gap.key} gap={gap} busy={busy === gap.key} onMark={async () => {
@@ -198,10 +209,10 @@ export function MaterialsIntelligence({ roomId, onOpenDocument }: {
               }} />
             ))}
           </div>
-        ) : <p className="fa-empty">{t('faWorkbench:matx.noGaps')}</p>}
-      </FaSection>
+        </FaSection>
+      ) : null}
 
-      {data.web.length > 0 ? (
+      {hasWeb ? (
         <FaSection title={t('faWorkbench:matx.web')} count={data.web.length}>
           <div className="fa-sheet">
             {data.web.map((check) => (

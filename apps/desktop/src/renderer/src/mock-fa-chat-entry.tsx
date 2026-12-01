@@ -345,6 +345,7 @@ function FrameOnly() {
   return (
     <FaWorkbenchFrame
       layout="chat"
+      chat
       content={(
         <div style={{ height: '100%', overflow: 'auto', padding: '40px', background: 'var(--fa-well)' }}>
           <p>内容区（替身）</p>
