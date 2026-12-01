@@ -336,14 +336,15 @@ async function materializeCloudObject(
 
 /** 从云端下载一份对象；云端没有时返回 missing。 */
 function downloadCloudObject(session: FaCloudSessionInput, objectKey: string): Promise<{ buffer: Buffer; mime: string } | "missing"> {
-  const base = new URL(session.baseUrl);
+  /* baseUrl 形如 https://host/api/v1，路径要接在它的 pathname 后面。 */
+  const base = new URL(session.baseUrl.replace(/\/+$/, "") + "/");
   const requester = base.protocol === "https:" ? httpsRequest : httpRequest;
   return new Promise((resolve, reject) => {
     const request = requester({
       protocol: base.protocol,
       hostname: base.hostname,
       port: base.port || (base.protocol === "https:" ? 443 : 80),
-      path: `/fa/objects/${objectKey.split("/").map(encodeURIComponent).join("/")}`,
+      path: `${base.pathname}fa/object?key=${encodeURIComponent(objectKey)}`,
       method: "GET",
       headers: { Authorization: `Bearer ${session.accessToken}` },
     }, (response: IncomingMessage) => {
