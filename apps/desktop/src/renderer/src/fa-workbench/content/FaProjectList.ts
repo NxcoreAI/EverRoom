@@ -42,6 +42,8 @@ export interface FaListedProject {
   near: FaNearness
   /** 身份行里那一句，名单里名称下面也是它：状态，加上正在做的工作。 */
   note: string
+  /** note 里状态后面那一段，例如“项目获取与登记”。卡片在按状态分好列的看板里只写这一段，不再重复状态。 */
+  detail: string
   /** 有要处理的事时那一句；没有就是空串。 */
   attention: string
   reason: string | null
@@ -153,6 +155,7 @@ export function listProjects(
   return listed.map((entry) => {
     const kind = lifeKind(entry.life)
     const changedAt = entry.change?.created_at ?? null
+    const note = projectNote(entry.life, entry.deal.status, entry.plan, entry.progress, items, changedAt, t)
     return {
       roomId: entry.deal.room_id,
       dealId: entry.deal.id,
@@ -167,7 +170,8 @@ export function listProjects(
       todos: entry.todos,
       changes: entry.changes,
       near: entry.near,
-      note: projectNote(entry.life, entry.deal.status, entry.plan, entry.progress, items, changedAt, t),
+      note,
+      detail: note.split(' · ').slice(1).join(' · '),
       attention: attentionText(entry.near, kind, entry.life === 'hold' ? changedAt : null, t, now),
       reason: entry.change?.reason || null,
       changedAt,

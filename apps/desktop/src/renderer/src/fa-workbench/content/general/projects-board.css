@@ -1,15 +1,26 @@
 /*
  * 首页“项目”页：全部项目按八种状态排成看板。原型见 docs/design/fa-project-board-drag.html。
  * 列按内容区的宽度分，宽一点时几列就把一屏占满；窄了每列守住下限，放不下时看板横向滚动，列里竖向滚动。
- * 卡片拖动时的两样：浮起的副本（.fa-board-ghost，原地那一张自己变成浅色空位）、放下位置的提示（.fa-board-hint）。
+ * 卡片拖动时的两样：浮起的副本（.fa-board-ghost）、列表里被拿起那一张自己变成的浅色空位。
  */
 
 /* 看板撑满内容区；内容区那一列的宽度上限对它不生效（八列要的是整块宽度）。 */
 .fa-g-body:has(.fa-board) { padding-bottom: 0; }
-.fa-cx-cbody > .fa-board { max-width: none; margin: 0; }
+/* 看板这一页固定占满内容区的高度：列里的卡片区自己上下滚，超出的高度不会把内容区撑长、带出整页滚动。 */
+.fa-g-body:has(.fa-board) .fa-board {
+  flex: none;
+  height: calc(100% - 16px);
+  max-width: none;
+  margin: 8px 0 0;
+  padding-right: var(--fa-cx-pad);
+  padding-left: var(--fa-cx-pad);
+  margin-right: calc(-1 * var(--fa-cx-pad));
+  margin-left: calc(-1 * var(--fa-cx-pad));
+}
+/* 看板这一页自己管上下：列里的卡片区内部滚动，横向由看板自己横滚；内容区这一层不再整页上下滚，免得两个方向打起来。 */
+.fa-g-body:has(.fa-board) { overflow-y: hidden; }
 .fa-board {
   display: flex;
-  flex: 1;
   gap: 12px;
   min-height: 0;
   margin-top: 8px;
@@ -17,6 +28,8 @@
   overflow-x: auto;
   overflow-y: hidden;
   scrollbar-width: none;
+  /* 横向和纵向手势都给浏览器处理：触控板、触屏、滚轮的左右滑动才能真的横滚。 */
+  touch-action: pan-x pan-y;
 }
 .fa-board::-webkit-scrollbar { display: none; }
 .fa-board-dragging { cursor: grabbing; user-select: none; }
@@ -68,8 +81,11 @@
   gap: 8px;
   min-height: 0;
   padding: 0 2px 4px;
+  overflow-x: hidden;
   overflow-y: auto;
-  overscroll-behavior: contain;
+  /* 滚到头要交给看板：contain 会把横向的手势一起拦住，列的灰色区域就滚不动了。 */
+  overscroll-behavior-y: auto;
+  touch-action: pan-y;
   scrollbar-width: none;
 }
 .fa-board-cards::-webkit-scrollbar { display: none; }
@@ -118,20 +134,6 @@
   will-change: transform;
 }
 .fa-board-ghost:hover { transform: none; }
-
-/* 放下位置的提示：浅色底，没有边框。 */
-.fa-board-hint {
-  flex: none;
-  width: 100%;
-  min-height: 76px;
-  border-radius: 14px;
-  background: color-mix(in srgb, var(--tone) 10%, rgba(10, 10, 11, .03));
-  animation: fa-board-slot-in 220ms cubic-bezier(.22, 1, .36, 1) both;
-}
-@keyframes fa-board-slot-in {
-  from { opacity: 0; transform: scale(.97); }
-  to { opacity: 1; transform: scale(1); }
-}
 
 .fa-board-top { display: flex; align-items: center; gap: 9px; min-width: 0; }
 .fa-board-top > .fa-face { width: 26px; height: 26px; flex: none; }
@@ -187,5 +189,4 @@
 
 @media (prefers-reduced-motion: reduce) {
   .fa-board-card, .fa-board-col, .fa-board-dot { transition-duration: 1ms; }
-  .fa-board-hint { animation-duration: 1ms; }
 }

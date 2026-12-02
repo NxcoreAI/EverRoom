@@ -152,8 +152,8 @@ export function ProjectsBoard({
         // 副本追指针，带一点滞后；横向速度带出一点转角。
         const wantX = value.target.x - value.offsetX
         const wantY = value.target.y - value.offsetY
-        const nx = value.ghost.x + (wantX - value.ghost.x) * 0.34
-        const ny = value.ghost.y + (wantY - value.ghost.y) * 0.34
+        const nx = value.ghost.x + (wantX - value.ghost.x) * 0.42
+        const ny = value.ghost.y + (wantY - value.ghost.y) * 0.42
         const tilt = Math.max(-2.6, Math.min(2.6, (nx - value.ghost.x) * 0.28))
         return { ...value, ghost: { x: nx, y: ny, tilt } }
       })
@@ -174,7 +174,10 @@ export function ProjectsBoard({
     }
     const section = board.querySelector<HTMLElement>(`[data-col="${life}"]`)
     // 被拖的那一张在列表里画成槽位，不算在卡片里，所以数出来的位置就是“去掉自己以后”的位置。
-    const cards = section ? [...section.querySelectorAll<HTMLElement>('.fa-board-card:not(.fa-board-ghost)')] : []
+    // 被拿起来的那一张在列表里只画成一格空位，不算在真实卡片里：位置按去掉它的列表数，拖第几张，空位就落在第几张。
+    const cards = section
+      ? [...section.querySelectorAll<HTMLElement>('.fa-board-card:not(.fa-board-ghost):not([data-lifted])')]
+      : []
     let index = cards.length
     for (let i = 0; i < cards.length; i += 1) {
       const r = cards[i]!.getBoundingClientRect()
@@ -319,7 +322,6 @@ export function ProjectsBoard({
             const target = drag?.toCol === life
             const fromHere = drag?.fromCol === life
             const others = othersOf(list)
-            const hintAt = target && drag ? drag.toIndex : -1
             const count = list.length + (target && !fromHere ? 1 : 0) - (fromHere && !target ? 1 : 0)
             return (
               <section key={life} className="fa-board-col" data-col={life} data-kind={kindOf(life)} data-target={target ? 'yes' : undefined} aria-label={FA_STATUS[life]}>
@@ -329,18 +331,20 @@ export function ProjectsBoard({
                   <span className="fa-board-n">{count}</span>
                 </div>
                 <div className="fa-board-cards">
-                  {list.map((project) => {
-                    const isDragged = drag?.project.dealId === project.dealId
-                    // 放下的位置画一条空行，让卡片让开。位置按去掉被拖卡片以后的列表算。
-                    const at = others.findIndex((other) => other.dealId === project.dealId)
+                  {(() => {
+                    // 拖动中按当前落点排出预览：被拿起那一格就插在第 toIndex 位，卡片实际让开，落点看得见。
+                    // 被拿起的那一张不卸载（键盘焦点不丢），只是画成一格浅色空位。
+                    const liftedProject = drag ? list.find((project) => project.dealId === drag.project.dealId) ?? null : null
+                    const rows = others.map((project) => ({ project, lifted: false }))
+                    if (liftedProject) rows.splice(Math.min(drag!.toIndex, rows.length), 0, { project: liftedProject, lifted: true })
+                    return rows
+                  })().map(({ project, lifted }) => {
                     return (
                       <div key={project.roomId} className="fa-board-slot">
-                        {!isDragged && target && at === hintAt ? <div className="fa-board-hint" aria-hidden="true" /> : null}
-                        {/* 被拿起的那一张留在原地（不卸载，键盘焦点才不会丢），画成一格浅色的空位。 */}
                         <ProjectCard
                           project={project}
                           days={stepDays.get(project.roomId) ?? null}
-                          lifted={isDragged}
+                          lifted={lifted}
                           onOpen={() => { if (!suppressClick.current) onOpenProject(project.roomId) }}
                           onDown={(event) => {
                             if (drag || (event.pointerType === 'mouse' && event.button !== 0)) return
@@ -357,7 +361,6 @@ export function ProjectsBoard({
                       </div>
                     )
                   })}
-                  {target && drag && hintAt >= others.length ? <div className="fa-board-hint" aria-hidden="true" /> : null}
                 </div>
               </section>
             )
@@ -445,7 +448,7 @@ function CardBody({ project, days, t }: { project: FaListedProject; days: number
           {days ? <span className="fa-board-day">{t('faWorkbench:step.day', { n: days })}</span> : null}
         </span>
       </span>
-      {project.note ? <span className="fa-board-sub">{project.note}</span> : null}
+      {project.detail ? <span className="fa-board-sub">{project.detail}</span> : null}
       {/* 没有要处理的事就不写一行：“暂无需要你处理的事项”放在每张卡上只是噪声。 */}
       {attn && attn !== t('faWorkbench:presence.calm') ? <span className="fa-board-attn">{attn}</span> : null}
     </>
