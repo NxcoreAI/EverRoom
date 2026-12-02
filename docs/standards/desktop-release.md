@@ -82,6 +82,26 @@ scripts/prepare-win-build.sh
 
 注意：`rsync --delete` 同步时 `.git` 和 `node_modules` 被排除，所以构建目录里的子模块必须是独立仓库，不能是带 `.git` 文件的子模块链接。
 
+### 2c. 签名证书与钥匙串
+
+优先用构建目录里的 `~/build-everroomfa/certs/signing.keychain-db`。开跑前做三件事：
+
+```bash
+security unlock-keychain -p perago ~/build-everroomfa/certs/signing.keychain-db
+security default-keychain -s ~/build-everroomfa/certs/signing.keychain-db
+security list-keychains -d user   # 里面只应有它和 login.keychain-db
+```
+
+钥匙串列表里若还有 `/private/var/.../tmp.*/signing.keychain-db`，说明以前 `mktemp` 建的临时钥匙串没清干净，codesign 会弹出 “codesign 想要使用 signing 钥匙串” 的密码框并报 `errSecInternalComponent`。清法：`security list-keychains -d user -s "<保留的钥匙串>" "<login.keychain-db>"`。
+
+`.env.signing` 的 `CSC_CERT_P12` 必须指向真实存在的文件。证书文件丢了也不要慌，可以从钥匙串导出：
+
+```bash
+security find-certificate -c 'Developer ID Application' -a -p ~/build-everroomfa/certs/signing.keychain-db > ~/build-everroomfa/certs/developerid-cert.pem
+```
+
+导出的 `.pem` 直接填给 `CSC_CERT_P12`。注意发布脚本每次启动都会用**仓库根**的 `.env.signing` 覆盖构建目录那份，改配置要改仓库根的那份。
+
 ### 3. Windows 的 Electron 运行时
 
 下载到 `~/build-everroomfa/electron-dist/`：
