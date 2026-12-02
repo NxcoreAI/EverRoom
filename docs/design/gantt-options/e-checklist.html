@@ -1,0 +1,424 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>项目工作项 · 极简清单</title>
+<!--
+  方案 E（第三版）：只有一张极简清单。
+  一行一项：左边状态点加名字，右边日期和状态标签；“已完成”是整行最弱的一层，不显示标签。
+  任何状态都能点右边的日期改计划完成日，改到过去就是超期，整行标红。
+  只有未开始时点状态标签才问一句：这项工作要做吗？选“不适用”要填原因；重做等其余状态直接生效。
+  单文件，样式内联，直接双击就能看；脚本只负责交互。
+  数据照“星析科技”：签约前三项已完成；执行阶段十六项；复盘一项。日期以今天为锚。
+-->
+<style>
+  :root {
+    --paper: #ffffff;
+    --well: #f6f6f7;
+    --well-2: #ececef;
+    --ink: #0a0a0b;
+    --ink-2: #5c5c64;
+    --ink-3: #767680;
+    --line: #ececef;
+    --rule: #e4e4e8;
+    --live: #7c6cf0;
+    --live-ink: #5b4bd9;
+    --need: #e8891c;
+    --need-ink: #a35d00;
+    --alert-ink: #cf3a40;
+    --font: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", sans-serif;
+    --mono: ui-monospace, "SF Mono", Menlo, monospace;
+    --motion: 180ms cubic-bezier(.22, 1, .36, 1);
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    background: var(--paper);
+    color: var(--ink);
+    font: 400 13px/1.5 var(--font);
+    -webkit-font-smoothing: antialiased;
+  }
+  body { padding: 24px 24px 48px; }
+  .wrap { max-width: 720px; margin: 0 auto; }
+  :focus-visible { outline: 2px solid var(--live); outline-offset: 2px; border-radius: 6px; }
+
+  .head { display: flex; align-items: baseline; gap: 8px; margin-bottom: 8px; }
+  .head h1 { margin: 0; font-size: 14px; font-weight: 600; }
+  .head .count { color: var(--ink-3); font: 400 11.5px/1.4 var(--mono); }
+
+  .sheet { border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+
+  /* 一张表：左名字、右计划日、右状态 */
+  .row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 64px 76px;
+    align-items: center;
+    gap: 0 12px;
+    padding: 7px 14px;
+    min-height: 34px;
+  }
+  .row + .row { border-top: 1px solid #f3f3f5; }
+  .row:hover { background: var(--well); }
+
+  .nm { min-width: 0; display: flex; flex-direction: column; gap: 0; }
+  .nm .main { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .nm .t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13.5px; }
+  .nm .sub { margin-left: 16px; color: var(--ink-3); font-size: 11px; line-height: 1.35; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .nm .sub.is-late { color: var(--alert-ink); }
+  .row.is-done .nm .t { color: var(--ink-2); }
+
+  /* 行首的状态点 */
+  .dot { width: 9px; height: 9px; border-radius: 50%; flex: none; }
+  .is-todo .dot { box-shadow: inset 0 0 0 1.5px #c9c9d0; }
+  .is-doing .dot { background: conic-gradient(var(--live) 0 50%, #fff 50% 100%); box-shadow: inset 0 0 0 1.5px var(--live); }
+  .is-redo .dot { box-shadow: inset 0 0 0 2px var(--need); }
+  .is-done .dot { background: var(--ink); }
+  .is-na .dot { height: 2px; border-radius: 2px; background: #b8b8c0; }
+
+  .plan { color: var(--ink-3); font: 400 12px/1.4 var(--mono); white-space: nowrap; }
+  .plan.is-late { color: var(--alert-ink); }
+  button.plan {
+    justify-self: start;
+    padding: 2px 5px; margin-left: -5px;
+    border: 0; border-radius: 5px; background: none;
+    cursor: pointer; text-align: left;
+  }
+  button.plan:hover { background: var(--well-2); color: var(--ink); }
+  .plan-empty { color: #c4c4cb; }
+
+  /* 状态标签：小、无边框，悬停才浮出来 */
+  .state { position: relative; justify-self: start; }
+  .state-btn {
+    display: inline-flex; align-items: center; gap: 5px;
+    height: 22px; padding: 0 7px;
+    border: 0; border-radius: 999px;
+    background: none; color: var(--ink-3);
+    font-size: 11.5px; white-space: nowrap; cursor: pointer;
+  }
+  .state-btn:hover { background: var(--well-2); }
+  .state-btn[disabled] { cursor: default; }
+  .is-doing .state-btn { color: var(--live-ink); }
+  .is-redo .state-btn { color: var(--need-ink); }
+  .is-done .state-btn { color: var(--ink-2); }
+  .state-btn .caret { color: #b5b5bd; font-size: 8px; }
+  .state-quiet { justify-self: start; color: #b8b8c0; font-size: 11.5px; }
+  .sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+  .plan-done { color: #b8b8c0; }
+
+  .menu {
+    position: absolute; z-index: 20; top: calc(100% + 3px); right: 0;
+    min-width: 120px; padding: 4px;
+    border: 1px solid var(--rule); border-radius: 9px; background: var(--paper);
+    box-shadow: 0 8px 24px rgba(10,10,11,.12);
+  }
+  .menu button {
+    display: flex; align-items: center; gap: 8px; width: 100%;
+    padding: 5px 8px; border: 0; border-radius: 5px; background: none;
+    color: var(--ink); font-size: 12.5px; text-align: left; cursor: pointer;
+  }
+  .menu button:hover { background: var(--well); }
+  .menu button[aria-checked="true"] { font-weight: 600; }
+
+  /* 填原因那一格 */
+  .why {
+    display: flex; align-items: center; gap: 8px;
+    padding: 0 14px 9px 39px;
+    color: var(--ink-2); font-size: 12px;
+  }
+  .why input {
+    flex: 1 1 160px; min-width: 0; max-width: 320px; height: 27px;
+    padding: 0 10px; border: 1px solid var(--rule); border-radius: 999px; font: inherit;
+  }
+  .why input:focus { outline: 2px solid var(--live); outline-offset: 0; border-color: transparent; }
+  .btn { display: inline-flex; align-items: center; height: 26px; padding: 0 10px; border: 1px solid var(--rule); border-radius: 7px; background: var(--paper); color: var(--ink); font-size: 12px; cursor: pointer; }
+  .btn:hover { background: var(--well); }
+  .btn-primary { background: var(--ink); border-color: var(--ink); color: #fff; }
+  .btn-primary:hover { background: #232326; }
+  .btn-ghost { border-color: transparent; color: var(--ink-3); }
+  .btn-ghost:hover { color: var(--ink); background: var(--well); }
+
+  /* 签约前：收起来只有一行 */
+  .fold {
+    display: flex; align-items: center; gap: 8px; width: 100%;
+    min-height: 34px; padding: 7px 14px;
+    border: 0; background: var(--well); color: var(--ink-3);
+    font-size: 12.5px; text-align: left; cursor: pointer;
+  }
+  .fold + .row, .fold + .fold { border-top: 1px solid var(--line); }
+  .fold:hover { background: var(--well-2); }
+  .fold .chev { width: 10px; font-size: 10px; transition: transform var(--motion); }
+  .fold[aria-expanded="false"] .chev { transform: rotate(-90deg); }
+  .fold .tally { margin-left: auto; font: 400 11px/1.4 var(--mono); }
+  .fold-row .nm .t { color: var(--ink-3); }
+
+  .tail { padding: 10px 14px; border-top: 1px solid var(--line); color: var(--ink-3); font-size: 11.5px; }
+
+  .note { max-width: 720px; margin: 14px auto 0; color: var(--ink-3); font-size: 11.5px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="head">
+    <h1>工作项</h1>
+    <span class="count" id="count"></span>
+  </div>
+  <div class="sheet" id="app"></div>
+  <p class="note">点状态标签改状态；未开始时先问“要做吗”。点日期改计划完成日，过去的日子就是超期。签约前那组默认收起。</p>
+</div>
+
+<script>
+/* ---------- 数据（照星析科技，日期以今天为锚） ---------- */
+const DAY = 86400000;
+const TODAY = (() => { const n = new Date(); return new Date(n.getFullYear(), n.getMonth(), n.getDate()); })();
+const dayKey = (offset) => {
+  const d = new Date(TODAY.getTime() + offset * DAY);
+  const p = (v) => String(v).padStart(2, '0');
+  return `${String(d.getFullYear())}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+};
+const TODAY_KEY = dayKey(0);
+const daysBetween = (a, b) => {
+  const parse = (k) => { const [y, m, d] = k.split('-').map(Number); return Date.UTC(y, m - 1, d); };
+  return Math.round((parse(b) - parse(a)) / DAY);
+};
+const shortDay = (k) => (k ? (k.slice(0, 4) === TODAY_KEY.slice(0, 4) ? k.slice(5) : k) : '');
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+const STATES = {
+  todo: { label: '未开始', cls: 'is-todo' },
+  doing: { label: '进行中', cls: 'is-doing' },
+  redo: { label: '重做中', cls: 'is-redo' },
+  done: { label: '已完成', cls: 'is-done' },
+  na: { label: '不适用', cls: 'is-na' },
+};
+const PICK_ORDER = ['todo', 'doing', 'redo', 'done', 'na'];
+
+// offset：离今天几天，正数为过去，负数为未来
+const PRE = [
+  { name: '项目获取与登记', start: 58, end: 58, state: 'done' },
+  { name: '初筛与创始人访谈', start: 56, end: 55, state: 'done' },
+  { name: '评估与内部立项', start: 55, end: 52, state: 'done' },
+];
+const ITEMS = [
+  { name: '正式启动', start: 52, end: 52, state: 'done' },
+  { name: '行业研究', start: 52, end: 44, state: 'done' },
+  { name: '管理层访谈', start: 50, end: 46, state: 'done' },
+  { name: 'BP和Teaser', start: 46, end: 40, state: 'done' },
+  { name: '数据包', start: 44, end: 38, state: 'done' },
+  { name: '财务模型', start: 42, state: 'redo', plan: -4, note: '估值口径调整，重做一遍' },
+  { name: '投资人清单梳理', start: 38, end: 30, state: 'done' },
+  { name: '路演培训', start: 32, end: 31, state: 'done' },
+  { name: '投资人预沟通', start: 30, end: 24, state: 'done' },
+  { name: '正式路演', start: 24, end: 22, state: 'done' },
+  { name: 'TS', start: 22, end: 20, state: 'done' },
+  { name: '三方尽调', start: 20, state: 'doing', plan: 8, note: '基石资本、青楝资本' },
+  { name: 'SPA/SHA', start: 18, state: 'doing', plan: -6 },
+  { name: '投资人打款', state: 'todo', plan: -20 },
+  { name: 'PR', state: 'na', note: '双方约定不做宣传' },
+  { name: '交割收款', state: 'todo', plan: 30 },
+];
+const REVIEW = { name: '复盘', state: 'todo' };
+
+for (const item of [...PRE, ...ITEMS, REVIEW]) {
+  item.startKey = item.start !== undefined ? dayKey(-item.start) : null;
+  item.endKey = item.end !== undefined ? dayKey(-item.end) : null;
+  item.planKey = item.plan !== undefined ? dayKey(-item.plan) : null;
+}
+
+const lateOf = (item) => {
+  if (item.state === 'done' || item.state === 'na' || !item.planKey) return 0;
+  return Math.max(0, daysBetween(item.planKey, TODAY_KEY));
+};
+const isOverdue = (item) => lateOf(item) > 0 && item.state !== 'done' && item.state !== 'na';
+const ALL = [...PRE, ...ITEMS, REVIEW];
+
+/* ---------- 状态 ---------- */
+const ui = { openPre: false, menuFor: null, askingFor: null, planFor: null, reason: '' };
+
+/* ---------- 渲染 ---------- */
+const tallyOf = (items) => PICK_ORDER
+  .map((s) => ({ s, n: items.filter((it) => it.state === s).length }))
+  .filter((e) => e.n > 0)
+  .map((e) => `${STATES[e.s].label} ${e.n}`)
+  .join(' · ');
+
+function row(item, opts = {}) {
+  const locked = !!opts.locked;
+  const overdue = isOverdue(item);
+  const late = lateOf(item);
+  const st = STATES[item.state];
+  const sub = [];
+  if (overdue) sub.push(`超期 ${late} 天`);
+  if (item.startKey && (item.state === 'doing' || item.state === 'redo')) sub.push(`启动于 ${shortDay(item.startKey)}`);
+  if (item.state !== 'done' && item.note) sub.push(item.note);
+
+  // 日期列：已完成显示完成日；不适用留空；其余显示计划完成日，点着能改
+  let planCell;
+  if (item.state === 'done') {
+    planCell = `<span class="plan plan-done">${item.endKey ? shortDay(item.endKey) : ''}</span>`;
+  } else if (item.state === 'na') {
+    planCell = `<span class="plan"></span>`;
+  } else if (locked) {
+    planCell = `<span class="plan ${overdue ? 'is-late' : ''} ${item.planKey ? '' : 'plan-empty'}">${item.planKey ? shortDay(item.planKey) : ''}</span>`;
+  } else {
+    planCell = `<button type="button" class="plan ${overdue ? 'is-late' : ''} ${item.planKey ? '' : 'plan-empty'}"
+        data-plan-for="${esc(item.name)}" aria-label="改计划完成日：${esc(item.name)}">${item.planKey ? shortDay(item.planKey) : '设计划日'}</button>`;
+  }
+
+  const planEdit = ui.planFor === item
+    ? `<div class="why">
+        <span>计划完成日</span>
+        <input type="date" data-plan-input value="${item.planKey || ''}">
+        <button type="button" class="btn btn-primary" data-plan-save>保存</button>
+        <button type="button" class="btn btn-ghost" data-plan-cancel>取消</button>
+      </div>` : '';
+
+  const menu = ui.menuFor === item
+    ? `<div class="menu" role="menu">${PICK_ORDER.map((s) => `
+        <button type="button" role="menuitemradio" aria-checked="${item.state === s}" data-pick="${s}">
+          <span class="dot" style="${dotStyle(s)}"></span><span>${STATES[s].label}</span>
+        </button>`).join('')}</div>`
+    : '';
+
+  // 已完成的行最安静：黑点、完成日，不再写状态
+  const stateCell = item.state === 'done'
+    ? `<span class="sr-only">已完成</span>`
+    : `<div class="state">
+        <button type="button" class="state-btn" ${locked ? 'disabled' : ''}
+          aria-haspopup="menu" aria-expanded="${ui.menuFor === item}"
+          data-state-for="${esc(item.name)}" aria-label="改状态：${esc(item.name)}">
+          <span>${st.label}</span><span class="caret">▾</span>
+        </button>${locked ? '' : menu}
+      </div>`;
+
+  const why = ui.askingFor === item
+    ? (ui.askingMode === 'ask'
+      ? `<div class="why why-ask">
+          <span>这项工作要做吗？</span>
+          <button type="button" class="btn btn-primary" data-answer="doing">要做</button>
+          <button type="button" class="btn" data-answer="na">不适用</button>
+          <button type="button" class="btn btn-ghost" data-why-cancel>取消</button>
+        </div>`
+      : `<div class="why">
+          <span>不适用原因</span>
+          <input type="text" data-why-input value="${esc(ui.reason)}" placeholder="填一句原因">
+          <button type="button" class="btn btn-primary" data-why-save ${ui.reason.trim() ? '' : 'disabled'}>保存</button>
+          <button type="button" class="btn btn-ghost" data-why-cancel>取消</button>
+        </div>`)
+    : '';
+
+  return `<div class="row ${st.cls} ${overdue ? 'is-overdue' : ''}" data-row="${esc(item.name)}">
+      <span class="nm">
+        <span class="main"><span class="dot"></span><span class="t">${esc(item.name)}</span></span>
+        ${sub.length ? `<span class="sub ${overdue ? 'is-late' : ''}">${esc(sub.join(' · '))}</span>` : ''}
+      </span>
+      ${planCell}
+      ${stateCell}
+    </div>${planEdit}${why}`;
+}
+function dotStyle(s) {
+  if (s === 'todo') return 'box-shadow:inset 0 0 0 1.5px #c9c9d0';
+  if (s === 'doing') return 'background:conic-gradient(var(--live) 0 50%, #fff 50%);box-shadow:inset 0 0 0 1.5px var(--live)';
+  if (s === 'redo') return 'box-shadow:inset 0 0 0 2px var(--need)';
+  if (s === 'done') return 'background:var(--ink)';
+  return 'height:2px;border-radius:2px;background:#b8b8c0';
+}
+
+function render() {
+  document.getElementById('count').textContent =
+    `${String(ALL.length)} 项 · ${tallyOf(ALL)}`;
+
+  document.getElementById('app').innerHTML = `
+    <button type="button" class="fold" aria-expanded="${ui.openPre}" data-fold-pre>
+      <span class="chev">▾</span><span>签约前</span>
+      <span class="tally">${tallyOf(PRE)}</span>
+    </button>
+    ${ui.openPre ? PRE.map((it) => row(it, { locked: true })).join('') : ''}
+    ${ITEMS.map((it) => row(it)).join('')}
+    ${row(REVIEW)}`;
+}
+
+/* ---------- 交互 ---------- */
+const findItem = (name) => ALL.find((it) => it.name === name);
+
+document.addEventListener('click', (event) => {
+  const t = event.target;
+  if (t.closest('[data-fold-pre]')) { ui.openPre = !ui.openPre; ui.menuFor = null; render(); return; }
+
+  const stBtn = t.closest('[data-state-for]');
+  if (stBtn) {
+    const item = findItem(stBtn.dataset.stateFor);
+    ui.menuFor = null;
+    // 未开始：先问一句要做吗；其余状态：直接开菜单
+    if (item.state === 'todo') { ui.askingFor = item; ui.askingMode = 'ask'; ui.reason = ''; }
+    else { ui.menuFor = item; ui.askingFor = null; }
+    render();
+    return;
+  }
+
+  // 问“要做吗”的两个回答
+  const answerDo = t.closest('[data-answer="doing"]');
+  if (answerDo && ui.askingFor) { ui.askingFor.state = 'doing'; ui.askingFor = null; render(); return; }
+  const answerNa = t.closest('[data-answer="na"]');
+  if (answerNa && ui.askingFor) { ui.askingMode = 'why'; ui.reason = ''; render(); return; }
+
+  const pick = t.closest('[data-pick]');
+  if (pick && ui.menuFor) {
+    const item = ui.menuFor;
+    const next = pick.dataset.pick;
+    ui.menuFor = null;
+    if (next === 'na') {
+      ui.askingFor = item; ui.askingMode = 'why'; ui.reason = '';
+    } else {
+      item.state = next;
+    }
+    render();
+    return;
+  }
+
+  const planBtn = t.closest('[data-plan-for]');
+  if (planBtn) {
+    const item = findItem(planBtn.dataset.planFor);
+    ui.planFor = ui.planFor === item ? null : item;
+    ui.menuFor = null; ui.askingFor = null;
+    render();
+    return;
+  }
+
+  if (t.closest('[data-plan-save]')) {
+    const input = document.querySelector('[data-plan-input]');
+    if (ui.planFor && input) ui.planFor.planKey = input.value.trim() || null;
+    ui.planFor = null;
+    render();
+    return;
+  }
+  if (t.closest('[data-plan-cancel]')) { ui.planFor = null; render(); return; }
+
+  if (t.closest('[data-why-save]')) {
+    if (ui.askingFor) ui.askingFor.state = 'na';
+    ui.askingFor = null; ui.askingMode = null; ui.reason = ''; render(); return;
+  }
+  if (t.closest('[data-why-cancel]')) { ui.askingFor = null; ui.askingMode = null; ui.reason = ''; render(); return; }
+
+  if (!t.closest('.state') && ui.menuFor) { ui.menuFor = null; render(); }
+});
+
+document.addEventListener('keydown', (event) => {
+  if (event.key === 'Escape' && (ui.menuFor || ui.askingFor || ui.planFor)) { ui.menuFor = null; ui.askingFor = null; ui.planFor = null; render(); }
+  if (event.key === 'Enter' && event.target.matches('[data-plan-input]')) {
+    document.querySelector('[data-plan-save]')?.click();
+  }
+});
+
+document.addEventListener('input', (event) => {
+  if (event.target.matches('[data-why-input]')) {
+    ui.reason = event.target.value;
+    const save = event.target.parentElement.querySelector('[data-why-save]');
+    if (save) save.disabled = !ui.reason.trim();
+  }
+});
+
+render();
+</script>
+</body>
+</html>

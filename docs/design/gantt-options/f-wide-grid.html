@@ -1,0 +1,433 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>项目工作项 · 横向网格</title>
+<!--
+  方案 F：按方案 E 的内容，换成横向卡片网格。
+  工作项按流程顺序从左到右、从上到下铺开，一屏放得下；高度从竖排的约 700 像素降到约 350。
+  每张卡片：状态点和名字，下面一行日期和状态。已完成最安静，只留完成日。
+  点状态改状态；未开始先问“这项工作要做吗”。点日期改计划完成日，过去的日子就是超期。
+  单文件，样式内联，直接双击就能看；脚本只负责交互。
+  数据照“星析科技”：签约前三项已完成；执行阶段十六项；复盘一项。日期以今天为锚。
+-->
+<style>
+  :root {
+    --paper: #ffffff;
+    --well: #f6f6f7;
+    --well-2: #ececef;
+    --ink: #0a0a0b;
+    --ink-2: #5c5c64;
+    --ink-3: #767680;
+    --line: #ececef;
+    --rule: #e4e4e8;
+    --live: #7c6cf0;
+    --live-ink: #5b4bd9;
+    --need: #e8891c;
+    --need-ink: #a35d00;
+    --alert-ink: #cf3a40;
+    --font: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", sans-serif;
+    --mono: ui-monospace, "SF Mono", Menlo, monospace;
+    --motion: 160ms cubic-bezier(.22, 1, .36, 1);
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    background: var(--paper);
+    color: var(--ink);
+    font: 400 13px/1.5 var(--font);
+    -webkit-font-smoothing: antialiased;
+  }
+  body { padding: 22px 24px 40px; }
+  .wrap { max-width: 980px; margin: 0 auto; }
+  :focus-visible { outline: 2px solid var(--live); outline-offset: 2px; border-radius: 6px; }
+
+  .head { display: flex; align-items: baseline; gap: 8px; margin-bottom: 8px; }
+  .head h1 { margin: 0; font-size: 14px; font-weight: 600; }
+  .head .count { color: var(--ink-3); font: 400 11.5px/1.4 var(--mono); }
+
+  .sheet { border: 1px solid var(--line); border-radius: 12px; padding: 4px 0 8px; }
+
+  .band { padding: 6px 12px 2px; }
+  .band + .band { border-top: 1px solid #f3f3f5; }
+  .band-label {
+    display: flex; align-items: baseline; gap: 8px;
+    padding: 6px 2px 4px;
+    color: var(--ink-3); font: 500 11px/1.4 var(--mono); letter-spacing: .03em;
+  }
+  .band-label .tally { margin-left: auto; font: 400 11px/1.4 var(--mono); }
+  .fold-row {
+    display: flex; align-items: center; gap: 8px; width: 100%;
+    padding: 10px 12px; border: 0; border-radius: 8px; background: none;
+    color: var(--ink-3); font: inherit; text-align: left; cursor: pointer;
+  }
+  .fold-row:hover { background: var(--well); }
+  .fold-row .caret { font-size: 9px; }
+  .fold-name { font-size: 12.5px; font-weight: 500; }
+  .fold-meta { margin-left: auto; font: 400 11px/1.4 var(--mono); }
+
+  /* 横向网格：每张卡片一块，自动换列 */
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+    gap: 2px 2px;
+  }
+
+  .card {
+    position: relative;
+    display: flex; flex-direction: column; gap: 3px;
+    min-width: 0;
+    padding: 7px 9px 8px;
+    border-radius: 8px;
+    cursor: default;
+  }
+  .card:hover { background: var(--well); }
+
+  .c-top { display: flex; align-items: center; gap: 7px; min-width: 0; }
+  .c-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
+  .is-done .c-name { color: var(--ink-2); }
+  .is-na .c-name { color: var(--ink-3); }
+
+  .dot { width: 8px; height: 8px; border-radius: 50%; flex: none; }
+  .is-todo .dot { box-shadow: inset 0 0 0 1.5px #c9c9d0; }
+  .is-doing .dot { background: conic-gradient(var(--live) 0 50%, #fff 50% 100%); box-shadow: inset 0 0 0 1.5px var(--live); }
+  .is-redo .dot { box-shadow: inset 0 0 0 2px var(--need); }
+  .is-done .dot { background: var(--ink); }
+  .is-na .dot { height: 2px; border-radius: 2px; background: #b8b8c0; }
+
+  .c-foot { display: flex; align-items: center; justify-content: space-between; gap: 6px; min-width: 0; padding-left: 15px; }
+  .c-foot .c-date:only-child { margin-right: auto; }
+  .c-date { color: var(--ink-3); font: 400 11px/1.4 var(--mono); white-space: nowrap; }
+  .c-date.is-late { color: var(--alert-ink); }
+  button.c-date {
+    padding: 1px 5px; margin-left: -5px;
+    border: 0; border-radius: 5px; background: none;
+    font: 400 11px/1.4 var(--mono); color: var(--ink-3); cursor: pointer; white-space: nowrap;
+  }
+  button.c-date:hover { background: var(--well-2); color: var(--ink); }
+  .c-date.plan-empty { color: #c4c4cb; }
+  .c-date.plan-done { color: #b8b8c0; }
+  .sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+
+  .c-state {
+    display: inline-flex; align-items: center; gap: 4px;
+    padding: 1px 6px; margin-right: -6px;
+    border: 0; border-radius: 999px; background: none;
+    font-size: 11px; color: var(--ink-3); cursor: pointer; white-space: nowrap;
+  }
+  .c-state:hover { background: var(--well-2); }
+  .is-doing .c-state { color: var(--live-ink); }
+  .is-redo .c-state { color: var(--need-ink); }
+  .c-state .caret { font-size: 8px; color: #b5b5bd; }
+
+  .c-note {
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    padding-left: 15px; color: var(--ink-3); font-size: 10.5px; line-height: 1.35;
+  }
+  .c-note.is-late { color: var(--alert-ink); }
+
+  /* 弹出：状态菜单、日期输入、要不要做 */
+  .pop {
+    position: absolute; z-index: 30; top: calc(100% - 4px); left: 4px;
+    min-width: 132px; padding: 4px;
+    border: 1px solid var(--rule); border-radius: 9px; background: var(--paper);
+    box-shadow: 0 8px 24px rgba(10,10,11,.13);
+  }
+  .pop.right { left: auto; right: 4px; }
+  .pop button {
+    display: flex; align-items: center; gap: 7px; width: 100%;
+    padding: 5px 8px; border: 0; border-radius: 5px; background: none;
+    color: var(--ink); font-size: 12.5px; text-align: left; cursor: pointer;
+  }
+  .pop button:hover { background: var(--well); }
+  .pop button[aria-checked="true"] { font-weight: 600; }
+  .pop .dot { width: 8px; height: 8px; }
+
+  .pop.ask { min-width: 196px; padding: 8px; display: flex; flex-direction: column; gap: 6px; }
+  .pop.ask .q { padding: 0 2px; color: var(--ink-2); font-size: 12px; }
+  .pop.ask .row-btns { display: flex; gap: 6px; flex-wrap: nowrap; }
+  .btn { display: inline-flex; align-items: center; justify-content: center; height: 26px; padding: 0 10px; border: 1px solid var(--rule); border-radius: 7px; background: var(--paper); color: var(--ink); font-size: 12px; cursor: pointer; white-space: nowrap; }
+  .btn:hover { background: var(--well); }
+  .btn-primary { background: var(--ink); border-color: var(--ink); color: #fff; }
+  .btn-primary:hover { background: #232326; }
+  .btn-ghost { border-color: transparent; color: var(--ink-3); }
+  .btn-ghost:hover { color: var(--ink); background: var(--well); }
+
+  .pop.date-input { width: 218px; display: flex; align-items: center; gap: 6px; padding: 6px; }
+  .pop.date-input input {
+    flex: 1 1 auto; min-width: 0; height: 26px;
+    padding: 0 7px; border: 1px solid var(--rule); border-radius: 6px; font: inherit; font-size: 12px;
+  }
+  .pop.date-input input:focus { outline: 2px solid var(--live); outline-offset: 0; border-color: transparent; }
+
+  .pop.why { width: 236px; display: flex; flex-direction: column; gap: 6px; padding: 8px; }
+  .pop.why input { height: 26px; padding: 0 8px; border: 1px solid var(--rule); border-radius: 6px; font: inherit; font-size: 12px; }
+  .pop.why input:focus { outline: 2px solid var(--live); outline-offset: 0; border-color: transparent; }
+  .pop.why .row-btns { display: flex; gap: 6px; justify-content: flex-end; }
+
+  .note { max-width: 980px; margin: 14px auto 0; color: var(--ink-3); font-size: 11.5px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="head">
+    <h1>工作项</h1>
+    <span class="count" id="count"></span>
+  </div>
+  <div class="sheet" id="app"></div>
+  <p class="note">点状态改状态；未开始时先问“要做吗”。点日期改计划完成日，过去的日子就是超期。签约前那组默认收起。</p>
+</div>
+
+<script>
+/* ---------- 数据（照星析科技，日期以今天为锚） ---------- */
+const DAY = 86400000;
+const TODAY = (() => { const n = new Date(); return new Date(n.getFullYear(), n.getMonth(), n.getDate()); })();
+const dayKey = (offset) => {
+  const d = new Date(TODAY.getTime() + offset * DAY);
+  const p = (v) => String(v).padStart(2, '0');
+  return `${String(d.getFullYear())}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+};
+const TODAY_KEY = dayKey(0);
+const daysBetween = (a, b) => {
+  const parse = (k) => { const [y, m, d] = k.split('-').map(Number); return Date.UTC(y, m - 1, d); };
+  return Math.round((parse(b) - parse(a)) / DAY);
+};
+const shortDay = (k) => (k ? (k.slice(0, 4) === TODAY_KEY.slice(0, 4) ? k.slice(5) : k) : '');
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+const STATES = {
+  todo: { label: '未开始', cls: 'is-todo' },
+  doing: { label: '进行中', cls: 'is-doing' },
+  redo: { label: '重做中', cls: 'is-redo' },
+  done: { label: '已完成', cls: 'is-done' },
+  na: { label: '不适用', cls: 'is-na' },
+};
+const PICK_ORDER = ['todo', 'doing', 'redo', 'done', 'na'];
+
+// offset：离今天几天，正数为过去，负数为未来
+const PRE = [
+  { name: '项目获取与登记', start: 58, end: 58, state: 'done' },
+  { name: '初筛与创始人访谈', start: 56, end: 55, state: 'done' },
+  { name: '评估与内部立项', start: 55, end: 52, state: 'done' },
+];
+const ITEMS = [
+  { name: '正式启动', start: 52, end: 52, state: 'done' },
+  { name: '行业研究', start: 52, end: 44, state: 'done' },
+  { name: '管理层访谈', start: 50, end: 46, state: 'done' },
+  { name: 'BP和Teaser', start: 46, end: 40, state: 'done' },
+  { name: '数据包', start: 44, end: 38, state: 'done' },
+  { name: '财务模型', start: 42, state: 'redo', plan: -4, note: '估值口径调整，重做一遍' },
+  { name: '投资人清单梳理', start: 38, end: 30, state: 'done' },
+  { name: '路演培训', start: 32, end: 31, state: 'done' },
+  { name: '投资人预沟通', start: 30, end: 24, state: 'done' },
+  { name: '正式路演', start: 24, end: 22, state: 'done' },
+  { name: 'TS', start: 22, end: 20, state: 'done' },
+  { name: '三方尽调', start: 20, state: 'doing', plan: 8, note: '基石资本、青楝资本' },
+  { name: 'SPA/SHA', start: 18, state: 'doing', plan: -6 },
+  { name: '投资人打款', state: 'todo', plan: -20 },
+  { name: 'PR', state: 'na', note: '双方约定不做宣传' },
+  { name: '交割收款', state: 'todo', plan: 30 },
+];
+const REVIEW = { name: '复盘', state: 'todo' };
+
+for (const item of [...PRE, ...ITEMS, REVIEW]) {
+  item.startKey = item.start !== undefined ? dayKey(-item.start) : null;
+  item.endKey = item.end !== undefined ? dayKey(-item.end) : null;
+  item.planKey = item.plan !== undefined ? dayKey(-item.plan) : null;
+}
+
+const lateOf = (item) => {
+  if (item.state === 'done' || item.state === 'na' || !item.planKey) return 0;
+  return Math.max(0, daysBetween(item.planKey, TODAY_KEY));
+};
+const isOverdue = (item) => lateOf(item) > 0;
+const ALL = [...PRE, ...ITEMS, REVIEW];
+
+/* ---------- 状态 ---------- */
+const ui = { openPre: false, menuFor: null, askingFor: null, whyFor: null, planFor: null, reason: '' };
+
+/* ---------- 渲染 ---------- */
+const tallyOf = (items) => PICK_ORDER
+  .map((s) => ({ s, n: items.filter((it) => it.state === s).length }))
+  .filter((e) => e.n > 0)
+  .map((e) => `${STATES[e.s].label} ${e.n}`)
+  .join(' · ');
+
+function card(item, opts = {}) {
+  const locked = !!opts.locked;
+  const overdue = isOverdue(item);
+  const late = lateOf(item);
+  const st = STATES[item.state];
+
+  const nameLine = `<span class="c-top"><span class="dot"></span><span class="c-name">${esc(item.name)}</span></span>`;
+
+  // 日期：已完成显示完成日；不适用留空；其余显示计划日并可点着改
+  let dateCell;
+  if (item.state === 'done') {
+    dateCell = `<span class="c-date plan-done">${item.endKey ? shortDay(item.endKey) : ''}</span>`;
+  } else if (item.state === 'na') {
+    dateCell = `<span class="c-date"></span>`;
+  } else if (locked) {
+    dateCell = `<span class="c-date ${overdue ? 'is-late' : ''} ${item.planKey ? '' : 'plan-empty'}">${item.planKey ? shortDay(item.planKey) : ''}</span>`;
+  } else {
+    dateCell = `<button type="button" class="c-date ${overdue ? 'is-late' : ''} ${item.planKey ? '' : 'plan-empty'}"
+        data-plan-for="${esc(item.name)}" aria-label="改计划完成日：${esc(item.name)}">${item.planKey ? shortDay(item.planKey) : '设计划日'}</button>`;
+  }
+
+  // 状态：已完成不显示（整行最安静）
+  const stateCell = item.state === 'done'
+    ? `<span class="sr-only">已完成</span>`
+    : `<button type="button" class="c-state" ${locked ? 'disabled' : ''}
+        data-state-for="${esc(item.name)}" aria-haspopup="menu" aria-expanded="${ui.menuFor === item || ui.askingFor === item}"
+        aria-label="改状态：${esc(item.name)}">${st.label}<span class="caret">▾</span></button>`;
+
+  const foot = `<span class="c-foot">${dateCell}${stateCell}</span>`;
+
+  return `<div class="card ${st.cls} ${overdue ? 'is-overdue' : ''}" data-card="${esc(item.name)}" title="${esc(item.note || '')}">
+      ${nameLine}${foot}${popFor(item)}
+    </div>`;
+}
+
+function dotStyle(s) {
+  if (s === 'todo') return 'box-shadow:inset 0 0 0 1.5px #c9c9d0';
+  if (s === 'doing') return 'background:conic-gradient(var(--live) 0 50%, #fff 50%);box-shadow:inset 0 0 0 1.5px var(--live)';
+  if (s === 'redo') return 'box-shadow:inset 0 0 0 2px var(--need)';
+  if (s === 'done') return 'background:var(--ink)';
+  return 'height:2px;border-radius:2px;background:#b8b8c0';
+}
+
+function popFor(item) {
+  if (ui.planFor === item) {
+    return `<div class="pop date-input">
+      <input type="date" data-plan-input value="${item.planKey || ''}">
+      <button type="button" class="btn btn-primary" data-plan-save>保存</button>
+      <button type="button" class="btn btn-ghost" data-plan-cancel>取消</button>
+    </div>`;
+  }
+  if (ui.askingFor === item) {
+    return `<div class="pop ask">
+      <span class="q">这项工作要做吗？</span>
+      <span class="row-btns">
+        <button type="button" class="btn btn-primary" data-answer="doing">要做</button>
+        <button type="button" class="btn" data-answer="naWhy">不适用</button>
+        <button type="button" class="btn btn-ghost" data-why-cancel>取消</button>
+      </span>
+    </div>`;
+  }
+  if (ui.whyFor === item) {
+    return `<div class="pop why">
+      <input type="text" data-why-input value="${esc(ui.reason)}" placeholder="不适用原因">
+      <span class="row-btns">
+        <button type="button" class="btn btn-primary" data-why-save ${ui.reason.trim() ? '' : 'disabled'}>保存</button>
+        <button type="button" class="btn btn-ghost" data-why-cancel>取消</button>
+      </span>
+    </div>`;
+  }
+  if (ui.menuFor === item) {
+    return `<div class="pop">${PICK_ORDER.map((s) => `
+      <button type="button" role="menuitemradio" aria-checked="${item.state === s}" data-pick="${s}">
+        <span class="dot" style="${dotStyle(s)}"></span><span>${STATES[s].label}</span>
+      </button>`).join('')}</div>`;
+  }
+  return '';
+}
+
+function band(title, items, opts = {}) {
+  return `<section class="band">
+      ${opts.folded ? '' : `<div class="band-label"><span>${esc(title)}</span><span class="tally">${esc(tallyOf(items))}</span></div>`}
+      ${opts.folded
+        ? `<button type="button" class="fold-row" data-fold-pre aria-expanded="${ui.openPre}">
+            <span class="caret">${ui.openPre ? '▾' : '▸'}</span>
+            <span class="fold-name">${esc(title)}</span>
+            <span class="fold-meta">${String(items.length)} 项 · ${esc(tallyOf(items))}</span>
+          </button>`
+        : `<div class="grid">${items.map((it) => card(it, opts.locked ? { locked: true } : {})).join('')}</div>`}
+    </section>`;
+}
+
+function render() {
+  document.getElementById('count').textContent = `${String(ALL.length)} 项 · ${tallyOf(ALL)}`;
+
+  const prePart = ui.openPre
+    ? band('签约前', PRE, { locked: true })
+    : band('签约前', PRE, { folded: true });
+
+  document.getElementById('app').innerHTML = `
+    ${prePart}
+    ${band('执行阶段', ITEMS)}
+    ${band('收尾', [REVIEW])}`;
+}
+
+/* ---------- 交互 ---------- */
+const findItem = (name) => ALL.find((it) => it.name === name);
+const clear = () => { ui.menuFor = null; ui.askingFor = null; ui.whyFor = null; ui.planFor = null; };
+
+document.addEventListener('click', (event) => {
+  const t = event.target;
+  if (t.closest('[data-fold-pre]')) { ui.openPre = !ui.openPre; clear(); render(); return; }
+
+  const stBtn = t.closest('[data-state-for]');
+  if (stBtn) {
+    const item = findItem(stBtn.dataset.stateFor);
+    clear();
+    if (item.state === 'todo') ui.askingFor = item; else ui.menuFor = item;
+    render(); return;
+  }
+
+  if (t.closest('[data-answer="doing"]') && ui.askingFor) { ui.askingFor.state = 'doing'; clear(); render(); return; }
+  if (t.closest('[data-answer="naWhy"]') && ui.askingFor) { ui.whyFor = ui.askingFor; ui.askingFor = null; ui.reason = ''; render(); return; }
+
+  const pick = t.closest('[data-pick]');
+  if (pick && ui.menuFor) {
+    const item = ui.menuFor;
+    const next = pick.dataset.pick;
+    ui.menuFor = null;
+    if (next === 'na') { ui.whyFor = item; ui.reason = ''; }
+    else item.state = next;
+    render(); return;
+  }
+
+  const planBtn = t.closest('[data-plan-for]');
+  if (planBtn) {
+    const item = findItem(planBtn.dataset.planFor);
+    const same = ui.planFor === item;
+    clear();
+    ui.planFor = same ? null : item;
+    render(); return;
+  }
+
+  if (t.closest('[data-plan-save]')) {
+    const input = document.querySelector('[data-plan-input]');
+    if (ui.planFor && input) ui.planFor.planKey = input.value.trim() || null;
+    ui.planFor = null; render(); return;
+  }
+  if (t.closest('[data-plan-cancel]')) { ui.planFor = null; render(); return; }
+
+  if (t.closest('[data-why-save]')) {
+    if (ui.whyFor && ui.reason.trim()) ui.whyFor.state = 'na';
+    clear(); ui.reason = ''; render(); return;
+  }
+  if (t.closest('[data-why-cancel]')) { clear(); ui.reason = ''; render(); return; }
+
+  if (!t.closest('.pop') && (ui.menuFor || ui.askingFor || ui.whyFor)) { clear(); render(); }
+});
+
+document.addEventListener('keydown', (event) => {
+  if (event.key === 'Escape') { clear(); ui.reason = ''; render(); }
+  if (event.key === 'Enter' && event.target.matches('[data-plan-input]')) document.querySelector('[data-plan-save]')?.click();
+  if (event.key === 'Enter' && event.target.matches('[data-why-input]')) document.querySelector('[data-why-save]')?.click();
+});
+
+document.addEventListener('input', (event) => {
+  if (event.target.matches('[data-why-input]')) {
+    ui.reason = event.target.value;
+    const save = event.target.parentElement.querySelector('[data-why-save]');
+    if (save) save.disabled = !ui.reason.trim();
+  }
+});
+
+render();
+</script>
+</body>
+</html>
