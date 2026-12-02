@@ -37,8 +37,10 @@ vi.mock('../src/renderer/src/components/context-room/ContextRoomStateProvider', 
  * 文字取自 faWorkbench.json（中文），所以断言里写的是中文。
  */
 async function load() {
+  // 内容区那一栏在载入时就碰 window：测试环境先给一个最小的。
+  stubWindow()
   vi.resetModules()
-  const [library, body, model, calendar, contacts, state, tabs, back, context, investors, calPage, views, page, roster, eventsPage, eventsModel] = await Promise.all([
+  const [library, body, model, calendar, contacts, state, tabs, back, context, investors, calPage, views, page, roster, eventsPage, eventsModel, ownership] = await Promise.all([
     import('../src/renderer/src/fa-workbench/content/FaLibrary'),
     import('../src/renderer/src/fa-workbench/content/general/FaGeneralBody'),
     import('../src/renderer/src/fa-workbench/content/general/investorsModel'),
@@ -55,6 +57,7 @@ async function load() {
     import('../src/renderer/src/fa-workbench/FaSidebarNav'),
     import('../src/renderer/src/fa-workbench/content/general/EventsPage'),
     import('../src/renderer/src/fa-workbench/content/general/eventsModel'),
+    import('../src/renderer/src/fa-workbench/ownership/FaOwnershipContext'),
   ])
   const merged = {
     ...library, ...body, ...model, ...calendar, ...state, ...tabs, ...views,
@@ -62,6 +65,7 @@ async function load() {
     FaInstitutionBack: back.FaInstitutionBack, FaWorkbenchProvider: context.FaWorkbenchProvider, useFaWorkbench: context.useFaWorkbench,
     InvestorsPage: investors.InvestorsPage, CalendarPage: calPage.CalendarPage,
     FaWorkbenchPage: page.FaWorkbenchPage, FaSidebarNav: roster.FaSidebarNav, EventsPage: eventsPage.EventsPage, ...eventsModel,
+    FaOwnershipProvider: ownership.FaOwnershipProvider,
   }
   // 整份展开的几个模块合在一起时，谁也不能盖住谁
   const spread = [library, body, model, calendar, state, tabs, views, page, roster, eventsModel]
@@ -115,14 +119,30 @@ const fullClient: FaWorkbenchClient = {
 }
 
 /** 画出来。full 是真的工作台外层（机构页的“返回”要从那里拿打开首页的办法）；平时只包数据底座。 */
+/**
+ * 最小的 window。数据底座挂上来时要先问本机数据归谁：不挂外层时直接答“可以用”，所以测试里不用登录。
+ * 记最近打开要写本机：给一个空的存储。
+ */
+function stubWindow(): void {
+  vi.stubGlobal('window', {
+    dispatchEvent: vi.fn(() => true),
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+    setTimeout,
+    clearTimeout,
+    localStorage: { getItem: () => null, setItem: () => {}, removeItem: () => {} },
+    nxcore: { faSync: { ownershipAfterSync: async () => ({ canUse: true, owner: 'local' }), onOwnershipChanged: () => () => {} } },
+  })
+}
+
 async function mount(m: Mods, data: FaDataApi, node: ReactElement, full = false): Promise<TestRenderer> {
   // 提示要往 window 上发事件，名单会定时刷新：测试环境给一个最小的 window。
-  vi.stubGlobal('window', { dispatchEvent: vi.fn(() => true), setTimeout, clearTimeout })
+  stubWindow()
   let renderer!: TestRenderer
   await act(async () => {
     renderer = TestRenderer.create(full
       ? <m.FaWorkbenchProvider client={workbenchClient} data={data}>{node}</m.FaWorkbenchProvider>
-      : <m.FaLibraryProvider data={data}>{node}</m.FaLibraryProvider>)
+      : <m.FaOwnershipProvider><m.FaLibraryProvider data={data}>{node}</m.FaLibraryProvider></m.FaOwnershipProvider>)
   })
   await flush()
   renderers.push(renderer)
@@ -1049,93 +1069,126 @@ describe('首页“通讯录”页、标签栏、机构页的“返回”', () =
     expect(byClass(renderer, 'fa-g-contacts-open').every((node) => node.type === 'span')).toBe(true)
   })
 
+  it('通讯录：离职的人单独一段，名字旁标“已离职”，不算进团队成员', async () => {
+    const m = await load()
+    const withGone = [...profiles, profile('p-gone', '钱锋', { english_name: 'Feng Qian', title: '分析师', joined_at: '2021-06-01', in_directory: false })]
+    const renderer = await mount(m, apiOf({ ...invRows, profiles: withGone }), <m.ContactsPage />)
+    expect(textOf(renderer.root)).toContain('团队成员2')
+    expect(textOf(renderer.root)).toContain('已离职1')
+    const rows = byClass(renderer, 'fa-g-contacts-row')
+    expect(rows.map((row) => row.props['data-offboarded'])).toEqual(['false', 'false', 'true'])
+    expect(textOf(rows[2]!)).toContain('钱锋')
+    expect(textOf(rows[2]!)).toContain('已离职')
+  })
+
   it('通讯录：一个人都没有时有一句话', async () => {
     const m = await load()
     const renderer = await mount(m, apiOf({ profiles: [] }), <m.ContactsPage />)
     expect(textOf(renderer.root)).toContain('还没有团队成员')
   })
 
-  it('标签栏：概览、投资人、日历、通讯录；打开首页回到概览，从机构页返回回到走以前那一页，只管一次', async () => {
+  it('侧栏六个标签：概览、项目、投资人、事件、日历、通讯录；换页后重挂接着上次的页，从机构页回来回到走以前那一页', async () => {
     const m = await load()
-    const Probe = () => {
-      const { tab, bar } = m.useFaGeneralTabs()
-      return <><span data-tab={tab}>{tab}</span>{bar}</>
-    }
-    const first = await mount(m, apiOf({}), <Probe />, true)
-    const tabs = () => all(first, 'button').filter((node) => node.props.role === 'tab')
-    expect(tabs().map(textOf)).toEqual(['概览', '投资人', '事件', '日历', '通讯录'])
-    expect(tabs().map((node) => node.props['aria-selected'])).toEqual([true, false, false, false, false])
-    expect(first.root.findByType('span').props['data-tab']).toBe('overview')
-    await click(first, '日历')
-    expect(first.root.findByType('span').props['data-tab']).toBe('calendar')
-    // 再开一次首页：回到概览
-    const second = await mount(m, apiOf({}), <Probe />, true)
-    expect(second.root.findByType('span').props['data-tab']).toBe('overview')
+    // 标签的先后和编号就是这六个
+    expect(m.FA_GENERAL_TABS.map((option) => option.id)).toEqual(['overview', 'projects', 'investors', 'events', 'calendar', 'contacts'])
+    const saw: string[] = []
+    const Probe = () => { saw.push(m.useFaGeneralTab()); return null }
+    const render = () => { act(() => { TestRenderer.create(<Probe />) }) }
+    // 新的一天：概览。换到日历，重挂：接着日历
+    render()
+    act(() => { m.setFaGeneralTab('calendar') })
+    render()
     // 从机构页回来：回到走以前那一页
-    await click(second, '投资人')
-    m.returnToFaGeneralTab('investors')
-    const third = await mount(m, apiOf({}), <Probe />, true)
-    expect(third.root.findByType('span').props['data-tab']).toBe('investors')
-    // 只管一次
-    const fourth = await mount(m, apiOf({}), <Probe />, true)
-    expect(fourth.root.findByType('span').props['data-tab']).toBe('overview')
+    act(() => { m.returnToFaGeneralTab('investors'); m.enterFaGeneralView() })
+    render()
+    // 读的时候同一帧里的几次渲染都算：只看每次挂上来第一次读到的值
+    const firsts = saw.filter((tab, index) => index === 0 || tab !== saw[index - 1])
+    expect(firsts).toEqual(['overview', 'calendar', 'investors'])
   })
 
-  it('机构页的“返回”：从首页的某一页进来才有；点了回到首页那一页；从别处进来没有', async () => {
+  it('侧栏的近期项目：全部列出，不做数量限制', async () => {
     const m = await load()
-    const View = () => <span data-view={m.useFaWorkbench().view.kind} />
-    const open = async (roomId: string) => mount(m, apiOf({}), <><m.FaInstitutionBack roomId={roomId} /><View /></>, true)
-    // 从名单点进来的：没有返回
-    const plain = await open('inst-1')
-    expect(all(plain, 'button')).toHaveLength(0)
-    // 从投资人的某一页点进来的
-    m.setFaGeneralBack('inst-1', 'investors')
-    const fromInv = await open('inst-1')
-    expect(textOf(fromInv.root.findByType('button'))).toBe('投资人')
-    await click(fromInv, '投资人')
-    expect(fromInv.root.findByType('span').props['data-view']).toBe('general')
-    // 机构页收掉，首页这一栏挂上来：回到投资人那一页
-    renderers.splice(renderers.indexOf(fromInv), 1)
-    act(() => { fromInv.unmount() })
-    const Probe = () => <span data-tab={m.useFaGeneralTabs().tab} />
-    const back = await mount(m, apiOf({}), <Probe />, true)
-    expect(back.root.findByType('span').props['data-tab']).toBe('investors')
-    // 以后再从项目页点进任何一家机构，不带旧的来处
-    const later = await open('inst-9')
-    expect(all(later, 'button')).toHaveLength(0)
-  })
-
-  it('走真的工作台页面：身份行里四个标签，打开在概览；投资人页里点“机构页”进了真的机构页，页首的返回回到投资人那一页，那一家还展开着', async () => {
-    const m = await load()
-    // 名单要读房间状态，会定时刷新
     ;(globalThis as { document?: unknown }).document = {}
-    vi.stubGlobal('window', { dispatchEvent: vi.fn(() => true), addEventListener: vi.fn(), removeEventListener: vi.fn(), setTimeout, clearTimeout })
+    stubWindow()
+    const many = Array.from({ length: 9 }, (_, index) => ({
+      projectRoomId: `proj-${String(index)}`, title: `项目${String(index)}`, summary: '', dealId: null, dealType: null, round: null, askAmount: null, askCurrency: null,
+      step: { n: 1, name: '', gate: null, enteredAt: at(0), days: 1 },
+      presence: { mood: 'calm', rank: 3, pendingInbox: 0, overdueTasks: 0, owed: 0, soonTasks: 0 },
+    }))
+    const client: FaWorkbenchClient = { ...fullClient, sidebar: async () => ({ pendingCount: 0, steps: [], projects: many, institutions: [] }) }
     let renderer!: TestRenderer
     await act(async () => {
       renderer = TestRenderer.create(
-        <m.FaWorkbenchProvider client={fullClient} data={apiOf(invRows)}>
-          <m.FaSidebarNav activePage="home" onNavigate={vi.fn()} />
-          <m.FaWorkbenchPage onOpenDocument={vi.fn()} />
-        </m.FaWorkbenchProvider>,
+        <m.FaOwnershipProvider>
+          <m.FaWorkbenchProvider client={client} data={apiOf(invRows)}>
+            <m.FaSidebarNav activePage="home" onNavigate={vi.fn()} />
+          </m.FaWorkbenchProvider>
+        </m.FaOwnershipProvider>,
+      )
+    })
+    await flush()
+    renderers.push(renderer)
+    const names = () => renderer.root.findAll((node) => node.type === 'span' && hasClass(node, 'fa-row-name')).map(textOf)
+    expect(names()).toHaveLength(9)
+    expect(textOf(byClass(renderer, 'fa-label-n')[0]!)).toBe('9')
+  })
+
+  it('机构页的“返回”：来处记着是哪一家机构、哪一页；来处不是这家机构时不带', async () => {
+    const m = await load()
+    m.setFaGeneralBack('inst-1', 'investors')
+    expect(m.takeFaGeneralBack('inst-1')).toBe('investors')
+    expect(m.takeFaGeneralBack('inst-9')).toBeNull()
+  })
+
+  it('走真的工作台页面：标签竖排在侧栏，打开在概览；点“项目”出看板，点卡片进项目页；投资人页里点“机构页”进了真的机构页，页首的返回回到投资人那一页，那一家还展开着', async () => {
+    const m = await load()
+    // 名单要读房间状态，会定时刷新；最近打开记在本机
+    ;(globalThis as { document?: unknown }).document = {}
+    stubWindow()
+    let renderer!: TestRenderer
+    await act(async () => {
+      renderer = TestRenderer.create(
+        <m.FaOwnershipProvider>
+          <m.FaWorkbenchProvider client={fullClient} data={apiOf({ ...invRows, deals: [dealOf('d-xingxi', { status: '执行中', room_id: 'proj-xingxi', short_name: '星析科技' })] })}>
+            <m.FaSidebarNav activePage="home" onNavigate={vi.fn()} />
+            <m.FaWorkbenchPage onOpenDocument={vi.fn()} />
+          </m.FaWorkbenchProvider>
+        </m.FaOwnershipProvider>,
       )
     })
     await flush()
     await flush()
     renderers.push(renderer)
     const rails = () => renderer.root.findAll((node) => node.type === 'section' && hasClass(node, 'fa-rail'))
-    const railTabs = () => rails()[0]!.findAll((node) => node.type === 'button' && node.props.role === 'tab')
-    const selected = () => railTabs().map((node) => node.props['aria-selected'])
-    const rosterGeneral = () => renderer.root.findAll((node) => node.type === 'button' && node.props['data-general'] === 'true')[0]
+    // 标签在侧栏里，不在内容区顶上
+    const sideTabs = () => renderer.root.findAll((node) => node.type === 'button' && node.props.role === 'tab' && node.props['data-general-tab'])
+    const selected = () => sideTabs().map((node) => node.props['aria-selected'])
+    // 内容区顶上的标签栏已经没有了
+    const RailsTabs = () => (rails()[0]?.findAll((node) => node.type === 'button' && node.props.role === 'tab') ?? [])
+    const boardCards = () => renderer.root.findAll((node) => node.type === 'button' && hasClass(node, 'fa-board-card'))
 
-    // 打开首页：概览
-    expect(railTabs().map(textOf)).toEqual(['概览', '投资人', '事件', '日历', '通讯录'])
-    expect(selected()).toEqual([true, false, false, false, false])
-    expect(railTabs().every((node) => node.parent?.props.role === 'tablist')).toBe(true)
+    // 打开首页：侧栏六个标签，概览选中；内容区顶上没有标签栏
+    expect(sideTabs().map(textOf)).toEqual(['概览', '项目', '投资人', '事件', '日历', '通讯录'])
+    expect(selected()).toEqual([true, false, false, false, false, false])
+    expect(RailsTabs()).toHaveLength(0)
     expect(rowOf(renderer, 'f:firm-lanfeng')).toBeUndefined()
 
-    // 切到投资人，展开澜峰资本，点“机构页”
-    await clickNode(railTabs()[1], '“投资人”标签')
-    expect(selected()).toEqual([false, true, false, false, false])
+    // 切到“项目”：看板里是名单上的项目，点卡片进项目页
+    await clickNode(sideTabs()[1], '侧栏的“项目”标签')
+    expect(selected()).toEqual([false, true, false, false, false, false])
+    expect(boardCards().map(textOf)).toEqual([expect.stringContaining('星析科技')])
+    await clickNode(boardCards()[0], '看板上的项目卡片')
+    await flush()
+    await flush()
+    // 打开项目页：项目名进了顶上的名称
+    expect(textOf(byClass(renderer, 'fa-who-name')[0]!)).toBe('星析科技')
+    // 进项目页以后侧栏没有选中的标签
+    expect(selected()).toEqual([false, false, false, false, false, false])
+
+    // 回到侧栏，切到投资人，展开澜峰资本，点“机构页”
+    await clickNode(sideTabs()[2], '侧栏的“投资人”标签')
+    await flush()
+    expect(selected()).toEqual([false, false, true, false, false, false])
     await clickNode(rowOf(renderer, 'f:firm-lanfeng'), '澜峰资本这一行')
     await click(renderer, '机构页')
     await flush()
@@ -1145,26 +1198,22 @@ describe('首页“通讯录”页、标签栏、机构页的“返回”', () =
     expect(all(renderer, 'h1').map(textOf)).toEqual(['澜峰资本'])
     const back = renderer.root.findAll((node) => node.type === 'button' && hasClass(node, 'fa-g-back-link'))
     expect(back.map(textOf)).toEqual(['投资人'])
-    expect(rosterGeneral().props['data-current']).toBe('false')
+    expect(selected()).toEqual([false, false, false, false, false, false])
 
     // 点返回：回到投资人那一页，澜峰资本还展开着
     await clickNode(back[0], '机构页的“返回”')
-    expect(selected()).toEqual([false, true, false, false, false])
+    expect(selected()).toEqual([false, false, true, false, false, false])
     expect(rowOf(renderer, 'f:firm-lanfeng')?.props['aria-expanded']).toBe(true)
     expect(textOf(byClass(renderer, 'fa-g-detail')[0]!)).toContain('王珉')
-    expect(rosterGeneral().props['data-current']).toBe('true')
     expect(renderer.root.findAll((node) => hasClass(node, 'fa-g-back-link'))).toHaveLength(0)
 
-    // 已经在首页里，名单里再点一次首页：照原型回到概览。各页自己的状态还在，切回去还展开着
-    await clickNode(rosterGeneral(), '名单里的“首页”')
-    expect(selected()).toEqual([true, false, false, false, false])
+    // 已经在首页里，侧栏里再点一次“概览”：回到概览。各页自己的状态还在，切回去还展开着
+    await clickNode(sideTabs()[0], '侧栏的“概览”标签')
+    expect(selected()).toEqual([true, false, false, false, false, false])
     expect(rowOf(renderer, 'f:firm-lanfeng')).toBeUndefined()
-    await clickNode(railTabs()[3], '“日历”标签')
-    expect(selected()).toEqual([false, false, false, true, false])
-    expect(rosterGeneral().props['data-current']).toBe('true')
-    await clickNode(rosterGeneral(), '名单里的“首页”')
-    expect(selected()).toEqual([true, false, false, false, false])
-    await clickNode(railTabs()[1], '“投资人”标签')
+    await clickNode(sideTabs()[4], '侧栏的“日历”标签')
+    expect(selected()).toEqual([false, false, false, false, true, false])
+    await clickNode(sideTabs()[2], '侧栏的“投资人”标签')
     expect(rowOf(renderer, 'f:firm-lanfeng')?.props['aria-expanded']).toBe(true)
   })
 })
@@ -1539,7 +1588,7 @@ describe('首页“事件”页', () => {
     expect(inForm(renderer, FORM, 'input')[1]?.props.value).toBe('还没写完')
     // 切走（这一页卸载）再切回来
     act(() => { renderer.unmount() })
-    const again = TestRenderer.create(<m.FaLibraryProvider data={apiOf(evRows)}><m.EventsPage onOpenInstitution={vi.fn()} /></m.FaLibraryProvider>)
+    const again = TestRenderer.create(<m.FaOwnershipProvider><m.FaLibraryProvider data={apiOf(evRows)}><m.EventsPage onOpenInstitution={vi.fn()} /></m.FaLibraryProvider></m.FaOwnershipProvider>)
     renderers.push(again)
     await flush()
     expect(inForm(again, FORM, 'input')[1]?.props.value).toBe('还没写完')

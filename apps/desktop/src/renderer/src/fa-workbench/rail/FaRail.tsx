@@ -15,7 +15,8 @@ import type {
 import { useEffect, useRef, useState } from 'react'
 import { FaContentArea } from '../content/FaContentArea'
 import { useFaInboxSettle } from '../FaWorkbenchContext'
-import { FaGeneralTabPage, useFaGeneralTabs } from '../content/general/FaGeneralTabs'
+import { FaGeneralTabIcon, FaGeneralTabPage, useFaGeneralEntry } from '../content/general/FaGeneralTabs'
+import { FA_GENERAL_TABS, useFaGeneralTab } from '../content/general/generalState'
 import { FA_CONTENT_BLOCKS, type FaContentBlock, type FaContentJump } from '../content/FaProjectContent'
 
 // 跳转的目标段落在哪一页：等你确认、工作项、待办在进展；欠材料在投资人。
@@ -127,7 +128,7 @@ function RailHeader({
   )
 }
 
-/** 首页的内容区：顶上能切到投资人、日历、通讯录；概览是全部项目按环节排开。 */
+/** 首页的内容区：顶上写着现在看的是哪一页；概览是全部项目按环节排开，其余几页跟着侧栏的标签换。 */
 export function FaGeneralRail({
   sidebar,
   onOpenProject,
@@ -144,12 +145,18 @@ export function FaGeneralRail({
   confirmInbox: (item: FaInboxItemView, reject?: boolean) => Promise<boolean>
 }) {
   const { t } = useLocale()
-  const { tab, bar } = useFaGeneralTabs()
+  useFaGeneralEntry()
+  const tab = useFaGeneralTab()
+  const listed = useFaProjectList()
   const [busy, setBusy] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const settling = useFaInboxSettle()
   const overdue = sidebar.projects.reduce((sum, project) => sum + project.presence.overdueTasks, 0)
-  const hasPending = sidebar.pendingCount > 0
+  // 首页的状态和这一页的“今天到期”清单同一个口径：等你确认的条数，加上到期没做完的待办。
+  // 名单接口的待办读的是旧任务表，和新表的待办对不上，所以待办数从“今天”的数据里取。
+  const dueCount = today ? (today.dueTasks ? today.dueTasks.length : today.dueCount ?? 0) : 0
+  const todoCount = sidebar.pendingCount + dueCount
+  const todoStatus: 'need' | 'calm' = todoCount > 0 ? 'need' : 'calm'
   const run = async (item: FaInboxItemView, reject: boolean): Promise<boolean> => {
     setBusy(item.id)
     setError(null)
@@ -158,20 +165,23 @@ export function FaGeneralRail({
     setBusy(null)
     return ok
   }
+  const label = FA_GENERAL_TABS.find((option) => option.id === tab)?.label ?? 'faWorkbench:g.tab.overview'
   return (
     <RailShell>
       <RailHeader
-        avatar={<FaGeneralFace size="lg" />}
-        name={t('faWorkbench:general.name')}
-        status={(
-          <FaStatus tone={hasPending ? 'pending' : 'none'}>
-            {t(FA_PRESENCE_LABEL[hasPending ? 'need' : 'calm'], { n: sidebar.pendingCount })}
+        avatar={tab === 'overview' ? <FaGeneralFace size="lg" /> : <span className="fa-g-tab-face"><FaGeneralTabIcon tab={tab} /></span>}
+        name={t(label)}
+        status={tab === 'overview' ? (
+          <FaStatus tone={todoStatus === 'need' ? 'pending' : 'none'}>
+            {t(FA_PRESENCE_LABEL[todoStatus], { n: todoCount })}
           </FaStatus>
-        )}
-        note={overdue > 0
-          ? t('faWorkbench:rail.projectOverdue', { projects: sidebar.projects.length, overdue })
-          : t('faWorkbench:general.projectCount', { n: sidebar.projects.length })}
-        tabs={bar}
+        ) : null}
+        note={tab === 'overview'
+          ? overdue > 0
+            ? t('faWorkbench:rail.projectOverdue', { projects: sidebar.projects.length, overdue })
+            : t('faWorkbench:general.projectCount', { n: sidebar.projects.length })
+          : null}
+        tabs={null}
       />
       {tab === 'overview' ? (
         <FaContentArea
@@ -189,7 +199,7 @@ export function FaGeneralRail({
           confirmError={error ?? settling.error}
         />
       ) : (
-        <FaGeneralTabPage tab={tab} onOpenProject={onOpenProject} onOpenInstitution={onOpenInstitution} />
+        <FaGeneralTabPage tab={tab} listed={listed} onOpenProject={onOpenProject} onOpenInstitution={onOpenInstitution} />
       )}
     </RailShell>
   )

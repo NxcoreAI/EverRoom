@@ -26,6 +26,7 @@ vi.mock('../src/renderer/src/fa-workbench/dialogs/FaConnectDialog', () => ({ FaC
 import { FaDialogs } from '../src/renderer/src/fa-workbench/dialogs/FaDialogs'
 import { FaSidebarNav } from '../src/renderer/src/fa-workbench/FaSidebarNav'
 import { FaWorkbenchProvider, nextProjectTitle, useFaWorkbench } from '../src/renderer/src/fa-workbench/FaWorkbenchContext'
+import { FaOwnershipProvider } from '../src/renderer/src/fa-workbench/ownership/FaOwnershipContext'
 
 // 新建项目要往房间状态里加一行：给一个最小的状态仓，照 React 的方式应用更新。
 const roomStore = vi.hoisted(() => {
@@ -238,13 +239,15 @@ const flush = async () => { await act(async () => { await new Promise((resolve) 
 async function mount(client: FaWorkbenchClient, onOpenDocument = vi.fn()) {
   const onNavigate = vi.fn()
   const renderer = TestRenderer.create(
+    <FaOwnershipProvider>
     <FaWorkbenchProvider client={client}>
       <FaSidebarNav activePage="home" onNavigate={onNavigate} />
       <FaWorkbenchPage onOpenDocument={onOpenDocument} />
       <FaDialogs />
       <Probe />
       <OpenInstitutionProbe onReady={(open) => { openInstitution.push(open) }} />
-    </FaWorkbenchProvider>,
+    </FaWorkbenchProvider>
+    </FaOwnershipProvider>,
   )
   renderers.push(renderer)
   await flush()

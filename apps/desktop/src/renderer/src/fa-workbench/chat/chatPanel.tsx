@@ -1,4 +1,4 @@
-import { PanelRightClose, PanelRightOpen } from 'lucide-react'
+import { MessageCircle } from 'lucide-react'
 import { useCallback, useEffect, useRef, useSyncExternalStore } from 'react'
 import { useLocale } from '@/i18n/LocaleContext'
 
@@ -93,7 +93,7 @@ export function FaChatCollapse() {
       title={label}
       onClick={() => { toggleFaChatPanel(false, buttonRef.current) }}
     >
-      <PanelRightClose aria-hidden="true" strokeWidth={1.8} />
+      <MessageCircle aria-hidden="true" strokeWidth={1.8} />
     </button>
   )
 }
@@ -115,7 +115,7 @@ export function FaChatReopen() {
       title={label}
       onClick={() => { toggleFaChatPanel(true, buttonRef.current) }}
     >
-      <PanelRightOpen aria-hidden="true" strokeWidth={1.8} />
+      <MessageCircle aria-hidden="true" strokeWidth={1.8} />
     </button>
   )
 }

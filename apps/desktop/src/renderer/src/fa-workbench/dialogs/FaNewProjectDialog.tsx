@@ -20,13 +20,12 @@ export function FaNewProjectDialog({ open, onOpenChange }: { open: boolean; onOp
 
 function NewProjectForm({ onDone }: { onDone: () => void }) {
   const { t } = useLocale()
-  const { createProject, renameProject, actionError, sidebar } = useFaWorkbench()
+  const { createProject, actionError, sidebar } = useFaWorkbench()
   // 默认名避开名单里已有的名字。
   const [name, setName] = useState(() => nextProjectTitle(
     [...(sidebar?.projects ?? []).map((project) => project.title)],
     t('faWorkbench:project.newTitle'),
   ))
-  const defaultName = useRef(name).current
   const [busy, setBusy] = useState(false)
   // 出错提示只在这回打开以后点过“创建”时才显示。
   const [attempted, setAttempted] = useState(false)
@@ -48,10 +47,9 @@ function NewProjectForm({ onDone }: { onDone: () => void }) {
     setBusy(true)
     setAttempted(true)
     try {
-      const id = await createProject()
+      // 建的时候就用这里填的名字：不再在名单里弹一次起名框。
+      const id = await createProject(trimmed)
       if (!id) return
-      // 先按默认名建好，再改成输入的名字；名字没改就不多登记一次。
-      if (trimmed !== defaultName) await renameProject(id, trimmed)
       onDone()
     } finally {
       setBusy(false)

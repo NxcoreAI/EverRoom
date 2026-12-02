@@ -119,8 +119,10 @@ export function FaSidebar({
   }, [])
 
   // 名字优先：只按邮箱显示时，登录人看到的是邮箱，认不出“我”。邮箱和手机号是名字缺失时的兜底。
+  // 资料没读齐时显示账号编号，不拿通用文案冒充名字（那会让人以为账号换了）。
   const accountName = account?.authenticated
-    ? account.user?.name || account.user?.email || account.user?.phone || t('surface:sidebar.everroomUser')
+    ? account.user?.name || account.user?.email || account.user?.phone
+      || (account.user?.id ? t('surface:settings.userFallback', { id: account.user.id.slice(0, 8) }) : t('surface:sidebar.everroomUser'))
     : account === null ? t('surface:sidebar.checking') : t('surface:sidebar.localUser')
   const settingsLabel = t('surface:navigation.settings')
   const connectLabel = t('faWorkbench:connect.title')

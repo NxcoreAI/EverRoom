@@ -149,10 +149,14 @@
   --fa-pad: 28px;
   /* 对话区收起以后右边留的那一条，收放按钮压在它的右上角。 */
   --fa-chat-edge: 34px;
+  /* 内容列：占满可用的宽度，最多到 --fa-focus-max。对话区收起、窗口放大，内容跟着变宽（用户 2026-12-02 提的）。 */
+  --fa-focus: min(100%, var(--fa-focus-max));
   display: grid;
   height: 100%;
   min-height: 0;
   grid-template-columns: minmax(0, 1fr);
+  /* 对话区收起、展开时两栏的宽度平滑地让出来，内容跟着一起收放。 */
+  transition: grid-template-columns var(--shell-motion-duration) var(--shell-motion-easing);
   background: var(--fa-paper);
   color: var(--fa-ink);
   font: 400 14px/1.6 var(--fa-font);
@@ -224,25 +228,25 @@
 
 .fa-chat-reopen {
   display: grid;
-  width: 26px;
-  height: 26px;
+  width: 30px;
+  height: 30px;
   place-items: center;
-  border: 0;
-  border-radius: 50%;
+  border: 1px solid var(--fa-line);
+  border-radius: 50% 50% 4px 50%;
   background: var(--fa-paper);
-  box-shadow: 0 0 0 1px var(--fa-line), 0 2px 8px rgba(10, 10, 11, .06);
-  color: var(--fa-ink-3);
+  color: var(--fa-ink-2);
   cursor: pointer;
-  transition: color .15s ease;
+  transition: background .15s ease, color .15s ease;
 }
 
 .fa-chat-reopen:hover {
+  background: var(--fa-well);
   color: var(--fa-ink);
 }
 
 .fa-chat-reopen svg {
-  width: 15px;
-  height: 15px;
+  width: 16px;
+  height: 16px;
 }
 
 /* ===== 消息流 ===== */
@@ -708,7 +712,6 @@
   min-height: 0;
   flex-direction: column;
   overflow: hidden;
-  border-right: 1px solid var(--fa-line);
   background: var(--fa-paper);
 }
 

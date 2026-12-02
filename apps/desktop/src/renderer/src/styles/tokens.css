@@ -62,7 +62,8 @@
   --fa-good-ink: #15804b;
   --fa-sidebar: 276px;
   --fa-chat: 440px;
-  --fa-focus: 720px;
+  /* 内容列最宽到多少：对话区收起、窗口大时内容区跟着变宽，不钉死。窗口默认 1440 宽，收起对话区后约 1100 像素，不会碰到这个上限。 */
+  --fa-focus-max: 1280px;
   --fa-radius: 18px;
   --fa-font: -apple-system, BlinkMacSystemFont, "PingFang SC", "Helvetica Neue", "Microsoft YaHei", sans-serif;
   --fa-mono: ui-monospace, "SF Mono", "Geist Mono", Menlo, Consolas, monospace;

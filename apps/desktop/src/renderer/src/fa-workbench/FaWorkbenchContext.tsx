@@ -47,12 +47,10 @@ interface FaWorkbenchContextValue {
   sidebarError: string | null
   refreshSidebar: () => void
   /** 点一下就建好一个项目并打开；返回新项目的编号，失败返回 null。 */
-  createProject: () => Promise<string | null>
+  createProject: (title?: string) => Promise<string | null>
   /** 给刚建好的项目起名。名字为空或没变就保留原来的名字。 */
   renameProject: (roomId: string, title: string) => Promise<void>
   /** 正在起名的项目编号：名单里这一行显示成输入框。 */
-  namingProjectId: string | null
-  cancelNaming: () => void
   /** 新建或改名失败的原因。 */
   actionError: string | null
   /** 确认或驳回一条待确认项。写回由网关做（旧表和新表一起写），这里让名单和内容区的数据跟着重取。 */
@@ -142,7 +140,6 @@ function FaWorkbenchStateProvider({ client, children }: { client: FaWorkbenchCli
   })
   const [nonce, setNonce] = useState(0)
   const refreshSidebar = useCallback(() => { setNonce((value) => value + 1) }, [])
-  const [namingProjectId, setNamingProjectId] = useState<string | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
   // “今天”是第几版：处理了一条待确认项，或者到了下一次定时，就加一，挂着它的地方重取。
   const [todayVersion, setTodayVersion] = useState(0)
@@ -201,7 +198,7 @@ function FaWorkbenchStateProvider({ client, children }: { client: FaWorkbenchCli
   // 新建项目照挂载本地目录的做法：界面生成编号、类别定为"项目"，房间状态提供方把它同步到
   // 后端；再到知识库登记一行，工作台的项目名单读的是知识库这一行。
   // 不走通用的"新建 Room"接口：那个接口默认建成"主题"，还会派子 Agent 来整理。
-  const createProject = useCallback(async (): Promise<string | null> => {
+  const createProject = useCallback(async (requestedTitle?: string): Promise<string | null> => {
     setActionError(null)
     const id = `room-${crypto.randomUUID()}`
     const base = translate(locale, 'faWorkbench:project.newTitle')
@@ -209,7 +206,8 @@ function FaWorkbenchStateProvider({ client, children }: { client: FaWorkbenchCli
       ...(sidebar.data?.projects.map((project) => project.title) ?? []),
       ...roomState.rooms.filter((room) => room.kind === '项目').map((room) => room.title),
     ]
-    const title = nextProjectTitle(taken, base)
+    // 弹窗里填的名字优先；没填就用默认名（避开名单里已有的名字）。
+    const title = (requestedTitle ?? '').trim().slice(0, 120) || nextProjectTitle(taken, base)
     setRoomState((current) => ({
       ...current,
       rooms: [createEmptyContextRoom({ id, title, kind: '项目', background: '', goal: '', briefStatus: '进行中' }), ...current.rooms],
@@ -225,13 +223,11 @@ function FaWorkbenchStateProvider({ client, children }: { client: FaWorkbenchCli
     // 新表那一行是登记时在网关补上的：让数据底座重取，内容区马上能看到这个项目。
     notifyFaLibraryChanged()
     refreshSidebar()
-    setNamingProjectId(id)
     setView({ kind: 'project', roomId: id })
     return id
   }, [client, locale, refreshSidebar, roomState.rooms, setRoomState, sidebar.data?.projects])
 
   const renameProject = useCallback(async (roomId: string, title: string) => {
-    setNamingProjectId(null)
     const next = title.trim().slice(0, 120)
     if (!next) return
     const current = roomState.rooms.find((room) => room.id === roomId)
@@ -250,7 +246,6 @@ function FaWorkbenchStateProvider({ client, children }: { client: FaWorkbenchCli
     refreshSidebar()
   }, [client, locale, refreshSidebar, roomState.rooms, setRoomState])
 
-  const cancelNaming = useCallback(() => { setNamingProjectId(null) }, [])
 
   // 确认和驳回：写回由网关做，这里让数据重取一次，待确认的数字和内容区跟着变。
   const { data, reload } = useFaLibrary()
@@ -298,14 +293,12 @@ function FaWorkbenchStateProvider({ client, children }: { client: FaWorkbenchCli
     refreshSidebar,
     createProject,
     renameProject,
-    namingProjectId,
-    cancelNaming,
     actionError,
     confirmInbox,
     settleInbox,
     todayVersion,
   }), [
-    actionError, cancelNaming, client, confirmInbox, createProject, namingProjectId, openGeneral, openInstitution, openProject,
+    actionError, client, confirmInbox, createProject, openGeneral, openInstitution, openProject,
     refreshSidebar, renameProject, settleInbox, sidebar, todayVersion, view,
   ])
 
