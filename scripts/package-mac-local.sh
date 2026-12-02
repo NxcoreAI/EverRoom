@@ -104,7 +104,7 @@ fi
 
 echo "构建 gateway 与桌面端..."
 pnpm build
-for script in prepare-open-connector prepare-oo-cli prepare-lark-cli prepare-ntn prepare-acp-adapters; do
+for script in prepare-lark-cli prepare-ntn prepare-acp-adapters; do
   pnpm --filter @nxcore/desktop exec node "scripts/${script}.mjs"
 done
 pnpm --filter @nxcore/desktop exec node scripts/generate-packaged-env.mjs

@@ -176,7 +176,7 @@ elif (( ! skip_win )); then
   # 3.2 编译
   ( cd "$win_gateway" && ./node_modules/.bin/tsup && node scripts/copy-migrations.mjs >/dev/null )
   ( cd "$win_desktop" && ./node_modules/.bin/electron-vite build >/dev/null \
-      && for s in prepare-open-connector prepare-oo-cli prepare-lark-cli prepare-ntn prepare-acp-adapters; do node "scripts/$s.mjs" >/dev/null; done )
+      && for s in prepare-lark-cli prepare-ntn prepare-acp-adapters; do node "scripts/$s.mjs" >/dev/null; done )
   # 3.3 打包变量 + Windows 专属整理
   set -a; . "$mac_dir/.env"; set +a
   export NXCORE_BROWSER_EXTENSION_STORE_URL="${NXCORE_BROWSER_EXTENSION_STORE_URL:-https://chromewebstore.google.com/}"
