@@ -40,7 +40,7 @@ export interface MemoryCoreStartOptions {
 }
 
 const PACKAGE_NAME = '@tencentdb-agent-memory/memory-tencentdb-v2'
-// Perago 和 EverRoom 用不同的端口。两个应用同时运行时，端口相同会让本应用
+// Perago（现名谦恒资本）和 EverRoom 用不同的端口。两个应用同时运行时，端口相同会让本应用
 // 走进"复用模式"，用到对方数据目录上的实例，记忆就写进了别人的数据。
 const MEMORY_CORE_PORT = 8430
 const DEFAULT_BASE_URL = `http://127.0.0.1:${MEMORY_CORE_PORT}`

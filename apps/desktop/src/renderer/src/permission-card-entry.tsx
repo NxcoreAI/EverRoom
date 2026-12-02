@@ -14,7 +14,7 @@ function resolveLocale(): AppLocale {
 function PermissionCard() {
   const locale = resolveLocale()
   const t = (key: string, values?: Record<string, string | number>) => translate(locale, key, values)
-  const [appName, setAppName] = useState('EverRoom')
+  const [appName, setAppName] = useState('谦恒资本')
 
   useEffect(() => {
     void window.nxcore?.screenCapture.appInfo()

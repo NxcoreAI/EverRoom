@@ -152,7 +152,7 @@ export function PortedContextRoom({
         rooms.unshift(createEmptyContextRoom({
           id: binding.roomId, title: binding.name, kind: '项目', origin: 'source',
           background: isVault ? '持续挂载的 Obsidian Vault，源文件始终保留在原目录。' : '挂载的本地目录，源文件始终保留在原位置。',
-          goal: '在 EverRoom 中浏览、编辑并让 Agent 理解目录内容。',
+          goal: '在谦恒资本中浏览、编辑并让 Agent 理解目录内容。',
           briefStatus: binding.status === 'connected' ? '来源已连接' : '来源离线',
         }))
         rooms[0] = { ...rooms[0]!, recentSource: { type: sourceTypeOf(binding), name: binding.name } }

@@ -66,7 +66,7 @@ export function queryPlugins(
   const roomCreate: DocumentCapabilityTool = {
     name: "context_room_create",
     title: "创建 Context Room",
-    description: "当用户明确要求创建、新建或添加一个 EverRoom Context Room 时立即调用。被创建的对象是 Room、Context Room 或房间时，即使用途说明中出现文档、文件或项目，也必须调用本工具，例如“创建一个管理项目文档的 Context Room”。title 必须使用用户指定的名称；description 应准确概括用户对 Room 的说明，用户只给名称时用该名称写一句中性的简短说明。Room 创建 Agent 会据此检索记忆、推断类型并补全信息。不要为普通聊天、在 Room 内创建文档、第三方服务页面或用户仅询问创建方法时调用。",
+    description: "当用户明确要求创建、新建或添加一个谦恒资本 Context Room 时立即调用。被创建的对象是 Room、Context Room 或房间时，即使用途说明中出现文档、文件或项目，也必须调用本工具，例如“创建一个管理项目文档的 Context Room”。title 必须使用用户指定的名称；description 应准确概括用户对 Room 的说明，用户只给名称时用该名称写一句中性的简短说明。Room 创建 Agent 会据此检索记忆、推断类型并补全信息。不要为普通聊天、在 Room 内创建文档、第三方服务页面或用户仅询问创建方法时调用。",
     inputSchema: {
       type: "object",
       additionalProperties: false,

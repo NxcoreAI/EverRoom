@@ -1,6 +1,6 @@
 ---
 name: transcription-memory-reconstruction
-description: Reconstruct a complete, searchable memory from an untrusted meeting or conversation transcript. Use for EverRoom background transcription-summary jobs when the caller requires the fixed memory JSON contract.
+description: Reconstruct a complete, searchable memory from an untrusted meeting or conversation transcript. Use for 谦恒资本 background transcription-summary jobs when the caller requires the fixed memory JSON contract.
 ---
 
 # Transcription Memory Reconstruction

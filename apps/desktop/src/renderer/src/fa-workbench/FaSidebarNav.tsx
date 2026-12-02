@@ -7,6 +7,7 @@ import { FaFace, FaGeneralFace } from './avatar'
 import { openFaDialog } from './dialogs/store'
 import { useFaProjectList, type FaListedProject } from './content/FaProjectList'
 import { useFaWorkbench } from './FaWorkbenchContext'
+import hkcapLogo from '@/assets/hkcap/full.png'
 import { whoOf } from './roster'
 
 /** 刚建好的项目：这一行是输入框，回车或点到别处就定名，Esc 保留默认名。 */
@@ -151,6 +152,7 @@ export function FaSidebarNav({ activePage, onNavigate, collapsed = false, onTogg
       <div className="fa-side-top">
         {collapsed ? null : (
           <>
+            <img className="fa-side-brand" src={hkcapLogo} alt={t('faWorkbench:brand')} draggable={false} />
             {onToggleNav ? (
               <button
                 type="button"

@@ -41,7 +41,7 @@ import type {
 } from '../../shared/notifications'
 import type { CredentialStore } from '../security/credential-store'
 import { createLoggedHttpClient } from '../network/http-client'
-import everroomFullLogo from './assets/everroom-full.png'
+import hkcapFullLogo from './assets/hkcap-full.png'
 
 const REFRESH_TOKEN_KEY = 'everroom:saas:refresh-token'
 const DEVICE_KEY_KEY = 'everroom:saas:device-key'
@@ -401,7 +401,7 @@ function loopbackCallbackPage(request: IncomingMessage, response: ServerResponse
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>EverRoom · ${failed ? 'Sign-in incomplete' : 'Signed in'}</title>
+  <title>谦恒资本 · ${failed ? 'Sign-in incomplete' : 'Signed in'}</title>
   <style>
     :root { color-scheme: light; font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
     * { box-sizing: border-box; }
@@ -418,14 +418,14 @@ function loopbackCallbackPage(request: IncomingMessage, response: ServerResponse
 <body>
   <main>
     <div class="brand">
-      <img src="${everroomFullLogo}" alt="EverRoom">
+      <img src="${hkcapFullLogo}" alt="谦恒资本">
     </div>
     <div class="status" aria-hidden="true">${failed ? '!' : '&#10003;'}</div>
     <h1>${failed ? 'Sign-in incomplete' : 'You are signed in'}</h1>
-    <p>${failed ? 'Return to EverRoom and try signing in again.' : 'Your account is connected. You can continue in EverRoom.'}</p>
+    <p>${failed ? 'Return to 谦恒资本 and try signing in again.' : 'Your account is connected. You can continue in 谦恒资本.'}</p>
     ${failed
-      ? '<div class="hint">Return to EverRoom to try again</div>'
-      : '<div class="hint">Redirecting to the EverRoom website in <span id="redirect-countdown">5</span> seconds</div>'}
+      ? '<div class="hint">Return to 谦恒资本 to try again</div>'
+      : '<div class="hint">Redirecting to the website in <span id="redirect-countdown">5</span> seconds</div>'}
   </main>
   ${failed ? '' : `<script>
     (() => {
@@ -1986,7 +1986,7 @@ export class SaasClient {
 
   private requireLogin(): void {
     if (!this.accessToken || !this.account) {
-      throw new Error('请先登录 EverRoom，或切换为本地自有配置。')
+      throw new Error('请先登录谦恒资本，或切换为本地自有配置。')
     }
   }
 

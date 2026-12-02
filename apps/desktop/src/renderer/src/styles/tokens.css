@@ -44,7 +44,7 @@
   --topbar-height: 48px;
   --shell-motion-duration: 240ms;
   --shell-motion-easing: cubic-bezier(0.22, 1, 0.36, 1);
-  /* FA 工作台（Perago）：视觉以原型 demo 为准，只作用于 fa- 前缀的组件，不随主题切换。 */
+  /* FA 工作台（Perago，现名谦恒资本）：视觉以原型 demo 为准，只作用于 fa- 前缀的组件，不随主题切换。 */
   --fa-paper: #ffffff;
   --fa-well: #f6f6f7;
   --fa-well-2: #ececef;

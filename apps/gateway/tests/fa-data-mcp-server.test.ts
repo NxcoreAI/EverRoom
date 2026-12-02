@@ -86,7 +86,7 @@ describe("FA 数据 MCP：对着真的网关", () => {
   it("正式的 MCP 客户端能握手、看到服务说明和 22 个工具", async () => {
     const version = client.getServerVersion();
     expect(version?.name).toBe("perago-fa-data");
-    expect(client.getInstructions()).toContain("Perago 的 FA 数据服务");
+    expect(client.getInstructions()).toContain("谦恒资本（HKirin）的本地数据服务");
     const listed = await client.listTools();
     expect(listed.tools).toHaveLength(23);
     expect(listed.tools[0]?.name).toBe("fa_guide");
