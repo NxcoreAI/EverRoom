@@ -95,11 +95,31 @@ if (!ready) {
   fail(`启动 ${timeoutSec} 秒内没有出现就绪标记，日志：${desktopLog}`);
 }
 
-// 再观察 10 秒确认不崩
-await new Promise((r) => setTimeout(r, 10000));
-let alive = true;
-try { process.kill(child.pid, 0); } catch { alive = false; }
-if (!alive) fail('启动后就绪后进程退出（疑似崩溃）');
+// 稳定观察：默认 3 分钟，--soak 可调。期间每 10 秒看一次进程和内存，
+// 必须一直存活，且内存不能持续上涨（超过 1.5 倍起步值或 1.5GB 视为异常）。
+const soakSec = (() => {
+  const i = process.argv.indexOf('--soak');
+  return i >= 0 ? Number(process.argv[i + 1]) : 180;
+})();
+function rssMb(pid) {
+  try {
+    const out = execFileSync('ps', ['-p', String(pid), '-o', 'rss=']).toString().trim();
+    return Math.round(Number(out) / 1024);
+  } catch { return -1; }
+}
+const baseRss = rssMb(child.pid);
+const soakDeadline = Date.now() + soakSec * 1000;
+let peak = baseRss;
+while (Date.now() < soakDeadline) {
+  await new Promise((r) => setTimeout(r, 10000));
+  const rss = rssMb(child.pid);
+  if (rss < 0) fail(`稳定观察期间进程退出（疑似崩溃），已运行 ${Math.round((soakSec * 1000 - (soakDeadline - Date.now())) / 1000)} 秒`);
+  peak = Math.max(peak, rss);
+  if (rss > 1500 || (baseRss > 0 && rss > baseRss * 1.5)) {
+    fail(`内存异常上涨：起步 ${baseRss}MB，当前 ${rss}MB`);
+  }
+}
+console.log(`[verify] 稳定观察 ${soakSec} 秒通过（内存 ${baseRss}MB → ${peak}MB）`);
 
 // 5. 退出：先整组 TERM，再确认没有残留
 try { process.kill(pgid, 'SIGTERM'); } catch { /* ignore */ }
