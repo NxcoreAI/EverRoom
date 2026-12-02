@@ -8,27 +8,21 @@
   --fa-side-rail: 86px;
 }
 
-/* 底色：从右上角一抹冷调的浅蓝灰，柔和地淡到左下角的纸白。整栏比主区略深、略透，
-   和白色主区之间再画一条几乎看不见的分隔线和一道很软的投影。 */
+/* 底色：非常柔和的浅灰白渐变，顶部最亮、往下渐渐压深，整栏比白色主区低一档明度。
+   和主区之间不画线、不加投影，只靠这层底色对比分开。 */
 .sidebar.fa-sidebar {
-  --fa-side-wash: rgba(222, 227, 238, 0.55);
   width: var(--fa-sidebar);
   padding: 0;
-  background:
-    radial-gradient(130% 75% at 100% 0%, var(--fa-side-wash) 0%, transparent 62%),
-    linear-gradient(172deg, #fafafb 0%, #f6f6f7 48%, #f2f2f4 100%);
-  box-shadow: inset -1px 0 0 rgba(10, 10, 11, 0.065), 10px 0 24px -16px rgba(10, 10, 11, 0.18);
+  background: linear-gradient(180deg, #fbfbfc 0%, #f6f6f8 46%, #eeeef1 100%);
   color: var(--fa-ink);
   font: 400 14px/1.6 var(--fa-font);
   -webkit-font-smoothing: antialiased;
 }
 
-/* 出顶栏时（Windows、文稿标签页），顶栏左段要接上侧栏的底色，分隔线也要在侧栏右边缘接上；
-   主区那一段仍是画布色，线到侧栏边缘为止。 */
+/* 出顶栏时（Windows、文稿标签页），顶栏左段接上侧栏顶部的颜色，接缝处不画线；
+   主区那一段仍是画布色。 */
 .app-shell[data-shell='fa'][data-fa-bare='false'] .topbar {
-  background:
-    linear-gradient(90deg, transparent 0 calc(var(--nav-width) - 1px), rgba(10, 10, 11, 0.065) calc(var(--nav-width) - 1px) var(--nav-width), transparent var(--nav-width)),
-    linear-gradient(90deg, rgba(250, 250, 251, 0.92) 0 var(--nav-width), var(--bg) var(--nav-width));
+  background: linear-gradient(90deg, #fbfbfc 0 var(--nav-width), var(--bg) var(--nav-width));
 }
 
 /* ===== 顶部：收起、搜索、新建 ===== */
@@ -577,9 +571,7 @@
 
 .app-shell[data-shell='fa'][data-fa-nav='rail'][data-nav-collapsed='true'] .topbar {
   padding-left: max(var(--nav-width), 80px);
-  background:
-    linear-gradient(90deg, transparent 0 calc(var(--nav-width) - 1px), rgba(10, 10, 11, 0.065) calc(var(--nav-width) - 1px) var(--nav-width), transparent var(--nav-width)),
-    linear-gradient(90deg, rgba(250, 250, 251, 0.92) 0 var(--nav-width), var(--bg) var(--nav-width));
+  background: linear-gradient(90deg, #fbfbfc 0 var(--nav-width), var(--bg) var(--nav-width));
 }
 
 /* 顶部那一行不放按钮。不出顶栏时它仍是拖动窗口的区域，高度照旧，卡片紧跟在红绿灯下面。 */
