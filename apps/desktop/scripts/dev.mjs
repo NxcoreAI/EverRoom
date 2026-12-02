@@ -100,10 +100,11 @@ function prepareMacElectron() {
   const sourcePlist = join(sourceApp, 'Contents/Info.plist')
   const iconPath = join(desktopRoot, 'build/icon.icns')
   const cacheDirectory = join(desktopRoot, 'node_modules/.cache/everroom-electron')
-  const brandedApp = join(cacheDirectory, 'EverRoom.app')
+  // 包目录名决定 Dock 气泡和 TCC 授权列表里的名字（LaunchServices 优先按包目录解析）。
+  const brandedApp = join(cacheDirectory, `${productName}.app`)
   const markerPath = join(cacheDirectory, 'build.json')
   const marker = JSON.stringify({
-    brandingVersion: 7,
+    brandingVersion: 8,
     productName,
     bundleId,
     electronExecutable,
@@ -253,7 +254,7 @@ function prepareMacElectron() {
   console.log(`
 [desktop] macOS 开发环境「录屏与系统音频」授权指引:
   1. 打开 系统设置 → 隐私与安全性 → 录屏与系统音频 (Screen & System Audio Recording)
-  2. 点击 "+" 号,前往并选择下方这个 app(注意是缓存里的 EverRoom.app,不是 release 安装包):
+  2. 点击 "+" 号,前往并选择下方这个 app(注意是缓存里以 ${productName} 开头的 .app,不是 release 安装包):
      ${devAppPath}
   3. 添加后按提示退出并重新启动开发版应用 (pnpm dev),权限即生效
   说明: 开发环境下真正发起系统音频捕获的是这个带 branding 的 Electron.app,
