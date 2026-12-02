@@ -296,7 +296,7 @@ export class ChannelMcpHost {
         capabilities: { tools: {} },
         instructions: [
           ...this.capabilities.promptGuidelines(),
-          "以上是 EverRoom 的 Context Room 与文档读写工具；此外本服务器还提供长期记忆检索（memory_search）、历史对话检索（conversation_search）与知识库检索（wiki_search/wiki_read）。涉及 EverRoom 内的 Room、文档、记忆、知识时优先使用这些工具。",
+          "以上是谦恒资本的 Context Room 与文档读写工具；此外本服务器还提供长期记忆检索（memory_search）、历史对话检索（conversation_search）与知识库检索（wiki_search/wiki_read）。涉及谦恒资本内的 Room、文档、记忆、知识时优先使用这些工具。",
         ].join(" "),
       },
     );

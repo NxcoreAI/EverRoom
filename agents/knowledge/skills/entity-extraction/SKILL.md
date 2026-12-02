@@ -1,6 +1,6 @@
 ---
 name: entity-extraction
-description: Extract searchable entities and a concise summary from a document for EverRoom knowledge routing.
+description: Extract searchable entities and a concise summary from a document for 谦恒资本 knowledge routing.
 ---
 
 # Entity Extraction

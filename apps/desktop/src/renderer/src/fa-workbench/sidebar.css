@@ -29,6 +29,14 @@
   padding: 0 14px;
 }
 
+/* 应用标识：侧栏顶部左侧，高度和圆按钮对齐。 */
+.fa-side-brand {
+  display: block;
+  height: 22px;
+  width: auto;
+  margin-right: auto;
+}
+
 /* 不出顶栏时，这一行就是拖动窗口的区域；mac 上左边让给红绿灯。按钮自己不拖。 */
 .app-shell[data-shell='fa'][data-fa-bare='true'] .fa-side-top {
   -webkit-app-region: drag;

@@ -1256,14 +1256,14 @@ ipcMain.on('app:diagnostic-log', (_event, input: unknown) => logRendererDiagnost
 
 ipcMain.handle('office:instance:set-active', (event, id: unknown) => {
   const window = BrowserWindow.fromWebContents(event.sender)
-  if (!window || window.isDestroyed()) throw new Error('EverRoom 主窗口不可用。')
+  if (!window || window.isDestroyed()) throw new Error('谦恒资本主窗口不可用。')
   if (id !== null && typeof id !== 'string') return false
   return officePreviewRegistry.setActive(id === null ? null : id)
 })
 
 ipcMain.handle('office:instance:close', async (event, id: unknown) => {
   const window = BrowserWindow.fromWebContents(event.sender)
-  if (!window || window.isDestroyed()) throw new Error('EverRoom 主窗口不可用。')
+  if (!window || window.isDestroyed()) throw new Error('谦恒资本主窗口不可用。')
   if (typeof id !== 'string') return false
   // false = 可编辑实例在脏关闭守卫里被取消：渲染层保留标签不卸载。
   return officePreviewRegistry.close(id)
@@ -2288,7 +2288,7 @@ function registerOpenConnectorHandlers(): void {
         gatewayState: 'unreachable' as const,
         gatewayMessage: connectorOoLoginSeen
           ? '云端连接层暂不可用，请稍后重试。'
-          : '登录 EverRoom 后将自动连接云端连接层。',
+          : '登录谦恒资本后将自动连接云端连接层。',
         runtimeTokenConfigured: false,
         cliState: 'checking' as const,
         cliVersion: null,
@@ -3304,7 +3304,7 @@ async function openFileInAppPreview(
   }
 
   const window = BrowserWindow.getAllWindows().find((candidate) => !candidate.isDestroyed()) ?? null
-  if (!window) throw new Error('EverRoom 主窗口不可用。')
+  if (!window) throw new Error('谦恒资本主窗口不可用。')
   if (options?.focusWindow) {
     if (window.isMinimized()) window.restore()
     window.show()
@@ -3848,7 +3848,7 @@ let screenPermissionCardWindow: BrowserWindow | null = null
 
 // 拖拽授权悬浮卡：系统设置打开时置顶悬浮在屏幕下半部，用户从卡上把应用
 // 图标拖进「屏幕录制」列表；权限到手后自动收卡。
-// 卡片必须不可聚焦且用 showInactive：show/focus 会激活 EverRoom 应用，
+// 卡片必须不可聚焦且用 showInactive：show/focus 会激活谦恒资本应用，
 // macOS 会连带把主窗口顶到系统设置之上，遮住设置页。
 function showScreenPermissionCard(): void {
   if (screenPermissionCardWindow && !screenPermissionCardWindow.isDestroyed()) {
@@ -4818,7 +4818,7 @@ function createWindow(): BrowserWindow {
     title: APP_NAME,
     backgroundColor: '#f5f5f5',
     // macOS 走 hiddenInset + 系统红绿灯；Windows 隐藏整条系统标题栏，
-    // 由渲染端 TopBar/引导页头部绘制 EverRoom 风格的自绘窗口按钮。
+    // 由渲染端 TopBar/引导页头部绘制谦恒资本风格的自绘窗口按钮。
     ...(process.platform === 'darwin'
       ? { titleBarStyle: 'hiddenInset' as const, trafficLightPosition: { x: 14, y: 16 } }
       : { titleBarStyle: 'hidden' as const }),
@@ -6023,7 +6023,7 @@ app.on('before-quit', (event) => {
   cursorCompletionBridge?.dispose()
   documentBridge?.dispose()
   realityBridge?.dispose()
-  cloud?.cancelOidcLogin('EverRoom 正在退出。')
+  cloud?.cancelOidcLogin('谦恒资本正在退出。')
   void Promise.allSettled([
     service?.shutdown(),
     vaults?.shutdown(),

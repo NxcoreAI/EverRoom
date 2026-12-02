@@ -186,7 +186,7 @@ export class FilterInsightJob {
 
 function agentInsightPrompt(reinstateLines: string[], previous: string): string {
   return [
-    "你是 EverRoom 知识管线的偏好分析师。任务：为资料过滤器提炼系统洞察——帮助它判断「这个用户在乎什么、不在乎什么」。",
+    "你是谦恒资本的偏好分析师。任务：为资料过滤器提炼系统洞察——帮助它判断「这个用户在乎什么、不在乎什么」。",
     "",
     "【近期误杀样本（曾被过滤器误判无价值、后被用户恢复的资料——用户明确在乎这类内容，台账信号）】",
     reinstateLines.length > 0 ? reinstateLines.map((line) => `- ${line}`).join("\n") : "（近 7 天无）",

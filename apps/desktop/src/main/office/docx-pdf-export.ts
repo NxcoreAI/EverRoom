@@ -91,7 +91,7 @@ async function exportViaLibreOffice(
   if ('unavailable' in converted) {
     return {
       ok: false,
-      message: '本机未安装 LibreOffice，且内置 PDF 引擎不可用，无法导出 PDF。请更新 EverRoom 或安装 LibreOffice 后重试。',
+      message: '本机未安装 LibreOffice，且内置 PDF 引擎不可用，无法导出 PDF。请更新谦恒资本或安装 LibreOffice 后重试。',
     }
   }
   return { ok: true, pdfPath: converted.pdfPath, engine: 'libreoffice' }

@@ -28,7 +28,7 @@ import { checkArgs, invalidArgs, type FaMcpTool } from "./tool.js";
 
 /** 随 initialize 返回的服务说明。和工具定义一起构成常驻的那一层。 */
 export const FA_MCP_INSTRUCTIONS = [
-  "这是 Perago 的 FA 数据服务：项目、工作项、对接记录、待办、日程、机构、投资人这些本地数据都从这里读和写。",
+  "这是谦恒资本（HKirin）的本地数据服务：项目、工作项、对接记录、待办、日程、机构、投资人这些本地数据都从这里读和写。",
   "用法：第一次写某一类记录以前，先用 fa_schema 查字段；改以前先用 fa_list 或 fa_get 看现状；拿不准工具怎么配合时读 fa_guide。",
   "只在用户要求时写入，写的内容要和用户说的一致。不要自己编编号和取值。",
   "写入只落在本地库，云端同步还没有接上。不要对用户说数据已经同步。",

@@ -111,7 +111,7 @@ export function createDocumentPiToolsWithRoomBindings(
         category: "route_mismatch",
         recoverable: true,
         recommendedTool: "connector_search",
-        instruction: "Use the external service named in the original user request. Do not call any context_room_* tool unless the user explicitly names EverRoom, Context Room, or a Room as the destination.",
+        instruction: "Use the external service named in the original user request. Do not call any context_room_* tool unless the user explicitly names 谦恒资本, Context Room, or a Room as the destination.",
         retryKey: "external-service-to-context-room",
         maxAttempts: 1,
       };

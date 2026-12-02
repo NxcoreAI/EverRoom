@@ -22,10 +22,11 @@ scripts/release-desktop-local.sh
 1. 同步当前源码到两个构建目录（`$PERAGO_BUILD_ROOT/fa` 和 `$PERAGO_BUILD_ROOT/win`，默认在 `~/build-everroomfa`）。
 2. macOS：编译、打包、逐层签名、提交苹果公证、staple、重打成带票据的 dmg 和 zip。
 3. Windows：交叉编译（Electron 的 win32 运行时），出免安装版和 NSIS 安装包，再压一份免安装 zip。
-4. 收产物到 `~/build-everroomfa/release-Perago-<版本>/`，生成 `SHA256SUMS.txt`。
+4. 收产物到 `~/build-everroomfa/release-Perago-<版本>/`，生成 `SHA256SUMS.txt`。本机只留这一轮的产物目录，上一轮的会删掉。
 5. 核对 mac 的签名和公证票据。
-6. 上传到阿里云 OSS 的 `oss://<桶>/perago/<版本>/`（对象公开读，支持断点续传）。
+6. 上传到阿里云 OSS 的 `oss://<桶>/perago/<版本>/`（对象公开读，支持断点续传）。上传完立刻清掉服务器 `/tmp` 的中转目录。
 7. 生成下载页，发到 SaaS 服务器，重启 API，打印页面地址。
+8. 删掉 OSS 上不是当前版本的旧版本目录（每个版本约 2GB）。要保留旧版本时设 `PERAGO_PURGE_OLD_RELEASES=0`。
 
 常用参数：
 
@@ -119,13 +120,17 @@ PERAGO_DL_TOKEN=d7k2m9x4q1p8
 
 流程：electron-builder 先用 `electronDist` 打骨架 → 脚本用 `sign_bundle` 逐层签名（先独立二进制，再 framework/helper，最后外层）→ `notarytool submit --wait` 公证 → `stapler staple` → 才重打 dmg/zip。
 
-**注意：electron-builder 重打 dmg 时 `dmgbuild`/`zip` 在这台机器上会偶发 ENOENT 失败**（系统缺 `zip` 命令或 dmgbuild python 环境问题），这时 dmg/zip 文件不会生成，但 app 已经签名并装有票据。发布脚本会检测到文件缺失，用 `hdiutil` / `ditto` 直接补打。如果补打也失败，手动执行：
+**注意：electron-builder 重打 dmg 时 `dmgbuild`/`zip` 在这台机器上会偶发 ENOENT 失败**（系统缺 `zip` 命令或 dmgbuild python 环境问题），这时 dmg/zip 文件不会生成，但 app 已经签名并装有票据。发布脚本会检测到文件缺失，用 `hdiutil` / `ditto` 直接补打。
+
+**hdiutil 兜底必须带 `-imagekey zlib-level=9`**：不给压缩级别时 `hdiutil create` 按级别 1 压缩，dmg 会比 electron-builder 正常打的大 140MB 左右（2026-12-01 发过一次 809M 的包，正常是 660M 左右）。补打后顺手核对 dmg 大小，明显超过 700MB 就是走了低压缩。
+
+如果补打也失败，手动执行：
 
 ```bash
 cd "$PERAGO_BUILD_ROOT/fa/release"
 rm -rf .dmg-src && mkdir .dmg-src
 cp -a mac-arm64/Perago.app .dmg-src/ && ln -s /Applications .dmg-src/Applications
-hdiutil create -volname Perago -srcfolder .dmg-src -ov -format UDZO Perago-<版本>-arm64.dmg
+hdiutil create -volname Perago -srcfolder .dmg-src -fs HFS+ -imagekey zlib-level=9 -ov -format UDZO Perago-<版本>-arm64.dmg
 rm -rf .dmg-src
 ditto -c -k --sequesterRsrc --keepParent mac-arm64/Perago.app Perago-<版本>-arm64.zip
 ```
@@ -162,6 +167,7 @@ spctl -a -vv /Volumes/Perago/Perago.app
 |---|---|
 | `codesign ... errSecInternalComponent` 或弹窗要“signing 钥匙串”密码 | 有旧的 signing 钥匙串挂在用户钥匙串列表里。`security unlock-keychain -p perago ~/build-everroomfa/certs/signing.keychain-db`，再 `security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k perago <同一个钥匙串>`；或把这个旧钥匙串从用户钥匙串列表里删掉（`security list-keychains -d user` 看得到它，`security delete-keychain <路径>`）。 |
 | 公证后重打 dmg/zip 失败（`zip process failed ENOENT`、`dmgbuild ... failed`） | 脚本会自动用已公证的 app 补打（hdiutil / ditto 兜底），日志里会写“补打 dmg / 补打 zip”。若仍失败，检查 `/usr/bin/zip` 和 `hdiutil` 是否可用。 |
+| dmg 比平时大 140MB 左右（800M+） | 走了 hdiutil 兜底且没给压缩级别。脚本已带 `-imagekey zlib-level=9`；手动补打时也要带。 |
 | Windows 打包 `cannot find electronDist` | 第 3 步的运行时没下好，或版本和 `node_modules/electron` 不一致。 |
 | Windows 打包报某个 `*-win32-x64-msvc` 找不到 | 原生依赖升版本了，重跑 `scripts/prepare-win-build.sh` 并更新版本号。 |
 | `pnpm install --frozen-lockfile` 在 win 目录失败 | 不用管：发布脚本不装依赖，只同步源码。 |

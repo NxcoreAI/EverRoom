@@ -229,12 +229,13 @@ notarize_if_configured() {
 
   # 重新打成带公证票据的 dmg / zip。
   # 用 app 的父目录做工作目录，并显式指定输出目录，避免 electron-builder 到 apps/desktop 下找文件。
+  # app_path 是相对路径，切到别的工作目录前先转成绝对路径，否则 dmgbuild 找不到 app。
   local out_dir; out_dir="$(pwd)/release"
-  local app_dir; app_dir="$(cd "$(dirname "$app_path")" && pwd)"
+  local abs_app; abs_app="$(cd "$(dirname "$app_path")" && pwd)/$(basename "$app_path")"
   rm -f release/*.dmg release/*.zip release/*.blockmap
-  ( cd "$app_dir" && pnpm --filter @nxcore/desktop exec electron-builder \
+  ( cd "$(dirname "$abs_app")" && pnpm --filter @nxcore/desktop exec electron-builder \
       --mac dmg zip --arm64 --publish never \
-      --prepackaged "$app_path" \
+      --prepackaged "$abs_app" \
       --config.directories.output="$out_dir" )
 }
 
