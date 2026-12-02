@@ -137,7 +137,8 @@
   flex: none;
   align-items: center;
   gap: 12px;
-  padding: 16px var(--fa-cx-pad, 28px) 14px;
+  /* 上边距和一级页的身份行一样（.fa-who 的 28px）：返回按钮和一级页的头像在同一水平。 */
+  padding: 28px var(--fa-cx-pad, 28px) 14px;
   border-bottom: 1px solid var(--fa-line);
   background: var(--fa-paper);
 }

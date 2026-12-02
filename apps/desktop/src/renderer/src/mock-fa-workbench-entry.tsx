@@ -19,7 +19,7 @@ import { ContextRoomStateProvider } from './components/context-room/ContextRoomS
 import { LocaleProvider } from './i18n/LocaleContext'
 import { AccountProvider } from './state/AccountContext'
 import i18n from './i18n/i18next'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { FaSidebar } from './fa-workbench/FaSidebar'
 import { FaDialogs, openFaDialog } from './fa-workbench/dialogs/FaDialogs'
 import { withSettingsMocks } from './mock-nxcore-settings'
@@ -410,7 +410,16 @@ const client: FaWorkbenchClient = {
 
 // 和真实应用一样：侧栏点账号或“连接应用”时打开弹窗，弹窗由 FaDialogs 托管；收起按钮把名单收成窄栏。
 function Shell() {
-  const [navMode, setNavMode] = useState<'full' | 'rail'>('full')
+  // 和真实应用一样：窗口窄到 980 像素以下时侧栏自动收成图标栏，宽回来交给用户的开关。
+  const [navMode, setNavMode] = useState<'full' | 'rail'>(() => (typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(max-width: 980px)').matches ? 'rail' : 'full'))
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return undefined
+    const query = window.matchMedia('(max-width: 980px)')
+    const collapse = (event: MediaQueryListEvent | MediaQueryList): void => { if (event.matches) setNavMode('rail') }
+    collapse(query)
+    query.addEventListener('change', collapse)
+    return () => { query.removeEventListener('change', collapse) }
+  }, [])
   const navigate = (page: string) => {
     if (page === 'settings') openFaDialog('settings')
     else if (page === 'sources') openFaDialog('connect')
