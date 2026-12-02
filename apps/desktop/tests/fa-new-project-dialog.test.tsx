@@ -211,9 +211,8 @@ describe('新建项目弹窗', () => {
     await submit()
 
     expect(created).not.toBeNull()
-    // 先按默认名登记，再改成输入的名字。
+    // 弹窗里填的名字直接用来建，不再在名单里弹一次起名框。
     expect(registerProject.mock.calls.map((call) => call[0])).toEqual([
-      { id: created!.id, title: '新项目' },
       { id: created!.id, title: '星析二期' },
     ])
     expect(roomStore.rooms()[0]).toMatchObject({ id: created!.id, title: '星析二期', kind: '项目' })
@@ -251,10 +250,11 @@ describe('新建项目弹窗', () => {
     expect(dialog()).toBeNull()
     await openDialog()
     expect(dialog()!.querySelector('.fa-new-error')).toBeNull()
-    // 再提交一次是好的：头一次是失败的那回，后面是这一次的建和改名。
+    // 再提交一次是好的：头一次是失败的那回，后面是这一次建的那一个。
     await type('星析三期')
     await submit()
-    expect(registerProject.mock.calls.map((call) => call[0]?.title)).toEqual(['新项目', '新项目', '星析三期'])
+    // 失败的那一次名也带进了建；这次弹窗收起时名单里多出上一次那一条，不影响这里的登记。
+    expect(registerProject.mock.calls.map((call) => call[0]?.title)).toEqual(['星析二期', '星析三期'])
     expect(dialog()).toBeNull()
   })
 

@@ -16,6 +16,12 @@ interface FaOwnershipContextValue {
 
 const FaOwnershipContext = createContext<FaOwnershipContextValue | null>(null)
 
+/**
+ * 没有外壳上那一层时的兜底：直接画某个内容块（测试页面、单独看一块）就当数据没有锁。
+ * 外壳上那一层照旧管着自己的归属。
+ */
+const UNLOCKED: FaOwnershipContextValue = { ownership: null, refresh: async () => null }
+
 /** 归属只认带 canUse 的对象：通道没就绪或主进程给了空值时，按“还没有结果”处理，整页不能崩。 */
 function normalizeOwnership(value: unknown): FaDataOwnership | null {
   if (!value || typeof value !== 'object') return null
@@ -60,7 +66,5 @@ export function FaOwnershipProvider({ children }: { children: ReactNode }) {
 }
 
 export function useFaOwnership(): FaOwnershipContextValue {
-  const context = useContext(FaOwnershipContext)
-  if (!context) throw new Error('useFaOwnership must be used inside FaOwnershipProvider.')
-  return context
+  return useContext(FaOwnershipContext) ?? UNLOCKED
 }

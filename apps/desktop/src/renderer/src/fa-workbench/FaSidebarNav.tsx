@@ -7,7 +7,7 @@ import { FaFace } from './avatar'
 import { openFaDialog } from './dialogs/store'
 import { FaGeneralTabIcon } from './content/general/FaGeneralTabs'
 import { FA_GENERAL_TABS, returnToFaGeneralTab, setFaGeneralTab, useFaGeneralTab, type FaGeneralTab } from './content/general/generalState'
-import { useFaWorkbench } from './FaWorkbenchContext'
+import { faNavTargetOf, useFaWorkbench } from './FaWorkbenchContext'
 import { useFaRecentProjects } from './search/recent'
 import { whoOf } from './roster'
 
@@ -64,8 +64,7 @@ export function FaSidebarNav({ activePage, onNavigate, collapsed = false, onTogg
   const recentRooms = useFaRecentProjects()
   const tab = useFaGeneralTab()
   const onHome = activePage === 'home'
-  const inGeneral = onHome && view.kind === 'general'
-  const currentTab = inGeneral ? tab : null
+  const nav = faNavTargetOf(view)
   const currentRoom = onHome && view.kind === 'project' ? view.roomId : null
   const projects = sidebar?.projects ?? []
 
@@ -111,7 +110,7 @@ export function FaSidebarNav({ activePage, onNavigate, collapsed = false, onTogg
   const open = (roomId: string) => { openProject(roomId); onNavigate('home') }
   // 标签：已经在首页里就直接换页；从项目页或机构页回来时先记下来处，首页挂上来会回到这一页（照搜索结果打开首页的做法）。
   const pickGeneralTab = (next: FaGeneralTab): void => {
-    if (inGeneral) { setFaGeneralTab(next); return }
+    if (onHome && view.kind === 'general') { setFaGeneralTab(next); return }
     returnToFaGeneralTab(next)
     openGeneral()
     onNavigate('home')
@@ -158,7 +157,12 @@ export function FaSidebarNav({ activePage, onNavigate, collapsed = false, onTogg
       </div>
       <div className="fa-side-tabs" role="tablist" aria-orientation="vertical">
         {FA_GENERAL_TABS.map((option) => {
-          const selected = currentTab === option.id
+          // 项目页和项目里的跟进页跟项目；档案页（机构档案、投资人档案）属于投资人分区：左侧栏亮「投资人」。
+          // 从项目里进去的档案页也亮「投资人」：项目页本身已经没有标签亮着，这里把去处置过来。
+          const selected = onHome && (
+            (view.kind === 'general' && tab === option.id)
+            || (nav?.kind === 'investors' && option.id === 'investors')
+            || (nav?.kind === 'project' && view.kind === 'institution' && option.id === 'investors'))
           return (
             <button
               key={option.id}

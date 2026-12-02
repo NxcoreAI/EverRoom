@@ -24,6 +24,8 @@ export interface FaContentAreaProps {
   jump?: FaContentJump | null
   onJumpHandled?: () => void
   onOpenInstitution: (roomId: string) => void
+  /** 投资人清单里点一家机构：打开它的跟进页。 */
+  onOpenFollowup?: (tracklogId: string) => void
   onOpenDocument: (target: { roomId: string; documentId: string }) => void
   onOpenProject: (roomId: string) => void
   onConfirm: (item: FaInboxItemView) => Promise<boolean>
@@ -60,6 +62,7 @@ export function FaContentArea(props: FaContentAreaProps) {
           block={props.block}
           jump={props.jump ?? null}
           onOpenInstitution={props.onOpenInstitution}
+          onOpenFollowup={props.onOpenFollowup ?? (() => { /* 没有上层时不开 */ })}
           onOpenDocument={props.onOpenDocument}
           onConfirm={props.onConfirm}
           onReject={props.onReject}

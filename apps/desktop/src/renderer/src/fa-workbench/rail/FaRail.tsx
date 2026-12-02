@@ -12,7 +12,7 @@ import type {
   FaSidebarView,
   FaTodayView,
 } from '../../../../shared/fa-workbench'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type RefObject } from 'react'
 import { FaContentArea } from '../content/FaContentArea'
 import { useFaInboxSettle } from '../FaWorkbenchContext'
 import { FaGeneralTabIcon, FaGeneralTabPage, useFaGeneralEntry } from '../content/general/FaGeneralTabs'
@@ -62,9 +62,11 @@ function PresenceStatus({ presence, listed = null }: { presence: FaPresence; lis
   )
 }
 
-function RailShell({ children }: { children: ReactNode }) {
+export function RailShell({ children, innerRef }: { children: ReactNode; innerRef?: RefObject<HTMLElement> }) {
   const { t } = useLocale()
-  const railRef = useRef<HTMLElement>(null)
+  const own = useRef<HTMLElement>(null)
+  // 舞台要按 key 接管每一层的滚动位置时，把这一层的引用交给它。
+  const railRef = innerRef ?? own
   // 内容区上下撑满、超出就滚动：跳转要把这一栏滚到要处理的那一段，焦点也要跟到那里。
   useEffect(() => {
     const jump = (event: Event): void => {
@@ -136,6 +138,7 @@ export function FaGeneralRail({
   onOpenDocument,
   today,
   confirmInbox,
+  innerRef,
 }: {
   sidebar: FaSidebarView
   onOpenProject: (roomId: string) => void
@@ -143,6 +146,7 @@ export function FaGeneralRail({
   onOpenDocument: (target: { roomId: string; documentId: string }) => void
   today: FaTodayView | null
   confirmInbox: (item: FaInboxItemView, reject?: boolean) => Promise<boolean>
+  innerRef?: RefObject<HTMLElement>
 }) {
   const { t } = useLocale()
   useFaGeneralEntry()
@@ -167,7 +171,7 @@ export function FaGeneralRail({
   }
   const label = FA_GENERAL_TABS.find((option) => option.id === tab)?.label ?? 'faWorkbench:g.tab.overview'
   return (
-    <RailShell>
+    <RailShell innerRef={innerRef}>
       <RailHeader
         avatar={tab === 'overview' ? <FaGeneralFace size="lg" /> : <span className="fa-g-tab-face"><FaGeneralTabIcon tab={tab} /></span>}
         name={t(label)}
@@ -230,22 +234,26 @@ export function FaProjectRail({
   view,
   block,
   onBlockChange,
+  onOpenFollowup,
   onOpenDocument,
   onOpenInstitution,
   onOpenProject,
   today,
   confirmInbox,
+  innerRef,
 }: {
   /** 名单里的这个项目：项目详情还没到之前，头部先用它的数据。 */
   project: FaSidebarProject
   view: FaProjectWorkbenchView | null
   block: FaContentBlock
   onBlockChange: (block: FaContentBlock) => void
+  onOpenFollowup: (tracklogId: string) => void
   onOpenDocument: (target: { roomId: string; documentId: string }) => void
   onOpenInstitution: (roomId: string) => void
   onOpenProject: (roomId: string) => void
   today: FaTodayView | null
   confirmInbox: (item: FaInboxItemView, reject?: boolean) => Promise<boolean>
+  innerRef?: RefObject<HTMLElement>
 }) {
   const { t } = useLocale()
   const listed = useFaProjectList()
@@ -287,7 +295,7 @@ export function FaProjectRail({
   const note = jumpedTitle ?? (view?.step && current?.life !== 'leads' ? t('faWorkbench:step.label', { n: view.step.n, name: view.step.name }) : current?.note ?? '')
 
   return (
-    <RailShell>
+    <RailShell innerRef={innerRef}>
       <RailHeader
         avatar={<FaFace who={whoOf(project.projectRoomId, project.title)} mood={presence.mood} large />}
         name={project.title}
@@ -335,6 +343,7 @@ export function FaProjectRail({
           block={block}
           onBlockChange={onBlockChange}
           onOpenInstitution={onOpenInstitution}
+          onOpenFollowup={onOpenFollowup}
           onOpenDocument={onOpenDocument}
           onOpenProject={onOpenProject}
           onConfirm={(item) => run(item, false)}

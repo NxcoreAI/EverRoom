@@ -163,20 +163,8 @@
   -webkit-font-smoothing: antialiased;
 }
 
-/* 有对话区的页面：左边内容区，右边对话区。 */
-.fa-wb[data-content='true'] {
-  grid-template-columns: minmax(0, 1fr) var(--fa-chat);
-}
-
-/* 对话区收起：那一栏不占宽度，内容区一直排到窗口右边（只留一条窄边）。对话区只是藏起来（下面那条），
-   里面的会话一直在，助手还在写的那一轮不会断。 */
-.fa-wb[data-content='true'][data-chat='closed'] {
-  grid-template-columns: minmax(0, 1fr) var(--fa-chat-edge);
-}
-
-.fa-wb[data-content='true'][data-chat='closed'] > .fa-main {
-  display: none;
-}
+/* 主区整块交给舞台（stage.css）：每一摞自己排左边的内容和右边的对话。
+   对话区收起时那一摞只留一条窄边放展开按钮，里面的会话一直在，助手还在写的那一轮不会断。 */
 
 .fa-main {
   min-width: 0;
