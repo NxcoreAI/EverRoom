@@ -22,11 +22,12 @@ function seedFaData(db: ReturnType<typeof createFaWorkbenchDb>["db"], id = "p1")
 }
 
 describe("本机 FA 数据归属", () => {
-  it("全新库谁都能用；第一个登录的账号把它记成自己的", () => {
+  it("全新空库也要登录；第一个登录的账号开始用，写出数据就归它", () => {
     const { db, cleanup } = fixture();
     try {
       expect(hasFaData(db)).toBe(false);
-      expect(accessOf(db)).toMatchObject({ state: "fresh", canUse: true, ownerUserId: null });
+      // 没登录：空库也锁（用户定的“不登录不能用”）。
+      expect(accessOf(db)).toMatchObject({ state: "login-required", canUse: false });
       setActiveAccount(db, "user-a");
       // 空库不锁：没有东西可隔离，谁先写出数据就归谁。
       expect(claimDataFor(db, "user-a")).toBe("user-a");

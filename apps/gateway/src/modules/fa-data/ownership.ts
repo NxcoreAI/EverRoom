@@ -107,13 +107,13 @@ export function hasFaData(db: GatewayDatabase): boolean {
 }
 
 /**
- * 现在的账号能不能用这份数据：写操作按这个判；读不按这个判，由界面按它显示锁和登录入口。
- * 一条 FA 数据都没有时归属不算数：没有东西可隔离，谁都能开始用；谁先写出数据，数据就归它。
+ * 现在的账号能不能用这份数据：用户定的规则是“数据不登录不能用”，所以没登录一律不能用（空库也一样）。
+ * 空库还没有归属：登录的账号开始用，写出第一条数据时记到它名下。
  */
 export function accessOf(db: GatewayDatabase, userId: string | null = activeAccountOf(db)): FaAccessView {
+  if (!userId) return { state: "login-required", ownerUserId: dataOwnerOf(db), userId: null, canUse: false };
   if (!hasFaData(db)) return { state: "fresh", ownerUserId: null, userId, canUse: true };
   const ownerUserId = dataOwnerOf(db);
-  if (!userId) return { state: "login-required", ownerUserId, userId: null, canUse: false };
   if (ownerUserId) {
     return ownerUserId === userId
       ? { state: "mine", ownerUserId, userId, canUse: true }
