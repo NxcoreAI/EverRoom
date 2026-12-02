@@ -156,6 +156,9 @@ import { knowledgeRoutes } from "../modules/knowledge/routes.js";
 import { faArchiveRoutes } from "../modules/fa-archive/routes.js";
 import { faConsoleRoutes } from "../modules/fa-console/routes.js";
 import { ensureFaLocalData } from "../modules/fa-data/backfill.js";
+import { FaAccessError, accessOf as faAccessOf, rebindLocalActor } from "../modules/fa-data/ownership.js";
+import { faAccessGuard } from "../modules/fa-data/access-guard.js";
+import { faAccountRoutes } from "../modules/fa-data/account-routes.js";
 import { FaDataMcpHost } from "../modules/fa-data-mcp/host.js";
 import { faDataMcpRoutes } from "../modules/fa-data-mcp/mcp-routes.js";
 import { createFaDataPiTools } from "../modules/fa-data-mcp/pi-tools.js";
@@ -668,6 +671,8 @@ export async function createServer(config: GatewayConfig, overrides: ServerOverr
   await app.register(swaggerUi, { routePrefix: "/docs", baseDir: swaggerAssetsDirectory() });
   await app.register(websocket);
   await app.register(auth, { token: config.authToken });
+  // 本机数据归属：数据锁住时 FA 内容区一律 403（助手和本机 MCP 也走这条）。
+  await app.register(faAccessGuard(db));
   await app.register(systemRoutes);
   await app.register(runtimeConfigRoutes(runtimeConfigManager));
   await app.register(aiRelayRoutes({ sessions: aiRelaySessions, runtimeConfigManager }));
@@ -2518,6 +2523,11 @@ export async function createServer(config: GatewayConfig, overrides: ServerOverr
   // 接口读写网关本地表（fa_projects / fa_deal_* 等），不依赖外部服务，不做门控。
   // 抄数据出错不挡启动：接口照常挂上，写入口会报“本地当前用户还没有建好”。
   try {
+    // 数据属于别的账号时不补：补出来的项目会挂到当前账号名下，破坏隔离。
+    // 桌面端还没把账号交来（启动瞬间）也不补：稍后交了账号，在下面补数据。
+    const faAccess = faAccessOf(db);
+    if (!faAccess.canUse) throw new FaAccessError();
+    rebindLocalActor(db, faAccessOf(db).userId ?? null);
     const copied = ensureFaLocalData(db);
     if (Object.values(copied).some((count) => count > 0)) app.log.info({ faData: copied }, "fa content area backfilled");
   } catch (error) {
@@ -2526,6 +2536,17 @@ export async function createServer(config: GatewayConfig, overrides: ServerOverr
   // 云端同步：设置页的同步状态、立即同步。云端登录态由桌面端主进程推进来（它持有登录令牌）；
   // 写入观察点挂在同一个服务实例上，人工和助手的写入进箱。
   const faCloudSession = new FaCloudSession();
+  // 账号归属：登录、恢复会话、登出时由桌面端主进程推来；设置页和内容区看状态也用它。
+  await app.register(faAccountRoutes(db, {
+    afterAccount: () => {
+      try {
+        const copied = ensureFaLocalData(db);
+        if (Object.values(copied).some((count) => count > 0)) app.log.info({ faData: copied }, "fa content area backfilled after account");
+      } catch (error) {
+        app.log.error({ err: error }, "fa content area backfill after account failed");
+      }
+    },
+  }));
   await app.register(faSyncRoutes(db, { service: faDataService, session: faCloudSession, files: () => filesServiceNow() }));
   await app.register(faDataRoutes(db, { retireRoom: retireFaRoom, service: faDataService }));
   // 数据迁移：从线上 FA 库的备份导入。写的是同一份库，事务用数据库连接本身。

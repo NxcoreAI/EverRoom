@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { rooms } from "../src/infrastructure/database/schema.js";
 import { FaDataService } from "../src/modules/fa-data/service.js";
+import { claimDataFor, setActiveAccount } from "../src/modules/fa-data/ownership.js";
 import { FaInboxService } from "../src/modules/fa-workbench/inbox.js";
 import { FaDataMcpHost } from "../src/modules/fa-data-mcp/host.js";
 import type { FaMcpResult } from "../src/modules/fa-data-mcp/result.js";
@@ -72,6 +73,9 @@ export { seedRoom } from "./fa-workbench-testkit.js";
 
 export function createMcpDb(options: McpDbOptions = {}): McpDb {
   const test = createFaDataDb();
+  // 本机数据归属：测试库预置了数据，账号锁要求数据有主人（产品里登录时认领、桌面端把账号交给网关）。
+  claimDataFor(test.db, "user-test");
+  setActiveAccount(test.db, "user-test");
   const root = mkdtempSync(join(tmpdir(), "fa-data-mcp-test-"));
   const exportsDir = join(root, "fa-exports");
   const roomCalls: McpDb["roomCalls"] = { upserted: [], saved: [], renamed: [] };

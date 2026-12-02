@@ -25,6 +25,7 @@ import {
   type FaRow,
 } from '../../../../shared/fa-data'
 import { faErrorText } from '../format'
+import { useFaOwnership } from '../ownership/FaOwnershipContext'
 
 /** 渲染层读写内容区数据的唯一入口。主进程和预加载层还是旧版本时（改了代码还没重启应用），如实报失败。 */
 export function desktopFaDataClient(): FaDataApi {
@@ -100,11 +101,18 @@ export function notifyFaLibraryChanged(): void {
 }
 
 export function FaLibraryProvider({ data, children }: { data: FaDataApi; children: ReactNode }) {
+  // 数据被锁住（没登录或换了账号）不取：接口会全拒绝，锁屏页也不要数据。
+  const { ownership } = useFaOwnership()
+  const locked = ownership !== null && !ownership.canUse
   const [version, setVersion] = useState(0)
   // 结果记着它是第几次取的。和当前的次数对不上，就是在取；出错时上一份数据先留着。
   const [result, setResult] = useState<{ version: number; rows: FaLibraryRows | null; error: string | null } | null>(null)
 
   useEffect(() => {
+    if (locked) {
+      setResult({ version, rows: null, error: null })
+      return
+    }
     let cancelled = false
     void loadLibrary(data).then(
       (loaded) => { if (!cancelled) setResult({ version, rows: loaded, error: null }) },
@@ -113,7 +121,7 @@ export function FaLibraryProvider({ data, children }: { data: FaDataApi; childre
       },
     )
     return () => { cancelled = true }
-  }, [data, version])
+  }, [data, version, locked])
 
   const rows = result?.rows ?? null
   const error = result?.error ?? null

@@ -118,8 +118,9 @@ export function FaSidebar({
     return () => window.removeEventListener('everroom-runtime-config-status', onRuntimeConfigStatus)
   }, [])
 
+  // 名字优先：只按邮箱显示时，登录人看到的是邮箱，认不出“我”。邮箱和手机号是名字缺失时的兜底。
   const accountName = account?.authenticated
-    ? account.user?.email || account.user?.name || account.user?.phone || t('surface:sidebar.everroomUser')
+    ? account.user?.name || account.user?.email || account.user?.phone || t('surface:sidebar.everroomUser')
     : account === null ? t('surface:sidebar.checking') : t('surface:sidebar.localUser')
   const settingsLabel = t('surface:navigation.settings')
   const connectLabel = t('faWorkbench:connect.title')

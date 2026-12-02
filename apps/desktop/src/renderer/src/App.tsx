@@ -6,6 +6,7 @@ import { type OfficePreviewTab } from '../../shared/sources'
 
 import { AgentPanel } from '@/components/AgentPanel'
 import { SearchPalette } from '@/fa-workbench/search/FaSearchPalette'
+import { useFaOwnership } from '@/fa-workbench/ownership/FaOwnershipContext'
 import type { SearchHitDto } from '../../shared/search'
 import {
   isAgentPageId,
@@ -259,8 +260,12 @@ export function App() {
   // 工作台页面：mac 桌面端且没有打开 Office 文档时不出顶栏，侧栏的品牌行负责拖动窗口。
   // 全局 Agent 面板只在工作台之外出现，工作台用自己的对话区。
   const isWorkbench = activePage === 'home'
+  // 本机数据被锁住（没登录或换了账号）：内容区只显示工作台（锁屏说明），不显示文档库、文件库这些
+  // 数据页面，也不出全局操作入口（新建项目、搜索新项目、换文件）。
+  const { ownership: faOwnership } = useFaOwnership()
+  const faLocked = faOwnership !== null && !faOwnership.canUse
   const topbarHidden = isMacDesktop && isWorkbench && officeTabs.length === 0
-  const agentVisible = agentOpen && !isWorkbench
+  const agentVisible = agentOpen && !isWorkbench && !faLocked
 
   useEffect(() => {
     const office = window.nxcore?.office
@@ -419,6 +424,12 @@ export function App() {
     if (page === 'settings' || page === 'sources') {
       // 设置和数据源是弹窗。开关放在 FaDialogs 自己那里，这里不改状态，界面其余部分不重画。
       openFaDialog(page === 'settings' ? 'settings' : 'connect')
+      return
+    }
+    // 数据被账号锁住：只有工作台（锁屏说明）和 Office 文档（本机的独立文件）能进，
+    // 文档库、文件库这些数据页面一步也不离开工作台。
+    if (faLocked && page !== 'home' && page !== 'office-document') {
+      setActivePage('home')
       return
     }
     setActivePage(page)
@@ -1211,7 +1222,7 @@ export function App() {
       ) : null}
       <FaDialogs />
       <SearchPalette
-        open={searchOpen}
+        open={searchOpen && !faLocked}
         onClose={() => setSearchOpen(false)}
         onNavigate={navigate}
         onOpenDocument={openDocumentTarget}

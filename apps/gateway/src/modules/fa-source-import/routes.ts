@@ -54,6 +54,12 @@ export function faSourceImportRoutes(db: GatewayDatabase, options: FaSourceImpor
         return sendError(reply, error);
       }
     });
-    app.get("/v1/fa/source-import/last", { schema: { tags: Tag } }, async () => ({ data: service.lastImport() }));
+    app.get("/v1/fa/source-import/last", { schema: { tags: Tag } }, async (_request, reply) => {
+      try {
+        return { data: service.lastImport() };
+      } catch (error) {
+        return sendError(reply, error);
+      }
+    });
   };
 }

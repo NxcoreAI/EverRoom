@@ -22,7 +22,7 @@ import type {
   StartDocumentOperationInput,
 } from '@nxcore/agent-contract'
 
-import type { CloudAccountStatus, DefaultLocalFolder, DefaultLocalFolderConnectionResult } from '../shared/sources'
+import type { CloudAccountStatus, DefaultLocalFolder, DefaultLocalFolderConnectionResult, FaDataOwnership } from '../shared/sources'
 import type { SearchItemType, SearchRequestDto } from '../shared/search'
 import type { PrivateTranscriptionSyncCompletedEvent, RuntimeConfigSnapshot } from '../shared/sources'
 import { officePreviewKindForFileName, type OfficePreviewKind } from '../shared/sources'
@@ -787,6 +787,9 @@ const FA_DATA_CHANNELS = {
 /** FA 云端同步：设置页看状态、立即同步；打不开的项目文件从云端取原件。 */
 const FA_SYNC_CHANNELS = {
   status: 'fa-sync:status',
+  ownership: 'fa-sync:ownership',
+  ownershipAfterSync: 'fa-sync:ownership-after-sync',
+  ownershipChanged: 'fa-sync:ownership-changed',
   run: 'fa-sync:run',
   materializeDocument: 'fa-sync:materialize-document',
   materializeLogo: 'fa-sync:materialize-logo',
@@ -1024,6 +1027,12 @@ let faWorkbenchGatewayBridge: FaWorkbenchGatewayBridge | null = null
 let faMaterialsGatewayBridge: FaMaterialsGatewayBridge | null = null
 let faDataGatewayBridge: FaDataGatewayBridge | null = null
 let faSyncGatewayBridge: FaSyncGatewayBridge | null = null
+/** 本机 FA 数据归属：上次交给网关的账号、交账号那一轮还没跑完、最近一次结果。 */
+let lastPushedAccountId: string | null = null
+let ownershipSyncInFlight: Promise<FaDataOwnership | null> | null = null
+/** 在途那次交的是哪个账号。 */
+let ownershipPushedId: string | null = null
+let lastFaOwnership: FaDataOwnership | null = null
 /** FA 云同步的后台同步器：登录后每 5 分钟一次，登出停。 */
 let faSyncScheduler: ReturnType<typeof setInterval> | null = null
 let faLogoDownloader: FaLogoDownloader | null = null
@@ -4372,6 +4381,47 @@ function registerFaDataHandlers(): void {
   })
 }
 
+/** 归属有变化时推给所有窗口：内容区据此切「可用 / 要登录 / 别的账号」。 */
+function publishFaOwnership(ownership: FaDataOwnership | null): void {
+  if (!ownership) return
+  const changed = JSON.stringify(ownership) !== JSON.stringify(lastFaOwnership)
+  lastFaOwnership = ownership
+  if (!changed) return
+  for (const target of BrowserWindow.getAllWindows()) {
+    if (!target.isDestroyed() && !target.webContents.isDestroyed()) {
+      target.webContents.send(FA_SYNC_CHANNELS.ownershipChanged, ownership)
+    }
+  }
+}
+
+/**
+ * 把“现在登录的是谁”交给网关。数据只属于一个账号：登录后网关按这个判能不能用本机数据。
+ * 并发时共用同一次请求，交完推送变化。没连上网关时抛错，由调用方决定要不要重试。
+ */
+function syncFaOwnership(userId: string | null): Promise<FaDataOwnership | null> {
+  if (!faSyncGatewayBridge) return Promise.resolve(null)
+  // 在途的那次交的不是同一个账号：等它结束再交一次，别把旧账号的结果当成新的。
+  const current = ownershipSyncInFlight
+  const previous = ownershipPushedId
+  if (current && previous !== userId) return current.then(() => syncFaOwnership(userId))
+  ownershipPushedId = userId
+  ownershipSyncInFlight ??= faSyncGatewayBridge.setAccount(userId)
+    .then((ownership) => {
+      lastPushedAccountId = userId
+      publishFaOwnership(ownership)
+      return ownership
+    })
+    .catch(() => null)
+    .finally(() => { ownershipSyncInFlight = null; ownershipPushedId = null })
+  return ownershipSyncInFlight
+}
+
+/** 网关重启或刚起来：把当前账号再交一次（网关只在内存里记，重启就丢）。 */
+async function resyncFaOwnership(): Promise<void> {
+  const currentId = saasClient?.cloudSession()?.userId ?? null
+  await syncFaOwnership(currentId)
+}
+
 /** FA 云端同步的后台循环：登录后推送登录态，之后每 5 分钟一轮。云端为准，冲突在动态里留痕。 */
 function startFaSyncLoop(): void {
   const tick = async (): Promise<void> => {
@@ -4379,6 +4429,8 @@ function startFaSyncLoop(): void {
     const session = saasClient?.cloudSession()
     if (!bridge || !session) return
     try {
+      // 账号变了或者网关重启丢了记录：先把账号交给网关，再同步。
+      if (lastPushedAccountId !== session.userId) await syncFaOwnership(session.userId)
       await bridge.setSession(cloudSessionWithLogos(session))
       await bridge.run()
     } catch (error) {
@@ -4398,6 +4450,8 @@ function stopFaSyncLoop(): void {
   if (faSyncScheduler) clearInterval(faSyncScheduler)
   faSyncScheduler = null
   void faSyncGatewayBridge?.clearSession().catch(() => undefined)
+  // 登出后本机数据锁住：网关不再有当前账号。
+  void syncFaOwnership(null)
 }
 
 /** FA 云同步的通道：设置页看状态、立即同步。 */
@@ -4405,6 +4459,19 @@ function registerFaSyncHandlers(): void {
   handle(FA_SYNC_CHANNELS.status, async () => {
     if (!faSyncGatewayBridge) throw new Error('FA 同步服务尚未就绪。')
     return faSyncGatewayBridge.status()
+  })
+  handle(FA_SYNC_CHANNELS.ownership, async () => {
+    if (!faSyncGatewayBridge) throw new Error('FA 同步服务尚未就绪。')
+    return faSyncGatewayBridge.ownership()
+  })
+  // 进内容区以前：先把当前账号交给网关（登录后可能还没交），再读归属。
+  handle(FA_SYNC_CHANNELS.ownershipAfterSync, async () => {
+    if (!faSyncGatewayBridge) throw new Error('FA 同步服务尚未就绪。')
+    const currentId = saasClient?.cloudSession()?.userId ?? null
+    if (lastPushedAccountId !== currentId || ownershipSyncInFlight) {
+      await syncFaOwnership(currentId).catch(() => undefined)
+    }
+    return faSyncGatewayBridge.ownership()
   })
   handle(FA_SYNC_CHANNELS.run, async () => {
     if (!faSyncGatewayBridge) throw new Error('FA 同步服务尚未就绪。')
@@ -5347,6 +5414,7 @@ if (hasSingleInstanceLock) app.whenReady().then(async () => {
             .then(snapshot => (snapshot ? syncManagedChildProcesses(snapshot) : undefined))
             .catch(() => undefined)
           // 网关重启后登录态只在内存里，丢了：重新把云端登录态推给它，不然同步和取原件都报未连接。
+          void resyncFaOwnership()
           const session = saasClient?.cloudSession()
           if (session) {
             void faSyncGatewayBridge?.setSession(session)
@@ -5756,7 +5824,10 @@ if (hasSingleInstanceLock) app.whenReady().then(async () => {
           .catch(() => undefined)
       }
       privateSyncScheduler?.setAuthenticated(account.authenticated)
-      if (account.authenticated) void startFaSyncLoop()
+      if (account.authenticated) {
+        // 先把账号交给网关，再拉数据：顺序反了会有一小段时间网关不知道是谁。
+        void syncFaOwnership(account.user?.id ?? null).then(() => startFaSyncLoop())
+      }
       else stopFaSyncLoop()
       if (!account.authenticated) {
         remoteAgentCommandClient?.stop()

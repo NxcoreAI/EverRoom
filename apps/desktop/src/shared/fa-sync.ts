@@ -22,6 +22,8 @@ export interface FaLogoImportSummary {
   items: Array<{ roomId: string; dealId: string; source: string | null; done: 'skipped' | 'imported' | 'missing' | 'failed'; message: string | null }>
 }
 
+import type { FaDataOwnership } from './sources'
+
 export interface FaSyncApi {
   status(): Promise<FaSyncStatus>
   /** 立即同步一轮：先推后拉。 */
@@ -34,4 +36,10 @@ export interface FaSyncApi {
   replaceDealLogo(dealId: string, localFileId: string): Promise<{ objectKey: string }>
   /** 旧系统的项目头像补到本地：线上存的项目 logo 下进本地文件库，项目表的 logo_url 改成本地条目。 */
   importLogos(): Promise<FaLogoImportSummary>
+  /** 本机数据的账号归属：归哪个账号、现在能不能用。 */
+  ownership(options?: { quiet?: boolean }): Promise<FaDataOwnership>
+  /** 先把当前账号交给网关，再读归属。进内容区以前用它。 */
+  ownershipAfterSync(options?: { quiet?: boolean }): Promise<FaDataOwnership>
+  /** 归属有变化时推一次（登录、换账号、登出、网关重启补交）。 */
+  onOwnershipChanged(listener: (ownership: FaDataOwnership) => void): () => void
 }

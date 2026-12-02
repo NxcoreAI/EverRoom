@@ -6,6 +6,7 @@ import { FA_MGMT_VISIT_TYPE, FA_ROADSHOW_TYPE } from "../src/modules/fa-data/opt
 import { faDataRoutes } from "../src/modules/fa-data/routes.js";
 import { tracklogExportRoutes } from "../src/modules/fa-data/tracklog-export-routes.js";
 import { listTracklogForExport } from "../src/modules/fa-data/tracklog-export.js";
+import { claimDataFor, setActiveAccount } from "../src/modules/fa-data/ownership.js";
 import { createFaDataDb, createProject, type FaDataDb } from "./fa-data-testkit.js";
 
 /**
@@ -49,6 +50,8 @@ const exportUrl = (dealId: string, status = ""): string =>
 
 beforeAll(async () => {
   test = createFaDataDb();
+  claimDataFor(test.db, "user-test");
+  setActiveAccount(test.db, "user-test");
   app = build();
   // 两个插件一起登记，和网关上一样：写死的导出路径要排在通用的 /v1/fa/:resource/:id 前面。
   await app.register(faDataRoutes(test.db));

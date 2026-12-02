@@ -9,6 +9,7 @@ import { RoomDocumentsProvider } from '@/components/context-room/RoomDocumentsPr
 import { useRoomDocumentsState } from '@/components/context-room/RoomDocumentsProvider'
 import { desktopOperationBridge, DocumentOperationProvider } from '@/components/context-room/operations'
 import { AccountProvider } from '@/state/AccountContext'
+import { FaOwnershipProvider } from '@/fa-workbench/ownership/FaOwnershipContext'
 import { ActiveDocumentProvider } from '@/state/ActiveDocumentContext'
 import { LocaleProvider } from '@/i18n/LocaleContext'
 import '@/styles/tokens.css'
@@ -33,11 +34,13 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
     <GlobalErrorBoundary>
     <LocaleProvider>
       <AccountProvider>
-        <ContextRoomStateProvider>
-          <RoomDocumentsProvider>
-            <DocumentOperationRoot />
-          </RoomDocumentsProvider>
-        </ContextRoomStateProvider>
+        <FaOwnershipProvider>
+          <ContextRoomStateProvider>
+            <RoomDocumentsProvider>
+              <DocumentOperationRoot />
+            </RoomDocumentsProvider>
+          </ContextRoomStateProvider>
+        </FaOwnershipProvider>
       </AccountProvider>
     </LocaleProvider>
     </GlobalErrorBoundary>

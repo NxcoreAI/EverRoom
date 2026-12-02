@@ -2,6 +2,7 @@ import { memo } from 'react'
 import { FaConnectDialog } from './FaConnectDialog'
 import { FaSettingsDialog } from './FaSettingsDialog'
 import { FaNewProjectDialog } from './FaNewProjectDialog'
+import { FaLockedHidden } from '../ownership/FaLockedHidden'
 import { closeFaDialog, useFaDialogKind } from './store'
 
 export { closeFaDialog, faDialogKind, openFaDialog, type FaDialogKind } from './store'
@@ -17,7 +18,9 @@ export const FaDialogs = memo(function FaDialogs() {
     <>
       <FaSettingsDialog open={kind === 'settings'} onOpenChange={(open) => { if (!open) closeFaDialog() }} />
       <FaConnectDialog open={kind === 'connect'} onOpenChange={(open) => { if (!open) closeFaDialog() }} />
-      <FaNewProjectDialog open={kind === 'new-project'} onOpenChange={(open) => { if (!open) closeFaDialog() }} />
+      <FaLockedHidden>
+        <FaNewProjectDialog open={kind === 'new-project'} onOpenChange={(open) => { if (!open) closeFaDialog() }} />
+      </FaLockedHidden>
     </>
   )
 })

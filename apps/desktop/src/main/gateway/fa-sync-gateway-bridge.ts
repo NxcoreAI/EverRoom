@@ -1,3 +1,4 @@
+import type { FaDataOwnership } from '../../shared/sources'
 import type { GatewayConnection, GatewaySupervisor } from './gateway-supervisor'
 
 export interface FaSyncStatusView {
@@ -95,6 +96,22 @@ export class FaSyncGatewayBridge {
       `/v1/fa-sync/deals/${encodeURIComponent(dealId)}/logo`,
       { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ localFileId }) },
     )
+    return response.data
+  }
+
+  /** 本机 FA 数据的归属：哪个账号、现在能不能用。 */
+  async ownership(): Promise<FaDataOwnership> {
+    const response = await this.request<{ data: FaDataOwnership }>('/v1/fa/account/ownership')
+    return response.data
+  }
+
+  /** 把当前登录账号交给网关（null 是登出）。返回交完以后归属的样子。 */
+  async setAccount(userId: string | null): Promise<FaDataOwnership> {
+    const response = await this.request<{ data: FaDataOwnership }>('/v1/fa/account', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ userId }),
+    })
     return response.data
   }
 

@@ -355,6 +355,15 @@ export interface CreateAsrJobInput {
   contextPrompt?: string
 }
 
+/** 本机 FA 数据的账号归属：归哪个账号、现在能不能用。见 gateway fa-data/ownership.ts。 */
+export interface FaDataOwnership {
+  /** fresh 全新库；unclaimed 有数据还没记归属；mine 就是当前账号；other 别的账号；login-required 没登录。 */
+  state: 'fresh' | 'unclaimed' | 'mine' | 'other' | 'login-required'
+  ownerUserId: string | null
+  userId: string | null
+  canUse: boolean
+}
+
 export interface CloudAccountStatus {
   authenticated: boolean
   apiBaseUrl: string

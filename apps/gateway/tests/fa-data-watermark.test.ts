@@ -7,6 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { destroyPdfDocument, openPdfDocument } from "../src/modules/document-understanding/pdf.js";
 import { findChineseFont, stampWatermark, WATERMARK_TEXT_MAX, watermarkPdf, watermarkTextOf } from "../src/modules/fa-data/watermark.js";
 import { watermarkRoutes } from "../src/modules/fa-data/watermark-routes.js";
+import { claimDataFor, setActiveAccount } from "../src/modules/fa-data/ownership.js";
 import { codeOf, createFaDataDb, createProject, fieldOf, type FaDataDb } from "./fa-data-testkit.js";
 
 /**
@@ -123,6 +124,8 @@ describe("FA 内容区接口：给项目文件打水印", () => {
 
   beforeAll(async () => {
     test = createFaDataDb();
+    claimDataFor(test.db, "user-test");
+    setActiveAccount(test.db, "user-test");
     const deal = createProject(test, "proj-wm", "打水印");
     documentId = String(test.service.create("deal_documents", { deal_id: String(deal.id), doc_type: "teaser", file_name: "星析科技 Teaser.pdf", file_url: "file-1" }).id);
     const pdf = Buffer.from(await samplePdf(2));

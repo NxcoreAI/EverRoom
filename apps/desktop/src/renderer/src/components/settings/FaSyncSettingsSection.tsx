@@ -8,6 +8,7 @@ import { LoaderCircle, RefreshCw } from 'lucide-react'
 import { useLocale } from '@/i18n/LocaleContext'
 import { notifyFaLibraryChanged } from '@/fa-workbench/content/FaLibrary'
 import type { FaLogoImportSummary, FaSyncStatus } from '../../../../shared/fa-sync'
+import type { FaDataOwnership } from '../../../../shared/sources'
 
 export function FaSyncSettingsSection(): React.JSX.Element | null {
   const { t } = useLocale()
@@ -17,6 +18,8 @@ export function FaSyncSettingsSection(): React.JSX.Element | null {
   const [error, setError] = useState<string | null>(null)
   const [logosBusy, setLogosBusy] = useState(false)
   const [logos, setLogos] = useState<FaLogoImportSummary | null>(null)
+  // 本机数据归哪个账号：数据是别的账号的，这里说清楚，并提供删本机数据的入口（数据管理区块）。
+  const [ownership, setOwnership] = useState<FaDataOwnership | null>(null)
 
   const refresh = async (): Promise<void> => {
     if (!api) return
@@ -30,12 +33,14 @@ export function FaSyncSettingsSection(): React.JSX.Element | null {
 
   useEffect(() => {
     void refresh()
+    void api?.ownership({ quiet: true }).then(setOwnership).catch(() => undefined)
     const timer = setInterval(() => void refresh(), 30_000)
     return () => clearInterval(timer)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  if (!api || !status?.connected) return null
+  // 没连云端、数据也不是别的账号的：这个区块不画。
+  if (!api || (!status?.connected && ownership?.state !== 'other')) return null
 
   const run = async (): Promise<void> => {
     setBusy(true)
@@ -64,7 +69,7 @@ export function FaSyncSettingsSection(): React.JSX.Element | null {
     }
   }
 
-  const errored = status.resources.filter((row) => row.error)
+  const errored = status?.resources.filter((row) => row.error) ?? []
   return (
     <section id="settings-fa-sync" className="reality-settings-section settings-anchor-section" aria-labelledby="fa-sync-settings-title">
       <header>
@@ -75,14 +80,25 @@ export function FaSyncSettingsSection(): React.JSX.Element | null {
         </div>
       </header>
 
+      {ownership?.state === 'other' ? (
+        <div className="reality-setting-row">
+          <div>
+            <strong>{t('surface:settings.faOwnershipOther')}</strong>
+            <small>{t('surface:settings.faOwnershipOtherHint')}</small>
+          </div>
+        </div>
+      ) : null}
+
+      {status?.connected ? (
+      <>
       <div className="reality-setting-row">
         <div>
           <strong>
-            {status.lastFullSyncAt
+            {status?.lastFullSyncAt
               ? t('surface:settings.faSyncLast', { at: new Date(status.lastFullSyncAt).toLocaleString() })
               : t('surface:settings.faSyncNever')}
           </strong>
-          {status.pending > 0 || status.failed > 0 ? (
+          {status && (status.pending > 0 || status.failed > 0) ? (
             <small>{t('surface:settings.faSyncPending', { pending: status.pending, failed: status.failed })}</small>
           ) : null}
         </div>
@@ -111,6 +127,8 @@ export function FaSyncSettingsSection(): React.JSX.Element | null {
             {errored.map((row) => `${row.resource}：${row.error ?? ''}`).join('；')}
           </small>
         </div>
+      ) : null}
+      </>
       ) : null}
 
       {error ? (

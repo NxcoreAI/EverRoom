@@ -12,6 +12,7 @@ import { FaWorkbenchFrame } from './fa-workbench/FaWorkbenchFrame'
 import { FaGeneralChat } from './fa-workbench/chat/FaGeneralChat'
 import type { FaNoteDraft } from './fa-workbench/chat/notes'
 import { FaWorkbenchProvider, useFaWorkbench } from './fa-workbench/FaWorkbenchContext'
+import { FaOwnershipProvider } from './fa-workbench/ownership/FaOwnershipContext'
 import type { FaWorkbenchClient } from './fa-workbench/api'
 import zh from './i18n/locales/zh-CN/faWorkbench.json'
 import en from './i18n/locales/en-US/faWorkbench.json'
@@ -408,6 +409,7 @@ function Page() {
     <Suspense fallback={null}>
       <FaWorkbenchPage
         onOpenDocument={(target) => { calls.opened.push(target) }}
+        onOpenSettings={() => undefined}
         noteDrafts={noteDrafts}
         onRemoveNoteDraft={(id) => { draftList = draftList.filter((note) => note.id !== id); emitDrafts() }}
       />
@@ -418,6 +420,7 @@ function Page() {
 createRoot(document.getElementById('mock-root')!).render(
   <LocaleProvider>
     <ContextRoomStateProvider>
+      <FaOwnershipProvider>
       <FaWorkbenchProvider client={client}>
         <Shell>
           <main className="workspace-main">
@@ -425,6 +428,7 @@ createRoot(document.getElementById('mock-root')!).render(
           </main>
         </Shell>
       </FaWorkbenchProvider>
+      </FaOwnershipProvider>
     </ContextRoomStateProvider>
   </LocaleProvider>,
 )

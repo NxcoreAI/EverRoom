@@ -11,6 +11,7 @@ import {
   type JSONRPCMessage,
 } from "@modelcontextprotocol/sdk/types.js";
 import { ExchangeTransport } from "../agent/channel-mcp-host.js";
+import { assertFaAccess } from "../fa-data/ownership.js";
 import { FA_RESOURCES } from "../fa-data/resources.js";
 import { FA_RESOURCE_LABELS } from "./dictionary.js";
 import { FA_GUIDE_TOPICS, guideCatalog, guideText } from "./guides.js";
@@ -104,6 +105,12 @@ export class FaDataMcpHost {
     if (!tool) return failure("invalid_input", `没有这个工具：${name}。`, { hint: "能用的工具见工具列表。" });
     const problem = checkArgs(tool, args);
     if (problem) return invalidArgs(problem);
+    // 数据锁住时读写都不放（本机数据归属规则，见 fa-data/ownership）：读会把整份数据带给助手。
+    try {
+      assertFaAccess(this.deps.db);
+    } catch (error) {
+      return failure("scope_blocked", error instanceof Error ? error.message : String(error), { hint: "换回这份数据的账号再试，或者在设置页的数据管理里删除本机数据。" });
+    }
     try {
       return await tool.execute(args, caller);
     } catch (error) {

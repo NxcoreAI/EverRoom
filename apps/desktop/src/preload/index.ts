@@ -675,6 +675,17 @@ const api: NxcoreDesktopApi = {
     replaceDealLogo: (dealId: string, localFileId: string) =>
       invokeFaData<{ objectKey: string }>('fa-sync:replace-deal-logo', dealId, localFileId),
     importLogos: () => invoke<import('../shared/fa-sync').FaLogoImportSummary>('fa-sync:import-logos'),
+    ownership: (options?: { quiet?: boolean }) => options?.quiet
+      ? invokeQuietly<import('../shared/sources').FaDataOwnership>('fa-sync:ownership')
+      : invoke<import('../shared/sources').FaDataOwnership>('fa-sync:ownership'),
+    ownershipAfterSync: (options?: { quiet?: boolean }) => options?.quiet
+      ? invokeQuietly<import('../shared/sources').FaDataOwnership>('fa-sync:ownership-after-sync')
+      : invoke<import('../shared/sources').FaDataOwnership>('fa-sync:ownership-after-sync'),
+    onOwnershipChanged: (listener: (ownership: import('../shared/sources').FaDataOwnership) => void) => {
+      const handle = (_event: Electron.IpcRendererEvent, ownership: import('../shared/sources').FaDataOwnership) => listener(ownership)
+      ipcRenderer.on('fa-sync:ownership-changed', handle)
+      return () => ipcRenderer.removeListener('fa-sync:ownership-changed', handle)
+    },
   },
   faTeam: {
     members: () => invoke<import('../shared/fa-team').FaTeamMember[]>('fa-team:members'),

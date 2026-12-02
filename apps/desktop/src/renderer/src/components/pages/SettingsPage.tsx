@@ -26,6 +26,7 @@ import { useEffect, useState } from 'react'
 import QRCode from 'qrcode'
 
 import { useAccount } from '@/state/AccountContext'
+import { notifyFaLibraryChanged } from '@/fa-workbench/content/FaLibrary'
 import { ConnectorModeSection } from '@/components/settings/ConnectorModeSection'
 import { UpdateSection } from '@/components/settings/UpdateSection'
 import { ScreenRecordingPermissionCard } from '@/components/settings/ScreenRecordingPermissionCard'
@@ -489,12 +490,14 @@ export function SettingsPage({ onStartFullOnboarding, lazySections = false }: {
   }
 
   const isBusy = pending !== null
-  const accountName = account?.user?.email
-    || account?.user?.name
+  // 主行是名字（没有名字才用邮箱、手机号）。小字补另一个真实身份，不能拿它顶掉名字：
+  // 登录接口只回名字时，以前会把名字和小字一起判成空、显示成通用文案“EverRoom 用户”。
+  const accountName = account?.user?.name
+    || account?.user?.email
     || account?.user?.phone
     || t('surface:settings.everroomUser')
-  // 第二行只放与主行不同的真实身份（姓名/手机号/邮箱），没有就不显示。
-  const accountDetail = [account?.user?.name, account?.user?.phone, account?.user?.email]
+  // 第二行只放与主行不同的真实身份（邮箱/手机号），没有就不显示。
+  const accountDetail = [account?.user?.email, account?.user?.phone]
     .filter((value): value is string => Boolean(value))
     .find(value => value !== accountName) ?? null
 
@@ -740,7 +743,7 @@ export function SettingsPage({ onStartFullOnboarding, lazySections = false }: {
 
             <PasswordLoginPanel
               onAccountChanged={setAccount}
-              onLoginSucceeded={() => { window.dispatchEvent(new CustomEvent('everroom-account-status-changed', { detail: account })) }}
+              onLoginSucceeded={() => { void refreshAccountStatus(); notifyFaLibraryChanged() }}
               entryDisabled={isBusy || qrActive}
             />
 

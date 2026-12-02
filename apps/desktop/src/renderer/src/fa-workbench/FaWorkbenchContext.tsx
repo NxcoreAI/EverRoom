@@ -21,6 +21,7 @@ import type {
 import type { FaDataApi } from '../../../shared/fa-data'
 import type { FaMeetingApi } from '../../../shared/fa-meeting'
 import { desktopFaWorkbenchClient, type FaWorkbenchClient } from './api'
+import { useFaOwnership } from './ownership/FaOwnershipContext'
 import { FaMeetingProvider, faMeetingErrorText, useFaMeeting } from './meeting/api'
 import { desktopFaDataClient, FaLibraryProvider, notifyFaLibraryChanged, useFaLibrary } from './content/FaLibrary'
 import { touchFaRecent } from './search/recent'
@@ -131,6 +132,9 @@ export function FaWorkbenchProvider({
 }
 
 function FaWorkbenchStateProvider({ client, children }: { client: FaWorkbenchClient; children: ReactNode }) {
+  // 数据被锁住时不取名单：接口会全都拒绝，而且锁屏页不需要任何数据。
+  const { ownership } = useFaOwnership()
+  const locked = ownership !== null && !ownership.canUse
   const [view, setView] = useState<FaView>({ kind: 'general' })
   const [sidebar, setSidebar] = useState<{ data: FaSidebarView | null; error: string | null }>({
     data: null,
@@ -163,7 +167,15 @@ function FaWorkbenchStateProvider({ client, children }: { client: FaWorkbenchCli
     }
   }, [])
 
+  // 锁住时正在看的项目收起来：回到工作台首页的锁屏，换回账号以后从名单重新开始。
   useEffect(() => {
+    if (!locked) return
+    setSidebar({ data: null, error: null })
+    setView((current) => (current.kind === 'general' ? current : { kind: 'general' }))
+  }, [locked])
+
+  useEffect(() => {
+    if (locked) return
     let cancelled = false
     let timer = 0
     const run = () => {
@@ -179,7 +191,7 @@ function FaWorkbenchStateProvider({ client, children }: { client: FaWorkbenchCli
       cancelled = true
       window.clearTimeout(timer)
     }
-  }, [client, nonce])
+  }, [client, nonce, locked])
 
   const openGeneral = useCallback(() => { setView({ kind: 'general' }) }, [])
   // 打开过项目、进过机构页记一笔：搜索面板没有输入时，最上面列“最近打开”。

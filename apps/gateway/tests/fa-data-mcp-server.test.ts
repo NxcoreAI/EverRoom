@@ -52,6 +52,13 @@ beforeAll(async () => {
   config = await testConfig();
   app = await createServer(config);
   const baseUrl = await app.listen({ host: "127.0.0.1", port: 0 });
+  // 本机数据归属：桌面端登录后把账号交给网关。端到端测试照做一遍，FA 接口才开放。
+  const ownership = await app.inject({
+    method: "POST", url: "/v1/fa/account",
+    headers: { authorization: `Bearer ${config.authToken}` },
+    payload: { userId: "user-e2e" },
+  });
+  expect(ownership.statusCode).toBe(200);
   reader = new Database(config.databasePath, { readonly: true });
   client = new Client({ name: "fa-mcp-test", version: "1.0.0" });
   const transport = new StreamableHTTPClientTransport(new URL("/v1/mcp/fa", baseUrl), {

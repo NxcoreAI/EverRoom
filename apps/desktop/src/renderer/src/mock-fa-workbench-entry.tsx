@@ -28,6 +28,7 @@ import { mockFaData, mockSummary } from './mock-fa-data'
 import { addMeetingsToCalendar, mockMeetings, type MockMeetingScenario } from './mock-fa-meeting'
 import { FaWorkbenchPage } from './fa-workbench/FaWorkbenchPage'
 import { FaWorkbenchProvider } from './fa-workbench/FaWorkbenchContext'
+import { FaOwnershipProvider } from './fa-workbench/ownership/FaOwnershipContext'
 import zh from './i18n/locales/zh-CN/faWorkbench.json'
 import en from './i18n/locales/en-US/faWorkbench.json'
 import '@/styles/tokens.css'
@@ -435,7 +436,7 @@ function Shell() {
       />
       <main className="workspace-main">
         <div className="workspace-page-transition" data-page="home">
-          <FaWorkbenchPage onOpenDocument={openDocument} />
+          <FaWorkbenchPage onOpenDocument={openDocument} onOpenSettings={() => undefined} />
         </div>
       </main>
       <FaDialogs />
@@ -476,9 +477,11 @@ createRoot(document.getElementById('mock-root')!).render(
   <LocaleProvider>
     <AccountProvider>
       <ContextRoomStateProvider>
+        <FaOwnershipProvider>
         <FaWorkbenchProvider client={client} data={data} meeting={meetings.api}>
           <Shell />
         </FaWorkbenchProvider>
+        </FaOwnershipProvider>
       </ContextRoomStateProvider>
     </AccountProvider>
   </LocaleProvider>,

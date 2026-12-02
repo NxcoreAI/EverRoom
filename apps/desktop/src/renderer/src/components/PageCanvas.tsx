@@ -79,7 +79,7 @@ export function PageCanvas({
   let content = null
   // "首页"这个页面编号在 FA 版放工作台（总助手、项目、机构）。
   if (page === 'home') {
-    content = <FaWorkbenchPage onOpenDocument={onOpenDocument} noteDrafts={noteDrafts} onRemoveNoteDraft={onRemoveNoteDraft} />
+    content = <FaWorkbenchPage onOpenDocument={onOpenDocument} onOpenSettings={() => onNavigate('settings')} noteDrafts={noteDrafts} onRemoveNoteDraft={onRemoveNoteDraft} />
   }
   if (page === 'office') content = <AgentStatusPage />
   if (page === 'office-document') {

@@ -24,6 +24,7 @@ import { at, mockFaData } from './mock-fa-data'
 import { mockMeetings } from './mock-fa-meeting'
 import { FaWorkbenchPage } from './fa-workbench/FaWorkbenchPage'
 import { FaWorkbenchProvider } from './fa-workbench/FaWorkbenchContext'
+import { FaOwnershipProvider } from './fa-workbench/ownership/FaOwnershipContext'
 import { SearchPalette } from './fa-workbench/search/FaSearchPalette'
 import { takeOverOfficeOpen } from './fa-workbench/preview/officeOpen'
 import { FA_CHAT_PAGE_LABEL } from './fa-workbench/chat/useFaProjectChat'
@@ -201,7 +202,7 @@ async function boot(): Promise<void> {
         />
         <main className="workspace-main">
           <div className="workspace-page-transition" data-page="home">
-            <FaWorkbenchPage onOpenDocument={(target) => { calls.push(['openDocument', target]) }} />
+            <FaWorkbenchPage onOpenDocument={(target) => { calls.push(['openDocument', target]) }} onOpenSettings={() => undefined} />
           </div>
         </main>
         <FaDialogs />
@@ -224,9 +225,11 @@ async function boot(): Promise<void> {
     <LocaleProvider>
       <AccountProvider>
         <ContextRoomStateProvider>
+          <FaOwnershipProvider>
           <FaWorkbenchProvider client={client} data={data} meeting={meetings.api}>
             <Shell />
           </FaWorkbenchProvider>
+          </FaOwnershipProvider>
         </ContextRoomStateProvider>
       </AccountProvider>
     </LocaleProvider>,

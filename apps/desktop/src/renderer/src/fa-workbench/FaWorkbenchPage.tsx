@@ -4,6 +4,8 @@ import { FaWorkbenchFrame } from './FaWorkbenchFrame'
 import { useFaProject, useFaToday, useFaWorkbench } from './FaWorkbenchContext'
 import { clearFaBlockRequest, faBlockOf, faRememberBlock, useFaBlockRequest } from './content/blockRequest'
 import type { FaContentBlock } from './content/FaProjectContent'
+import { FaOwnershipGate } from './ownership/FaOwnershipGate'
+import { useFaOwnership } from './ownership/FaOwnershipContext'
 import { FaGeneralRail, FaProjectRail } from './rail/FaRail'
 import { FaGeneralView } from './views/FaGeneralView'
 import { FaInstitutionView } from './views/FaInstitutionView'
@@ -108,8 +110,11 @@ function ProjectWorkbench({
 }
 
 /** FA 工作台的主区：总助手、某个项目或某家机构。 */
-export function FaWorkbenchPage({ onOpenDocument, ...noteDrafts }: { onOpenDocument: OpenDocument } & NoteDrafts) {
+export function FaWorkbenchPage({ onOpenDocument, onOpenSettings, ...noteDrafts }: { onOpenDocument: OpenDocument; onOpenSettings: () => void } & NoteDrafts) {
   const { view, openProject, openInstitution } = useFaWorkbench()
+  const { ownership } = useFaOwnership()
+  // 本机数据被锁住（没登录，或者登录的是别的账号）：整区换成说明和入口，不画任何数据。
+  if (ownership && !ownership.canUse) return <FaOwnershipGate ownership={ownership} onOpenSettings={onOpenSettings} />
   if (view.kind === 'project') {
     return (
       <ProjectWorkbench
