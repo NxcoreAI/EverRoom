@@ -1,0 +1,331 @@
+/*
+ * 项目页 wiki 标签的排版。类名 fa-wiki-*；颜色和字号沿用 FA 的 --fa-* 令牌。
+ * 目录树和正文 markdown 复用全域 Wiki 页的组件（WikiTree / MarkdownBody），
+ * 它们的类名（context-room-wiki-*）和对应规则在 WikiPage.css / ContextRoom.css / wiki-block.css 里。
+ */
+
+/* 区块外壳：和别的区块一样住在 fa-cx-cbody 里（居中、限宽），这里只给它一个高度上限 */
+.fa-wiki {
+  display: flex;
+  flex-direction: column;
+  height: min(760px, calc(100dvh - 220px));
+  min-height: 460px;
+  margin-top: 6px;
+}
+
+/* 没有可读内容时的说明：整块留白中间一句，不画空目录 */
+.fa-wiki-empty {
+  flex: 1;
+  display: grid;
+  place-items: center;
+  padding: 40px 24px;
+  color: var(--fa-ink-2);
+  font-size: 13.5px;
+  line-height: 1.7;
+  text-align: center;
+  text-wrap: pretty;
+}
+
+/* 顶栏：当前页标题和路径在左，视图切换和刷新在右 */
+.fa-wiki-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 36px;
+  flex: none;
+}
+.fa-wiki-heading {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+.fa-wiki-heading strong {
+  font-size: 15px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.fa-wiki-heading span {
+  color: var(--fa-ink-3);
+  font: 400 11.5px/1.4 var(--fa-mono);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.fa-wiki-spacer { flex: 1; }
+.fa-wiki-icon {
+  width: 30px;
+  height: 30px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--fa-ink-2);
+  cursor: pointer;
+}
+.fa-wiki-icon:hover { background: var(--fa-well-2); color: var(--fa-ink); }
+.fa-wiki-icon:disabled { opacity: .45; cursor: not-allowed; }
+.fa-wiki-icon svg { width: 15px; height: 15px; }
+.fa-wiki-icon .is-spinning { animation: fa-wiki-spin .9s linear infinite; }
+@keyframes fa-wiki-spin { to { transform: rotate(360deg); } }
+
+/* 页面 / 图谱：胶囊切换，选中态和项目页其他开关一致 */
+.fa-wiki-toggle {
+  display: inline-flex;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 999px;
+  background: var(--fa-well);
+}
+.fa-wiki-toggle button {
+  height: 27px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 999px;
+  background: none;
+  color: var(--fa-ink-2);
+  font: 500 12.5px/1 var(--fa-font);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.fa-wiki-toggle button:hover { color: var(--fa-ink); }
+.fa-wiki-toggle button[aria-selected='true'] { background: var(--fa-ink); color: #fff; }
+
+/* 两栏：左边目录（树可以滚），右边正文（自己滚） */
+.fa-wiki-body {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 236px minmax(0, 1fr);
+  gap: 0;
+  margin-top: 10px;
+  border-top: 1px solid var(--fa-line);
+}
+@media (max-width: 1180px) {
+  .fa-wiki-body { grid-template-columns: 200px minmax(0, 1fr); }
+}
+.fa-wiki-tree {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 12px 14px 20px 0;
+  border-right: 1px solid var(--fa-line);
+}
+.fa-wiki-search {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 10px;
+  margin-bottom: 8px;
+  border-radius: 9px;
+  background: var(--fa-well);
+  color: var(--fa-ink-3);
+}
+.fa-wiki-search svg { width: 14px; height: 14px; flex: none; }
+.fa-wiki-search input {
+  width: 100%;
+  min-width: 0;
+  border: 0;
+  background: none;
+  color: var(--fa-ink);
+  font: 400 12.5px/1.4 var(--fa-font);
+  outline: none;
+}
+.fa-wiki-search button {
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--fa-ink-3);
+  cursor: pointer;
+}
+.fa-wiki-no-match { padding: 4px 8px; color: var(--fa-ink-3); font-size: 13px; }
+
+/* 树和下拉行：底子来自 WikiPage.css 的 .wiki-sidebar 规则，这里把颜色接到 FA 令牌上 */
+.fa-wiki .context-room-wiki-tree,
+.fa-wiki .context-room-wiki-tree-children {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.fa-wiki .context-room-wiki-tree-children {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.fa-wiki .context-room-wiki-tree-node {
+  display: flex;
+  width: 100%;
+  min-height: 30px;
+  align-items: center;
+  gap: 6px;
+  padding-right: 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--fa-ink-2);
+  font: 400 13px/1.45 var(--fa-font);
+  text-align: left;
+  cursor: pointer;
+}
+.fa-wiki .context-room-wiki-tree-node:hover { background: var(--fa-well); color: var(--fa-ink); }
+.fa-wiki .context-room-wiki-tree-node[data-selected='true'] { background: var(--fa-well-2); color: var(--fa-ink); font-weight: 600; }
+.fa-wiki .context-room-wiki-tree-node[data-directory='true'] { color: var(--fa-ink-2); font-weight: 500; }
+.fa-wiki .context-room-wiki-tree-node svg { width: 15px; height: 15px; flex: 0 0 auto; }
+.fa-wiki .context-room-wiki-tree-caret { width: 13px !important; height: 13px !important; color: var(--fa-ink-3); }
+.fa-wiki .context-room-wiki-tree-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fa-wiki .context-room-wiki-tree-count { margin-left: auto; color: var(--fa-ink-3); font: 400 11px/1 var(--fa-mono); }
+/* 树的分组（导读 / 系统文件）自带样式在 ContextRoom.css 里，工作台不加载它，这里补一份 */
+.fa-wiki .wiki-tree-sections { display: flex; flex-direction: column; gap: 10px; flex-shrink: 0; }
+.fa-wiki .wiki-tree-section { display: flex; flex-direction: column; gap: 2px; flex-shrink: 0; }
+.fa-wiki .wiki-tree-section-header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 4px;
+  color: var(--fa-ink-3);
+  font: 600 11px/1.5 var(--fa-font);
+  letter-spacing: .02em;
+  text-align: left;
+}
+.fa-wiki .wiki-tree-system-toggle { width: 100%; border: 0; background: transparent; color: inherit; font: inherit; cursor: pointer; }
+.fa-wiki .wiki-tree-system-toggle:hover { color: var(--fa-ink); }
+
+/* 正文 */
+.fa-wiki-main {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.fa-wiki-doc {
+  width: 100%;
+  max-width: 760px;
+  padding: 20px 4px 40px 24px;
+  color: var(--fa-ink);
+  font: 400 13.5px/1.75 var(--fa-font);
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+}
+.fa-wiki-doc > :first-child { margin-top: 0; }
+.fa-wiki-doc > :last-child { margin-bottom: 0; }
+.fa-wiki-doc h3,
+.fa-wiki-doc h4,
+.fa-wiki-doc h5,
+.fa-wiki-doc h6 {
+  color: var(--fa-ink);
+  line-height: 1.35;
+  text-wrap: balance;
+}
+.fa-wiki-doc h3 { margin: 26px 0 10px; font-size: 19px; font-weight: 650; }
+.fa-wiki-doc h4 { margin: 22px 0 8px; font-size: 16px; font-weight: 650; }
+.fa-wiki-doc h5,
+.fa-wiki-doc h6 { margin: 18px 0 6px; font-size: 14.5px; font-weight: 600; }
+.fa-wiki-doc p { margin: 0 0 12px; }
+.fa-wiki-doc ul,
+.fa-wiki-doc ol { margin: 0 0 12px; padding-left: 22px; }
+.fa-wiki-doc li { margin: 0 0 6px; }
+.fa-wiki-doc ul > li { list-style: disc; }
+.fa-wiki-doc ol > li { list-style: decimal; }
+.fa-wiki-doc li.task-list-item { list-style: none; }
+.fa-wiki-doc li > p { margin-bottom: 6px; }
+.fa-wiki-doc a { color: var(--fa-ink); text-decoration: underline; text-decoration-color: var(--fa-ink-3); text-underline-offset: 3px; }
+.fa-wiki-doc blockquote {
+  padding-left: 14px;
+  margin: 0 0 12px;
+  border-left: 3px solid var(--fa-rule);
+  color: var(--fa-ink-2);
+}
+.fa-wiki-doc code {
+  padding: 2px 5px;
+  border: 1px solid var(--fa-line);
+  border-radius: 4px;
+  background: var(--fa-well);
+  font: 400 .9em/1.5 var(--fa-mono);
+}
+.fa-wiki-doc pre {
+  padding: 14px;
+  margin: 0 0 12px;
+  overflow-x: auto;
+  border: 1px solid var(--fa-line);
+  border-radius: 8px;
+  background: var(--fa-well);
+}
+.fa-wiki-doc pre code { padding: 0; border: 0; background: none; }
+.fa-wiki-doc table { border-collapse: collapse; margin: 0 0 12px; font-size: 13px; }
+.fa-wiki-doc th,
+.fa-wiki-doc td { padding: 6px 10px; border: 1px solid var(--fa-rule); text-align: left; }
+.fa-wiki-doc th { background: var(--fa-well); font-weight: 600; }
+/* [[双链]]：点了同项目换页；没有跳转目标时退化为正文 */
+.fa-wiki-doc .context-room-wikilink {
+  color: var(--fa-ink);
+  font-weight: 500;
+  text-decoration: none;
+  cursor: pointer;
+}
+.fa-wiki-doc .context-room-wikilink:hover { text-decoration: underline; text-underline-offset: 3px; }
+.fa-wiki-doc .context-room-wikilink.is-unlinked { color: inherit; font-weight: 400; cursor: inherit; }
+
+.fa-wiki-placeholder {
+  display: grid;
+  place-items: center;
+  align-content: center;
+  gap: 10px;
+  height: 100%;
+  text-align: center;
+}
+
+/* 图谱：画布占满主区，工具条和图例浮在上面 */
+.fa-wiki-graph {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border-radius: 14px;
+  background: var(--fa-well);
+}
+.fa-wiki-graph > .context-room-graph-shell,
+.fa-wiki-graph .context-room-graph-shell { position: relative; flex: 1; min-height: 0; width: 100%; height: 100%; overflow: hidden; }
+.fa-wiki-graph .context-room-graph-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+  background-color: var(--fa-well);
+  background-image: radial-gradient(circle, rgba(92, 92, 100, .18) 1px, transparent 1px);
+  background-size: 18px 18px;
+}
+.fa-wiki-graph-stats {
+  position: absolute;
+  left: 14px;
+  bottom: 12px;
+  color: var(--fa-ink-3);
+  font: 400 11.5px/1.5 var(--fa-mono);
+  pointer-events: none;
+}
+.fa-wiki-graph-tools {
+  position: absolute;
+  top: 12px;
+  left: 14px;
+  right: 14px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.fa-wiki-graph-tools .fa-wiki-search { width: 220px; margin-bottom: 0; background: var(--fa-paper); box-shadow: inset 0 0 0 1px var(--fa-rule); }
+.fa-wiki-graph-tools .fa-cx-btn { background: var(--fa-paper); }
+/* 窄窗口（内容区不到 900px）：目录收窄，把宽度让给正文 */
+@media (max-width: 1180px) {
+  .fa-wiki-body { grid-template-columns: 196px minmax(0, 1fr); }
+}
