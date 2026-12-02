@@ -58,8 +58,15 @@ dfk="$(df -k / | awk 'NR==2{print $4}')"
 if pmset -g assertions 2>/dev/null | grep 'PreventUserIdleSystemSleep' | grep -Eq '\s1\s*$'; then ok '本机不会因空闲休眠'; else bad '本机可能空闲休眠，发版期间请接电源并保持唤醒'; fi
 
 echo '== 7. 并发锁 =='
-LOCK="/tmp/perago-release.lock"
-if mkdir "$LOCK" 2>/dev/null; then rmdir "$LOCK"; ok '没有其他发版在跑'; else bad '已有发版在跑（锁：$LOCK）'; fi
+LOCK="${PERAGO_RELEASE_LOCK:-/tmp/perago-release.lock}"
+if [[ -n "${PERAGO_LOCK_OWNER:-}" ]]; then
+  # run-local.sh 持有锁时传这个变量进来，跳过自我检查
+  ok "锁由当前发版进程持有"
+elif mkdir "$LOCK" 2>/dev/null; then
+  rmdir "$LOCK"; ok '没有其他发版在跑'
+else
+  bad "已有发版在跑（锁：$LOCK）"
+fi
 
 echo
 if (( fail )); then

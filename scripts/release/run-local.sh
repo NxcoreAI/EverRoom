@@ -46,7 +46,7 @@ fi
 echo "目标版本：$version"
 
 if (( dry_run )); then
-  log '预检'; scripts/release/preflight.sh
+  log '预检'; PERAGO_LOCK_OWNER=1 PERAGO_RELEASE_LOCK="$LOCK" scripts/release/preflight.sh
   echo 'dry-run：预检通过，版本将是 '"$version"'。'
   exit 0
 fi
@@ -61,7 +61,7 @@ on_failure() {
 trap 'on_failure "构建或上传"' ERR
 
 log '预检'
-scripts/release/preflight.sh || { on_failure '预检'; exit 1; }
+PERAGO_LOCK_OWNER=1 PERAGO_RELEASE_LOCK="$LOCK" scripts/release/preflight.sh || { on_failure '预检'; exit 1; }
 
 if (( ! skip_build )); then
   log "构建并发布 $version"
