@@ -50,8 +50,9 @@ const exportUrl = (dealId: string, status = ""): string =>
 
 beforeAll(async () => {
   test = createFaDataDb();
-  claimDataFor(test.db, "user-test");
+  // 本机数据归属：有数据、没记归属时锁着；先登录再显式认领（产品里由桌面端在用户确认后调）。
   setActiveAccount(test.db, "user-test");
+  claimDataFor(test.db, "user-test");
   app = build();
   // 两个插件一起登记，和网关上一样：写死的导出路径要排在通用的 /v1/fa/:resource/:id 前面。
   await app.register(faDataRoutes(test.db));

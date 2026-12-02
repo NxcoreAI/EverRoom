@@ -122,11 +122,11 @@ export function faDataRoutes(db: GatewayDatabase, options: FaDataRouteOptions = 
     app.patch("/v1/fa/board/deals/:id", { schema: { tags: Tag, params: Type.Object({ id: Name }), body: Type.Unknown(), response: { 200: Envelope } } },
       async (request, reply) => {
         try {
-          const body = request.body as { column?: unknown; rank?: unknown; reason?: unknown };
-          const column = Number(body.column);
-          const rank = Number(body.rank);
+          const move = request.body as { column?: unknown; rank?: unknown; reason?: unknown };
+          const column = Number(move.column);
+          const rank = Number(move.rank);
           if (!Number.isInteger(column) || !Number.isInteger(rank)) throw new FaDataError("invalid_value", "要写列号和位置", "column");
-          const reason = typeof body.reason === "string" ? body.reason.slice(0, 300) : undefined;
+          const reason = typeof move.reason === "string" ? move.reason.slice(0, 300) : undefined;
           return { data: service.moveDealOnBoard(request.params.id, { column, rank, ...(reason ? { reason } : {}) }, contextOf(request)) };
         } catch (error) {
           sendError(reply, error);

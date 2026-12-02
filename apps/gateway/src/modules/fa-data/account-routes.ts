@@ -1,18 +1,24 @@
 /**
  * 本机数据的账号归属：桌面端主进程在登录、恢复会话、登出时把“现在是谁”交给网关。
  *
- * 规则在 ownership.ts。这个接口只做两件事：记当前账号、报现在的状况（能不能用、归谁）。
+ * 规则在 ownership.ts。这个接口做三件事：记当前账号、报现在的状况（能不能用、归谁）、
+ * 用户确认后显式认领一份没记归属的本机数据。
  * 哪台机器是谁在用，只有桌面端知道（它持有登录令牌），所以账号从桌面端推来，不在网关里自己查。
  */
 import type { FastifyPluginAsyncTypebox } from "@fastify/type-provider-typebox";
 import { Type } from "@sinclair/typebox";
 import type { GatewayDatabase } from "../../infrastructure/database/client.js";
-import { accessOf, loginClaims, rebindLocalActor, setActiveAccount } from "./ownership.js";
+import { accessOf, activeAccountOf, canClaimUnclaimed, claimDataFor, loginClaims, rebindLocalActor, setActiveAccount } from "./ownership.js";
 
 const Tag = ["fa-data"];
 
 const Body = Type.Object({
   userId: Type.Union([Type.String({ minLength: 1, maxLength: 128 }), Type.Null()]),
+});
+
+/** 显式认领：桌面端在用户确认“本机数据归这个账号”以后发来。 */
+const ClaimBody = Type.Object({
+  userId: Type.String({ minLength: 1, maxLength: 128 }),
 });
 
 function viewOf(db: GatewayDatabase): { state: ReturnType<typeof accessOf>["state"]; ownerUserId: string | null; userId: string | null; canUse: boolean } {
@@ -39,6 +45,25 @@ export function faAccountRoutes(db: GatewayDatabase, options: { afterAccount?: (
         }
       } else {
         setActiveAccount(db, null);
+      }
+      return { data: viewOf(db) };
+    });
+
+    // 显式认领：只给和这份数据对得上的账号（本机同事档案里有它，或这台机器最近同步过它）。
+    // 别的账号、没登录时一律不认：不给“登录一下就把别人的数据接手了”留口子。
+    app.post("/v1/fa/account/claim", { schema: { tags: Tag, body: ClaimBody } }, async (request, reply) => {
+      const userId = request.body.userId;
+      if (activeAccountOf(db) !== userId) {
+        return reply.code(403).send({ error: "forbidden", message: "认领本机数据必须用当前登录的账号" });
+      }
+      if (!canClaimUnclaimed(db, userId)) {
+        return reply.code(403).send({ error: "forbidden", message: "这个账号和本机数据对不上，不能认领" });
+      }
+      claimDataFor(db, userId);
+      if (accessOf(db, userId).canUse) {
+        rebindLocalActor(db, userId);
+        // 认领成功：该补的数据补上（和登录交账号走同一条回调）。
+        options.afterAccount?.();
       }
       return { data: viewOf(db) };
     });

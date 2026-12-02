@@ -186,17 +186,19 @@ export interface FaBoardMove {
   readonly column: number;
   readonly rank: number;
   readonly reason?: string;
+  readonly competingFa?: string;
 }
 
-/** 拖一下要补的那一句话：规则里要求的那句说明在这里补上，用户写了原因就用用户的。 */
+/** 拖一下要补的那一句话：让用户可以只拖不等，规则里要求的那句说明在这里补上。 */
 function boardMoveNote(columns: readonly string[], from: string, to: string, move: FaBoardMove): string {
   const note = typeof move.reason === "string" ? move.reason.trim() : "";
   if (note) return note;
+  const label = to === "执行中" ? "执行中" : to;
   if (from === "Leads" && to === "Pitch") return `看板拖到${columns[1]}前的首次访谈`;
-  if (to === "执行中") return "看板拖到执行中，签约启动";
-  if (to === "Follow") return "看板拖到 Follow，进入持续跟进";
-  if (to === "已交割") return "看板拖到已交割，这笔交易完成";
-  if (to === "Hold") return "看板拖到 Hold";
+  if (to === "执行中") return `看板拖到${label}，签约启动`;
+  if (to === "Follow") return `看板拖到${label}，进入持续跟进`;
+  if (to === "已交割") return `看板拖到${label}，这笔交易完成`;
+  if (to === "Hold") return `看板拖到${label}`;
   return "";
 }
 
@@ -207,14 +209,16 @@ function boardMoveNote(columns: readonly string[], from: string, to: string, mov
  * 返回和状态一起要写的字段；同列移动返回 null。
  */
 export function prepareBoardMove(ctx: FaRuleContext, deal: FaRow, move: FaBoardMove): FaRow | null {
-  const to = FA_BOARD_COLUMNS[move.column];
+  const columns = FA_BOARD_COLUMNS;
+  const to = columns[move.column];
   if (to === undefined) throw new FaDataError("invalid_value", "没有这一列", "column");
   if (!Number.isInteger(move.rank) || move.rank < 0 || move.rank > 100_000) throw new FaDataError("invalid_value", "位置要是正整数", "rank");
   const from = text(deal.status);
   if (from === to) return null;
-  const values: FaRow = { status: to, transition_note: boardMoveNote(FA_BOARD_COLUMNS, from, to, move) };
+  const values: FaRow = { status: to, transition_note: boardMoveNote(columns, from, to, move) };
   if (to === "Lose" || to === "Pass") {
-    const reason = text(move.reason) || optionLabels(ctx.db, to === "Lose" ? "lose_reason" : "pass_reason")[0] || "";
+    const category = to === "Lose" ? "lose_reason" : "pass_reason";
+    const reason = text(move.reason) || optionLabels(ctx.db, category)[0] || "";
     if (to === "Lose") values.lose_reason = reason;
     else values.rejection_reason = reason;
   }

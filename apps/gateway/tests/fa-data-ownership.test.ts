@@ -2,7 +2,7 @@ import { sql } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
 
 import type { FaDb } from "../src/modules/fa-data/rows.js";
-import { accessOf, assertFaAccess, claimDataFor, hasFaData, setActiveAccount } from "../src/modules/fa-data/ownership.js";
+import { accessOf, assertFaAccess, canClaimUnclaimed, claimDataFor, hasFaData, setActiveAccount } from "../src/modules/fa-data/ownership.js";
 import { createFaWorkbenchDb } from "./fa-workbench-testkit.js";
 
 /**
@@ -21,51 +21,83 @@ function seedFaData(db: ReturnType<typeof createFaWorkbenchDb>["db"], id = "p1")
     values (${id}, '测试项目', ${`room-${id}`}, 'Leads', ${id}, ${Date.now()}, ${Date.now()})`);
 }
 
+/** 记一条同事档案：认领资格要看它。 */
+function seedProfile(db: ReturnType<typeof createFaWorkbenchDb>["db"], userId: string): void {
+  (db as unknown as FaDb).run(sql`insert into fa_profiles (id, user_id, chinese_name, created_at, updated_at)
+    values (${`row-${userId}`}, ${userId}, '刘安麒', ${Date.now()}, ${Date.now()})`);
+}
+
+/** 记一次云端同步的登录人：认领资格的另一个来源。 */
+function seedRemoteRole(db: ReturnType<typeof createFaWorkbenchDb>["db"], userId: string): void {
+  (db as unknown as FaDb).run(sql`insert into gateway_metadata (key, value, updated_at) values ('fa_sync.remote_role', ${JSON.stringify({ userId, role: 'super_admin' })}, ${Date.now()})`);
+}
+
 describe("本机 FA 数据归属", () => {
-  it("全新空库也要登录；第一个登录的账号开始用，写出数据就归它", () => {
+  it("全新空库也要登录；登录以后空库归这个账号", () => {
     const { db, cleanup } = fixture();
     try {
       expect(hasFaData(db)).toBe(false);
       // 没登录：空库也锁（用户定的“不登录不能用”）。
       expect(accessOf(db)).toMatchObject({ state: "login-required", canUse: false });
       setActiveAccount(db, "user-a");
-      // 空库不锁：没有东西可隔离，谁先写出数据就归谁。
+      // 空库没有东西可隔离：谁先登录就记成谁的数据。
       expect(claimDataFor(db, "user-a")).toBe("user-a");
       expect(accessOf(db)).toMatchObject({ state: "fresh", canUse: true });
       seedFaData(db);
-      expect(claimDataFor(db, "user-a")).toBe("user-a");
       expect(accessOf(db)).toMatchObject({ state: "mine", canUse: true, ownerUserId: "user-a", userId: "user-a" });
     } finally {
       cleanup();
     }
   });
 
-  it("本机已有数据、没记过归属：登录的账号激活它，写数据时记下归属", () => {
+  it("本机已有数据、没记过归属：锁住，任何账号登录都不放行（不能谁先登录就归谁）", () => {
     const { db, cleanup } = fixture();
     try {
       seedFaData(db);
       setActiveAccount(db, "user-a");
-      // 老库升上来：登录了就能用，归属还没记。
-      expect(accessOf(db)).toMatchObject({ state: "unclaimed", canUse: true, ownerUserId: null });
-      expect(() => assertFaAccess(db)).not.toThrow();
-      expect(claimDataFor(db, "user-a")).toBe("user-a");
-      expect(accessOf(db)).toMatchObject({ state: "mine", ownerUserId: "user-a" });
+      // 老库升上来：有数据、没归属，登录了也锁着。
+      expect(accessOf(db)).toMatchObject({ state: "unclaimed", canUse: false, ownerUserId: null });
+      expect(() => assertFaAccess(db)).toThrow("本机数据还没对到账号");
+      // 另一个账号登录：同样锁着，也不会被认领。
+      setActiveAccount(db, "user-b");
+      expect(accessOf(db)).toMatchObject({ state: "unclaimed", canUse: false });
     } finally {
       cleanup();
     }
   });
 
-  it("换账号登录：数据锁住，写被拦住，归属不变；登录回原账号就恢复", () => {
+  it("认领资格：只有本机同事档案里有、或最近同步过的账号能认领", () => {
     const { db, cleanup } = fixture();
     try {
       seedFaData(db);
+      seedProfile(db, "user-a");
+      seedRemoteRole(db, "user-b");
+      expect(canClaimUnclaimed(db, "user-a")).toBe(true);
+      expect(canClaimUnclaimed(db, "user-b")).toBe(true);
+      // 同事档案里没有、也没在这台机器同步过：对不上这份数据。
+      expect(canClaimUnclaimed(db, "user-x")).toBe(false);
+      // 对不上的账号调认领函数也拿不到归属。
+      setActiveAccount(db, "user-x");
+      expect(claimDataFor(db, "user-x")).toBeNull();
+      expect(accessOf(db)).toMatchObject({ state: "unclaimed", canUse: false });
+    } finally {
+      cleanup();
+    }
+  });
+
+  it("对得上的账号显式认领：记下归属，之后只有它能用", () => {
+    const { db, cleanup } = fixture();
+    try {
+      seedFaData(db);
+      seedProfile(db, "user-a");
       setActiveAccount(db, "user-a");
-      claimDataFor(db, "user-a");
-      setActiveAccount(db, "user-b");
-      expect(accessOf(db)).toMatchObject({ state: "other", canUse: false, ownerUserId: "user-a", userId: "user-b" });
-      expect(() => assertFaAccess(db)).toThrow("本机数据属于其他账号");
-      setActiveAccount(db, "user-a");
+      expect(claimDataFor(db, "user-a")).toBe("user-a");
+      expect(accessOf(db)).toMatchObject({ state: "mine", ownerUserId: "user-a", canUse: true });
       expect(() => assertFaAccess(db)).not.toThrow();
+      // 换个账号：锁住。
+      setActiveAccount(db, "user-b");
+      expect(accessOf(db)).toMatchObject({ state: "other", canUse: false, ownerUserId: "user-a" });
+      expect(() => assertFaAccess(db)).toThrow("本机数据属于其他账号");
     } finally {
       cleanup();
     }
@@ -75,6 +107,7 @@ describe("本机 FA 数据归属", () => {
     const { db, cleanup } = fixture();
     try {
       seedFaData(db);
+      seedProfile(db, "user-a");
       setActiveAccount(db, "user-a");
       claimDataFor(db, "user-a");
       setActiveAccount(db, null);
@@ -85,15 +118,18 @@ describe("本机 FA 数据归属", () => {
     }
   });
 
-  it("有数据、没记归属：登录后第一次写数据就记下归属", () => {
+  it("数据删干净、归属记录还在：下一个登录的账号重新拿到归属", () => {
     const { db, cleanup } = fixture();
     try {
       seedFaData(db);
-      setActiveAccount(db, "same-account");
-      expect(accessOf(db)).toMatchObject({ state: "unclaimed", canUse: true });
-      expect(() => assertFaAccess(db)).not.toThrow();
-      expect(claimDataFor(db, "same-account")).toBe("same-account");
-      expect(accessOf(db)).toMatchObject({ state: "mine", ownerUserId: "same-account" });
+      setActiveAccount(db, "user-a");
+      claimDataFor(db, "user-a");
+      (db as unknown as FaDb).run(sql`delete from fa_projects`);
+      setActiveAccount(db, "new-user");
+      expect(accessOf(db)).toMatchObject({ state: "fresh", canUse: true });
+      expect(claimDataFor(db, "new-user")).toBe("new-user");
+      seedFaData(db);
+      expect(accessOf(db)).toMatchObject({ state: "mine", ownerUserId: "new-user" });
     } finally {
       cleanup();
     }

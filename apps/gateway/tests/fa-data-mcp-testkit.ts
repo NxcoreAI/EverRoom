@@ -73,9 +73,9 @@ export { seedRoom } from "./fa-workbench-testkit.js";
 
 export function createMcpDb(options: McpDbOptions = {}): McpDb {
   const test = createFaDataDb();
-  // 本机数据归属：测试库预置了数据，账号锁要求数据有主人（产品里登录时认领、桌面端把账号交给网关）。
-  claimDataFor(test.db, "user-test");
+  // 本机数据归属：测试库预置了数据，账号锁要求数据有主人（产品里先登录、再由桌面端在用户确认后认领）。
   setActiveAccount(test.db, "user-test");
+  claimDataFor(test.db, "user-test");
   const root = mkdtempSync(join(tmpdir(), "fa-data-mcp-test-"));
   const exportsDir = join(root, "fa-exports");
   const roomCalls: McpDb["roomCalls"] = { upserted: [], saved: [], renamed: [] };

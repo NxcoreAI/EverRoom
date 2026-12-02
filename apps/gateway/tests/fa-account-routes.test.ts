@@ -1,6 +1,6 @@
 import Fastify from "fastify";
 import type { TypeBoxTypeProvider } from "@fastify/type-provider-typebox";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
 
 import { gatewayMetadata } from "../src/infrastructure/database/schema.js";
@@ -8,7 +8,6 @@ import { faAccountRoutes } from "../src/modules/fa-data/account-routes.js";
 import type { FaDb } from "../src/modules/fa-data/rows.js";
 import { accessOf, claimDataFor, dataOwnerOf } from "../src/modules/fa-data/ownership.js";
 import { createFaWorkbenchDb } from "./fa-workbench-testkit.js";
-import { sql } from "drizzle-orm";
 
 /** 造一条 FA 业务数据：没有数据时归属不算数，所以测归属先得有数据。 */
 function seedProject(db: Parameters<typeof accessOf>[0]): void {
@@ -16,7 +15,13 @@ function seedProject(db: Parameters<typeof accessOf>[0]): void {
     values ('p1', '测试项目', 'room-p1', 'Leads', 'p1', ${Date.now()}, ${Date.now()})`);
 }
 
-/** 账号归属接口：桌面端登录、登出时把“现在是谁”交给网关，设置页和内容区读它。 */
+/** 记一条同事档案：显式认领要看它。 */
+function seedProfile(db: Parameters<typeof accessOf>[0], userId: string): void {
+  (db as unknown as FaDb).run(sql`insert into fa_profiles (id, user_id, chinese_name, created_at, updated_at)
+    values (${`row-${userId}`}, ${userId}, '刘安麒', ${Date.now()}, ${Date.now()})`);
+}
+
+/** 账号归属接口：桌面端登录、登出时把“现在是谁”交给网关，设置页和内容区读它；认领要显式确认。 */
 
 async function setup() {
   const test = createFaWorkbenchDb();
@@ -27,13 +32,19 @@ async function setup() {
 }
 
 describe("FA 账号归属接口", () => {
-  it("交来账号：有数据时第一次登录的账号就是数据的主人；再读拿到归属", async () => {
+  it("交来账号：有数据、没记归属时锁住，不自动认领；显式认领以后才有主人", async () => {
     const { test, app } = await setup();
     try {
       seedProject(test.db);
+      seedProfile(test.db, "user-a");
       const set = await app.inject({ method: "POST", url: "/v1/fa/account", payload: { userId: "user-a" } });
       expect(set.statusCode).toBe(200);
-      expect(set.json().data).toMatchObject({ ownerUserId: "user-a", userId: "user-a", canUse: true });
+      // 有数据、没归属：登录不自动认领，数据锁着。
+      expect(set.json().data).toMatchObject({ state: "unclaimed", userId: "user-a", ownerUserId: null, canUse: false });
+
+      const claimed = await app.inject({ method: "POST", url: "/v1/fa/account/claim", payload: { userId: "user-a" } });
+      expect(claimed.statusCode).toBe(200);
+      expect(claimed.json().data).toMatchObject({ state: "mine", userId: "user-a", ownerUserId: "user-a", canUse: true });
 
       const read = await app.inject({ method: "GET", url: "/v1/fa/account/ownership" });
       expect(read.statusCode).toBe(200);
@@ -45,11 +56,44 @@ describe("FA 账号归属接口", () => {
     }
   });
 
+  it("不认识这份数据的账号不能认领", async () => {
+    const { test, app } = await setup();
+    try {
+      seedProject(test.db);
+      seedProfile(test.db, "user-a");
+      await app.inject({ method: "POST", url: "/v1/fa/account", payload: { userId: "user-x" } });
+      const claimed = await app.inject({ method: "POST", url: "/v1/fa/account/claim", payload: { userId: "user-x" } });
+      expect(claimed.statusCode).toBe(403);
+      expect(claimed.json()).toMatchObject({ error: "forbidden" });
+      expect(dataOwnerOf(test.db)).toBe(null);
+    } finally {
+      await app.close();
+      test.cleanup();
+    }
+  });
+
+  it("认领只能用当前登录的账号", async () => {
+    const { test, app } = await setup();
+    try {
+      seedProject(test.db);
+      seedProfile(test.db, "user-a");
+      await app.inject({ method: "POST", url: "/v1/fa/account", payload: { userId: "user-a" } });
+      const claimed = await app.inject({ method: "POST", url: "/v1/fa/account/claim", payload: { userId: "user-b" } });
+      expect(claimed.statusCode).toBe(403);
+      expect(dataOwnerOf(test.db)).toBe(null);
+    } finally {
+      await app.close();
+      test.cleanup();
+    }
+  });
+
   it("换个账号登录：归属不变，数据锁住", async () => {
     const { test, app } = await setup();
     try {
       seedProject(test.db);
+      seedProfile(test.db, "user-a");
       await app.inject({ method: "POST", url: "/v1/fa/account", payload: { userId: "user-a" } });
+      await app.inject({ method: "POST", url: "/v1/fa/account/claim", payload: { userId: "user-a" } });
       const other = await app.inject({ method: "POST", url: "/v1/fa/account", payload: { userId: "user-b" } });
       expect(other.json().data).toMatchObject({ state: "other", userId: "user-b", ownerUserId: "user-a", canUse: false });
     } finally {
@@ -62,7 +106,9 @@ describe("FA 账号归属接口", () => {
     const { test, app } = await setup();
     try {
       seedProject(test.db);
+      seedProfile(test.db, "user-a");
       await app.inject({ method: "POST", url: "/v1/fa/account", payload: { userId: "user-a" } });
+      await app.inject({ method: "POST", url: "/v1/fa/account/claim", payload: { userId: "user-a" } });
       const cleared = await app.inject({ method: "POST", url: "/v1/fa/account", payload: { userId: null } });
       expect(cleared.statusCode).toBe(200);
       expect(cleared.json().data).toMatchObject({ state: "login-required", userId: null, ownerUserId: "user-a", canUse: false });

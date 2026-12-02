@@ -108,11 +108,18 @@ async function request<T>(session: FaCloudSessionInput, path: string, init: { me
     ...(hasBody ? { body: JSON.stringify(init.body) } : {}),
     signal: AbortSignal.timeout(DEFAULT_TIMEOUT_MS),
   });
-  const payload = await response.json().catch(() => null) as { data?: T; message?: unknown; error?: unknown } | null;
+  const payload = await response.json().catch(() => null) as { data?: T; message?: unknown; error?: unknown; errors?: unknown } | null;
   if (response.status >= 400) {
-    const message = typeof payload?.message === "string" ? payload.message
+    const base = typeof payload?.message === "string" ? payload.message
       : typeof payload?.error === "string" ? payload.error : `云端 FA 请求失败（${String(response.status)}）`;
-    throw apiError(response.status, message);
+    // 云端校验失败时会带逐个字段的原因：带上，出站箱的报错才说得出哪一列不对。
+    const details = Array.isArray(payload?.errors)
+      ? (payload.errors as Array<{ field?: unknown; message?: unknown }>)
+        .map((item) => [item?.field, item?.message].filter((part): part is string => typeof part === "string" && Boolean(part)).join(": "))
+        .filter(Boolean)
+      : [];
+    const message = details.length ? `${base}（${details.join("；")}）` : base;
+    throw apiError(response.status, message.length > 300 ? `${message.slice(0, 300)}…` : message);
   }
   return payload?.data as T;
 }

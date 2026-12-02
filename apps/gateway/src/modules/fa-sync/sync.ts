@@ -66,6 +66,12 @@ const CLIENT_SKIP = new Set([
 /** 拉取时也要摘掉的作者列（本地由服务填）。 */
 const AUTHOR_COLUMNS = new Set(["created_by", "updated_by", "uploaded_by", "distributed_by", "feedback_updated_by"]);
 
+/**
+ * 云端不让写的列：作者列和审计时间列（created_at / updated_at）由服务端维护，带上就整条 422。
+ * 推送时摘掉，云端的值由云端自己填。
+ */
+const CLOUD_PROTECTED = new Set([...AUTHOR_COLUMNS, "created_at", "updated_at"]);
+
 /** 拉取时不接的本地独有列。 */
 const LOCAL_ONLY_COLUMNS = new Set(["tenant_id", "contact_ids", "investor_feedbacks", "disposition", "reasons", "next_action", "next_due_at", "owed", "reopen_condition", "note", "step", "last_contact_at", "fa_fee", "in_directory", "local_file_id", "board_rank"]);
 
@@ -80,11 +86,11 @@ export function pushOrderOf(resource: string): number {
   return index < 0 ? -1 : index + 2;
 }
 
-/** 推给云端的一行：去掉服务端填的、本地独有的和空值。 */
+/** 推给云端的一行：去掉服务端填的、本地独有的、云端不让写的和空值。 */
 export function pushableOf(resource: string, row: FaRow): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(row)) {
-    if (CLIENT_SKIP.has(key) || LOCAL_ONLY_COLUMNS.has(key) || value === null || value === undefined) continue;
+    if (CLIENT_SKIP.has(key) || LOCAL_ONLY_COLUMNS.has(key) || CLOUD_PROTECTED.has(key) || value === null || value === undefined) continue;
     out[key] = value;
   }
   return out;
@@ -232,8 +238,10 @@ export async function pushOutbox(db: GatewayDatabase, client: FaCloudClient, now
   let failed = 0;
   for (const row of rows) {
     const raw = row.payload ? JSON.parse(row.payload) as Record<string, unknown> : null;
+    // 箱子里早先存下的行可能带着云端不让写的时间戳：推送前按同一份规则再摘一次。
+    const clean = raw && Object.fromEntries(Object.entries(raw).filter(([key, value]) => !CLOUD_PROTECTED.has(key) && value !== null && value !== undefined));
     // 人员编号先换成云端编号；换不了（本地当前用户还没有云端编号）就留到下一轮。
-    const payload = raw && mapPersonFields(raw, people);
+    const payload = clean && mapPersonFields(clean, people);
     if (raw && !payload) {
       runner.run(sql`update fa_sync_outbox set last_error = ${"等账号的云端编号建好再推"} where id = ${row.id}`);
       continue;
@@ -343,16 +351,19 @@ export async function pullResource(
   const state = runner.get(sql`select cursor from fa_sync_state where resource = ${resource}`) as { cursor: string | null } | undefined;
   const summary: PullSummary = { resource, upserted: 0, removed: 0 };
   try {
+    // 还没推上去的本地修改：拉取时先不覆盖，否则云端把旧版本写回来，本地这次修改就丢了。
+    const pendingIds = new Set((runner.all(sql`select record_id as id from fa_sync_outbox where resource = ${resource} and pushed_at is null`) as Array<{ id: string }>).map((row) => String(row.id)));
     const cloudIds = new Set<string>();
     await eachCloudPage(client, resource, {}, (rows) => {
       for (const row of rows) {
         cloudIds.add(String(row.id));
+        if (pendingIds.has(String(row.id))) continue;
         db.transaction((tx) => mergeCloudRow(tx as unknown as FaDb, resource, row));
         summary.upserted += 1;
       }
     });
     const latest = maxUpdatedAt(runner, def, table);
-    const pending = new Set((runner.all(sql`select record_id as id from fa_sync_outbox where resource = ${resource} and pushed_at is null`) as Array<{ id: string }>).map((row) => String(row.id)));
+    const pending = pendingIds;
     const self = localActorRowOf(runner)?.id ?? null;
     const localIds = (runner.all(sql`select id from ${sql.identifier(table)}`) as Array<{ id: string }>).map((row) => String(row.id));
     db.transaction((tx) => {

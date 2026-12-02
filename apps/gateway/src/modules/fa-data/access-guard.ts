@@ -10,7 +10,7 @@ import { FaDataError, faDataHttpStatus } from "./errors.js";
 import { assertFaAccess } from "./ownership.js";
 
 /** FA 内容区的接口前缀。 */
-const FA_CONTENT_PREFIXES = ["/v1/fa", "/v1/fa-workbench", "/v1/fa-materials", "/v1/fa-console", "/v1/fa-meeting", "/v1/fa-archive"];
+const FA_CONTENT_PREFIXES = ["/v1/fa", "/v1/fa-workbench", "/v1/fa-console", "/v1/fa-meeting", "/v1/fa-archive"];
 /** 账号接口自己要看状态、换账号，锁住时也要能调。 */
 const FA_ACCOUNT_PREFIXES = ["/v1/fa/account"];
 

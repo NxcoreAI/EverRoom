@@ -124,8 +124,9 @@ describe("FA 内容区接口：给项目文件打水印", () => {
 
   beforeAll(async () => {
     test = createFaDataDb();
-    claimDataFor(test.db, "user-test");
+    // 本机数据归属：先登录再显式认领（有数据、没归属的库现在默认锁着）。
     setActiveAccount(test.db, "user-test");
+    claimDataFor(test.db, "user-test");
     const deal = createProject(test, "proj-wm", "打水印");
     documentId = String(test.service.create("deal_documents", { deal_id: String(deal.id), doc_type: "teaser", file_name: "星析科技 Teaser.pdf", file_url: "file-1" }).id);
     const pdf = Buffer.from(await samplePdf(2));

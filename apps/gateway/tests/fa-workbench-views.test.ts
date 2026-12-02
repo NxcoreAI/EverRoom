@@ -324,6 +324,8 @@ describe("FA 工作台：今日", () => {
     expect(tasks.map((task) => task.overdueDays)).toEqual([3, 1, 0]);
     expect(tasks[0]?.projectTitle).toBe("曜途科技");
     expect(tasks[2]?.title).toBe("催星析 COO 交续约合同");
+    // 首页的状态和这条清单同一个口径：到期没做完的总数、其中超期的条数。
+    expect(today()).toMatchObject({ dueCount: 3, overdueCount: 2 });
   });
 
   it("自动入库和已处理各列出今天的条目", () => {

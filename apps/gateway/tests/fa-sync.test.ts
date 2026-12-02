@@ -141,6 +141,10 @@ describe("FA 云端同步：推送", () => {
     expect(cloud.calls.some((call) => call === "update:deals")).toBe(true);
     const pending = (test.connection.prepare("select count(*) as n from fa_sync_outbox where pushed_at is null").get() as { n: number }).n;
     expect(pending).toBe(0);
+    // 云端把 created_at / updated_at 当保护列，带上就整条 422：推送的一行不能带这两列。
+    const pushed = cloud.tables.get("deals")?.get(String(project.id)) ?? {};
+    expect(pushed).not.toHaveProperty("created_at");
+    expect(pushed).not.toHaveProperty("updated_at");
   });
 
   it("云端删了的行本地还在改：算冲突，不推，箱子清掉，动态里留一句", async () => {
@@ -177,6 +181,16 @@ describe("FA 云端同步：拉取", () => {
     const project = createProject(test, "room-sync-5", "待推送");
     await pullResource(test.db, cloud, "deals");
     expect(test.connection.prepare("select 1 from fa_projects where id = ?").get(project.id)).toBeDefined();
+  });
+
+  it("拉取不把本地还没推上去的修改覆盖掉", async () => {
+    test.service.observeWrites(observer());
+    const project = createProject(test, "room-sync-6", "本地新名字");
+    // 云端还是旧名字，本地这次改名还在箱里没推上去。
+    cloud.seed("deals", { id: project.id, short_name: "云端旧名字", status: "Leads" });
+    await pullResource(test.db, cloud, "deals");
+    const local = test.connection.prepare("select short_name as shortName from fa_projects where id = ?").get(project.id) as { shortName: string };
+    expect(local.shortName).toBe("本地新名字");
   });
 
   it("在职目录把离职成员标成不在职，档案行留着；一个都对不上时不动", () => {

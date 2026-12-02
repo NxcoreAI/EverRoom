@@ -5,6 +5,9 @@ import { describe, expect, it } from "vitest";
 import { faAccountRoutes } from "../src/modules/fa-data/account-routes.js";
 import { faAccessGuard } from "../src/modules/fa-data/access-guard.js";
 import { faDataRoutes } from "../src/modules/fa-data/routes.js";
+import { claimDataFor, setActiveAccount } from "../src/modules/fa-data/ownership.js";
+import { sql } from "drizzle-orm";
+import type { FaDb } from "../src/modules/fa-data/rows.js";
 import { createFaDataDb, createProject } from "./fa-data-testkit.js";
 import { seedRoom } from "./fa-workbench-testkit.js";
 
@@ -32,11 +35,16 @@ describe("FA 数据锁：账号归属不对时写被拦下", () => {
   it("数据的主人能写；换了账号（或登出）写 403；读照常", async () => {
     const { test, app } = await setup();
     try {
-      // 先有一条数据，让第一个账号在交账号时拿到归属。
+      // 先有一条数据，再登录、确认归属（产品里桌面端在用户确认后调认领接口）。
       createProject(test, "room-lock", "锁测试项目", { short_name: "锁测试项目" });
       seedRoom(test.db, "room-lock-2", "第二个项目", "项目");
-      // 第一个账号拿到归属。
+      // 账号先交给网关（认领要用当前登录的账号）；数据本来就在：直接按认领规则记归属，
+      // 这里测的是锁，不是认领接口。同事档案里记上这个账号，才有资格认领。
       await app.inject({ method: "POST", url: "/v1/fa/account", payload: { userId: "user-a" } });
+      (test.db as unknown as FaDb).run(sql`insert into fa_profiles (id, user_id, chinese_name, created_at, updated_at)
+        values ('row-user-a', 'user-a', '刘安麒', ${Date.now()}, ${Date.now()})`);
+      setActiveAccount(test.db, "user-a");
+      expect(claimDataFor(test.db, "user-a")).toBe("user-a");
 
       const own = await app.inject({ method: "POST", url: "/v1/fa/deals", payload: { room_id: "room-lock-2", short_name: "自己的项目" } });
       expect(own.statusCode).toBe(201);
