@@ -123,8 +123,36 @@ owners: [desktop, release]
 6. 增加 `scripts/release/run-local.sh`：一条命令串起全部。
 7. 用本次 1.0.0 发版做第一次真实验证；之后按规则进入 1.0.1。
 
+## 已落地状态（2026-12-03）
+
+上面第 1～7 项都已完成并提交。第一次真实验证就是 1.0.0 的第二次发版：
+
+1. 版本记账：`release-config/version-ledger.json` 已记录 1.0.0，下一版自动算为 1.0.1。
+2. 预检：七项检查全部通过；磁盘阈值按本机实际情况放在 8GB。
+3. 安装验证：`verify-install.mjs` 在真机安装、启动、等就绪标记、确认不崩，已通过。
+4. 飞书通知：开始、成功两种消息都已实测返回 200。
+5. 总入口：`scripts/release/run-local.sh --dry-run` 跑通。
+
+### 用法
+
+```bash
+scripts/release/run-local.sh                 # 自动版本 + 全流程
+scripts/release/run-local.sh --major 2.0.0   # 升大版本
+scripts/release/run-local.sh --dry-run       # 只做预检
+```
+
+### 定时任务安装（可选）
+
+```bash
+cp scripts/release/com.everroom.perago-release.plist ~/Library/LaunchAgents/
+launchctl load ~/Library/LaunchAgents/com.everroom.perago-release.plist
+```
+
+每周一 03:07 自动跑一次；有发版在跑时最多等 6 小时，不插队。
+
 ## 已知限制
 
 1. Windows 包仍不能在本机真机运行，验证只覆盖 mac。
 2. 公证耗时不可控（10～20 分钟），脚本按最长 60 分钟等待，超时视为失败。
 3. 下载页回滚依赖服务器上的备份文件，需要预置“上一版页面”快照。
+4. OSS 删除旧版本需要该 AccessKey 有桶的删除权限；目前没有，旧版本会留在桶里。
