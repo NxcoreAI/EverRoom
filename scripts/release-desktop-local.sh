@@ -130,11 +130,13 @@ elif (( ! skip_mac )); then
   dmg="$mac_dir/release/$product-$version-arm64.dmg"
   zipf="$mac_dir/release/$product-$version-arm64.zip"
   # 公证后的重打包步骤偶尔会被系统缺 zip/dmgbuild 卡住；缺哪个就当场用已公证并 staple 过的 app 补打。
+  # hdiutil 默认按 zlib-level=1 压缩，与 electron-builder 正常打出的 dmg 相比会大 140MB 左右，所以必须显式指定 9。
   if [[ ! -f "$dmg" || "$dmg" -ot "$app_dir" ]]; then
     log "补打 dmg（用已公证的 app）"
     rm -rf "$mac_dir/release/.dmg-src" && mkdir "$mac_dir/release/.dmg-src"
     cp -a "$app_dir" "$mac_dir/release/.dmg-src/" && ln -s /Applications "$mac_dir/release/.dmg-src/Applications"
-    hdiutil create -volname "$product" -srcfolder "$mac_dir/release/.dmg-src" -ov -format UDZO "$dmg" >/dev/null
+    hdiutil create -volname "$product" -srcfolder "$mac_dir/release/.dmg-src" -fs HFS+ \
+      -imagekey zlib-level=9 -ov -format UDZO "$dmg" >/dev/null
     rm -rf "$mac_dir/release/.dmg-src"
   fi
   if [[ ! -f "$zipf" || "$zipf" -ot "$app_dir" ]]; then
