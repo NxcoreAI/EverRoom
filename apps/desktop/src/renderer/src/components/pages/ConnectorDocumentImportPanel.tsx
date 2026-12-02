@@ -100,7 +100,8 @@ export function ConnectorDocumentImportPanel({
   embedded = false,
   standalone = false,
 }: {
-  /** 连接器页传入已加载的连接清单；数据源页等上下文不传时面板自拉（cliConnector apps）。 */
+  /** 连接器页传入已加载的连接清单；数据源页等上下文不传时面板用自己 props 指定的连接。
+   *  （远程连接清单的列举接口随本地连接层一起删了，不再自拉。） */
   connections?: OpenConnectorConnectionSummary[]
   /** 数据源页按平台分入口传入：锁定 provider 并隐藏平台切换。 */
   provider?: ExternalDocumentProvider
@@ -116,25 +117,25 @@ export function ConnectorDocumentImportPanel({
   const external = window.nxcore?.externalDocuments
   const copy = PROVIDER_COPY[lockedProvider ?? 'feishu']
 
-  const [ownConnections, setOwnConnections] = useState<OpenConnectorConnectionSummary[]>([])
+  const ownConnections = useMemo<OpenConnectorConnectionSummary[]>(() => (
+    lockedConnectionName === undefined && lockedProvider === undefined
+      ? []
+      : [{
+        service: lockedProvider ?? 'feishu',
+        connectionName: lockedConnectionName ?? null,
+        displayName: lockedConnectionName ?? lockedProvider ?? 'feishu',
+        accountLabel: lockedConnectionName ?? '',
+        authType: null,
+        status: 'active',
+        scopes: [],
+        isDefault: true,
+      }]
+  ), [lockedConnectionName, lockedProvider])
   const connections = useMemo(
     () => (providedConnections ?? ownConnections).filter((item) => item.service === 'feishu' || item.service === 'notion'),
     [providedConnections, ownConnections],
   )
   const [authorizing, setAuthorizing] = useState(false)
-  const loadConnections = useCallback(() => {
-    if (!window.nxcore) return
-    void window.nxcore.cliConnector
-      .execute({ requestId: crypto.randomUUID(), command: { kind: 'apps' } })
-      .then((result) => {
-        setOwnConnections(Array.isArray(result.data) ? result.data as OpenConnectorConnectionSummary[] : [])
-      })
-      .catch(() => undefined)
-  }, [])
-  useEffect(() => {
-    if (providedConnections !== undefined || standalone) return
-    loadConnections()
-  }, [providedConnections, standalone, loadConnections])
 
   const [provider, setProvider] = useState<ExternalDocumentProvider>(lockedProvider ?? 'feishu')
   const providerOptions = useMemo(() => {
@@ -581,12 +582,6 @@ export function ConnectorDocumentImportPanel({
 
   const connectionMissing = !standalone && !copy.isCliStandalone && !listLoading
     && (activeConnections.length === 0 || Boolean(listError?.includes('IMPORT_CONNECTION_REQUIRED')))
-  // 授权中轮询：主进程打开授权页后，每 3s 检查一次连接，新连接出现即提示卡消失。
-  useEffect(() => {
-    if (!authorizing || providedConnections !== undefined) return
-    const timer = window.setInterval(loadConnections, 3_000)
-    return () => window.clearInterval(timer)
-  }, [authorizing, providedConnections, loadConnections])
   useEffect(() => {
     if (authorizing && activeConnections.length > 0) setAuthorizing(false)
   }, [authorizing, activeConnections])

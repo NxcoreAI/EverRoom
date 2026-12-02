@@ -109,8 +109,6 @@ jobs:
       - name: Build app and bundled runtimes
         run: |
           pnpm build
-          pnpm --filter @nxcore/desktop exec node scripts/prepare-open-connector.mjs
-          pnpm --filter @nxcore/desktop exec node scripts/prepare-oo-cli.mjs
           pnpm --filter @nxcore/desktop exec node scripts/prepare-lark-cli.mjs
           pnpm --filter @nxcore/desktop exec node scripts/prepare-ntn.mjs
           pnpm --filter @nxcore/desktop exec node scripts/prepare-acp-adapters.mjs
@@ -248,8 +246,6 @@ jobs:
         shell: bash
         run: |
           pnpm build
-          pnpm --filter @nxcore/desktop exec node scripts/prepare-open-connector.mjs
-          pnpm --filter @nxcore/desktop exec node scripts/prepare-oo-cli.mjs
           pnpm --filter @nxcore/desktop exec node scripts/prepare-lark-cli.mjs
           pnpm --filter @nxcore/desktop exec node scripts/prepare-ntn.mjs
           pnpm --filter @nxcore/desktop exec node scripts/prepare-acp-adapters.mjs

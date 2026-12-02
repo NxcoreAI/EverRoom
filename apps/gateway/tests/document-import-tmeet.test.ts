@@ -25,11 +25,8 @@ export const REAL_LOGGED_IN_STATUS = 'Logged in\n  OpenId:  cli_81ac8985694605fe
 export const REAL_NOT_LOGGED_IN_STATUS = "Not logged in. Please use 'tmeet auth login' to authenticate."
 
 const connectorConfig: OpenConnectorCliConfig = {
-  executable: 'oo',
   baseUrl: 'http://127.0.0.1:3999',
   runtimeToken: 'test-token',
-  configDirectory: '/tmp/nxcore-tmeet-test/oo-config',
-  dataDirectory: '/tmp/nxcore-tmeet-test/oo-data',
 }
 
 async function writeFakeTmeetCli(options: { authOk?: boolean; emptyRecord?: boolean } = {}): Promise<{

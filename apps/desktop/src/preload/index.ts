@@ -2,10 +2,6 @@ import '@sentry/electron/preload'
 
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
 
-import type {
-  FaMaterialsEvidenceDetail,
-  FaMaterialsSummary,
-} from '../shared/fa-materials'
 import type { KnowledgeAttachInput, KnowledgeEntityStatus } from '../shared/knowledge'
 import type {
   FaInstitutionProfileView,
@@ -448,23 +444,10 @@ const api: NxcoreDesktopApi = {
     recordTotals: (connectionId) => invoke('nango-connector:record-totals', connectionId),
   },
   cliConnector: {
-    // 通道名与主进程 OPEN_CONNECTOR_CHANNELS 对齐（open-connector:*；统一改名前的
-    // cli-connector:* 在主进程无注册，调用会报 No handler registered）。
-    status: () => invokeQuietly('open-connector:status'),
-    execute: (input) => invokeQuietly('open-connector:execute', input),
-    cancel: (requestId) => invokeQuietly('open-connector:cancel', requestId),
+    // 通道名与主进程 OPEN_CONNECTOR_CHANNELS 对齐（open-connector:*）。
     openConsole: () => invokeQuietly('open-connector:open-console'),
-    /** 发起 provider OAuth（本地直调运行时 / SaaS 代发起），返回授权页 URL 并由主进程打开。 */
+    /** 发起 provider OAuth（由 SaaS 代发起），返回授权页 URL 并由主进程打开。 */
     startAuthorization: (service: string) => invokeQuietly('open-connector:start-authorization', service),
-    mode: () => invokeQuietly('open-connector:mode'),
-    setMode: (mode: 'saas' | 'local') => invokeQuietly('open-connector:set-mode', mode),
-    onEvent: (listener) => {
-      const handleEvent = (_event: Electron.IpcRendererEvent, frame: Parameters<typeof listener>[0]) => {
-        listener(frame)
-      }
-      ipcRenderer.on('open-connector:event', handleEvent)
-      return () => ipcRenderer.removeListener('open-connector:event', handleEvent)
-    },
   },
   agentAuth: {
     status: () => invokeQuietly('agent-auth:status'),
@@ -614,17 +597,6 @@ const api: NxcoreDesktopApi = {
     pageImagesStatus: (documentId: string) =>
       invokeQuietly<SlidesPageImagesStatus | null>('slides:page-images-status', documentId),
   },
-  faMaterials: {
-    summary: (roomId: string) => invoke<FaMaterialsSummary>('fa-materials:summary', roomId),
-    run: (roomId: string, trigger: 'manual' | 'agent' = 'manual') =>
-      invoke<{ runId: string }>('fa-materials:run', roomId, trigger),
-    evidence: (roomId: string, evidenceId: string) =>
-      invoke<FaMaterialsEvidenceDetail>('fa-materials:evidence', roomId, evidenceId),
-    markGap: (roomId: string, key: string, note?: string) =>
-      invoke<{ ok: true }>('fa-materials:mark-gap', roomId, key, note),
-    confirm: (itemId: string, edits: Record<string, unknown>) =>
-      invoke<{ id: string }>('fa-materials:confirm', itemId, edits),
-  },
   faWorkbench: {
     sidebar: (timezone?: string) => invoke<FaSidebarView>('fa-workbench:sidebar', timezone),
     today: (timezone?: string) => invoke<FaTodayView>('fa-workbench:today', timezone),
@@ -683,6 +655,7 @@ const api: NxcoreDesktopApi = {
     ownershipAfterSync: (options?: { quiet?: boolean }) => options?.quiet
       ? invokeQuietly<import('../shared/sources').FaDataOwnership>('fa-sync:ownership-after-sync')
       : invoke<import('../shared/sources').FaDataOwnership>('fa-sync:ownership-after-sync'),
+    claimOwnership: (userId: string) => invoke<import('../shared/sources').FaDataOwnership>('fa-sync:claim-ownership', userId),
     onOwnershipChanged: (listener: (ownership: import('../shared/sources').FaDataOwnership) => void) => {
       const handle = (_event: Electron.IpcRendererEvent, ownership: import('../shared/sources').FaDataOwnership) => listener(ownership)
       ipcRenderer.on('fa-sync:ownership-changed', handle)

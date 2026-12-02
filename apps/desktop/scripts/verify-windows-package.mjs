@@ -61,7 +61,7 @@ const looseFiles = filesUnder(resourcesRoot)
 for (const path of looseFiles) {
   const normalized = relative(resourcesRoot, path).split('\\').join('/')
   if (forbidden.test(normalized)) fail(`Forbidden loose file: ${normalized}`)
-  if (typescript.test(normalized) && !normalized.startsWith('open-connector/')) {
+  if (typescript.test(normalized)) {
     fail(`Unexpected TypeScript in package: ${normalized}`)
   }
 }

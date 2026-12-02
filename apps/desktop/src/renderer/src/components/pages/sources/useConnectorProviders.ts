@@ -21,7 +21,7 @@ export const FALLBACK_CONNECTOR_PROVIDERS = FALLBACK_PROVIDERS
 /**
  * 拉取网关 SyncProvider 注册表元数据（连接菜单/图标/分类的唯一数据源）。
  * 并行拉取 SaaS 已配置 OAuth 的 provider 名单：非 null 时「待连接」云端组只
- * 显示这些（见 ConnectGrid）；null（未登录/local 模式/拉取失败）回落静态清单。
+ * 显示这些（见 ConnectGrid）；null（未登录/拉取失败）回落静态清单。
  * 失败回落静态清单——UI 在旧网关/冷启动下保持可用。
  */
 export function useConnectorProviders(): { providers: ConnectorProviderSummary[]; loaded: boolean; configuredProviders: ReadonlySet<string> | null } {

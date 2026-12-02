@@ -1,20 +1,3 @@
-export type OpenConnectorGatewayState = 'starting' | 'ready' | 'unreachable' | 'unauthorized'
-export type OoCliState = 'checking' | 'ready' | 'missing' | 'error'
-
-export interface OpenConnectorStatus {
-  baseUrl: string
-  managed: boolean
-  gatewayPid: number | null
-  gatewayVersion: string | null
-  gatewayState: OpenConnectorGatewayState
-  gatewayMessage: string | null
-  runtimeTokenConfigured: boolean
-  cliState: OoCliState
-  cliVersion: string | null
-  cliPath: string
-  cliMessage: string | null
-}
-
 export interface OpenConnectorActionSummary {
   service: string
   name: string

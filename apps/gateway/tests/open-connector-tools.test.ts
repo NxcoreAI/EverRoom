@@ -5,21 +5,15 @@ type Runner = NonNullable<Parameters<typeof createOpenConnectorPiTools>[1]>;
 
 function tools() {
   return createOpenConnectorPiTools({
-    executable: 'oo',
     baseUrl: 'http://127.0.0.1:3000',
     runtimeToken: 'secret',
-    configDirectory: '/tmp/everroom-oo-config',
-    dataDirectory: '/tmp/everroom-oo-data',
   });
 }
 
 function toolsWithRunner(runner: Runner) {
   return createOpenConnectorPiTools({
-    executable: 'oo',
     baseUrl: 'http://127.0.0.1:3000',
     runtimeToken: 'secret',
-    configDirectory: '/tmp/everroom-oo-config',
-    dataDirectory: '/tmp/everroom-oo-data',
   }, runner);
 }
 

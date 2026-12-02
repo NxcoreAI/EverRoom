@@ -36,12 +36,6 @@
       "@nxcore/connectors-module/*": [
         "../../submodules/everroom-connectors/gateway-module/*.ts"
       ],
-      "@nxcore/desktop-connector-host": [
-        "../../submodules/everroom-connectors/desktop-host/open-connector/index.ts"
-      ],
-      "@nxcore/desktop-connector-host/*": [
-        "../../submodules/everroom-connectors/desktop-host/open-connector/*.ts"
-      ]
     },
     "types": [
       "node"

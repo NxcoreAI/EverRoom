@@ -21,11 +21,8 @@ import type { ImportActionRunner } from '../src/modules/documents/import/oo-runn
 import type { OpenConnectorCliConfig } from '../src/config.js'
 
 const connectorConfig: OpenConnectorCliConfig = {
-  executable: 'oo',
   baseUrl: 'http://127.0.0.1:3999',
   runtimeToken: 'test-token',
-  configDirectory: '/tmp/nxcore-list-sync-test/oo-config',
-  dataDirectory: '/tmp/nxcore-list-sync-test/oo-data',
 }
 
 type FakeActionFn = (input: Record<string, unknown>) => unknown

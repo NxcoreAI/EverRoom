@@ -213,15 +213,6 @@ export function withSettingsMocks(
             savePolicy: async () => {},
             deletePolicy: async () => {},
           }
-        case 'cliConnector':
-          return new Proxy((face ?? {}) as object, {
-            get(connectorFace, key) {
-              const f = connectorFace as Record<string | symbol, unknown>
-              if (key === 'mode') return async () => ({ mode: 'saas', switchedAt: iso(3600_000 * 48) })
-              if (key === 'setMode') return async (mode: string) => ({ mode, switchedAt: new Date().toISOString() })
-              return typeof f[key] === 'undefined' ? async () => null : f[key]
-            },
-          })
         case 'app':
           return new Proxy((face ?? {}) as object, {
             get(appFace, key) {

@@ -23,11 +23,8 @@ import { ImportConnectorError } from '../src/modules/documents/import/oo-runner.
 import type { OpenConnectorCliConfig } from '../src/config.js'
 
 const connectorConfig: OpenConnectorCliConfig = {
-  executable: 'oo',
   baseUrl: 'http://127.0.0.1:3999',
   runtimeToken: 'test-token',
-  configDirectory: '/tmp/nxcore-batch-test/oo-config',
-  dataDirectory: '/tmp/nxcore-batch-test/oo-data',
 }
 
 /** 形状对齐运行时封套解包后的执行器输出（service 注入点在 actionRunner 层）。 */

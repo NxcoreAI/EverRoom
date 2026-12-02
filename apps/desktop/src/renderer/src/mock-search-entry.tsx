@@ -104,7 +104,6 @@ async function boot(): Promise<void> {
   }
   // 地址带 ?bare=1：资料整理回来一份缺字段的结果，看首页概览会不会整页崩掉。
   if (new URLSearchParams(window.location.search).get('bare') === '1') {
-    ;(window.nxcore as unknown as Record<string, unknown>).faMaterials = { summary: async (roomId: string) => ({ roomId, state: 'ready' }) }
   }
   const deals = (await data.list('deals')).items
   const sidebar: FaSidebarView = {

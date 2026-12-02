@@ -1,4 +1,3 @@
-import { spawn } from 'node:child_process';
 import type {
   PiAgentRuntimeTool,
   PiAgentRuntimeToolFailurePolicy,
@@ -11,27 +10,9 @@ import {
   type ExternalCallBudgetService,
 } from "./ports.js";
 
-const OUTPUT_LIMIT = 4 * 1024 * 1024;
 const MODEL_CONTEXT_OUTPUT_LIMIT = 64 * 1024;
 const PLACEHOLDER_PATTERN = /(?:\byour_username\b|\busername_here\b|\breplace_me\b|<\s*(?:username|paste\b|insert\b|粘贴|填写|替换)[^>]*>|\{\{\s*[^}]+\s*\}\})/i;
 const NOTION_ID_PATTERN = /(?:[0-9a-f]{32}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/gi;
-
-function redactText(value: string, secret?: string): string {
-  return secret ? value.split(secret).join('<redacted>') : value;
-}
-
-function redactValue(value: unknown, secret?: string): unknown {
-  if (!secret) return value;
-  if (typeof value === 'string') return redactText(value, secret);
-  if (Array.isArray(value)) return value.map(item => redactValue(item, secret));
-  if (value && typeof value === 'object') {
-    return Object.fromEntries(Object.entries(value).map(([key, item]) => [
-      key,
-      redactValue(item, secret),
-    ]));
-  }
-  return value;
-}
 
 function unresolvedPlaceholderPath(value: unknown, path = 'input'): string | null {
   if (typeof value === 'string') return PLACEHOLDER_PATTERN.test(value) ? path : null;
@@ -163,17 +144,6 @@ function normalizedGmailReadInput(
   return normalized;
 }
 
-export function connectorEnvironment(config: OpenConnectorCliConfig): NodeJS.ProcessEnv {
-  return {
-    ...process.env,
-    OO_CONNECTOR_URL: config.baseUrl,
-    ...(config.runtimeToken ? { OO_CONNECTOR_TOKEN: config.runtimeToken } : {}),
-    OO_CONFIG_DIR: config.configDirectory,
-    OO_DATA_DIR: config.dataDirectory,
-    NO_COLOR: '1',
-  };
-}
-
 /**
  * Seam 3 传输缝：oo CLI 子进程 → OpenConnectorHttpClient。
  * 契约：输入语义化调用（不再是 CLI args 数组），返回封套 data。
@@ -201,72 +171,6 @@ export const runOoHttp: OoHttpRunner = (config, call, signal) => {
       return client.runAction(call.service, call.action, call.input, { ...(call.connectionName ? { connectionName: call.connectionName } : {}), signal });
   }
 };
-
-/** @deprecated 仅测试注入兼容；生产链路已走 runOoHttp。 */
-export function runOo(
-  config: OpenConnectorCliConfig,
-  arguments_: string[],
-  signal?: AbortSignal,
-): Promise<unknown> {
-  return new Promise((resolve, reject) => {
-    const child = spawn(config.executable, arguments_, {
-      env: connectorEnvironment(config),
-      shell: false,
-      windowsHide: true,
-      stdio: ['ignore', 'pipe', 'pipe'],
-    });
-    child.stdout.setEncoding('utf8');
-    child.stderr.setEncoding('utf8');
-    let stdout = '';
-    let stderr = '';
-    let bytes = 0;
-    let settled = false;
-    const finish = (error?: Error): void => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timeout);
-      signal?.removeEventListener('abort', abort);
-      if (error) reject(error);
-      else {
-        try {
-          resolve(redactValue(stdout.trim() ? JSON.parse(stdout) : null, config.runtimeToken));
-        } catch {
-          reject(new Error('oo CLI returned invalid JSON'));
-        }
-      }
-    };
-    const abort = (): void => {
-      child.kill('SIGTERM');
-      finish(new Error('OpenConnector tool call was cancelled'));
-    };
-    const timeout = setTimeout(() => {
-      child.kill('SIGTERM');
-      finish(new Error('OpenConnector tool call timed out'));
-    }, 120_000);
-    signal?.addEventListener('abort', abort, { once: true });
-    if (signal?.aborted) {
-      abort();
-      return;
-    }
-    child.stdout.on('data', (chunk: string) => {
-      bytes += Buffer.byteLength(chunk);
-      if (bytes > OUTPUT_LIMIT) abort();
-      else stdout += chunk;
-    });
-    child.stderr.on('data', (chunk: string) => {
-      bytes += Buffer.byteLength(chunk);
-      if (bytes > OUTPUT_LIMIT) abort();
-      else stderr += chunk;
-    });
-    child.once('error', finish);
-    child.once('close', (code) => finish(code === 0
-      ? undefined
-      : new Error(
-          redactText(stderr.trim(), config.runtimeToken)
-            || `oo CLI exited with code ${String(code)}`,
-        )));
-  });
-}
 
 function textResult(data: unknown): { content: string; details: unknown } {
   const serialized = JSON.stringify(data);

@@ -27,7 +27,6 @@ import type { SearchItemType, SearchRequestDto } from '../shared/search'
 import type { PrivateTranscriptionSyncCompletedEvent, RuntimeConfigSnapshot } from '../shared/sources'
 import { officePreviewKindForFileName, type OfficePreviewKind } from '../shared/sources'
 import { CURSOR_COMPLETION_AGENT_ERROR_KEY } from '../shared/cursor-completion'
-import type { OpenConnectorExecutionInput } from '../shared/open-connector'
 import { ConnectorRegistry } from './connectors/connector-registry'
 import { wipePreservingLogin } from './clear-user-data'
 import { LocalFolderConnector } from './connectors/local-folder-connector'
@@ -81,8 +80,7 @@ import { DiaryGatewayBridge } from './gateway/diary-gateway-bridge'
 import { WritingStyleGatewayBridge } from './gateway/writing-style-gateway-bridge'
 import { AgentSchedulerGatewayBridge } from './gateway/agent-scheduler-gateway-bridge'
 import { FaWorkbenchGatewayBridge, isFaWorkbenchRoomId } from './gateway/fa-workbench-gateway-bridge'
-import { FaMaterialsGatewayBridge, isFaMaterialsId, isFaMaterialsRoomId } from './gateway/fa-materials-gateway-bridge'
-import type { FaDataFailure, FaFields, FaListQuery, FaResourceName, FaSaveRequest, FaSaveResult } from '../shared/fa-data'
+import type { FaBoardMove, FaDataFailure, FaFields, FaListQuery, FaResourceName, FaSaveRequest, FaSaveResult } from '../shared/fa-data'
 import { FaDataGatewayBridge, FaDataRequestError, isFaDataFields, isFaDataQuery, isFaDataRecordId, isFaDataResource } from './gateway/fa-data-gateway-bridge'
 import { FaSyncGatewayBridge } from './gateway/fa-sync-gateway-bridge'
 import { FaLogoDownloader } from './gateway/fa-logo-downloader'
@@ -157,12 +155,6 @@ import {
   DocumentAssetStore,
   DOCUMENT_ASSET_SCHEME,
 } from './document-asset-store'
-import { OoCliBridge } from '@nxcore/desktop-connector-host/oo-cli-bridge'
-import { createConnectorModeStore } from '@nxcore/desktop-connector-host/connector-mode-store'
-import {
-  OpenConnectorSupervisor,
-  type OpenConnectorConnection,
-} from '@nxcore/desktop-connector-host/open-connector-supervisor'
 import { LarkAuthRunner } from './agent-auth/lark-auth-runner'
 import { AgentAuthController } from './agent-auth/controller'
 import { ExternalDocumentsGatewayBridge } from './gateway/external-documents-gateway-bridge'
@@ -344,12 +336,6 @@ const CONNECTOR_CHANNELS = {
   runtimeStatus: 'nango-connector:runtime-status', status: 'nango-connector:status', providers: 'nango-connector:providers', oauthConfigs: 'nango-connector:oauth-configs', startAuthorization: 'nango-connector:start-authorization', authorizationStatus: 'nango-connector:authorization-status', remoteAccount: 'nango-connector:remote-account', registerConnection: 'nango-connector:register-connection', createWebcalSubscription: 'nango-connector:create-webcal-subscription', disableConnection: 'nango-connector:disable-connection', enableConnection: 'nango-connector:enable-connection', purgeConnection: 'nango-connector:purge-connection', triggerSync: 'nango-connector:trigger-sync', cancelRun: 'nango-connector:cancel-run', listScopes: 'nango-connector:list-scopes', listRuns: 'nango-connector:list-runs', listMail: 'nango-connector:list-mail', listFailures: 'nango-connector:list-failures', listDocuments: 'nango-connector:list-documents', readDocument: 'nango-connector:read-document', listRecords: 'nango-connector:list-records', recordTotals: 'nango-connector:record-totals', armFault: 'nango-connector:arm-fault',
 } as const
 const OPEN_CONNECTOR_CHANNELS = {
-  status: 'open-connector:status',
-  execute: 'open-connector:execute',
-  cancel: 'open-connector:cancel',
-  openConsole: 'open-connector:open-console',
-  mode: 'open-connector:mode',
-  setMode: 'open-connector:set-mode',
   startAuthorization: 'open-connector:start-authorization',
 } as const
 
@@ -750,14 +736,6 @@ const DIARY_CHANNELS = {
 } as const
 
 /** FA 工作台只读数据：名单、今日、项目详情与时间线、机构档案。 */
-/** 资料整理：读结果、发起整理、读一处原文、标缺口、确认一条。 */
-const FA_MATERIALS_CHANNELS = {
-  summary: 'fa-materials:summary',
-  run: 'fa-materials:run',
-  evidence: 'fa-materials:evidence',
-  markGap: 'fa-materials:mark-gap',
-  confirm: 'fa-materials:confirm',
-} as const
 
 const FA_WORKBENCH_CHANNELS = {
   sidebar: 'fa-workbench:sidebar',
@@ -792,6 +770,7 @@ const FA_SYNC_CHANNELS = {
   ownership: 'fa-sync:ownership',
   ownershipAfterSync: 'fa-sync:ownership-after-sync',
   ownershipChanged: 'fa-sync:ownership-changed',
+  claimOwnership: 'fa-sync:claim-ownership',
   run: 'fa-sync:run',
   materializeDocument: 'fa-sync:materialize-document',
   materializeLogo: 'fa-sync:materialize-logo',
@@ -909,7 +888,6 @@ function installIpcRouters(): void {
     OBSIDIAN_CHANNELS,
     GATEWAY_CHANNELS,
     RUNTIME_CONFIG_CHANNELS,
-    OPEN_CONNECTOR_CHANNELS,
     AGENT_AUTH_CHANNELS,
     EXTERNAL_DOCUMENT_CHANNELS,
     CONTEXT_ROOM_CHANNELS,
@@ -935,7 +913,6 @@ function installIpcRouters(): void {
     PERCEPTION_CHANNELS,
     DIARY_CHANNELS,
     FA_WORKBENCH_CHANNELS,
-    FA_MATERIALS_CHANNELS,
     FA_DATA_CHANNELS,
     FA_SYNC_CHANNELS,
     FA_TEAM_CHANNELS,
@@ -999,16 +976,10 @@ let browserExtensionService: BrowserExtensionService | null = null
 let clipperAssetBridge: FilesGatewayBridge | null = null
 let runtimeConfigBridge: RuntimeConfigBridge | null = null
 let cursorCompletionSupervisor: GatewaySupervisor | null = null
-let ooCliBridge: OoCliBridge | null = null
-/** OpenConnector 控制台地址（local=本地运行时；SaaS=oo 会话 baseUrl）；bridge 未建时为 null。 */
-let connectorConsoleBaseUrl: string | null = null
 let agentAuthController: AgentAuthController | null = null
 let documentAssetBridge: DocumentAssetBridge | null = null
-let openConnectorSupervisor: OpenConnectorSupervisor | null = null
-let connectorModeStoreRef: ReturnType<typeof createConnectorModeStore> | null = null
-const activeConnectorModeStore = () => connectorModeStoreRef
-// SaaS 连接层（connector-mode = 'saas'）：oo 会话由登录后向 SaaS 换取
-// （POST /app/connectors/oo/token → {baseUrl, token}），客户端直连 oo 数据面。
+// oo 会话由登录后向 SaaS 换取（POST /app/connectors/oo/token → {baseUrl, token}），
+// gateway 持 token 直连 oo 数据面。
 let connectorOoGatewayEnv: Record<string, string> = {}
 let connectorOoAppliedEnvJson = '{}'
 let connectorOoSessionCache: { userId: string; session: ConnectorOoSession | null } | null = null
@@ -1016,7 +987,6 @@ let connectorOoUserId: string | null = null
 let saasConnectorBridge: SaasConnectorBridge | null = null
 const connectorTombstones = createConnectorTombstoneStore(dataDirectory)
 let connectorReconcileTimer: NodeJS.Timeout | null = null
-let openConnectorConsoleWindow: BrowserWindow | null = null
 let memoryCoreSupervisor: MemoryCoreSupervisor | null = null
 let knowledgeServiceSupervisor: KnowledgeServiceSupervisor | null = null
 let agentGatewayBridge: AgentGatewayBridge | null = null
@@ -1026,7 +996,6 @@ let realityGatewayBridge: RealityGatewayBridge | null = null
 let perceptionGatewayBridge: PerceptionGatewayBridge | null = null
 let diaryGatewayBridge: DiaryGatewayBridge | null = null
 let faWorkbenchGatewayBridge: FaWorkbenchGatewayBridge | null = null
-let faMaterialsGatewayBridge: FaMaterialsGatewayBridge | null = null
 let faDataGatewayBridge: FaDataGatewayBridge | null = null
 let faSyncGatewayBridge: FaSyncGatewayBridge | null = null
 /** 本机 FA 数据归属：上次交给网关的账号、交账号那一轮还没跑完、最近一次结果。 */
@@ -1960,7 +1929,7 @@ async function syncKnowledgeServiceEnvironment(snapshot: RuntimeConfigSnapshot):
 function registerConnectorHandlers(bridge: ConnectorGatewayBridge): void {
   ipcMain.handle(CONNECTOR_CHANNELS.status, () => bridge.status())
   ipcMain.handle(CONNECTOR_CHANNELS.providers, () => bridge.providers())
-  // saas 连接层返回 SaaS 已配置 OAuth 的 provider 名单，local 模式返回 null（渲染层回落注册表）。
+  // 连接层返回 SaaS 已配置 OAuth 的 provider 名单；未登录时为空（渲染层回落注册表）。
   ipcMain.handle(CONNECTOR_CHANNELS.oauthConfigs, () => bridge.configuredProviders())
   ipcMain.handle(CONNECTOR_CHANNELS.startAuthorization, (_event, provider) => bridge.startAuthorization(provider))
   ipcMain.handle(CONNECTOR_CHANNELS.authorizationStatus, (_event, id) => bridge.authorizationStatus(id))
@@ -1994,18 +1963,6 @@ function registerConnectorHandlers(bridge: ConnectorGatewayBridge): void {
     return bridge.armFault(point)
   })
 }
-function resolveOoCliExecutable(): string {
-  const configured = process.env.NXCORE_OO_CLI_PATH?.trim()
-  if (configured) return configured
-  const executableName = process.platform === 'win32' ? 'oo.exe' : 'oo'
-  const packagedCandidates = [
-    join(process.resourcesPath, 'oo', `${process.platform}-${process.arch}`, executableName),
-    join(process.resourcesPath, 'oo', executableName),
-    join(app.getAppPath(), 'build', 'oo', `${process.platform}-${process.arch}`, executableName),
-  ]
-  return packagedCandidates.find((candidate) => existsSync(candidate)) ?? 'oo'
-}
-
 function resolveLarkCliExecutable(): string {
   const configured = process.env.NXCORE_LARK_CLI_PATH?.trim()
   if (configured) return configured
@@ -2051,33 +2008,9 @@ function resolveTmeetCliExecutable(): string | null {
   return packagedCandidates.find((candidate) => existsSync(candidate)) ?? null
 }
 
-function createOoCliBridge(connection: OpenConnectorConnection): OoCliBridge {
-  const root = join(dataDirectory, 'open-connector')
-  // 控制台兜底地址：SaaS 模式没有 supervisor，openConsole 用它打开 SaaS 侧控制台。
-  connectorConsoleBaseUrl = connection.baseUrl
-  return new OoCliBridge({
-    executable: resolveOoCliExecutable(),
-    baseUrl: connection.baseUrl,
-    runtimeToken: connection.runtimeToken,
-    managed: connection.managed,
-    gatewayPid: connection.pid,
-    gatewayVersion: connection.version,
-    configDirectory: join(root, 'oo-config'),
-    dataDirectory: join(root, 'oo-data'),
-  })
-}
-
-function attachOpenConnectorBridge(bridge: OoCliBridge): void {
-  bridge.onCommand((frame) => {
-    for (const window of BrowserWindow.getAllWindows()) {
-      if (!window.isDestroyed()) window.webContents.send('open-connector:event', frame)
-    }
-  })
-}
-
-// ---- SaaS 连接层（connector-mode = 'saas'）----
-// 登录 EverRoom 后从 SaaS 换取 oo 用户会话（SaaS 代发并登记用户 runtime token），
-// 桌面与 gateway 均持该 token 直连 oo 数据面；连接层不再经 SaaS 转发。
+// ---- 连接层 ----
+// 登录后从 SaaS 换取 oo 用户会话（SaaS 代发并登记用户 runtime token），
+// gateway 持该 token 直连 oo 数据面；连接层不经 SaaS 转发。
 let connectorOoLoginSeen = false
 
 /** 按 userId 去重换取 oo 会话；成功才缓存，失败返回 null 并由下次账号事件重试。 */
@@ -2092,18 +2025,12 @@ async function fetchConnectorOoSession(userId: string): Promise<ConnectorOoSessi
 }
 
 /**
- * 应用 oo 会话：重建直连 oo 的 bridge；gateway 侧走两条路——
+ * 应用 oo 会话：gateway 侧走两条路——
  * 运行中：热推送（PUT/DELETE /v1/connector-session，gateway 原地 patch
  * 连接配置并热重载 agent 工具，不重启进程）；启动期调用时 gateway 未起，
  * env 在首次 spawn 生效（extraEnvironment 每次启动求值）。
  */
 async function applyConnectorOoSession(session: ConnectorOoSession | null): Promise<void> {
-  ooCliBridge?.shutdown()
-  ooCliBridge = session
-    ? createOoCliBridge({ baseUrl: session.baseUrl, runtimeToken: session.token, managed: false, pid: null, version: null })
-    : null
-  if (!session) connectorConsoleBaseUrl = null
-  if (ooCliBridge) attachOpenConnectorBridge(ooCliBridge)
   if (!session) connectorOoSessionCache = null
   connectorOoGatewayEnv = session
     ? {
@@ -2214,158 +2141,29 @@ function openExternalUrl(value: string): void {  try {
 }
 
 async function openConnectorManagementConsole(): Promise<void> {
-  const connection = openConnectorSupervisor?.getConnection()
-  // SaaS 模式不拉本地 supervisor：回退到 oo 会话 bridge 记录的 baseUrl（浏览器
-  // 打开 SaaS 侧控制台）；两者皆无（未登录/运行时未起）才视为未就绪。
-  const fallbackBaseUrl = connection?.baseUrl ?? connectorConsoleBaseUrl
-  if (!fallbackBaseUrl) throw new Error('OpenConnector 尚未就绪（未登录 SaaS 或本地运行时未启动）。')
-  if (!connection?.managed || !connection?.adminToken) {
-    await shell.openExternal(`${fallbackBaseUrl}/`)
-    return
-  }
-  if (openConnectorConsoleWindow && !openConnectorConsoleWindow.isDestroyed()) {
-    openConnectorConsoleWindow.show()
-    openConnectorConsoleWindow.focus()
-    return
-  }
-  const origin = new URL(connection.baseUrl).origin
-  const window = new BrowserWindow({
-    width: 1180,
-    height: 820,
-    minWidth: 900,
-    minHeight: 640,
-    show: false,
-    title: 'OpenConnector 管理台',
-    backgroundColor: '#ffffff',
-    webPreferences: {
-      partition: 'persist:everroom-open-connector-console',
-      contextIsolation: true,
-      nodeIntegration: false,
-      sandbox: true,
-    },
-  })
-  openConnectorConsoleWindow = window
-  window.webContents.session.webRequest.onBeforeSendHeaders(
-    { urls: [`${origin}/*`] },
-    (details, callback) => callback({
-      requestHeaders: { ...details.requestHeaders, Authorization: `Bearer ${connection.adminToken}` },
-    }),
-  )
-  window.webContents.setWindowOpenHandler(({ url }) => {
-    openExternalUrl(url)
-    return { action: 'deny' }
-  })
-  window.webContents.on('will-navigate', (event, url) => {
-    if (new URL(url).origin === origin) return
-    event.preventDefault()
-    openExternalUrl(url)
-  })
-  window.once('ready-to-show', () => window.show())
-  window.once('closed', () => {
-    if (openConnectorConsoleWindow === window) openConnectorConsoleWindow = null
-  })
-  await window.loadURL(`${connection.baseUrl}/`)
+  const baseUrl = connectorOoSessionCache?.session?.baseUrl
+  if (!baseUrl) throw new Error('连接器尚未就绪（未登录或云端连接层暂不可用）。')
+  await shell.openExternal(`${baseUrl}/`)
 }
 
 function registerOpenConnectorHandlers(): void {
-  handle(OPEN_CONNECTOR_CHANNELS.mode, async () => activeConnectorModeStore()?.read() ?? { mode: 'saas', switchedAt: null })
-  handle(OPEN_CONNECTOR_CHANNELS.setMode, async (_event, mode: unknown) => {
-    const store = activeConnectorModeStore()
-    if (!store) throw new Error('connector mode store unavailable')
-    const next = mode === 'local' ? 'local' as const : mode === 'saas' ? 'saas' as const : null
-    if (!next) throw new Error('invalid connector mode')
-    return store.write(next)
-  })
-  handle(OPEN_CONNECTOR_CHANNELS.status, async () => {
-    if (ooCliBridge) return ooCliBridge.status()
-    const mode = (await activeConnectorModeStore()?.read())?.mode ?? 'saas'
-    if (mode === 'saas') {
-      // SaaS 连接层尚未拿到 oo 会话（未登录 / SaaS 暂不可达）：
-      // 给出可读状态，避免永远停在 'starting' 的假态。
-      return {
-        baseUrl: connectorOoSessionCache?.session?.baseUrl ?? '',
-        managed: false,
-        gatewayPid: null,
-        gatewayVersion: null,
-        gatewayState: 'unreachable' as const,
-        gatewayMessage: connectorOoLoginSeen
-          ? '云端连接层暂不可用，请稍后重试。'
-          : '登录谦恒资本后将自动连接云端连接层。',
-        runtimeTokenConfigured: false,
-        cliState: 'checking' as const,
-        cliVersion: null,
-        cliPath: resolveOoCliExecutable(),
-        cliMessage: null,
-      }
-    }
-    const status = openConnectorSupervisor?.getStatus()
-    return {
-      baseUrl: status?.baseUrl ?? '',
-      managed: status?.managed ?? true,
-      gatewayPid: status?.pid ?? null,
-      gatewayVersion: status?.version ?? null,
-      gatewayState: status?.state === 'starting' || !status ? 'starting' : 'unreachable',
-      gatewayMessage: status?.message ?? null,
-      runtimeTokenConfigured: false,
-      cliState: 'checking',
-      cliVersion: null,
-      cliPath: resolveOoCliExecutable(),
-      cliMessage: null,
-    }
-  })
-  handle(OPEN_CONNECTOR_CHANNELS.execute, (_event, input: unknown) => {
-    if (!ooCliBridge) throw new Error('OpenConnector 尚未就绪。')
-    if (!input || typeof input !== 'object') throw new Error('无效的 OpenConnector 命令。')
-    return ooCliBridge.execute(input as OpenConnectorExecutionInput)
-  })
-  handle(OPEN_CONNECTOR_CHANNELS.cancel, (_event, requestId: unknown) => {
-    if (!ooCliBridge) return false
-    if (typeof requestId !== 'string') throw new Error('无效的命令请求标识。')
-    return ooCliBridge.cancel(requestId)
-  })
-  handle(OPEN_CONNECTOR_CHANNELS.openConsole, () => openConnectorManagementConsole())
-  // 一键发起 provider OAuth：本地模式直调运行时（adminToken）；SaaS 模式由
-  // SaaS 代发起（桌面只持 runtime token，admin 面在服务端）。返回授权页并在
-  // 系统浏览器打开；完成后由调用方轮询连接状态感知新连接。
+  // 一键发起 provider OAuth：由 SaaS 代发起（桌面只持 runtime token，admin
+  // 面在服务端），返回授权页并在系统浏览器打开；完成后由调用方轮询连接状态
+  // 感知新连接。
   handle(OPEN_CONNECTOR_CHANNELS.startAuthorization, async (_event, service: unknown) => {
     if (typeof service !== 'string' || !/^[a-z][a-z0-9_-]{1,63}$/.test(service)) {
       throw new Error('无效的服务标识。')
     }
-    let authorizationUrl: string | null = null
-    const connection = openConnectorSupervisor?.getConnection()
-    if (connection?.managed && connection.adminToken) {
-      const response = await fetch(new URL('/api/oauth/authorizations', connection.baseUrl), {
-        method: 'POST',
-        headers: { 'content-type': 'application/json', authorization: `Bearer ${connection.adminToken}` },
-        body: JSON.stringify({ service }),
-        signal: AbortSignal.timeout(20_000),
-      })
-      const payload = await response.json().catch(() => null) as {
-        authorizationUrl?: unknown
-        error?: { code?: unknown } | null
-      } | null
-      if (!response.ok || typeof payload?.authorizationUrl !== 'string') {
-        // 飞书等 provider 走"用户自建应用"模式：先在控制台配 OAuth client 才能发起。
-        if (payload?.error?.code === 'oauth_client_config_required') {
-          throw new Error(
-            `尚未配置 ${service} 的应用凭据（OAuth client）。请在连接器管理中为 ${service} 填入自建应用的 App ID/Secret，`
-            + `并把回调地址 ${new URL('/oauth/callback', connection.baseUrl).toString()} 加入该应用的重定向 URL 白名单后重试。`,
-          )
-        }
-        throw new Error(`OpenConnector 授权发起失败（HTTP ${String(response.status)}）。`)
-      }
-      authorizationUrl = payload.authorizationUrl
-    } else {
-      const client = saasClient
-      if (!client) throw new Error('尚未登录 SaaS，无法发起授权；请先登录或切换本地连接器模式。')
-      try {
-        authorizationUrl = (await client.startConnectorAuthorization(service)).authorizationUrl
-      } catch (error) {
-        throw new Error(
-          `SaaS 代发起 ${service} 授权失败（${error instanceof Error ? error.message : String(error)}）。`
-          + '该平台可能尚未在 SaaS 侧开放；可切换本地连接器模式并使用自建应用凭据。',
-        )
-      }
+    const client = saasClient
+    if (!client) throw new Error('尚未登录 SaaS，无法发起授权。')
+    let authorizationUrl: string
+    try {
+      authorizationUrl = (await client.startConnectorAuthorization(service)).authorizationUrl
+    } catch (error) {
+      throw new Error(
+        `SaaS 代发起 ${service} 授权失败（${error instanceof Error ? error.message : String(error)}）。`
+        + '该平台可能尚未在 SaaS 侧开放。',
+      )
     }
     const url = new URL(authorizationUrl)
     if (url.protocol !== 'https:' && url.protocol !== 'http:') throw new Error('授权地址协议不受支持。')
@@ -4161,35 +3959,6 @@ function registerWritingStyleHandlers(): void {
   })
 }
 
-function registerFaMaterialsHandlers(): void {
-  const bridge = (): FaMaterialsGatewayBridge => {
-    if (!faMaterialsGatewayBridge) throw new Error('资料整理服务尚未就绪。')
-    return faMaterialsGatewayBridge
-  }
-  handleGroup(FA_MATERIALS_CHANNELS, {
-    summary: (_event, roomId: unknown) => {
-      if (!isFaMaterialsRoomId(roomId)) throw new Error('资料整理项目编号参数无效。')
-      return bridge().summary(roomId)
-    },
-    run: (_event, roomId: unknown, trigger: unknown) => {
-      if (!isFaMaterialsRoomId(roomId)) throw new Error('资料整理项目编号参数无效。')
-      return bridge().run(roomId, trigger === 'agent' ? 'agent' : 'manual')
-    },
-    evidence: (_event, roomId: unknown, evidenceId: unknown) => {
-      if (!isFaMaterialsRoomId(roomId) || !isFaMaterialsId(evidenceId)) throw new Error('资料整理出处编号参数无效。')
-      return bridge().evidence(roomId, evidenceId)
-    },
-    markGap: (_event, roomId: unknown, key: unknown, note: unknown) => {
-      if (!isFaMaterialsRoomId(roomId) || !isFaMaterialsId(key)) throw new Error('资料整理缺口编号参数无效。')
-      return bridge().markGap(roomId, key, typeof note === 'string' ? note : '')
-    },
-    confirm: (_event, itemId: unknown, edits: unknown) => {
-      if (!isFaMaterialsId(itemId)) throw new Error('待确认条目编号参数无效。')
-      return bridge().confirm(itemId, edits && typeof edits === 'object' && !Array.isArray(edits) ? edits as Record<string, unknown> : {})
-    },
-  })
-}
-
 function registerFaWorkbenchHandlers(): void {
   const bridge = (): FaWorkbenchGatewayBridge => {
     if (!faWorkbenchGatewayBridge) throw new Error('FA 工作台服务尚未就绪。')
@@ -4380,12 +4149,12 @@ function registerFaDataHandlers(): void {
     moveOnBoard: (_event, id: unknown, input: unknown) => {
       const value = input as { column?: unknown; rank?: unknown; reason?: unknown } | null
       if (!value || !Number.isInteger(value.column) || !Number.isInteger(value.rank)) throw new Error('FA 看板拖拽的参数无效。')
-      const reason = typeof value.reason === 'string' && value.reason ? value.reason.slice(0, 300) : undefined
-      return call((bridge) => bridge.moveOnBoard(recordId(id), {
+      const move: FaBoardMove = {
         column: value.column as number,
         rank: value.rank as number,
-        ...(reason ? { reason } : {}),
-      }))
+        ...(typeof value.reason === 'string' && value.reason ? { reason: value.reason.slice(0, 300) } : {}),
+      }
+      return call((bridge) => bridge.moveOnBoard(recordId(id), move))
     },
     importPreview: (event, path: unknown) => importFaBackup(event, path, 'preview'),
     importRun: (_event, path: unknown) => importFaBackup(null, path, 'run'),
@@ -4431,7 +4200,27 @@ function syncFaOwnership(userId: string | null): Promise<FaDataOwnership | null>
 /** 网关重启或刚起来：把当前账号再交一次（网关只在内存里记，重启就丢）。 */
 async function resyncFaOwnership(): Promise<void> {
   const currentId = saasClient?.cloudSession()?.userId ?? null
-  await syncFaOwnership(currentId)
+  await pushFaAccountWithRetry(currentId)
+}
+
+/**
+ * 把账号交给网关，失败就重试到成功。交接失败时网关记着的还是上一次的账号，
+ * 那会放行上一个账号的数据（换账号、登出后都危险），所以不能像以前那样吞掉错误。
+ * 没连上网关、网关还没起来时直接抛给调用方，由登录/同步循环下一轮再来。
+ */
+async function pushFaAccountWithRetry(userId: string | null): Promise<FaDataOwnership | null> {
+  if (!faSyncGatewayBridge) return null
+  let lastError: unknown = null
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    try {
+      return await syncFaOwnership(userId)
+    } catch (error) {
+      lastError = error
+      if (attempt < 2) await new Promise((resolve) => setTimeout(resolve, 500 * (2 ** attempt)))
+    }
+  }
+  console.error('FA account handoff to gateway failed; data gate may still show the previous account.', lastError)
+  throw lastError instanceof Error ? lastError : new Error('FA account handoff failed')
 }
 
 /** FA 云端同步的后台循环：登录后推送登录态，之后每 5 分钟一轮。云端为准，冲突在动态里留痕。 */
@@ -4442,7 +4231,7 @@ function startFaSyncLoop(): void {
     if (!bridge || !session) return
     try {
       // 账号变了或者网关重启丢了记录：先把账号交给网关，再同步。
-      if (lastPushedAccountId !== session.userId) await syncFaOwnership(session.userId)
+      if (lastPushedAccountId !== session.userId) await pushFaAccountWithRetry(session.userId)
       await bridge.setSession(cloudSessionWithLogos(session))
       await bridge.run()
     } catch (error) {
@@ -4484,6 +4273,17 @@ function registerFaSyncHandlers(): void {
       await syncFaOwnership(currentId).catch(() => undefined)
     }
     return faSyncGatewayBridge.ownership()
+  })
+  // 显式认领：用户确认“本机数据归当前账号”以后才调。必须先用当前登录账号，不让界面替别的账号认领。
+  handle(FA_SYNC_CHANNELS.claimOwnership, (_event, userId: unknown) => {
+    if (!faSyncGatewayBridge) throw new Error('FA 同步服务尚未就绪。')
+    if (typeof userId !== 'string' || !userId) throw new Error('认领本机数据必须用当前登录的账号。')
+    const currentId = saasClient?.cloudSession()?.userId ?? null
+    if (!currentId || currentId !== userId) throw new Error('认领本机数据必须用当前登录的账号。')
+    return faSyncGatewayBridge.claimOwnership(userId).then((ownership) => {
+      publishFaOwnership(ownership)
+      return ownership
+    })
   })
   handle(FA_SYNC_CHANNELS.run, async () => {
     if (!faSyncGatewayBridge) throw new Error('FA 同步服务尚未就绪。')
@@ -5114,35 +4914,18 @@ if (hasSingleInstanceLock) app.whenReady().then(async () => {
   void recordingSegmentUploader.cleanupAtStartup()
   startDesktopUpdater(saasClient)
   // 连接器栈在所有页面可用（sources/connectors 页面模式分叉已删除）
-  const connectorModeStore = connectorModeStoreRef ?? createConnectorModeStore(dataDirectory)
-  connectorModeStoreRef = connectorModeStore
-  const connectorModeState = await connectorModeStore.read()
   try {
-    // SaaS 模式（默认）：不拉本地实例；local 模式拉起
-    if (connectorModeState.mode === 'local') {
-      openConnectorSupervisor = new OpenConnectorSupervisor(join(dataDirectory, 'open-connector'))
-      const openConnector = await openConnectorSupervisor.start().catch((error) => {
-        console.error('Managed OpenConnector failed to start; connector tools stay disabled.', error)
-        return null
-      })
-      if (openConnector) {
-        ooCliBridge = createOoCliBridge(openConnector)
-        attachOpenConnectorBridge(ooCliBridge)
-      }
-    }
-    if (connectorModeState.mode === 'saas') {
-      // SaaS 连接层：已登录则先向 SaaS 换 oo 会话（bridge 与 gateway env 工厂都用它）；
-      // 未登录/暂不可达时不阻断启动，由账号事件钩子补拉。
-      await saasClient.initialize()
-      const account = await saasClient.status().catch(() => null)
-      connectorOoLoginSeen = Boolean(account?.authenticated)
-      connectorOoUserId = account?.authenticated ? account.user?.id ?? null : null
-      await applyConnectorOoSession(
-        account?.authenticated && account.user?.id
-          ? await fetchConnectorOoSession(account.user.id)
-          : null,
-      )
-    }
+    // 已登录则先向 SaaS 换 oo 会话（gateway env 工厂用它）；未登录/暂不可达时
+    // 不阻断启动，由账号事件钩子补拉。
+    await saasClient.initialize()
+    const account = await saasClient.status().catch(() => null)
+    connectorOoLoginSeen = Boolean(account?.authenticated)
+    connectorOoUserId = account?.authenticated ? account.user?.id ?? null : null
+    await applyConnectorOoSession(
+      account?.authenticated && account.user?.id
+        ? await fetchConnectorOoSession(account.user.id)
+        : null,
+    )
     // 先拉起/探测 MemoryCore(独立可复用),再把连接信息注入 gateway 的记忆配置,
     // 让队友拉代码后无需手工部署即可使用记忆功能。
     memoryCoreSupervisor = new MemoryCoreSupervisor(dataDirectory)
@@ -5387,7 +5170,6 @@ if (hasSingleInstanceLock) app.whenReady().then(async () => {
             NXCORE_OFFICE_BRIDGE_TOKEN: officeBridge.token,
           }
           : {}),
-        ...(ooCliBridge ? ooCliBridge.environment() : {}),
         ...connectorOoGatewayEnv,
         // 飞书导出：lark-cli 路径注入 gateway（网关只执行写入命令，授权在桌面本地）。
         ...(agentAuthController ? agentAuthController.gatewayEnvironment() : {}),
@@ -5462,8 +5244,6 @@ if (hasSingleInstanceLock) app.whenReady().then(async () => {
     agentSchedulerGatewayBridge = new AgentSchedulerGatewayBridge(gatewaySupervisor)
     faWorkbenchGatewayBridge = new FaWorkbenchGatewayBridge(gatewaySupervisor)
     registerFaWorkbenchHandlers()
-    faMaterialsGatewayBridge = new FaMaterialsGatewayBridge(gatewaySupervisor)
-    registerFaMaterialsHandlers()
     faDataGatewayBridge = new FaDataGatewayBridge(gatewaySupervisor)
     registerFaDataHandlers()
     faSyncGatewayBridge = new FaSyncGatewayBridge(gatewaySupervisor)
@@ -5514,8 +5294,8 @@ if (hasSingleInstanceLock) app.whenReady().then(async () => {
     realityGatewayBridge = new RealityGatewayBridge(gatewaySupervisor)
     registerRealityHandlers(realityGatewayBridge)
     connectorGatewayBridge = new ConnectorGatewayBridge(gatewaySupervisor, (url) => shell.openExternal(url))
-    // saas 连接层：授权面走 SaaS 代发起 + oo 数据面探测（客户端不持 oo admin
-    // token，gateway 无法代发起）；其余数据面通道仍走 gateway。local 模式不变。
+    // 连接层：授权面走 SaaS 代发起 + oo 数据面探测（客户端不持 oo admin
+    // token，gateway 无法代发起）；其余数据面通道仍走 gateway。
     saasConnectorBridge = new SaasConnectorBridge(gatewaySupervisor, (url) => shell.openExternal(url), {
       startAuthorization: (service) => {
         const client = saasClient
@@ -5539,8 +5319,7 @@ if (hasSingleInstanceLock) app.whenReady().then(async () => {
         return client.connectorOAuthConfigs()
       },
     })
-    const connectorIpcBridge = connectorModeState.mode === 'saas' ? saasConnectorBridge : connectorGatewayBridge
-    registerConnectorHandlers(connectorIpcBridge)
+    registerConnectorHandlers(saasConnectorBridge)
     // Agent status reporting is attached after the authenticated SaaS client is created below.
     const memoryGatewayBridge = new MemoryGatewayBridge(gatewaySupervisor)
     registerMemoryHandlers(memoryGatewayBridge)
@@ -5838,7 +5617,11 @@ if (hasSingleInstanceLock) app.whenReady().then(async () => {
       privateSyncScheduler?.setAuthenticated(account.authenticated)
       if (account.authenticated) {
         // 先把账号交给网关，再拉数据：顺序反了会有一小段时间网关不知道是谁。
-        void syncFaOwnership(account.user?.id ?? null).then(() => startFaSyncLoop())
+        // 交接没用“等成功”：失败时数据层记住的是上一次的账号，会放行那个账号的数据。
+        // 交接失败也照样启动同步循环：它每轮都会先补交，数据层在这之前一律不放行。
+        void pushFaAccountWithRetry(account.user?.id ?? null)
+          .catch(() => undefined)
+          .then(() => startFaSyncLoop())
       }
       else stopFaSyncLoop()
       if (!account.authenticated) {
@@ -5961,9 +5744,6 @@ app.on('before-quit', (event) => {
   const vaults = obsidianVaultService
   const browserExtension = browserExtensionService
   const gateway = gatewaySupervisor
-  const connectorCli = ooCliBridge
-  const connectorRuntime = openConnectorSupervisor
-  const connectorConsole = openConnectorConsoleWindow
   const cursorCompletion = cursorCompletionSupervisor
   const memoryCore = memoryCoreSupervisor
   const knowledgeService = knowledgeServiceSupervisor
@@ -5985,10 +5765,6 @@ app.on('before-quit', (event) => {
   obsidianVaultService = null
   browserExtensionService = null
   gatewaySupervisor = null
-  ooCliBridge = null
-  connectorConsoleBaseUrl = null
-  openConnectorSupervisor = null
-  openConnectorConsoleWindow = null
   cursorCompletionSupervisor = null
   memoryCoreSupervisor = null
   knowledgeServiceSupervisor = null
@@ -6002,7 +5778,6 @@ app.on('before-quit', (event) => {
   perceptionGatewayBridge = null
   diaryGatewayBridge = null
   faWorkbenchGatewayBridge = null
-  faMaterialsGatewayBridge = null
   faDataGatewayBridge = null
   faMeetingGatewayBridge = null
   agentSchedulerGatewayBridge = null
@@ -6025,8 +5800,6 @@ app.on('before-quit', (event) => {
   void notificationBridge?.stop()
   pushNotificationsService?.stop()
   void officePreviewRegistry.disposeAll()
-  if (connectorConsole && !connectorConsole.isDestroyed()) connectorConsole.destroy()
-  connectorCli?.shutdown()
   agentBridge?.dispose()
   statusReporter?.stop()
   leaseKeeper?.stop()
@@ -6043,7 +5816,6 @@ app.on('before-quit', (event) => {
     recordings?.dispose(),
     pendingScreenshots?.dispose(),
     gateway?.shutdown(),
-    connectorRuntime?.shutdown(),
     cursorCompletion?.shutdown(),
     memoryCore?.shutdown(),
     knowledgeService?.shutdown(),

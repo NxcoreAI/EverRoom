@@ -287,13 +287,10 @@ export interface IngestFilterConfig {
 }
 
 export interface OpenConnectorCliConfig {
-  executable: string;
   baseUrl: string;
   runtimeToken?: string;
-  /** 本地模式由 supervisor 生成；SaaS 模式由转发层管理（Seam4 授权流用）。 */
+  /** SaaS 转发层管理（Seam4 授权流用）。 */
   adminToken?: string;
-  configDirectory: string;
-  dataDirectory: string;
 }
 
 export interface MemoryRoomDeriveConfig {
@@ -1232,7 +1229,6 @@ export function loadConfig(
     },
     cliConnector: cliConnectorUrl
       ? {
-          executable: env.NXCORE_CLI_CONNECTOR_CLI_PATH?.trim() || 'oo',
           baseUrl: cliConnectorUrl.replace(/\/$/, ''),
           ...(env.NXCORE_CLI_CONNECTOR_RUNTIME_TOKEN?.trim()
             ? { runtimeToken: env.NXCORE_CLI_CONNECTOR_RUNTIME_TOKEN.trim() }
@@ -1240,8 +1236,6 @@ export function loadConfig(
           ...(env.NXCORE_CLI_CONNECTOR_ADMIN_TOKEN?.trim()
             ? { adminToken: env.NXCORE_CLI_CONNECTOR_ADMIN_TOKEN.trim() }
             : {}),
-          configDirectory: env.NXCORE_CLI_CONNECTOR_CONFIG_DIR?.trim() || join(dataDir, 'open-connector', 'oo-config'),
-          dataDirectory: env.NXCORE_CLI_CONNECTOR_DATA_DIR?.trim() || join(dataDir, 'open-connector', 'oo-data'),
         }
       : null,
     notificationBridge: rawConfig.notificationBridgeUrl

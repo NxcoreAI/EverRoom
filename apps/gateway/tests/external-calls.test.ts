@@ -259,11 +259,8 @@ describe("external call budgets", () => {
 
     const runner = vi.fn(async () => []);
     const connectorTool = createOpenConnectorPiTools({
-      executable: "oo",
       baseUrl: "http://mock.invalid",
       runtimeToken: "mock",
-      configDirectory: "mock",
-      dataDirectory: "mock",
     }, runner, service)[0]!;
     await connectorTool.execute(input, { query: "list issues" });
     await expect(connectorTool.execute(input, { query: "list repos" }))

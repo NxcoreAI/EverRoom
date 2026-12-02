@@ -92,7 +92,7 @@ export function ConnectGrid({
   onWebcalSubscription?: () => void
   /** 已有连接的 provider 集合：这些条目从"待连接"中隐藏（OAuth 单槽位,换账号从已连接卡片的「更换账号」进）。 */
   connectedProviders?: ReadonlySet<string>
-  /** SaaS 已配置 OAuth 的 provider 集合：非 null 时云端组只显示这些；null（未登录/local 模式/拉取失败）回落注册表展示。 */
+  /** SaaS 已配置 OAuth 的 provider 集合：非 null 时云端组只显示这些；null（未登录/拉取失败）回落注册表展示。 */
   configuredProviders?: ReadonlySet<string> | null
   /** 飞书走桌面本地 lark-cli 授权（不依赖 SaaS 配置,企业外部人员可用）；提供即显示固定入口。 */
   onFeishuLarkAuth?: () => void

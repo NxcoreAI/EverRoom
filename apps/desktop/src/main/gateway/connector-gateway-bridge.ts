@@ -68,7 +68,7 @@ export class NangoConnectorGatewayBridge {
 
   /**
    * SaaS 侧已配置 OAuth 的 provider 名单（「待连接」网格只显示这些）。
-   * 仅 saas 连接层有实现；local 模式返回 null，渲染层回落注册表全量展示。
+   * 连接层有实现；无实现时返回 null，渲染层回落注册表全量展示。
    */
   configuredProviders(): Promise<string[] | null> {
     return Promise.resolve(null)
@@ -126,7 +126,7 @@ export class NangoConnectorGatewayBridge {
     return this.request(`/v1/nango-connectors/authorizations/${this.id(id)}`)
   }
 
-  /** 远端 oo 租户旧授权探测：仅 saas 连接层实现（直连 oo 数据面）；local 模式无远端租户。 */
+  /** 远端 oo 租户旧授权探测：连接层实现（直连 oo 数据面）；无远端租户时返回 null。 */
   remoteAccount(_provider: string): Promise<ConnectorRemoteAccount | null> {
     return Promise.resolve(null)
   }

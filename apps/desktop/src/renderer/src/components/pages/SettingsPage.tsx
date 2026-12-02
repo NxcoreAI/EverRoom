@@ -1,19 +1,13 @@
 import {
   Activity,
-  AudioLines,
   Brain,
-  Camera,
   CalendarClock,
-  Check,
   Cloud,
   DatabaseZap,
   LoaderCircle,
   Languages,
   LogOut,
   Laptop,
-  Mic,
-  MonitorSpeaker,
-  Plug,
   RefreshCw,
   ShieldCheck,
   ShieldAlert,
@@ -27,10 +21,7 @@ import QRCode from 'qrcode'
 
 import { useAccount } from '@/state/AccountContext'
 import { notifyFaLibraryChanged } from '@/fa-workbench/content/FaLibrary'
-import { ConnectorModeSection } from '@/components/settings/ConnectorModeSection'
 import { UpdateSection } from '@/components/settings/UpdateSection'
-import { ScreenRecordingPermissionCard } from '@/components/settings/ScreenRecordingPermissionCard'
-import { loadRealitySettings, saveRealitySettings, type RealitySettings } from '@/state/realitySettings'
 import {
   loadDocumentCursorCompletionSettings,
   saveDocumentCursorCompletionSettings,
@@ -44,14 +35,13 @@ import {
 import appleLogo from '@/assets/apple-logo.svg'
 import googleLogo from '@/assets/google-logo.svg'
 import { formatLlmUsd, type AiGatewayStatus, type CloudOidcProvider } from '../../../../shared/sources'
-import { ScreenMemorySettingsSection } from '../settings/ScreenMemorySettingsSection'
 import { DataManagementSettingsSection } from '../settings/DataManagementSettingsSection'
 import { DataMigrationSettingsSection } from '../settings/DataMigrationSettingsSection'
 import { FaSyncSettingsSection } from '../settings/FaSyncSettingsSection'
 import { ChangePasswordPanel } from '../settings/ChangePasswordPanel'
 import { AccountAdmission, AccountDevices, AccountFoldRow, AccountIdentity, AccountSecurity, AccountTeamRow, AccountUsage } from '@/components/account/AccountSections'
 import { FaTeamDialog } from '@/fa-workbench/dialogs/FaTeamDialog'
-import type { AccountKeyringStatus, CloudDevice, PerceptionSettings, WindowScreenshotStatus } from '../../../../shared/sources'
+import type { AccountKeyringStatus, CloudDevice } from '../../../../shared/sources'
 import { PageHeader } from './PageHeader'
 import { McpSettingsSection } from '@/components/settings/McpSettingsSection'
 import { useLocale, type AppLocale, type Translate } from '@/i18n/LocaleContext'
@@ -67,12 +57,9 @@ type SettingsNavItem = { id: string; label: string; icon: typeof Cloud }
 
 const SETTINGS_NAV: SettingsNavItem[] = [
   { id: 'settings-account', label: 'surface:settings.navigationAccount', icon: Cloud },
-  { id: 'settings-connector-mode', label: 'surface:settings.connectorModeTitle', icon: Plug },
   { id: 'settings-models', label: 'surface:settings.navigationModels', icon: Brain },
   { id: 'settings-runtime-config', label: 'surface:settings.navigationRuntimeConfig', icon: ShieldCheck },
   { id: 'settings-token-usage', label: 'surface:settings.usageAndBudgets', icon: Activity },
-  { id: 'settings-reality', label: 'surface:settings.realityPerception', icon: AudioLines },
-  { id: 'settings-capture', label: 'surface:settings.windowScreenshots', icon: Camera },
   { id: 'settings-editor', label: 'surface:settings.documentEditing', icon: Sparkles },
   { id: 'settings-interface', label: 'surface:settings.interfaceLanguage', icon: Languages },
   { id: 'settings-update', label: 'surface:settings.navigationUpdate', icon: RefreshCw },
@@ -134,7 +121,6 @@ export function SettingsPage({ onStartFullOnboarding, lazySections = false }: {
   const { locale, preference, setLocale, t } = useLocale()
   const { account, refreshAccount, setAccount } = useAccount()
   const [pending, setPending] = useState<PendingAction>(null)
-  const [realitySettings, setRealitySettings] = useState<RealitySettings>(loadRealitySettings)
   const [cursorCompletionSettings, setCursorCompletionSettings] =
     useState<DocumentCursorCompletionSettings>(loadDocumentCursorCompletionSettings)
   const [conversationSuggestionSettings, setConversationSuggestionSettings] =
@@ -153,13 +139,6 @@ export function SettingsPage({ onStartFullOnboarding, lazySections = false }: {
   const [pairing, setPairing] = useState<PairingSession | null>(null)
   const [pairingQr, setPairingQr] = useState<string | null>(null)
   const [pairingError, setPairingError] = useState<string | null>(null)
-  const [screenCaptureStatus, setScreenCaptureStatus] = useState<WindowScreenshotStatus | null>(null)
-  const [screenCaptureInterval, setScreenCaptureInterval] = useState(5)
-  const [screenCaptureBusy, setScreenCaptureBusy] = useState(false)
-  const [screenCaptureError, setScreenCaptureError] = useState<string | null>(null)
-  const [perceptionSettings, setPerceptionSettings] = useState<PerceptionSettings | null>(null)
-  const [perceptionBusy, setPerceptionBusy] = useState(false)
-  const [lastScreenshotPath, setLastScreenshotPath] = useState<string | null>(null)
   const [activeSetting, setActiveSetting] = useState<string>(SETTINGS_NAV[0].id)
   // 打开过的分区。不按需挂载时，一开始全都在。
   const [mountedSections, setMountedSections] = useState<ReadonlySet<string>>(
@@ -288,28 +267,6 @@ export function SettingsPage({ onStartFullOnboarding, lazySections = false }: {
     } catch (error) {
       setPairingError(error instanceof Error ? error.message : t('surface:settings.failedToApproveTheDevice'))
     } finally { setPending(null) }
-  }
-
-  useEffect(() => {
-    if (!window.nxcore) return
-    void Promise.all([
-      window.nxcore.screenCapture.status(),
-      window.nxcore.screenCapture.perceptionSettings(),
-    ])
-      .then(([status, settings]) => {
-        setScreenCaptureStatus(status)
-        setScreenCaptureInterval(Math.max(1, Math.round(status.intervalMs / 60_000)))
-        setPerceptionSettings(settings)
-      })
-      .catch(() => undefined)
-  }, [])
-
-  const updateRealitySettings = (patch: Partial<RealitySettings>) => {
-    setRealitySettings((current) => {
-      const next = { ...current, ...patch }
-      saveRealitySettings(next)
-      return next
-    })
   }
 
   const updateCursorCompletionSettings = (patch: Partial<DocumentCursorCompletionSettings>) => {
@@ -441,61 +398,15 @@ export function SettingsPage({ onStartFullOnboarding, lazySections = false }: {
     }
   }
 
-  const updateScreenCapture = async (enabled: boolean) => {
-    if (!window.nxcore) return
-    setScreenCaptureBusy(true)
-    try {
-      const status = enabled
-        ? await window.nxcore.screenCapture.start(screenCaptureInterval * 60_000)
-        : await window.nxcore.screenCapture.stop()
-      setScreenCaptureStatus(status)
-    } catch {
-      // The preload request interceptor reports the error globally.
-    } finally {
-      setScreenCaptureBusy(false)
-    }
-  }
-
-  const updateOnlineVlm = async (enabled: boolean) => {
-    if (!window.nxcore || !perceptionSettings) return
-    setPerceptionBusy(true)
-    try {
-      const settings = await window.nxcore.screenCapture.updateOnlineVlm(enabled, perceptionSettings.configVersion)
-      setPerceptionSettings(settings)
-    } catch {
-      // The preload request interceptor reports configuration and provider errors globally.
-    } finally {
-      setPerceptionBusy(false)
-    }
-  }
-
-  const captureWindowNow = async () => {
-    if (!window.nxcore) return
-    setScreenCaptureBusy(true)
-    try {
-      const result = await window.nxcore.screenCapture.captureCurrentWindow()
-      if (result.ok) {
-        setLastScreenshotPath(result.filePath)
-        setScreenCaptureError(null)
-      } else {
-        setScreenCaptureError(result.message)
-      }
-      const status = await window.nxcore.screenCapture.status()
-      setScreenCaptureStatus(status)
-    } catch {
-      // The preload request interceptor reports the error globally.
-    } finally {
-      setScreenCaptureBusy(false)
-    }
-  }
-
   const isBusy = pending !== null
   // 主行是名字（没有名字才用邮箱、手机号）。小字补另一个真实身份，不能拿它顶掉名字：
   // 登录接口只回名字时，以前会把名字和小字一起判成空、显示成通用文案“EverRoom 用户”。
+  // 资料一时没读齐（续期只回编号、团队接口失败）时显示账号编号，让人认得出还是同一个人，
+  // 不拿“用户”这种通用文案冒充名字。
   const accountName = account?.user?.name
     || account?.user?.email
     || account?.user?.phone
-    || t('surface:settings.everroomUser')
+    || (account?.user?.id ? t('surface:settings.userFallback', { id: account.user.id.slice(0, 8) }) : t('surface:settings.everroomUser'))
   // 第二行只放与主行不同的真实身份（邮箱/手机号），没有就不显示。
   const accountDetail = [account?.user?.email, account?.user?.phone]
     .filter((value): value is string => Boolean(value))
@@ -603,9 +514,6 @@ export function SettingsPage({ onStartFullOnboarding, lazySections = false }: {
         <DataManagementSettingsSection />
       ) : null}
 
-      {sectionOn('settings-connector-mode') ? (
-        <ConnectorModeSection />
-      ) : null}
       {sectionOn('settings-account') ? (
       <section id="settings-account" className="cloud-account-section settings-anchor-section" aria-labelledby="cloud-account-title">
         <header className="cloud-account-header">
@@ -867,138 +775,6 @@ export function SettingsPage({ onStartFullOnboarding, lazySections = false }: {
       </div>
       ) : null}
 
-      {sectionOn('settings-reality') ? (
-      <section id="settings-reality" className="reality-settings-section settings-anchor-section" aria-labelledby="reality-settings-title">
-        <header>
-          <span><AudioLines aria-hidden="true" /></span>
-          <div>
-            <h2 id="reality-settings-title">{t('surface:settings.realityPerception')}</h2>
-          </div>
-        </header>
-        <div className="reality-setting-row">
-          <div><strong>{t('surface:settings.transcriptionService')}</strong></div>
-          <div className="segmented-control" aria-label={t('surface:settings.realityPerceptionTranscriptionService')}>
-            {([['auto', 'surface:settings.automatic'], ['cloud', 'surface:settings.saas'], ['local', 'surface:settings.local']] as const).map(([value, label]) => (
-              <button key={value} type="button" data-active={String(realitySettings.mode === value)} disabled={value === 'cloud' && !account?.authenticated} onClick={() => updateRealitySettings({ mode: value })}>{t(label)}</button>
-            ))}
-          </div>
-        </div>
-        <div className="reality-setting-row">
-          <div><strong>{t('surface:settings.recordingSource')}</strong></div>
-          <div className="segmented-control reality-source-setting" aria-label={t('surface:settings.realityPerceptionRecordingSource')}>
-            <button type="button" data-active={String(realitySettings.audioSource === 'microphone')} onClick={() => updateRealitySettings({ audioSource: 'microphone' })}><Mic aria-hidden="true" />{t('surface:settings.microphone')}</button>
-            <button type="button" data-active={String(realitySettings.audioSource === 'system')} disabled={window.nxcore?.platform !== 'darwin'} onClick={() => updateRealitySettings({ audioSource: 'system' })}><MonitorSpeaker aria-hidden="true" />{t('surface:settings.computerAudio')}</button>
-          </div>
-        </div>
-        <div className="reality-setting-row">
-          <div><strong>{t('surface:settings.transcriptionLanguages')}</strong></div>
-          {/* 多选：用带勾选框的独立芯片表达，不用分段控件（那是单选语义）。 */}
-          <div className="language-toggles" role="group" aria-label={t('surface:settings.realityPerceptionTranscriptionLanguages')}>
-            {([['zh', 'surface:settings.chinese'], ['en', 'surface:settings.english']] as const).map(([value, label]) => {
-              const active = realitySettings.languages.includes(value)
-              return (
-                <button
-                  key={value}
-                  type="button"
-                  role="checkbox"
-                  aria-checked={active}
-                  className="language-toggle"
-                  data-active={String(active)}
-                  onClick={() => updateRealitySettings({
-                    languages: active && realitySettings.languages.length > 1
-                      ? realitySettings.languages.filter((item) => item !== value)
-                      : active
-                        ? realitySettings.languages
-                        : [...realitySettings.languages, value],
-                  })}
-                >
-                  <span className="language-toggle-box" aria-hidden="true">
-                    {active ? <Check aria-hidden="true" /> : null}
-                  </span>
-                  {t(label)}
-                </button>
-              )
-            })}
-          </div>
-        </div>
-      </section>
-      ) : null}
-
-      {sectionOn('settings-screen-memory') ? (
-        <ScreenMemorySettingsSection />
-      ) : null}
-
-      {sectionOn('settings-capture') ? (
-      <section id="settings-capture" className="reality-settings-section settings-anchor-section" aria-labelledby="screen-capture-settings-title">
-        <header>
-          <span><Camera aria-hidden="true" /></span>
-          <div>
-            <h2 id="screen-capture-settings-title">{t('surface:settings.windowScreenshots')}</h2>
-          </div>
-        </header>
-        <div className="reality-setting-row">
-          <div><strong>{t('surface:settings.automaticScreenshots')}</strong></div>
-          <button
-            className="settings-toggle"
-            type="button"
-            role="switch"
-            aria-checked={Boolean(screenCaptureStatus?.enabled)}
-            disabled={screenCaptureBusy || screenCaptureStatus === null}
-            data-active={String(Boolean(screenCaptureStatus?.enabled))}
-            onClick={() => void updateScreenCapture(!screenCaptureStatus?.enabled)}
-          >
-            <span aria-hidden="true" />
-            {t(screenCaptureStatus?.enabled ? 'surface:settings.on' : 'surface:settings.off')}
-          </button>
-        </div>
-        <ScreenRecordingPermissionCard permission={screenCaptureStatus?.permission} />
-        <div className="reality-setting-row">
-          <div><strong>{t('surface:settings.visualUnderstanding')}</strong></div>
-          <button
-            className="settings-toggle"
-            type="button"
-            role="switch"
-            aria-label={t('surface:settings.visualUnderstanding')}
-            aria-checked={Boolean(perceptionSettings?.onlineVlmEnabled)}
-            disabled={perceptionBusy || perceptionSettings === null}
-            data-active={String(Boolean(perceptionSettings?.onlineVlmEnabled))}
-            onClick={() => void updateOnlineVlm(!perceptionSettings?.onlineVlmEnabled)}
-          >
-            <span aria-hidden="true" />
-            {t(perceptionSettings?.onlineVlmEnabled ? 'surface:settings.on' : 'surface:settings.off')}
-          </button>
-        </div>
-        <div className="reality-setting-row">
-          <div><strong>{t('surface:settings.screenshotInterval')}</strong></div>
-          <select
-            value={screenCaptureInterval}
-            disabled={screenCaptureBusy || screenCaptureStatus === null}
-            onChange={(event) => {
-              const minutes = Number(event.target.value)
-              setScreenCaptureInterval(minutes)
-              if (window.nxcore) {
-                void window.nxcore.screenCapture.updateInterval(minutes * 60_000)
-                  .then(setScreenCaptureStatus)
-                  .catch(() => undefined)
-              }
-            }}
-          >
-            {[1, 5, 10, 15, 30, 60].map((minutes) => <option key={minutes} value={minutes}>{t('surface:settings.minutesMinutes', { minutes })}</option>)}
-          </select>
-        </div>
-        <div className="reality-setting-row">
-          <div>
-            <strong>{t('surface:settings.captureNow')}</strong>
-            {lastScreenshotPath ? <small>{lastScreenshotPath}</small> : null}
-            {screenCaptureError ? <small className="screen-capture-error">{screenCaptureError}</small> : null}
-          </div>
-          <button className="secondary-button" type="button" disabled={screenCaptureBusy} onClick={() => void captureWindowNow()}>
-            {screenCaptureBusy ? <LoaderCircle className="spin" aria-hidden="true" /> : <Camera aria-hidden="true" />}
-            {t('surface:settings.captureCurrentWindow')}
-          </button>
-        </div>
-      </section>
-      ) : null}
 
         </main>
       </div>

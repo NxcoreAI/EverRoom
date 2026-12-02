@@ -176,11 +176,6 @@ import { faWorkbenchRoutes } from "../modules/fa-workbench/routes.js";
 import { FaSummaryScheduler, FaSummaryService } from "../modules/fa-summary/service.js";
 import { invokeAgent } from "../modules/agent/invoke.js";
 import { createFaMeetingModule } from "../modules/fa-meeting/mount.js";
-import { FaMaterialsService } from "../modules/fa-materials/service.js";
-import { MaterialsInboxHandler } from "../modules/fa-materials/inbox.js";
-import { faMaterialsRoutes } from "../modules/fa-materials/routes.js";
-import { createLabelRecogniser } from "../modules/fa-materials/label.js";
-import { createFaMaterialsPiTools } from "../modules/fa-materials/pi-tools.js";
 import { KnowledgeService } from "../modules/knowledge/service.js";
 import { KnowledgePreferences } from "../modules/knowledge/preferences.js";
 import { KnowledgeLlm } from "../modules/knowledge/llm.js";
@@ -531,12 +526,7 @@ export async function createServer(config: GatewayConfig, overrides: ServerOverr
   // executor 恒在场（env 会话缺席时 baseUrl 留空）：登录态热更新（PUT
   // /v1/connector-session）原地 patch 同一对象即生效，无需重启 gateway；登出态
   // 由 SyncEngine.canServe 按 isAvailable 静默跳过（与 executor 缺席同语义）。
-  config.cliConnector ??= {
-    executable: "oo",
-    baseUrl: "",
-    configDirectory: resolve(config.dataDir, "open-connector", "oo-config"),
-    dataDirectory: resolve(config.dataDir, "open-connector", "oo-data"),
-  };
+  config.cliConnector ??= { baseUrl: "" };
   const ooSyncExecutor = new OpenConnectorSyncExecutor({ config: config.cliConnector, logger: app.log });
   const nangoExecutor = ooSyncExecutor;
   // 阶段三：拉取引擎（nango 代理 + direct 直连双路）；direct 凭据取连接的 credentialsRef。
@@ -1336,8 +1326,6 @@ export async function createServer(config: GatewayConfig, overrides: ServerOverr
         understanding: () => documentUnderstandingRef.current,
       }),
       createFileSearchPiTool({ files: () => filesServiceRef.current }),
-      // 写材料以前取核实结果、资料没整理过时发起整理；服务晚绑定（filesService 同款做法）。
-      ...createFaMaterialsPiTools({ db, service: () => faMaterialsServiceRef.current }),
       // BP 赛道模板读取（PPT 直生路径）：主 Agent 写 pptxgenjs 脚本前按赛道取模块骨架。
       createBpTemplatePiTool(),
       ...createRoomOverviewAgentTools(roomOverviewService),
@@ -2261,9 +2249,6 @@ export async function createServer(config: GatewayConfig, overrides: ServerOverr
     documentIndexBackfillWorker?.replaceLlm(backfillRuntime ? new IndexBackfillLlm(backfillRuntime) : null);
   });
   filesService.setRoomEntrySink((input) => knowledgeService.recordImportRoomDecision(input));
-  // 资料整理服务晚一点才建：文件入库完成以后按项目重排一次整理，走这两个引用。
-  const faMaterialsServiceRef: { current: FaMaterialsService | null } = { current: null };
-  const faMaterialsKickRef: { current: (() => void) | null } = { current: null };
   filesService.setVersionIngestor(async (input) => {
     await documentUnderstandingService.parseVersion(input.fileEntryId, input.fileVersionId);
     const versionContext = filesService.getVersionContext(input.fileEntryId, input.fileVersionId);
@@ -2271,7 +2256,6 @@ export async function createServer(config: GatewayConfig, overrides: ServerOverr
     // "事实"回流 room_entity_facts（fa-ts-eval 实测：TS 里的算术错误被标成 grade=fact）。
     // 入口（registerImportedFile）已对显式 pipelines 做了同样处理；这里兜住 payload 无
     // pipelines 走策略层默认（room: true）的情况，以及旧 job 残留。归属 Room 不受影响。
-    materialsAfterIngest(input.roomId);
     const sourceKind = versionContext?.entry.sourceKind;
     const isArtifact = sourceKind !== undefined && (ARTIFACT_SOURCE_KINDS as readonly string[]).includes(sourceKind);
     // memory 链路：显式 pipelines 听调用方的；否则沿用 router 开关（关=仅记忆，开=策略层默认 memory:false）。
@@ -2301,12 +2285,6 @@ export async function createServer(config: GatewayConfig, overrides: ServerOverr
       ...(sourceKind === "web-clipper" ? { originChannel: "web-clipper" as const } : {}),
     });
   });
-  // 入库完成、解析也做完了：这个项目再整理一次（同一项目在排着的不重复排）。
-  const materialsAfterIngest = (roomId: string | undefined) => {
-    if (!roomId || !faMaterialsServiceRef.current) return;
-    faMaterialsServiceRef.current.schedule(roomId, "auto");
-    faMaterialsKickRef.current?.();
-  };
   realityService.setReadySink(async (event) => {
     diaryService.markStaleAt(new Date(event.startedAt));
     const roomEnabled = knowledgeService.routerEnabled;
@@ -2529,10 +2507,11 @@ export async function createServer(config: GatewayConfig, overrides: ServerOverr
   // 接口读写网关本地表（fa_projects / fa_deal_* 等），不依赖外部服务，不做门控。
   // 抄数据出错不挡启动：接口照常挂上，写入口会报“本地当前用户还没有建好”。
   // 启动时桌面端还没把账号交来（登录在网关起来之后）：先不补，也不记错。账号一到，
-  // 账号接口的回调会补一次；数据属于别的账号时那次也不会补（见 ownership）。
+  // 账号接口的回调会补一次；账号不是这份数据的主人（包括还没认领）时那次也不会补（见 ownership）。
   try {
-    if (faAccessOf(db).userId) {
-      rebindLocalActor(db, faAccessOf(db).userId);
+    const access = faAccessOf(db);
+    if (access.canUse && access.userId) {
+      rebindLocalActor(db, access.userId);
       const copied = ensureFaLocalData(db);
       if (Object.values(copied).some((count) => count > 0)) app.log.info({ faData: copied }, "fa content area backfilled");
     }
@@ -2545,7 +2524,10 @@ export async function createServer(config: GatewayConfig, overrides: ServerOverr
   // 账号归属：登录、恢复会话、登出时由桌面端主进程推来；设置页和内容区看状态也用它。
   await app.register(faAccountRoutes(db, {
     afterAccount: () => {
+      // 只在账号确实是这份数据的主人时补：未认领、别的账号都不能把数据补出来。
+      if (!faAccessOf(db).canUse) return;
       try {
+        rebindLocalActor(db, faAccessOf(db).userId);
         const copied = ensureFaLocalData(db);
         if (Object.values(copied).some((count) => count > 0)) app.log.info({ faData: copied }, "fa content area backfilled after account");
       } catch (error) {
@@ -2565,30 +2547,6 @@ export async function createServer(config: GatewayConfig, overrides: ServerOverr
   // 表（rooms/room_entity_facts）与 bp-template 配置库，不依赖外部 knowledge
   // 服务，因此不做 knowledge 门控——独立 `pnpm dev` 网关也能用控制台。
   await app.register(faConsoleRoutes(db));
-  // 资料整理：读结果、重新整理、标记缺口；冲突和要定的数进“等你确认”。
-  // 没配模型时只按规则整理：数字、期间、单位、冲突照样找，只是没归类的说法不交给助手归类。
-  const faMaterialsService = new FaMaterialsService({
-    db,
-    files: filesService,
-    documents: documentUnderstandingService,
-    inbox: new FaInboxService(db),
-    recogniseLabels: createLabelRecogniser((prompt) => invokeAgent(agentResolver, BUILTIN_AGENT_IDS.knowledge, prompt, { timeoutMs: 90_000 })),
-    // 自动整理（导入完成、重试）没有调用方带的清单：从这里取，否则一份文件也读不到。
-    listRoomFiles: (roomId) => knowledgeService.listRoomFiles(roomId),
-  });
-  faMaterialsServiceRef.current = faMaterialsService;
-  const kickMaterials = () => {
-    setTimeout(() => { void faMaterialsService.processJobs().catch((error: unknown) => app.log.warn({ error }, "fa-materials run failed")); }, 10);
-  };
-  faMaterialsKickRef.current = kickMaterials;
-  // 重启以后接着跑上次没跑完的整理。
-  kickMaterials();
-  const materialsInboxHandler = new MaterialsInboxHandler(db);
-  await app.register(faMaterialsRoutes(db, faMaterialsService, {
-    listRoomFiles: (roomId) => knowledgeService.listRoomFiles(roomId),
-    fileNameOf: (fileEntryId) => filesService.catalogEntry(fileEntryId)?.originalName ?? null,
-    kick: kickMaterials,
-  }));
   // 项目概览的自动总结：后台 fa-summary Agent 按项目资料写一段，不靠用户先聊天。
   // 没配后台模型时只读现有的总结，不排重写。闸门跟着后台模型档走，热替换时打开。
   const faSummaryService = new FaSummaryService(db, faDataService, () => new Date());
@@ -2613,8 +2571,7 @@ export async function createServer(config: GatewayConfig, overrides: ServerOverr
   await app.register(faWorkbenchRoutes(db, {
     listRoomFiles: (roomId) => knowledgeService.listRoomFiles(roomId),
     // 会议的条目（会后整理、对不上项目的录制）由会议模块确认；“今天的会”带上会议记录到了哪一步。
-    // 资料整理的条目（冲突、要定的数）由资料模块确认。
-    inboxHandlers: [...faMeeting.inboxHandlers, materialsInboxHandler],
+    inboxHandlers: [...faMeeting.inboxHandlers],
     meetingStates: faMeeting.service.statesOf,
     summary: { service: faSummaryService, kick: kickSummary, canGenerate: () => faSummaryReady },
   }));

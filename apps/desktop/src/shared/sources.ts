@@ -160,12 +160,6 @@ import type {
   KnowledgeWikiGraphDto,
   KnowledgeWikiPagesResultDto,
 } from './knowledge'
-import type {
-  OpenConnectorCommandEvent,
-  OpenConnectorCommandResult,
-  OpenConnectorExecutionInput,
-  OpenConnectorStatus,
-} from './open-connector'
 import type { DesktopLocale } from './i18n/desktop'
 import type {
   AgentNotificationTarget,
@@ -1086,7 +1080,7 @@ export interface NxcoreDesktopApi {
     runtimeStatus(): Promise<NangoRuntimeStatus>
     status(): Promise<ConnectorStatus>
     providers(): Promise<ConnectorProvidersResponse>
-    /** SaaS 已配置 OAuth 的 provider 名单；null = 不可用（local 模式/未登录/旧主进程），渲染层回落注册表全量。 */
+    /** SaaS 已配置 OAuth 的 provider 名单；null = 不可用（未登录/旧主进程），渲染层回落注册表全量。 */
     oauthConfigs?(): Promise<string[] | null>
     startAuthorization(provider: string): Promise<ConnectorAuthorizationAttempt>
     authorizationStatus(id: string): Promise<ConnectorAuthorizationAttempt>
@@ -1108,15 +1102,9 @@ export interface NxcoreDesktopApi {
     recordTotals(connectionId: string): Promise<{ mail: number; calendar: number }>
   }
   cliConnector: {
-    status(): Promise<OpenConnectorStatus>
-    execute(input: OpenConnectorExecutionInput): Promise<OpenConnectorCommandResult>
-    cancel(requestId: string): Promise<boolean>
     openConsole(): Promise<void>
-    /** 发起 provider OAuth（本地直调运行时 / SaaS 代发起），返回授权页 URL 并由主进程打开。 */
+    /** 发起 provider OAuth（由 SaaS 代发起），返回授权页 URL 并由主进程打开。 */
     startAuthorization(service: string): Promise<{ authorizationUrl: string }>
-    mode(): Promise<{ mode: 'saas' | 'local'; switchedAt: string | null }>
-    setMode(mode: 'saas' | 'local'): Promise<{ mode: 'saas' | 'local'; switchedAt: string | null }>
-    onEvent(listener: (event: OpenConnectorCommandEvent) => void): () => void
   }
   agentAuth: {
     status(): Promise<AgentAuthEnvironmentStatus>
@@ -1297,7 +1285,6 @@ export interface NxcoreDesktopApi {
     pageImagesStatus(documentId: string): Promise<import('./slides').SlidesPageImagesStatus | null>
   }
   faWorkbench: import('./fa-workbench').FaWorkbenchApi
-  faMaterials: import('./fa-materials').FaMaterialsApi
   faData: import('./fa-data').FaDataApi
   faSync: import('./fa-sync').FaSyncApi
   faTeam: import('./fa-team').FaTeamApi

@@ -12,7 +12,7 @@ afterEach(async () => Promise.all(dirs.splice(0).map((x) => rm(x, { recursive: t
 
 describe("applyCliConnectorSession", () => {
   it("patches the config object in place so reference-holding consumers see the update", () => {
-    const config = { cliConnector: { executable: "oo", baseUrl: "https://oo.example.com/", configDirectory: "/c", dataDirectory: "/d", runtimeToken: "oct-old" } } as Pick<GatewayConfig, "cliConnector">;
+    const config = { cliConnector: { baseUrl: "https://oo.example.com/", runtimeToken: "oct-old" } } as Pick<GatewayConfig, "cliConnector">;
     const held = config.cliConnector!;
     applyCliConnectorSession(config as GatewayConfig, { baseUrl: "https://oo2.example.com/", runtimeToken: "oct-new" });
     expect(held).toBe(config.cliConnector);
@@ -93,7 +93,7 @@ describe("connector session routes", () => {
   it("invokes the session-changed hook (agent hot reload trigger)", async () => {
     const calls: string[] = [];
     const app = await (await import("fastify")).default({ logger: false });
-    const config = { cliConnector: { executable: "oo", baseUrl: "", configDirectory: "/c", dataDirectory: "/d" } } as Pick<GatewayConfig, "cliConnector">;
+    const config = { cliConnector: { baseUrl: "" } } as Pick<GatewayConfig, "cliConnector">;
     await app.register(connectorSessionRoutes({
       config: config as GatewayConfig,
       onSessionChanged: () => { calls.push("changed"); },

@@ -127,15 +127,11 @@ describe("loadConfig", () => {
     const config = loadConfig(["--token", "0123456789abcdef", "--data-dir", dataDirectory], {
       NXCORE_CLI_CONNECTOR_URL: "http://127.0.0.1:3000",
       NXCORE_CLI_CONNECTOR_RUNTIME_TOKEN: "runtime-secret",
-      NXCORE_CLI_CONNECTOR_CLI_PATH: "/opt/everroom/oo",
     });
 
     expect(config.cliConnector).toEqual({
-      executable: "/opt/everroom/oo",
       baseUrl: "http://127.0.0.1:3000",
       runtimeToken: "runtime-secret",
-      configDirectory: join(dataDirectory, "open-connector", "oo-config"),
-      dataDirectory: join(dataDirectory, "open-connector", "oo-data"),
     });
   });
 

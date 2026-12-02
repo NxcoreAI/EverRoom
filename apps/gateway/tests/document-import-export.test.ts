@@ -23,11 +23,8 @@ import {
 import type { OpenConnectorCliConfig } from '../src/config.js'
 
 const connectorConfig: OpenConnectorCliConfig = {
-  executable: 'oo',
   baseUrl: 'http://127.0.0.1:3999',
   runtimeToken: 'test-token',
-  configDirectory: '/tmp/nxcore-import-test/oo-config',
-  dataDirectory: '/tmp/nxcore-import-test/oo-data',
 }
 
 type FakeAction = Record<string, unknown>

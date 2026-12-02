@@ -23,7 +23,7 @@ afterEach(async () => Promise.all(dirs.splice(0).map((dir) => rm(dir, { recursiv
 describe("sync provider registry", () => {
   it("passes the startup self-check and covers the seven builtin providers", () => {
     expect(() => assertSyncProvidersValid()).not.toThrow();
-    expect(syncProviderNames().sort()).toEqual(["feishu-wiki", "gmail", "google-calendar", "google-docs", "ics-calendar", "notion", "outlook"]);
+    expect(syncProviderNames().sort()).toEqual(["feishu", "feishu-wiki", "gmail", "google-calendar", "google-docs", "ics-calendar", "notion", "outlook"]);
     for (const definition of SYNC_PROVIDERS) {
       expect(definition.provider).toMatch(/^[a-z][a-z0-9-]*$/);
       expect(definition.dataTypes.length).toBeGreaterThan(0);
@@ -38,10 +38,10 @@ describe("sync provider registry", () => {
   });
 
   it("rejects unknown providers at the engine boundary", async () => {
-    const executor = new OpenConnectorSyncExecutor({ config: { executable: "oo", baseUrl: "http://127.0.0.1:3000", configDirectory: "/tmp", dataDirectory: "/tmp" } });
+    const executor = new OpenConnectorSyncExecutor({ config: { baseUrl: "http://127.0.0.1:3000" } });
     await expect(async () => {
-      for await (const _page of executor.pull({ provider: "feishu", connectionName: "c", service: "k", providerScopeId: "me", sourceCursor: null }, "full")) break;
-    }).rejects.toThrow("unknown_connector_provider: feishu");
+      for await (const _page of executor.pull({ provider: "unknown-provider", connectionName: "c", service: "k", providerScopeId: "me", sourceCursor: null }, "full")) break;
+    }).rejects.toThrow("unknown_connector_provider: unknown-provider");
   });
 
   it("seeds default scopes from the registry when no executor is available", async () => {

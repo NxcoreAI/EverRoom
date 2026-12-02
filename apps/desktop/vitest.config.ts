@@ -11,7 +11,6 @@ export default defineConfig({
     alias: {
       '@': resolve(__dirname, 'src/renderer/src'),
       '@/shared': resolve(__dirname, 'src/shared'),
-      '@nxcore/desktop-connector-host': resolve(__dirname, '../../submodules/everroom-connectors/desktop-host/open-connector'),
     },
   },
 })

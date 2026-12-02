@@ -8,11 +8,8 @@ import {
 } from '../src/modules/documents/import/oo-runner.js'
 
 const connectorConfig: OpenConnectorCliConfig = {
-  executable: 'oo',
   baseUrl: 'http://127.0.0.1:3999',
   runtimeToken: 'test-token',
-  configDirectory: '/tmp/nxcore-import-test/oo-config',
-  dataDirectory: '/tmp/nxcore-import-test/oo-data',
 }
 
 type HttpCall = Parameters<NonNullable<Parameters<typeof runImportConnectorAction>[3]>>[1]
