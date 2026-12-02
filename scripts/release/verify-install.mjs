@@ -75,6 +75,8 @@ const child = spawn(path.join(appDest, 'Contents/MacOS', APP_NAME), [], {
   stdio: ['ignore', out, out],
 });
 child.unref();
+// 整个进程组记为负 pid，退出时一起结束，避免 gateway 子进程残留
+const pgid = -child.pid;
 
 const deadline = Date.now() + timeoutSec * 1000;
 const marker = /NxCore Gateway ready at|session restored/i;
@@ -99,7 +101,9 @@ let alive = true;
 try { process.kill(child.pid, 0); } catch { alive = false; }
 if (!alive) fail('启动后就绪后进程退出（疑似崩溃）');
 
-// 5. 退出
-try { process.kill(child.pid, 'SIGTERM'); } catch { /* ignore */ }
+// 5. 退出：先整组 TERM，再确认没有残留
+try { process.kill(pgid, 'SIGTERM'); } catch { /* ignore */ }
+await new Promise((r) => setTimeout(r, 3000));
+try { process.kill(pgid, 'SIGKILL'); } catch { /* ignore */ }
 console.log('[verify] 启动验证通过');
 process.exit(0);
