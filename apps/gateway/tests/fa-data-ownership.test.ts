@@ -40,13 +40,14 @@ describe("本机 FA 数据归属", () => {
     }
   });
 
-  it("本机已有数据、没记过归属：登录的账号激活它，记下归属", () => {
+  it("本机已有数据、没记过归属：登录的账号激活它，写数据时记下归属", () => {
     const { db, cleanup } = fixture();
     try {
       seedFaData(db);
       setActiveAccount(db, "user-a");
-      expect(accessOf(db)).toMatchObject({ state: "unclaimed", canUse: false, ownerUserId: null });
-      expect(() => assertFaAccess(db)).toThrow("没有账号认领");
+      // 老库升上来：登录了就能用，归属还没记。
+      expect(accessOf(db)).toMatchObject({ state: "unclaimed", canUse: true, ownerUserId: null });
+      expect(() => assertFaAccess(db)).not.toThrow();
       expect(claimDataFor(db, "user-a")).toBe("user-a");
       expect(accessOf(db)).toMatchObject({ state: "mine", ownerUserId: "user-a" });
     } finally {
@@ -89,9 +90,9 @@ describe("本机 FA 数据归属", () => {
     try {
       seedFaData(db);
       setActiveAccount(db, "same-account");
-      expect(accessOf(db)).toMatchObject({ state: "unclaimed", canUse: false });
-      expect(claimDataFor(db, "same-account")).toBe("same-account");
+      expect(accessOf(db)).toMatchObject({ state: "unclaimed", canUse: true });
       expect(() => assertFaAccess(db)).not.toThrow();
+      expect(claimDataFor(db, "same-account")).toBe("same-account");
       expect(accessOf(db)).toMatchObject({ state: "mine", ownerUserId: "same-account" });
     } finally {
       cleanup();

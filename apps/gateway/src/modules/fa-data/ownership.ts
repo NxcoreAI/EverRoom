@@ -114,28 +114,28 @@ export function accessOf(db: GatewayDatabase, userId: string | null = activeAcco
   if (!userId) return { state: "login-required", ownerUserId: dataOwnerOf(db), userId: null, canUse: false };
   if (!hasFaData(db)) return { state: "fresh", ownerUserId: null, userId, canUse: true };
   const ownerUserId = dataOwnerOf(db);
+  // 记过归属的不放：数据只属于那一个账号（换账号、登出都锁）。
   if (ownerUserId) {
     return ownerUserId === userId
       ? { state: "mine", ownerUserId, userId, canUse: true }
       : { state: "other", ownerUserId, userId, canUse: false };
   }
-  return { state: "unclaimed", ownerUserId: null, userId, canUse: false };
+  // 有数据、没记过归属（老版本升上来）：登录的账号现在就能用，下一次账号交来时记到它名下。
+  return { state: "unclaimed", ownerUserId: null, userId, canUse: true };
 }
 
 /**
- * 登录以后把数据交给这个账号：没记过归属的按“激活”记下；记过别人名下的返回原归属。
- * 一条数据都没有时不记：空库谁都能开始用，谁先写出数据就归谁（数据删干净以后也是这样，归属作废）。
+ * 登录以后把数据交给这个账号：没记过归属的按“激活”记下（空库也记，谁先登录就先占着）；
+ * 记过别人名下的返回原归属。
  */
 export function claimDataFor(db: GatewayDatabase, userId: string, now: Date = new Date()): string {
-  if (!hasFaData(db)) {
-    // 空库：归属不算数（accessOf 按 fresh 处理），谁现在登录就记谁，谁先写出数据就归谁。
+  const ownerUserId = dataOwnerOf(db);
+  // 数据一条不剩（删过本机数据、归属记录漏删）：旧归属作废，谁现在登录就记谁。
+  if (!ownerUserId || !hasFaData(db)) {
     setMetadata(db, OWNER_KEY, userId, now);
     return userId;
   }
-  const ownerUserId = dataOwnerOf(db);
-  if (ownerUserId) return ownerUserId;
-  setMetadata(db, OWNER_KEY, userId, now);
-  return userId;
+  return ownerUserId;
 }
 
 /**

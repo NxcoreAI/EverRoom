@@ -7,7 +7,6 @@ import { FA_MCP_INSTRUCTIONS, FaDataMcpHost } from "../src/modules/fa-data-mcp/h
 import { faDataMcpRoutes } from "../src/modules/fa-data-mcp/mcp-routes.js";
 import { createFaDataPiTools } from "../src/modules/fa-data-mcp/pi-tools.js";
 import { createMcpDb, type McpDb } from "./fa-data-mcp-testkit.js";
-import { claimDataFor, setActiveAccount } from "../src/modules/fa-data/ownership.js";
 
 /**
  * FA 数据 MCP 的协议和接入：握手、列工具、调工具、资源、端点、接进运行时。
@@ -18,9 +17,6 @@ let app: ReturnType<typeof Fastify>;
 
 beforeAll(async () => {
   test = createMcpDb();
-  // 本机数据归属：测试库里有预置数据，账号锁要求数据有主人（产品里登录时认领）。
-  claimDataFor(test.db, "user-mcp");
-  setActiveAccount(test.db, "user-mcp");
   app = Fastify().withTypeProvider<TypeBoxTypeProvider>();
   await app.register(faDataMcpRoutes(test.host));
   await app.ready();

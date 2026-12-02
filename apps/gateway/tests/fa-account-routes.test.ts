@@ -75,14 +75,14 @@ describe("FA 账号归属接口", () => {
   it("删过本机数据以后（数据一条不剩），下一个登录的账号重新拿到归属", async () => {
     const { test, app } = await setup();
     try {
-      // 模拟数据删干净、归属记录没删掉的边角状态：空库归属不算数，谁先写数据归谁。
+      // 数据删干净、归属记录还在（删库时没连归属一起删的边角）：空库归属不算数，
+      // 谁先登录就先记到谁名下。
       await test.db.insert(gatewayMetadata).values({ key: "fa_data_owner", value: "old-user" });
       expect(dataOwnerOf(test.db)).toBe("old-user");
-      await app.inject({ method: "POST", url: "/v1/fa/account", payload: { userId: "new-user" } });
+      // 空库时 accessOf 按 fresh 处理，不看旧归属。
       expect(accessOf(test.db, "new-user")).toMatchObject({ state: "fresh", canUse: true });
-      seedProject(test.db);
+      await app.inject({ method: "POST", url: "/v1/fa/account", payload: { userId: "new-user" } });
       expect(claimDataFor(test.db, "new-user")).toBe("new-user");
-      expect(accessOf(test.db, "new-user")).toMatchObject({ state: "mine", ownerUserId: "new-user", canUse: true });
       const row = (await test.db.select().from(gatewayMetadata).where(eq(gatewayMetadata.key, "fa_data_owner")))[0];
       expect(row?.value).toBe("new-user");
     } finally {

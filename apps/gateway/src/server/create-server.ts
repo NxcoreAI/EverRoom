@@ -156,7 +156,7 @@ import { knowledgeRoutes } from "../modules/knowledge/routes.js";
 import { faArchiveRoutes } from "../modules/fa-archive/routes.js";
 import { faConsoleRoutes } from "../modules/fa-console/routes.js";
 import { ensureFaLocalData } from "../modules/fa-data/backfill.js";
-import { FaAccessError, accessOf as faAccessOf, rebindLocalActor } from "../modules/fa-data/ownership.js";
+import { accessOf as faAccessOf, rebindLocalActor } from "../modules/fa-data/ownership.js";
 import { faAccessGuard } from "../modules/fa-data/access-guard.js";
 import { faAccountRoutes } from "../modules/fa-data/account-routes.js";
 import { FaDataMcpHost } from "../modules/fa-data-mcp/host.js";
@@ -2522,14 +2522,14 @@ export async function createServer(config: GatewayConfig, overrides: ServerOverr
   // FA 内容区：先把旧模型的数据抄到新表（只补缺的，重复执行无变化），再挂读写接口。
   // 接口读写网关本地表（fa_projects / fa_deal_* 等），不依赖外部服务，不做门控。
   // 抄数据出错不挡启动：接口照常挂上，写入口会报“本地当前用户还没有建好”。
+  // 启动时桌面端还没把账号交来（登录在网关起来之后）：先不补，也不记错。账号一到，
+  // 账号接口的回调会补一次；数据属于别的账号时那次也不会补（见 ownership）。
   try {
-    // 数据属于别的账号时不补：补出来的项目会挂到当前账号名下，破坏隔离。
-    // 桌面端还没把账号交来（启动瞬间）也不补：稍后交了账号，在下面补数据。
-    const faAccess = faAccessOf(db);
-    if (!faAccess.canUse) throw new FaAccessError();
-    rebindLocalActor(db, faAccessOf(db).userId ?? null);
-    const copied = ensureFaLocalData(db);
-    if (Object.values(copied).some((count) => count > 0)) app.log.info({ faData: copied }, "fa content area backfilled");
+    if (faAccessOf(db).userId) {
+      rebindLocalActor(db, faAccessOf(db).userId);
+      const copied = ensureFaLocalData(db);
+      if (Object.values(copied).some((count) => count > 0)) app.log.info({ faData: copied }, "fa content area backfilled");
+    }
   } catch (error) {
     app.log.error({ err: error }, "fa content area backfill failed");
   }
