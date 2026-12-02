@@ -22,10 +22,11 @@ scripts/release-desktop-local.sh
 1. 同步当前源码到两个构建目录（`$PERAGO_BUILD_ROOT/fa` 和 `$PERAGO_BUILD_ROOT/win`，默认在 `~/build-everroomfa`）。
 2. macOS：编译、打包、逐层签名、提交苹果公证、staple、重打成带票据的 dmg 和 zip。
 3. Windows：交叉编译（Electron 的 win32 运行时），出免安装版和 NSIS 安装包，再压一份免安装 zip。
-4. 收产物到 `~/build-everroomfa/release-Perago-<版本>/`，生成 `SHA256SUMS.txt`。
+4. 收产物到 `~/build-everroomfa/release-Perago-<版本>/`，生成 `SHA256SUMS.txt`。本机只留这一轮的产物目录，上一轮的会删掉。
 5. 核对 mac 的签名和公证票据。
-6. 上传到阿里云 OSS 的 `oss://<桶>/perago/<版本>/`（对象公开读，支持断点续传）。
+6. 上传到阿里云 OSS 的 `oss://<桶>/perago/<版本>/`（对象公开读，支持断点续传）。上传完立刻清掉服务器 `/tmp` 的中转目录。
 7. 生成下载页，发到 SaaS 服务器，重启 API，打印页面地址。
+8. 删掉 OSS 上不是当前版本的旧版本目录（每个版本约 2GB）。要保留旧版本时设 `PERAGO_PURGE_OLD_RELEASES=0`。
 
 常用参数：
 
