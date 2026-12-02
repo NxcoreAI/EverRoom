@@ -544,7 +544,7 @@ describe('FA 首页对话', () => {
     expect(view.text()).not.toContain('【全部项目】')
     expect(input.prompt).toBe(t('faWorkbench:chat.contextLead', {
       projects: [
-        '- 星析科技：环节 3 · 尽职调查 · 第 12 天；等你确认 2 项，1 项任务超期，还欠对方 1 份材料',
+        '- 星析科技：环节 3 · 尽职调查 · 第 12 天；等你确认 2 项，1 项任务超期，待交付事项 1 份材料',
         '- 曜途科技：环节 3 · 尽职调查 · 第 12 天；暂无需要你处理的事项',
       ].join('\n'),
     }))
@@ -904,7 +904,7 @@ describe('首页的转交判断', () => {
 
 describe('带给首页的数据', () => {
   it('项目现状写成一行', () => {
-    expect(projectLine(XINGXI, t)).toBe('- 星析科技：环节 3 · 尽职调查 · 第 12 天；等你确认 2 项，1 项任务超期，还欠对方 1 份材料')
+    expect(projectLine(XINGXI, t)).toBe('- 星析科技：环节 3 · 尽职调查 · 第 12 天；等你确认 2 项，1 项任务超期，待交付事项 1 份材料')
     expect(projectLine(YAOTU, t)).toBe('- 曜途科技：环节 3 · 尽职调查 · 第 12 天；暂无需要你处理的事项')
   })
 })

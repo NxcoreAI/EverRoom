@@ -38,6 +38,13 @@
   padding-left: 80px;
 }
 
+/* 顶上的横版标识：谦恒资本 HKirin。 */
+.fa-side-brand {
+  display: block;
+  height: 22px;
+  margin-right: auto;
+}
+
 /* 圆按钮是平的白底，不带投影（照 Grok Bot 侧栏的样子）。 */
 .fa-side-btn {
   display: grid;

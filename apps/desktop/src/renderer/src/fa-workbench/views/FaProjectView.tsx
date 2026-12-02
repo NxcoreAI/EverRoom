@@ -6,7 +6,7 @@ import type { FaChatNote } from '../chat/notes'
 export function FaProjectView({
   listed,
   project,
-  projectError,
+  projectError: _projectError,
   notes,
   onRemoveNote,
   onOpenInstitution,

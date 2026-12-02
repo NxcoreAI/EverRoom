@@ -134,9 +134,18 @@ export function filterOptions(present: Iterable<string>, current: string, prefer
   return orderedValues([...seen, current], preferred).filter((value) => value === current || seen.has(value))
 }
 
-/** 一级赛道，照表的先后。父级不是表里任何一行的就是一级：线上库给一级的父级记的是“N”，不是空。 */
+/**
+ * 一级赛道，照表的先后。父级不是表里任何一行的就是一级：线上库给一级的父级记的是“N”，不是空。
+ * 赛道表一行都没有时，退回用机构和投资人记录里出现过的偏好赛道。
+ */
 export const topTracks = (rows: FaLibraryRows): string[] => {
   const tracks = rows.track_categories
+  if (tracks.length === 0) {
+    const seen = new Set<string>()
+    for (const firm of rows.investment_firms) for (const track of firm.preferred_tracks ?? []) if (track) seen.add(track)
+    for (const person of rows.investor_contacts) for (const track of person.preferred_tracks ?? []) if (track) seen.add(track)
+    return [...seen].sort((a, b) => a.localeCompare(b, 'zh'))
+  }
   const ids = new Set(tracks.map((track) => track.id))
   return tracks.filter((track) => !track.parent_id || !ids.has(track.parent_id)).sort((a, b) => a.sort_order - b.sort_order).map((track) => track.name)
 }

@@ -401,6 +401,18 @@ export function App() {
     return () => compactWindow.removeEventListener('change', collapseAgent)
   }, [])
 
+  // 窗口窄到 980 像素以下时，左侧栏自动收成图标栏（用户仍可手动展开）；回到宽窗口就照用户自己的选择。
+  // 只收不展开：用户手动收起的状态不受窗口宽度影响。
+  useEffect(() => {
+    const narrowWindow = window.matchMedia('(max-width: 980px)')
+    const collapseNav = (event: MediaQueryListEvent | MediaQueryList) => {
+      if (event.matches) setNavCollapsed(true)
+    }
+    collapseNav(narrowWindow)
+    narrowWindow.addEventListener('change', collapseNav)
+    return () => narrowWindow.removeEventListener('change', collapseNav)
+  }, [])
+
   // 跨页导航事件（非页面树组件用，如连接器引导跳记忆页；照 MEMORY_TAB_EVENT 约定）
   useEffect(() => {
     const open = (event: Event) => {

@@ -20,6 +20,7 @@ import { GanttSection } from './GanttSection'
 import { ClosingTotalLine, TodoSection } from './ProgressBits'
 import { OverviewFigures, OverviewFacts } from './ProgressOverview'
 import { InsightsBlock } from './InsightsBlock'
+import { ProjectInvestorsList } from './ProjectInvestorsList'
 import { InvestorsBlock } from './InvestorsBlock'
 import { ProfileBlock } from './ProfileBlock'
 import { MaterialsBlock } from './MaterialsBlock'
@@ -54,6 +55,8 @@ export interface FaProjectContentProps {
   pendingItems: FaInboxItemView[]
   block: FaContentBlock
   jump: FaContentJump | null
+  /** 投资人清单里点一家机构：打开它的跟进页。 */
+  onOpenFollowup: (tracklogId: string) => void
   onOpenInstitution: (roomId: string) => void
   onOpenDocument: (target: { roomId: string; documentId: string }) => void
   onConfirm: (item: FaInboxItemView) => Promise<boolean>
@@ -74,7 +77,7 @@ const INVESTOR_SECTION = 'fa-sec-investors'
 
 export function FaProjectContent({
   roomId, title, legacyView, steps, pendingItems, block, jump,
-  onOpenInstitution, onOpenDocument, onConfirm, onReject, onSettle, confirmBusy, confirmError, onJumpHandled, onOpenBlock,
+  onOpenInstitution, onOpenFollowup, onOpenDocument, onConfirm, onReject, onSettle, confirmBusy, confirmError, onJumpHandled, onOpenBlock,
 }: FaProjectContentProps) {
   const { t } = useLocale()
   const { data, rows, error, reload } = useFaLibrary()
@@ -181,7 +184,11 @@ export function FaProjectContent({
       ) : null}
       {block === 'investors' ? (
         <div id={INVESTOR_SECTION} tabIndex={-1}>
-          <InvestorsBlock project={project} readOnly={project.life === 'lose' || project.life === 'pass'} onOpenInstitution={onOpenInstitution} />
+          <ProjectInvestorsList
+            project={project}
+            readOnly={project.life === 'lose' || project.life === 'pass'}
+            onOpenFollowup={onOpenFollowup}
+          />
         </div>
       ) : null}
       {block === 'resources' ? (

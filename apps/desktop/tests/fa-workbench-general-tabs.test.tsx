@@ -573,331 +573,6 @@ describe('首页标签页：通讯录的顺序、联系方式的查看记录、�
 
 /* ── 画出来点一遍 ── */
 
-describe('首页“投资人”页', () => {
-  const LANFENG = 'f:firm-lanfeng'
-  const FIRM_FORM = 'fa-g-inv-form'
-
-  it('列出机构；点一行展开，看到联系人和打码的联系方式；点“显示联系方式”才出全文；“机构页”记下来处再跳走', async () => {
-    const m = await load()
-    const data = apiOf(invRows)
-    const onOpen = vi.fn()
-    const renderer = await mount(m, data, <m.InvestorsPage onOpenInstitution={onOpen} />)
-    expect(keysOf(renderer, 'data-key', 'fa-g-row')).toEqual(['f:firm-fengrui', 'f:firm-hengyao', LANFENG])
-    expect(textOf(renderer.root)).toContain('3 家')
-    expect(all(renderer, 'button').some((node) => textOf(node) === '删除')).toBe(false)
-    await clickNode(rowOf(renderer, LANFENG), '澜峰资本这一行')
-    let detail = byClass(renderer, 'fa-g-detail')[0]
-    expect(textOf(detail)).toContain('王珉')
-    expect(textOf(detail)).toContain('合伙人')
-    expect(textOf(detail)).toContain('1***2')
-    expect(textOf(detail)).toContain('w***e')
-    expect(textOf(detail)).not.toContain('138 0000 1012')
-    expect(textOf(detail)).toContain('投委会每月两次')
-    await click(renderer, '显示联系方式')
-    detail = byClass(renderer, 'fa-g-detail')[0]
-    expect(textOf(detail)).toContain('138 0000 1012')
-    expect(textOf(detail)).toContain('wang@lanfeng.example')
-    expect(m.contactViewsToday().has('c-wang')).toBe(true)
-    expect(buttonOf(renderer, '显示联系方式')).toBeUndefined()
-    // 再点一行收起来
-    await clickNode(rowOf(renderer, LANFENG), '澜峰资本这一行')
-    expect(byClass(renderer, 'fa-g-detail')).toHaveLength(0)
-    await clickNode(rowOf(renderer, LANFENG), '澜峰资本这一行')
-    await click(renderer, '机构页')
-    expect(onOpen).toHaveBeenCalledWith('inst-lanfeng')
-    expect(m.takeFaGeneralBack('inst-lanfeng')).toBe('investors')
-  })
-
-  it('搜索只换清单和条数，不分大小写；三个筛选叠加；筛选框里不会多出空的选项；清除筛选回到搜索的结果', async () => {
-    const m = await load()
-    const renderer = await mount(m, apiOf(invRows), <m.InvestorsPage onOpenInstitution={vi.fn()} />)
-    await type(renderer, 0, 'AN')
-    await flush()
-    expect(keysOf(renderer, 'data-key', 'fa-g-row')).toEqual(['f:firm-fengrui', LANFENG])
-    expect(textOf(renderer.root)).toContain('2 家')
-    await choose(renderer, 0, '美元')
-    expect(keysOf(renderer, 'data-key', 'fa-g-row')).toEqual(['f:firm-fengrui'])
-    const kinds = all(renderer, 'select')[0]!
-    expect(kinds.findAllByType('option').map(textOf)).toEqual(['机构性质', '人民币', '美元'])
-    expect(kinds.props.className).toContain('fa-g-is-on')
-    await choose(renderer, 1, '成长期')
-    await choose(renderer, 2, '新能源')
-    expect(keysOf(renderer, 'data-key', 'fa-g-row')).toEqual(['f:firm-fengrui'])
-    // 搜到一家都没有时，已经选上的筛选项还留在下拉框里，人知道自己选了什么
-    await type(renderer, 0, '澜')
-    await flush()
-    expect(keysOf(renderer, 'data-key', 'fa-g-row')).toEqual([])
-    expect(textOf(renderer.root)).toContain('没有匹配的投资机构')
-    expect(all(renderer, 'select')[0]!.props.value).toBe('美元')
-    expect(all(renderer, 'select')[0]!.findAllByType('option').map(textOf)).toEqual(['机构性质', '人民币', '美元'])
-    await click(renderer, '清除筛选')
-    expect(keysOf(renderer, 'data-key', 'fa-g-row')).toEqual([LANFENG])
-    expect(textOf(renderer.root)).not.toContain('清除筛选')
-    // 一条都没有的空和搜不到的空，说的话不一样
-    await click(renderer, '投资人')
-    expect(textOf(renderer.root)).toContain('3 人')
-    await type(renderer, 0, '不存在的人')
-    await flush()
-    expect(textOf(renderer.root)).toContain('没有匹配的投资人')
-  })
-
-  it('新增机构：名称空着不能存；打完字用鼠标点“保存”，一下就存上，新的一条展开着；同名不能重复建', async () => {
-    const m = await load()
-    const data = apiOf(invRows)
-    const renderer = await mount(m, data, <m.InvestorsPage onOpenInstitution={vi.fn()} />)
-    await click(renderer, '新增')
-    expect(textOf(renderer.root)).toContain('新增投资机构')
-    expect(buttonOf(renderer, '新增')).toBeUndefined()
-    await click(renderer, '保存')
-    expect(data.create).not.toHaveBeenCalled()
-    expect(textOf(renderer.root)).toContain('机构名称不能为空')
-    // 打字和点保存之间表单不重画，这一下点击不会被吃掉
-    await typeIn(renderer, FIRM_FORM, 0, '松屿资本')
-    expect(textOf(renderer.root)).not.toContain('机构名称不能为空')
-    await click(renderer, '保存')
-    expect(data.create).toHaveBeenCalledTimes(1)
-    expect(data.create.mock.calls[0]).toEqual(['investment_firms', expect.objectContaining({ org_name: '松屿资本', fund_type: [], investment_stages: [] })])
-    expect(openRows(renderer).map((node) => node.props['data-key'])).toEqual(['f:new-investment_firms'])
-    expect(textOf(renderer.root)).toContain('4 家')
-    expect(byClass(renderer, FIRM_FORM)).toHaveLength(0)
-    // 同名：输入框下面边打边提醒，保存时拦住
-    await click(renderer, '新增')
-    await typeIn(renderer, FIRM_FORM, 0, '澜峰资本')
-    expect(textOf(renderer.root)).toContain('以下机构已存在，请确认是否重复：澜峰资本')
-    await click(renderer, '保存')
-    expect(data.create).toHaveBeenCalledTimes(1)
-    expect(textOf(renderer.root)).not.toContain('机构名称不能为空')
-    // 取消：表单收掉，回到“新增”
-    await click(renderer, '取消')
-    expect(byClass(renderer, FIRM_FORM)).toHaveLength(0)
-    expect(buttonOf(renderer, '新增')).toBeDefined()
-  })
-
-  it('新增投资人：选了机构，投资阶段和偏好赛道跟着带进来；输入框里按回车存上；联系方式默认打码', async () => {
-    const m = await load()
-    const data = apiOf(invRows)
-    const renderer = await mount(m, data, <m.InvestorsPage onOpenInstitution={vi.fn()} />)
-    await click(renderer, '投资人')
-    expect(keysOf(renderer, 'data-key', 'fa-g-row')).toEqual(['p:c-chen', 'p:c-wang', 'p:c-free'])
-    expect(textOf(renderer.root)).toContain('3 人')
-    await click(renderer, '新增')
-    expect(textOf(renderer.root)).toContain('新增投资人')
-    expect(inForm(renderer, FIRM_FORM, 'select')[0]!.props.value).toBe('')
-    await chooseIn(renderer, FIRM_FORM, 0, 'firm-fengrui')
-    const pressed = () => all(renderer, 'button').filter((node) => node.props['aria-pressed'] === true).map(textOf)
-    expect(pressed()).toEqual(expect.arrayContaining(['早期', '成长期', '企业服务', '新能源']))
-    await typeIn(renderer, FIRM_FORM, 0, '沈聿')
-    await typeIn(renderer, FIRM_FORM, 2, '186 0000 0201')
-    // 键是按在姓名输入框上的，处理在表单上
-    await press(byClass(renderer, FIRM_FORM)[0], 'Enter', 'INPUT', '表单')
-    expect(data.create).toHaveBeenCalledTimes(1)
-    expect(data.create.mock.calls[0]).toEqual(['investor_contacts', expect.objectContaining({
-      name: '沈聿', firm_id: 'firm-fengrui', phone: '186 0000 0201', investment_stages: ['早期', '成长期'], preferred_tracks: ['企业服务', '新能源'],
-    })])
-    expect(openRows(renderer).map((node) => node.props['data-key'])).toEqual(['p:new-investor_contacts'])
-    expect(textOf(byClass(renderer, 'fa-g-detail')[0])).toContain('1***1')
-    expect(textOf(renderer.root)).not.toContain('186 0000 0201')
-    await click(renderer, '显示联系方式')
-    expect(textOf(byClass(renderer, 'fa-g-detail')[0])).toContain('186 0000 0201')
-  })
-
-  it('改机构：按 Esc 放弃；改了英文名点“保存”存下。没挂机构、没有联系方式的投资人各有一句说明', async () => {
-    const m = await load()
-    const data = apiOf(invRows)
-    const renderer = await mount(m, data, <m.InvestorsPage onOpenInstitution={vi.fn()} />)
-    await clickNode(rowOf(renderer, LANFENG), '澜峰资本这一行')
-    await click(renderer, '编辑')
-    expect(inForm(renderer, FIRM_FORM, 'input').map((node) => node.props.value)).toEqual(['澜峰资本', 'Lanfeng Capital'])
-    await typeIn(renderer, FIRM_FORM, 1, 'Lanfeng updated')
-    await press(byClass(renderer, FIRM_FORM)[0], 'Escape', 'DIV', '表单')
-    expect(data.update).not.toHaveBeenCalled()
-    expect(byClass(renderer, FIRM_FORM)).toHaveLength(0)
-    expect(textOf(rowOf(renderer, LANFENG)!)).toContain('Lanfeng Capital')
-    await click(renderer, '编辑')
-    await typeIn(renderer, FIRM_FORM, 1, 'Lanfeng updated')
-    await click(renderer, '保存')
-    expect(data.update).toHaveBeenCalledTimes(1)
-    expect(data.update.mock.calls[0]).toEqual(['investment_firms', 'firm-lanfeng', expect.objectContaining({ org_english_name: 'Lanfeng updated', org_name: '澜峰资本', fund_type: ['人民币'] })])
-    expect(textOf(rowOf(renderer, LANFENG)!)).toContain('Lanfeng updated')
-    // 投资人一栏：没挂机构的、没有联系方式的
-    await click(renderer, '投资人')
-    await clickNode(rowOf(renderer, 'p:c-free'), '温荇这一行')
-    const detail = textOf(byClass(renderer, 'fa-g-detail')[0])
-    expect(detail).toContain('未关联')
-    expect(detail).toContain('还没有联系方式')
-    expect(buttonOf(renderer, '显示联系方式')).toBeUndefined()
-    // 从投资人的展开块点所属机构：去机构那一栏并展开它
-    await clickNode(rowOf(renderer, 'p:c-chen'), '陈砚秋这一行')
-    await click(renderer, '峰瑞远帆')
-    expect(keysOf(renderer, 'data-key', 'fa-g-row')).toContain('f:firm-fengrui')
-    expect(openRows(renderer).map((node) => node.props['data-key'])).toEqual(['f:firm-fengrui'])
-    expect(textOf(byClass(renderer, 'fa-g-detail')[0])).toContain('陈砚秋')
-  })
-
-  it('机构的展开块里点“添加投资人”：切到投资人一栏，机构已经带进表单；存完停在新的一条上', async () => {
-    const m = await load()
-    const data = apiOf(invRows)
-    const renderer = await mount(m, data, <m.InvestorsPage onOpenInstitution={vi.fn()} />)
-    await clickNode(rowOf(renderer, LANFENG), '澜峰资本这一行')
-    await click(renderer, '添加投资人')
-    expect(textOf(renderer.root)).toContain('新增投资人')
-    expect(inForm(renderer, FIRM_FORM, 'select')[0]!.props.value).toBe('firm-lanfeng')
-    await typeIn(renderer, FIRM_FORM, 0, '许棠')
-    await click(renderer, '保存')
-    expect(data.create.mock.calls[0]).toEqual(['investor_contacts', expect.objectContaining({ name: '许棠', firm_id: 'firm-lanfeng', investment_stages: ['成长期'], preferred_tracks: ['企业服务'] })])
-    expect(openRows(renderer).map((node) => node.props['data-key'])).toEqual(['p:new-investor_contacts'])
-    expect(textOf(renderer.root)).toContain('4 人')
-    // 回到机构一栏，这家机构名下多了一位
-    await click(renderer, '投资机构')
-    await clickNode(rowOf(renderer, LANFENG), '澜峰资本这一行')
-    const names = byClass(renderer, 'fa-g-inv-person').map((node) => textOf(node))
-    expect(names.some((name) => name.includes('王珉'))).toBe(true)
-    expect(names.some((name) => name.includes('许棠'))).toBe(true)
-  })
-
-  it('存不下的时候把网关的话显示出来，表单不收', async () => {
-    const m = await load()
-    const data = apiOf(invRows)
-    data.create.mockImplementationOnce(async () => { throw new Error('FA 数据通道不可用，重启应用后生效') })
-    const renderer = await mount(m, data, <m.InvestorsPage onOpenInstitution={vi.fn()} />)
-    await click(renderer, '新增')
-    await typeIn(renderer, FIRM_FORM, 0, '松屿资本')
-    await click(renderer, '保存')
-    expect(textOf(renderer.root)).toContain('FA 数据通道不可用，重启应用后生效')
-    expect(inForm(renderer, FIRM_FORM, 'input')[0]!.props.value).toBe('松屿资本')
-  })
-
-  it('超级管理员：展开块里有“删除”；点一下换成一句确认，说了会一起删掉机构页和几个项目里的对接记录；取消就收回', async () => {
-    const m = await load()
-    const data = apiOf(withTracklogs)
-    const renderer = await mount(m, data, <m.InvestorsPage onOpenInstitution={vi.fn()} />)
-    await clickNode(rowOf(renderer, LANFENG), '澜峰资本这一行')
-    // 删除排在操作的最右边，样子和事件页的一样：红字链接。
-    const del = () => buttonOf(renderer, '删除')
-    expect(del()).toBeDefined()
-    expect(hasClass(del()!, 'fa-cx-is-danger')).toBe(true)
-    expect(del()!.props['data-act']).toBe('inv-del')
-
-    await click(renderer, '删除')
-    expect(textOf(renderer.root)).toContain('会一起删掉它的机构页和它在 2 个项目里的对接记录，删除以后不能恢复')
-    // 问着的时候，这一条的编辑和机构页换成了一句确认。
-    expect(buttonOf(renderer, '编辑')).toBeUndefined()
-    expect(buttonOf(renderer, '机构页')).toBeUndefined()
-    expect(confirmLinks(renderer).map(textOf)).toEqual(['取消', '删除'])
-    expect(data.remove).not.toHaveBeenCalled()
-
-    await clickNode(confirmLinks(renderer)[0], '确认框里的“取消”')
-    expect(byClass(renderer, 'fa-cx-confirm-del')).toEqual([])
-    expect(buttonOf(renderer, '编辑')).toBeDefined()
-    expect(buttonOf(renderer, '机构页')).toBeDefined()
-    expect(data.remove).not.toHaveBeenCalled()
-  })
-
-  it('超级管理员：确认才删。这一行从清单里消失，别处连带改的也重取了；提示“已删除”', async () => {
-    const m = await load()
-    const data = apiOf(withTracklogs)
-    const renderer = await mount(m, data, <m.InvestorsPage onOpenInstitution={vi.fn()} />)
-    await clickNode(rowOf(renderer, LANFENG), '澜峰资本这一行')
-    await click(renderer, '删除')
-    const loaded = vi.mocked(data.list).mock.calls.length
-
-    await clickNode(confirmLinks(renderer)[1], '确认框里的“删除”')
-    expect(data.remove).toHaveBeenCalledTimes(1)
-    expect(data.remove).toHaveBeenCalledWith('investment_firms', 'firm-lanfeng')
-    expect(rowKeys(renderer)).toEqual(['f:firm-fengrui', 'f:firm-hengyao'])
-    expect(textOf(renderer.root)).not.toContain('删除以后不能恢复')
-    // 对接记录、机构下的人是网关连带改的：整份重取一次。
-    expect(vi.mocked(data.list).mock.calls.length).toBeGreaterThan(loaded)
-    expect(vi.mocked(window.dispatchEvent).mock.calls.at(-1)?.[0]).toMatchObject({ type: 'everroom:toast', detail: { title: '已删除' } })
-  })
-
-  it('确认那一句按实际情况说：没带房间的不说机构页，没有对接记录的不说对接记录；投资人只说不能恢复', async () => {
-    const m = await load()
-    const renderer = await mount(m, apiOf(withTracklogs), <m.InvestorsPage onOpenInstitution={vi.fn()} />)
-    await clickNode(rowOf(renderer, 'f:firm-fengrui'), '峰瑞远帆这一行')
-    await click(renderer, '删除')
-    expect(textOf(renderer.root)).toContain('会一起删掉它在 1 个项目里的对接记录，删除以后不能恢复')
-    expect(textOf(renderer.root)).not.toContain('机构页')
-
-    await clickNode(rowOf(renderer, 'f:firm-hengyao'), '恒曜资本这一行')
-    await click(renderer, '删除')
-    expect(textOf(renderer.root)).not.toContain('会一起删掉')
-    expect(textOf(renderer.root)).toContain('删除以后不能恢复')
-
-    await click(renderer, '投资人')
-    await clickNode(rowOf(renderer, 'p:c-wang'), '王珉这一行')
-    expect(buttonOf(renderer, '删除')).toBeDefined()
-    await click(renderer, '删除')
-    expect(textOf(renderer.root)).toContain('删除以后不能恢复')
-    expect(textOf(renderer.root)).not.toContain('会一起删掉')
-  })
-
-  it('不是超级管理员：机构和投资人的展开块里都没有“删除”，也不留位置', async () => {
-    // 两种都试：网关说了不是超级管理员；数据底座里还没有这一行（本地当前用户没建好）。
-    for (const actor of [notAdmin, []]) {
-      const m = await load()
-      const data = apiOf({ ...invRows, actor } as unknown as FaLibraryRows)
-      const renderer = await mount(m, data, <m.InvestorsPage onOpenInstitution={vi.fn()} />)
-      await clickNode(rowOf(renderer, LANFENG), '澜峰资本这一行')
-      expect(buttonOf(renderer, '编辑')).toBeDefined()
-      expect(buttonOf(renderer, '机构页')).toBeDefined()
-      expect(buttonOf(renderer, '删除')).toBeUndefined()
-      expect(textOf(renderer.root)).not.toContain('删除')
-      await click(renderer, '投资人')
-      await clickNode(rowOf(renderer, 'p:c-wang'), '王珉这一行')
-      expect(buttonOf(renderer, '删除')).toBeUndefined()
-      expect(textOf(renderer.root)).not.toContain('删除')
-      await act(async () => { renderer.unmount() })
-    }
-  })
-
-  it('网关拦下时（有交割记录记着这家机构）：把网关的话显示在确认那一句的下面，确认还开着，没有删', async () => {
-    const m = await load()
-    const data = apiOf(withTracklogs)
-    const blocked = '有 1 条交割记录记着这家机构，先删掉那些交割记录'
-    data.remove.mockImplementationOnce(async () => { throw new Error(faDataFailureMessage({ code: 'rule_blocked', message: blocked, field: 'deal_closings' })) })
-    const renderer = await mount(m, data, <m.InvestorsPage onOpenInstitution={vi.fn()} />)
-    await clickNode(rowOf(renderer, LANFENG), '澜峰资本这一行')
-    await click(renderer, '删除')
-
-    await clickNode(confirmLinks(renderer)[1], '确认框里的“删除”')
-    expect(textOf(renderer.root)).toContain(blocked)
-    expect(byClass(renderer, 'fa-cx-err')[0]!.props.role).toBe('alert')
-    // 记录还在，确认还开着：看了原因可以取消。
-    expect(rowKeys(renderer)).toContain(LANFENG)
-    expect(confirmLinks(renderer).map(textOf)).toEqual(['取消', '删除'])
-    expect(vi.mocked(window.dispatchEvent).mock.calls.some(([event]) => (event as { type?: string }).type === 'everroom:toast')).toBe(false)
-    await clickNode(confirmLinks(renderer)[0], '确认框里的“取消”')
-    expect(textOf(renderer.root)).not.toContain(blocked)
-    expect(buttonOf(renderer, '编辑')).toBeDefined()
-  })
-
-  it('确认开着的时候点别的行、换到另一栏：确认跟着收掉，没有删', async () => {
-    const m = await load()
-    const data = apiOf(withTracklogs)
-    const renderer = await mount(m, data, <m.InvestorsPage onOpenInstitution={vi.fn()} />)
-    await clickNode(rowOf(renderer, LANFENG), '澜峰资本这一行')
-    await click(renderer, '删除')
-
-    await clickNode(rowOf(renderer, 'f:firm-fengrui'), '峰瑞远帆这一行')
-    expect(byClass(renderer, 'fa-cx-confirm-del')).toEqual([])
-    // 再点开澜峰资本，不会还停在确认上。
-    await clickNode(rowOf(renderer, 'f:firm-fengrui'), '峰瑞远帆这一行')
-    await clickNode(rowOf(renderer, LANFENG), '澜峰资本这一行')
-    expect(buttonOf(renderer, '删除')).toBeDefined()
-    expect(byClass(renderer, 'fa-cx-confirm-del')).toEqual([])
-
-    await click(renderer, '删除')
-    await click(renderer, '投资人')
-    expect(byClass(renderer, 'fa-cx-confirm-del')).toEqual([])
-    await click(renderer, '投资机构')
-    expect(byClass(renderer, 'fa-cx-confirm-del')).toEqual([])
-    await clickNode(rowOf(renderer, LANFENG), '澜峰资本这一行')
-    expect(buttonOf(renderer, '编辑')).toBeDefined()
-    expect(data.remove).not.toHaveBeenCalled()
-  })
-})
-
 describe('首页“日历”页', () => {
   const rowsOf = (renderer: TestRenderer): Node[] => byClass(renderer, 'fa-g-cal-row')
   const dayButton = (renderer: TestRenderer, date: string): Node | undefined => byClass(renderer, 'fa-g-cal-day').find((node) => node.props['data-date'] === date)
@@ -1037,7 +712,7 @@ describe('首页“日历”页', () => {
   })
 })
 
-describe('首页“通讯录”页、标签栏、机构页的“返回”', () => {
+describe('首页“通讯录”页、标签栏、档案页的进出', () => {
   it('通讯录：一行一个人，自己最前并标“我”，右边是入职日期；这一页只读，没有能点的行', async () => {
     const m = await load()
     const renderer = await mount(m, apiOf(invRows), <m.ContactsPage />)
@@ -1055,117 +730,46 @@ describe('首页“通讯录”页、标签栏、机构页的“返回”', () =
     expect(textOf(renderer.root)).toContain('还没有团队成员')
   })
 
-  it('标签栏：概览、投资人、日历、通讯录；打开首页回到概览，从机构页返回回到走以前那一页，只管一次', async () => {
+  it('点一家机构进机构档案，点一位投资人进投资人档案，Esc 逐级退回：二进二出，状态不串', async () => {
     const m = await load()
-    const Probe = () => {
-      const { tab, bar } = m.useFaGeneralTabs()
-      return <><span data-tab={tab}>{tab}</span>{bar}</>
-    }
-    const first = await mount(m, apiOf({}), <Probe />, true)
-    const tabs = () => all(first, 'button').filter((node) => node.props.role === 'tab')
-    expect(tabs().map(textOf)).toEqual(['概览', '投资人', '事件', '日历', '通讯录'])
-    expect(tabs().map((node) => node.props['aria-selected'])).toEqual([true, false, false, false, false])
-    expect(first.root.findByType('span').props['data-tab']).toBe('overview')
-    await click(first, '日历')
-    expect(first.root.findByType('span').props['data-tab']).toBe('calendar')
-    // 再开一次首页：回到概览
-    const second = await mount(m, apiOf({}), <Probe />, true)
-    expect(second.root.findByType('span').props['data-tab']).toBe('overview')
-    // 从机构页回来：回到走以前那一页
-    await click(second, '投资人')
-    m.returnToFaGeneralTab('investors')
-    const third = await mount(m, apiOf({}), <Probe />, true)
-    expect(third.root.findByType('span').props['data-tab']).toBe('investors')
-    // 只管一次
-    const fourth = await mount(m, apiOf({}), <Probe />, true)
-    expect(fourth.root.findByType('span').props['data-tab']).toBe('overview')
-  })
-
-  it('机构页的“返回”：从首页的某一页进来才有；点了回到首页那一页；从别处进来没有', async () => {
-    const m = await load()
-    const View = () => <span data-view={m.useFaWorkbench().view.kind} />
-    const open = async (roomId: string) => mount(m, apiOf({}), <><m.FaInstitutionBack roomId={roomId} /><View /></>, true)
-    // 从名单点进来的：没有返回
-    const plain = await open('inst-1')
-    expect(all(plain, 'button')).toHaveLength(0)
-    // 从投资人的某一页点进来的
-    m.setFaGeneralBack('inst-1', 'investors')
-    const fromInv = await open('inst-1')
-    expect(textOf(fromInv.root.findByType('button'))).toBe('投资人')
-    await click(fromInv, '投资人')
-    expect(fromInv.root.findByType('span').props['data-view']).toBe('general')
-    // 机构页收掉，首页这一栏挂上来：回到投资人那一页
-    renderers.splice(renderers.indexOf(fromInv), 1)
-    act(() => { fromInv.unmount() })
-    const Probe = () => <span data-tab={m.useFaGeneralTabs().tab} />
-    const back = await mount(m, apiOf({}), <Probe />, true)
-    expect(back.root.findByType('span').props['data-tab']).toBe('investors')
-    // 以后再从项目页点进任何一家机构，不带旧的来处
-    const later = await open('inst-9')
-    expect(all(later, 'button')).toHaveLength(0)
-  })
-
-  it('走真的工作台页面：身份行里四个标签，打开在概览；投资人页里点“机构页”进了真的机构页，页首的返回回到投资人那一页，那一家还展开着', async () => {
-    const m = await load()
-    // 名单要读房间状态，会定时刷新
-    ;(globalThis as { document?: unknown }).document = {}
+    ;(globalThis as { document?: unknown }).document = { addEventListener: vi.fn(), removeEventListener: vi.fn() }
     vi.stubGlobal('window', { dispatchEvent: vi.fn(() => true), addEventListener: vi.fn(), removeEventListener: vi.fn(), setTimeout, clearTimeout })
-    let renderer!: TestRenderer
-    await act(async () => {
-      renderer = TestRenderer.create(
-        <m.FaWorkbenchProvider client={fullClient} data={apiOf(invRows)}>
-          <m.FaSidebarNav activePage="home" onNavigate={vi.fn()} />
-          <m.FaWorkbenchPage onOpenDocument={vi.fn()} />
-        </m.FaWorkbenchProvider>,
-      )
-    })
-    await flush()
-    await flush()
-    renderers.push(renderer)
-    const rails = () => renderer.root.findAll((node) => node.type === 'section' && hasClass(node, 'fa-rail'))
-    const railTabs = () => rails()[0]!.findAll((node) => node.type === 'button' && node.props.role === 'tab')
-    const selected = () => railTabs().map((node) => node.props['aria-selected'])
-    const rosterGeneral = () => renderer.root.findAll((node) => node.type === 'button' && node.props['data-general'] === 'true')[0]
-
-    // 打开首页：概览
-    expect(railTabs().map(textOf)).toEqual(['概览', '投资人', '事件', '日历', '通讯录'])
-    expect(selected()).toEqual([true, false, false, false, false])
-    expect(railTabs().every((node) => node.parent?.props.role === 'tablist')).toBe(true)
-    expect(rowOf(renderer, 'f:firm-lanfeng')).toBeUndefined()
-
-    // 切到投资人，展开澜峰资本，点“机构页”
-    await clickNode(railTabs()[1], '“投资人”标签')
-    expect(selected()).toEqual([false, true, false, false, false])
+    const View = () => <span data-view={JSON.stringify(m.useFaWorkbench().view)} className="fa-test-view" />
+    const open = async () => {
+      let renderer!: TestRenderer
+      await act(async () => {
+        renderer = TestRenderer.create(
+          <m.FaWorkbenchProvider client={workbenchClient} data={apiOf(invRows)}>
+            <m.FaSidebarNav activePage="home" onNavigate={vi.fn()} />
+            <m.FaWorkbenchPage onOpenDocument={vi.fn()} onOpenSettings={vi.fn()} />
+            <View />
+          </m.FaWorkbenchProvider>,
+        )
+      })
+      await flush()
+      renderers.push(renderer)
+      return renderer
+    }
+    const renderer = await open()
+    await click(renderer, '投资人')
+    // 点澜峰资本（没有挂机构页）：进机构档案
     await clickNode(rowOf(renderer, 'f:firm-lanfeng'), '澜峰资本这一行')
-    await click(renderer, '机构页')
-    await flush()
-    await flush()
-    // 真的机构页：没有内容区那一栏了，标题是机构名，页首有返回
-    expect(rails()).toHaveLength(0)
-    expect(all(renderer, 'h1').map(textOf)).toEqual(['澜峰资本'])
-    const back = renderer.root.findAll((node) => node.type === 'button' && hasClass(node, 'fa-g-back-link'))
-    expect(back.map(textOf)).toEqual(['投资人'])
-    expect(rosterGeneral().props['data-current']).toBe('false')
-
-    // 点返回：回到投资人那一页，澜峰资本还展开着
-    await clickNode(back[0], '机构页的“返回”')
-    expect(selected()).toEqual([false, true, false, false, false])
-    expect(rowOf(renderer, 'f:firm-lanfeng')?.props['aria-expanded']).toBe(true)
-    expect(textOf(byClass(renderer, 'fa-g-detail')[0]!)).toContain('王珉')
-    expect(rosterGeneral().props['data-current']).toBe('true')
-    expect(renderer.root.findAll((node) => hasClass(node, 'fa-g-back-link'))).toHaveLength(0)
-
-    // 已经在首页里，名单里再点一次首页：照原型回到概览。各页自己的状态还在，切回去还展开着
-    await clickNode(rosterGeneral(), '名单里的“首页”')
-    expect(selected()).toEqual([true, false, false, false, false])
-    expect(rowOf(renderer, 'f:firm-lanfeng')).toBeUndefined()
-    await clickNode(railTabs()[3], '“日历”标签')
-    expect(selected()).toEqual([false, false, false, true, false])
-    expect(rosterGeneral().props['data-current']).toBe('true')
-    await clickNode(rosterGeneral(), '名单里的“首页”')
-    expect(selected()).toEqual([true, false, false, false, false])
-    await clickNode(railTabs()[1], '“投资人”标签')
-    expect(rowOf(renderer, 'f:firm-lanfeng')?.props['aria-expanded']).toBe(true)
+    expect(JSON.parse(byClass(renderer, 'fa-test-view')[0]!.props['data-view'])).toEqual({ kind: 'institution', roomId: 'inst-lanfeng' })
+    expect(byClass(renderer, 'fa-objhead')[0]).toBeDefined()
+    // 点联系人王珉：进投资人档案
+    await clickNode(all(renderer, 'button').find((node) => hasClass(node, 'fa-fu-listrow')), '王珉这一行')
+    expect(JSON.parse(byClass(renderer, 'fa-test-view')[0]!.props['data-view'])).toEqual({ kind: 'person', personId: 'c-wang' })
+    // Esc 退回机构档案，再 Esc 回首页投资人那一页。Esc 的监听挂在 document 上；测试环境没有 DOM，
+    // 从挂上去的监听里找到那个处理函数，照它的样子按一次。
+    const esc = () => act(async () => {
+      const host = (globalThis as { document: { addEventListener: { mock: { calls: Array<[string, (event: unknown) => void]> } } } }).document
+      const handler = host.addEventListener.mock.calls.filter(([type]) => type === 'keydown').at(-1)?.[1]
+      handler?.({ key: 'Escape', preventDefault: () => undefined, defaultPrevented: false })
+    })
+    await esc()
+    expect(JSON.parse(byClass(renderer, 'fa-test-view')[0]!.props['data-view'])).toEqual({ kind: 'institution', roomId: 'inst-lanfeng' })
+    await esc()
+    expect(JSON.parse(byClass(renderer, 'fa-test-view')[0]!.props['data-view'])).toEqual({ kind: 'general' })
   })
 })
 

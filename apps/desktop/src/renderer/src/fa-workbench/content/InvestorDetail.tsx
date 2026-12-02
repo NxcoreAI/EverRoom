@@ -1,8 +1,11 @@
 /**
- * 机构清单里点开的一行：改跟进状态、选联系人、删除；十一个带日期的勾；反馈历史；会议。
+ * 一家机构在一个项目里的跟进页：跟进状态、十一个带日期的勾、反馈历史、会议、下一步和待交付事项。
+ * 从项目「投资人」块的清单点一家机构进来，或者从条目行（投资人页）点「跟进」进来。
  * 勾和日期、跟进状态的前进、排会以后的自动前进，都由网关的规则做；这里只管发请求和重取。
+ *
+ * 页面骨架是二级页：对象头在标题栏，内容在一个会滚动的栏里。身份行、任务条、滚动位置都在外层的 rail/FollowupRail。
  */
-import { Children, isValidElement, useEffect, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { Children, isValidElement, useEffect, useState, type ReactNode } from 'react'
 import { useLocale } from '@/i18n/LocaleContext'
 import { showToast } from '@/state/toast'
 import type { FaCalendarEvent, FaDealTracklog, FaFields, FaInvestmentFirm, FaInvestorContact } from '../../../../shared/fa-data'
@@ -16,7 +19,6 @@ import {
   faDay,
   faShortDay,
   followOrder,
-  nextMeeting,
   tickDateOf,
   tickFields,
   tickIsOn,
@@ -25,6 +27,7 @@ import {
 import { faClock } from '../format'
 import { FaDash, FaStatus } from '../primitives'
 import { DISPOSITIONS, DISPOSITION_LABEL, FOLLOW_TONE, clockOf, dayOf, feedbacksOf, legacyFeedbackOf, meetingTypesOf, snapshotOf, type FeedbackEntry } from './investor-shared'
+import { prefersReducedMotion } from './control/overlay'
 import {
   FaActs,
   FaButton,
@@ -44,108 +47,39 @@ import {
  * 单选下拉。值不在选项里时（线上库导过来的跟进状态、会议类型还带着原来的叫法）也把它自己列出来，
  * 免得下拉框显示成第一项、和这一行的真实值对不上；选了就写回去，等于保持原样。
  */
-function Choices({ value, onChange, children }: { value: string; onChange: (next: string) => void; children: ReactNode }) {
+export function Choices({ value, onChange, children, disabled = false }: { value: string; onChange: (next: string) => void; children: ReactNode; disabled?: boolean }) {
   const [current, setCurrent] = useState(value)
   useEffect(() => { setCurrent(value) }, [value])
   const listed = Children.toArray(children).some((child) => isValidElement<{ value?: string }>(child) && String(child.props.value ?? '') === current)
   return (
-    <FaSelect value={current} onChange={(event) => { const next = event.currentTarget.value; setCurrent(next); onChange(next) }}>
+    <FaSelect value={current} disabled={disabled} onChange={(event) => { const next = event.currentTarget.value; setCurrent(next); onChange(next) }}>
       {listed ? null : <option value={current}>{current || '—'}</option>}
       {children}
     </FaSelect>
   )
 }
 
-function InvestorRow({
-  row, project, readOnly, firm, contacts, firmName, events, meId, open, onToggle, onOpenInstitution,
+/**
+ * 一家机构的跟进：跟进状态、投资人、进度勾、反馈历史、会议。
+ * 在项目的内容区里画（没有对象头）；跟进页的外壳把对象头画在上面。
+ */
+export function InvestorDetail({
+  row, project, readOnly, contacts, firmName, events, meId, onOpenInstitution, onOpenPerson, focus = null, onFocusDone,
 }: {
   row: FaDealTracklog
   project: FaListedProject
   readOnly: boolean
-  firm: FaInvestmentFirm | undefined
   contacts: FaInvestorContact[]
   firmName: string
   events: FaCalendarEvent[]
   meId: string | null
-  open: boolean
-  onToggle: () => void
-  onOpenInstitution: (roomId: string) => void
-}) {
-  const { t, locale } = useLocale()
-  const next = nextMeeting(events, row.firm_id)
-  const contact = contacts.find((entry) => entry.id === row.contact_id)
-  // 线上的宽表，一家机构能勾好几位投资人。这一行只记得一位时，剩下的名字也写出来，不丢。
-  const others = (row.contact_ids ?? [])
-    .filter((id) => id !== row.contact_id)
-    .map((id) => contacts.find((entry) => entry.id === id)?.name)
-    .filter((name): name is string => Boolean(name))
-  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (event.key === 'Enter' || event.key === ' ') {
-      event.preventDefault()
-      onToggle()
-    }
-  }
-  const dispositionKey = row.disposition ? DISPOSITION_LABEL[row.disposition] : null
-  return (
-    <div>
-      <div
-        className="fa-cx-g fa-cx-inv2 fa-cx-invrow" role="button" tabIndex={0}
-        data-fa-tracklog={row.id}
-        aria-expanded={open} onClick={onToggle} onKeyDown={onKeyDown}
-      >
-        <span>
-          <span className="fa-cx-c-title">{firmName}</span>
-          {row.next_action ? <FaCxSub>{row.next_action}</FaCxSub> : null}
-        </span>
-        <span>
-          <FaStatus tone={FOLLOW_TONE[row.follow_status] ?? 'unknown'}>{row.follow_status}</FaStatus>
-          {dispositionKey ? <FaCxSub>{t(dispositionKey)}</FaCxSub> : null}
-        </span>
-        <span>
-          {contact ? contact.name : '—'}
-          {others.length ? <FaCxSub>{t('faWorkbench:inv.also', { names: others.join('、') })}</FaCxSub> : null}
-          {row.step ? <FaCxSub>{row.step}</FaCxSub> : null}
-        </span>
-        <span>
-          {next ? (
-            <>
-              <span className="fa-cx-tl-time">{faShortDay(dayOf(next.start_time))}</span> {faClock(next.start_time, locale)}
-              <FaCxSub>{next.meeting_name}</FaCxSub>
-            </>
-          ) : <FaDash />}
-        </span>
-        <span>{row.owed ? <span className="fa-cx-owe">{row.owed}</span> : <FaDash />}</span>
-      </div>
-      {open ? (
-        <InvestorDetail
-          row={row}
-          project={project}
-          readOnly={readOnly}
-          firm={firm}
-          contacts={contacts}
-          firmName={firmName}
-          events={events}
-          meId={meId}
-          onOpenInstitution={onOpenInstitution}
-        />
-      ) : null}
-    </div>
-  )
-}
-
-/** 点开一行：改跟进状态、选联系人、删除；十一个带日期的勾；反馈历史；会议。 */
-function InvestorDetail({
-  row, project, readOnly, firm, contacts, firmName, events, meId, onOpenInstitution,
-}: {
-  row: FaDealTracklog
-  project: FaListedProject
-  readOnly: boolean
-  firm: FaInvestmentFirm | undefined
-  contacts: FaInvestorContact[]
-  firmName: string
-  events: FaCalendarEvent[]
-  meId: string | null
-  onOpenInstitution: (roomId: string) => void
+  /** 打开这家机构的档案页。不给时不画这个入口（投资人块的展开里没有档案页）。 */
+  onOpenInstitution?: () => void
+  /** 点一位投资人：打开他的档案页。 */
+  onOpenPerson?: (personId: string) => void
+  /** 对象头点了「编辑」：把焦点和视线移到那一处（跟进状态和联系人）。移过去以后调 onFocusDone。 */
+  focus?: 'follow' | null
+  onFocusDone?: () => void
 }) {
   const { t, locale } = useLocale()
   const { rows } = useFaLibrary()
@@ -158,6 +92,14 @@ function InvestorDetail({
   const [newContact, setNewContact] = useState<{ name: string; title: string; role: string } | null>(null)
   const [meeting, setMeeting] = useState<MeetingDraft | null>(null)
   const [deleting, setDeleting] = useState<'eng' | 'meeting' | null>(null)
+  // 对象头的「编辑」点了：滚到跟进那一块，焦点放到跟进状态上。
+  useEffect(() => {
+    if (!focus) return
+    document.getElementById('fa-fu-follow')?.scrollIntoView({ block: 'start', behavior: prefersReducedMotion() ? 'auto' : 'smooth' })
+    document.getElementById('fa-fu-follow')?.querySelector('select')?.focus({ preventScroll: true })
+    onFocusDone?.()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focus])
   const options = optionsOf(rows)
   const meetings = events.filter((event) => event.firm_id === row.firm_id).sort((a, b) => a.start_time.localeCompare(b.start_time))
   // 开会要选的会议类型：选项表里没有带客户机构名字的那几项时补上中性的叫法，否则这一类在这台机器上根本选不到。
@@ -165,6 +107,7 @@ function InvestorDetail({
   // 反馈条目和旧的那一段字合并成一条时间线。旧字段是条目的快照；只有一条条目都没有的行才读它，免得同一段出现两遍。
   const feedbacks = feedbacksOf(row)
   const legacy = feedbacks.length ? [] : legacyFeedbackOf(row)
+  const contact = contacts.find((entry) => entry.id === row.contact_id)
 
   const saveRow = (fields: FaFields<'deal_tracklog'>) => {
     void write.run(async (data, rowsApi) => {
@@ -239,18 +182,26 @@ function InvestorDetail({
     })
   }
 
+  const next = meetings.find((event) => new Date(event.start_time).getTime() >= (cutoff || Date.now())) ?? null
+  const ticksOn = FA_TICKS.filter((tick) => tickIsOn(row, tick.key)).length
+
   return (
-    <div className="fa-cx-engdetail">
-      {readOnly ? null : (
-        <div className="fa-cx-ed-tools">
+    <div className="fa-cx fa-fu">
+      {readOnly ? (
+        <FaCxSub>{t('faWorkbench:inv.readOnly')}</FaCxSub>
+      ) : null}
+
+      <section className="fa-fu-sec" id="fa-fu-follow">
+        <div className="fa-fu-head"><h3>{t('faWorkbench:fu.statusTitle')}</h3></div>
+        <div className="fa-fu-sheet fa-fu-row2">
           <label className="fa-cx-sel">
-            {t('faWorkbench:inv.follow')}
-            <Choices value={row.follow_status} onChange={(next) => { saveRow({ follow_status: next }) }}>
+            <span>{t('faWorkbench:inv.follow')}</span>
+            <Choices value={row.follow_status} disabled={readOnly} onChange={(value) => { saveRow({ follow_status: value }) }}>
               {followOrder(options).map((status) => <option key={status} value={status}>{status}</option>)}
             </Choices>
           </label>
           <label className="fa-cx-sel">
-            {t('faWorkbench:inv.contact')}
+            <span>{t('faWorkbench:inv.contact')}</span>
             <FaSelect
               value={row.contact_id ?? ''}
               onChange={(event) => {
@@ -260,26 +211,39 @@ function InvestorDetail({
               }}
             >
               <option value="">—</option>
-              {contacts.map((contact) => <option key={contact.id} value={contact.id}>{contact.name} · {contact.title}</option>)}
+              {contacts.map((entry) => <option key={entry.id} value={entry.id}>{entry.name} · {entry.title}</option>)}
               <option value="new">{t('faWorkbench:inv.newContact')}</option>
             </FaSelect>
           </label>
-          {firm?.room_id ? <FaLink onClick={() => { onOpenInstitution(firm.room_id!) }}>{t('faWorkbench:inv.firmProfile')}</FaLink> : null}
-          {deleting === 'eng' ? (
-            <FaConfirm
-              text={t('faWorkbench:inv.deleteConfirm')}
-              onOk={() => {
-                void write.run(async (data, rowsApi) => { await data.remove('deal_tracklog', row.id); rowsApi.drop('deal_tracklog', row.id) })
-                setDeleting(null)
-              }}
-              onCancel={() => { setDeleting(null) }}
-            />
-          ) : <FaLink danger onClick={() => { setDeleting('eng') }}>{t('faWorkbench:inv.deleteEng')}</FaLink>}
+          <div className="fa-fu-fact">
+            <span>{t('faWorkbench:fu.next')}</span>
+            <b>{next ? `${faShortDay(dayOf(next.start_time))} ${faClock(next.start_time, locale)} · ${next.meeting_name}` : '—'}</b>
+          </div>
+          <div className="fa-fu-fact">
+            <span>{t('faWorkbench:inv.owed')}</span>
+            <b>{row.owed || '—'}</b>
+          </div>
+          <div className="fa-fu-acts">
+            {contact && onOpenPerson ? (
+              <FaLink onClick={() => { onOpenPerson(contact.id) }}>{t('faWorkbench:fu.openPerson')}</FaLink>
+            ) : null}
+            {onOpenInstitution ? <FaLink onClick={onOpenInstitution}>{t('faWorkbench:inv.firmProfile')}</FaLink> : null}
+            {readOnly ? null : (deleting === 'eng' ? (
+              <FaConfirm
+                text={t('faWorkbench:inv.deleteConfirm')}
+                onOk={() => {
+                  void write.run(async (data, rowsApi) => { await data.remove('deal_tracklog', row.id); rowsApi.drop('deal_tracklog', row.id) })
+                  setDeleting(null)
+                }}
+                onCancel={() => { setDeleting(null) }}
+              />
+            ) : <FaLink danger onClick={() => { setDeleting('eng') }}>{t('faWorkbench:inv.deleteEng')}</FaLink>)}
+          </div>
         </div>
-      )}
+      </section>
 
       {newContact ? (
-        <div className="fa-cx-fb-form">
+        <div className="fa-fu-sheet fa-cx-fb-form">
           <FaInput aria-label={t('faWorkbench:inv.name')} placeholder={t('faWorkbench:inv.name')} value={newContact.name} onChange={(event) => { setNewContact({ ...newContact, name: event.currentTarget.value }) }} />
           <FaInput aria-label={t('faWorkbench:inv.title')} placeholder={t('faWorkbench:inv.title')} value={newContact.title} onChange={(event) => { setNewContact({ ...newContact, title: event.currentTarget.value }) }} />
           <FaInput aria-label={t('faWorkbench:inv.chain')} placeholder={t('faWorkbench:inv.chain')} value={newContact.role} onChange={(event) => { setNewContact({ ...newContact, role: event.currentTarget.value }) }} />
@@ -312,55 +276,67 @@ function InvestorDetail({
         </div>
       ) : null}
 
-      <div className="fa-cx-ed-sec">
-        <span className="fa-tag">{t('faWorkbench:inv.ticks')}</span>
-        <span className="fa-cx-ed-ticks">
-          {FA_TICKS.map((tick) => {
-            const on = tickIsOn(row, tick.key)
-            const date = tickDateOf(row, tick.key)
-            return (
-              <button
-                key={tick.key}
-                type="button"
-                className={`fa-cx-tick${on ? ' fa-cx-is-on' : ''}${readOnly ? ' fa-cx-is-ro' : ''}`}
-                disabled={readOnly || write.busy}
-                aria-pressed={on}
-                onClick={() => {
-                  if (on) setTick(tick.key, null)
-                  else { setPicking(tick.key); setTickDay(faDay(new Date())) }
-                }}
-              >
-                {t(tick.label)}<em>{on && date ? faShortDay(dayOf(date)) : '—'}</em>
-              </button>
-            )
-          })}
-        </span>
-        {picking ? (
-          <span className="fa-cx-tick-pick">
-            {t('faWorkbench:inv.tickDate', { name: t(FA_TICKS.find((tick) => tick.key === picking)?.label ?? '') })}
-            <FaInput type="date" aria-label={t('faWorkbench:inv.tickDateName')} value={tickDay} onChange={(event) => { setTickDay(event.currentTarget.value) }} />
-            <FaButton size="sm" variant="primary" disabled={!tickDay} onClick={() => { setTick(picking, tickDay) }}>{t('faWorkbench:inv.ok')}</FaButton>
-            <FaLink onClick={() => { setPicking(null) }}>{t('faWorkbench:content.cancel')}</FaLink>
-          </span>
-        ) : null}
-      </div>
+      <section className="fa-fu-sec" id="fa-fu-ticks">
+        <div className="fa-fu-head">
+          <h3>{t('faWorkbench:fu.ticksTitle')}</h3>
+          <span className="fa-fu-n">{ticksOn} / {FA_TICKS.length}</span>
+        </div>
+        <div className="fa-fu-sheet">
+          <div className="fa-fu-ticks">
+            {FA_TICKS.map((tick) => {
+              const on = tickIsOn(row, tick.key)
+              const date = tickDateOf(row, tick.key)
+              return (
+                <button
+                  key={tick.key}
+                  type="button"
+                  className={`fa-fu-tick${on ? ' fa-fu-is-on' : ''}`}
+                  disabled={readOnly || write.busy}
+                  aria-pressed={on}
+                  onClick={() => {
+                    if (on) setTick(tick.key, null)
+                    else { setPicking(tick.key); setTickDay(faDay(new Date())) }
+                  }}
+                >
+                  {t(tick.label)}<em>{on && date ? faShortDay(dayOf(date)) : '—'}</em>
+                </button>
+              )
+            })}
+          </div>
+          {picking ? (
+            <div className="fa-fu-tick-pick">
+              {t('faWorkbench:inv.tickDate', { name: t(FA_TICKS.find((tick) => tick.key === picking)?.label ?? '') })}
+              <FaInput type="date" aria-label={t('faWorkbench:inv.tickDateName')} value={tickDay} onChange={(event) => { setTickDay(event.currentTarget.value) }} />
+              <FaButton size="sm" variant="primary" disabled={!tickDay} onClick={() => { setTick(picking, tickDay) }}>{t('faWorkbench:inv.ok')}</FaButton>
+              <FaLink onClick={() => { setPicking(null) }}>{t('faWorkbench:content.cancel')}</FaLink>
+            </div>
+          ) : null}
+        </div>
+      </section>
 
-      <div className="fa-cx-ed-sec">
-        <span className="fa-tag">{t('faWorkbench:inv.feedback')}</span>
-        <span className="fa-cx-ed-fbs">
-          {feedbacks.length === 0 && legacy.length === 0 ? <span className="fa-dash">{t('faWorkbench:inv.noFeedback')}</span> : null}
+      <section className="fa-fu-sec" id="fa-fu-feedback">
+        <div className="fa-fu-head">
+          <h3>{t('faWorkbench:inv.feedback')}</h3>
+          <span className="fa-fu-n">{feedbacks.length + legacy.length}</span>
+          <span className="fa-cx-spacer" />
+          {readOnly || feedback ? null : (
+            <FaButton size="sm" onClick={() => { setFeedback({ index: null, text: '', disposition: row.disposition ?? 'interest' }) }}>{t('faWorkbench:inv.addFeedback')}</FaButton>
+          )}
+        </div>
+        <div className="fa-fu-sheet fa-fu-fbs">
+          {feedbacks.length === 0 && legacy.length === 0 ? <p className="fa-empty">{t('faWorkbench:inv.noFeedback')}</p> : null}
           {legacy.map((entry, index) => (
-            <div key={`legacy-${String(index)}`} className="fa-cx-ed-fb">
+            <div key={`legacy-${String(index)}`} className="fa-fu-fb">
               <span className="fa-cx-tl-time">{entry.date ? faShortDay(entry.date) : t('faWorkbench:inv.legacy')}</span>
-              <span className="fa-cx-ef-text">{entry.text}</span>
+              <span className="fa-fu-fb-text">{entry.text}</span>
             </div>
           ))}
           {feedbacks.map((entry, index) => (
-            <div key={`${entry.date}-${String(index)}`} className="fa-cx-ed-fb">
+            <div key={`${entry.date}-${String(index)}`} className="fa-fu-fb">
               <span className="fa-cx-tl-time">{faShortDay(entry.date)}</span>
-              <span className="fa-cx-ef-text">{entry.text}</span>
+              <span className="fa-fu-fb-text">{entry.text}</span>
               {readOnly ? null : (
-                <span className="fa-cx-ef-acts">
+                <span className="fa-fu-fb-acts">
                   <FaLink onClick={() => { setFeedback({ index, text: entry.text, disposition: row.disposition ?? 'interest' }) }}>{t('faWorkbench:todo.edit')}</FaLink>
                   <FaLink danger onClick={() => { saveFeedback(feedbacks.filter((_, at) => at !== index)) }}>{t('faWorkbench:content.delete')}</FaLink>
                 </span>
@@ -368,7 +344,7 @@ function InvestorDetail({
             </div>
           ))}
           {feedback ? (
-            <div className="fa-cx-fb-form">
+            <div className="fa-cx-fb-form fa-fu-fb-form">
               <FaTextarea
                 rows={2}
                 aria-label={t('faWorkbench:inv.feedbackPlaceholder')}
@@ -388,39 +364,42 @@ function InvestorDetail({
                   const text = feedback.text.trim()
                   // 旧字段里的历史先并进来再写，免得第一次保存就把它们冲掉。
                   const base = feedbacks.length ? feedbacks : legacy
-                  const next = feedback.index === null
+                  const grown = feedback.index === null
                     ? [...base, { date: faDay(new Date()), text, created_by: meId }]
                     : base.map((item, at) => (at === feedback.index ? { ...item, text, updated_by: meId } : item))
-                  saveFeedback(next, feedback.disposition)
+                  saveFeedback(grown, feedback.disposition)
                 }}
               >
                 {t('faWorkbench:content.save')}
               </FaButton>
               <FaLink onClick={() => { setFeedback(null) }}>{t('faWorkbench:content.cancel')}</FaLink>
             </div>
-          ) : readOnly ? null : (
-            <FaLink onClick={() => { setFeedback({ index: null, text: '', disposition: row.disposition ?? 'interest' }) }}>{t('faWorkbench:inv.addFeedback')}</FaLink>
-          )}
-        </span>
-      </div>
+          ) : null}
+        </div>
+      </section>
 
-      <div className="fa-cx-ed-sec">
-        <span className="fa-tag">{t('faWorkbench:inv.meetings')}</span>
-        <span className="fa-cx-ed-mtgs">
-          {meetings.length === 0 ? <span className="fa-dash">{t('faWorkbench:inv.noMeeting')}</span> : null}
+      <section className="fa-fu-sec" id="fa-fu-meetings">
+        <div className="fa-fu-head">
+          <h3>{t('faWorkbench:inv.meetings')}</h3>
+          <span className="fa-fu-n">{meetings.length}</span>
+          <span className="fa-cx-spacer" />
+          {readOnly || meeting ? null : <FaButton size="sm" onClick={() => { startMeeting() }}>{t('faWorkbench:inv.addMeeting')}</FaButton>}
+        </div>
+        <div className="fa-fu-sheet fa-fu-mtgs">
+          {meetings.length === 0 && !meeting ? <p className="fa-empty">{t('faWorkbench:inv.noMeeting')}</p> : null}
           {meetings.map((event) => (
-            <div key={event.id} className={`fa-cx-ed-mtg${new Date(event.end_time).getTime() < cutoff ? ' fa-cx-is-past' : ''}`}>
+            <div key={event.id} className={`fa-fu-mtg${new Date(event.end_time).getTime() < cutoff ? ' fa-fu-is-past' : ''}`}>
               <span className="fa-cx-tl-time">{faShortDay(dayOf(event.start_time))} {faClock(event.start_time, locale)}–{faClock(event.end_time, locale)}</span>
-              <span className="fa-cx-ef-text">{event.meeting_name}</span>
+              <span className="fa-fu-fb-text">{event.meeting_name}</span>
+              <FaCxSub>{[event.meeting_type, event.location_type === '线下' ? (event.location_address || '线下') : event.location_type, event.notes].filter(Boolean).join(' · ')}</FaCxSub>
               {readOnly ? null : (
-                <span className="fa-cx-ef-acts">
+                <span className="fa-fu-fb-acts">
                   <FaLink onClick={() => { startMeeting(event) }}>{t('faWorkbench:todo.edit')}</FaLink>
                   {deleting === 'meeting' ? (
                     <FaConfirm
                       text={t('faWorkbench:inv.meetingDeleteConfirm')}
                       onOk={() => {
                         void write.run(async (data, rowsApi) => { await data.remove('calendar_events', event.id); rowsApi.drop('calendar_events', event.id) })
-                          
                         setDeleting(null)
                       }}
                       onCancel={() => { setDeleting(null) }}
@@ -428,24 +407,23 @@ function InvestorDetail({
                   ) : <FaLink danger onClick={() => { setDeleting('meeting') }}>{t('faWorkbench:content.delete')}</FaLink>}
                 </span>
               )}
-              <FaCxSub>{[event.meeting_type, event.location_type === '线下' ? (event.location_address || '线下') : event.location_type, event.notes].filter(Boolean).join(' · ')}</FaCxSub>
             </div>
           ))}
           {meeting ? (
-            <div className="fa-cx-mtg-form">
+            <div className="fa-cx-mtg-form fa-fu-mtg-form">
               <div className="fa-cx-tf-grid">
                 <FaField label={t('faWorkbench:inv.mtgTitle')}>
                   <FaInput value={meeting.title} onChange={(event) => { setMeeting({ ...meeting, title: event.currentTarget.value }) }} />
                 </FaField>
                 <FaField label={t('faWorkbench:inv.mtgType')}>
-                  <Choices value={meeting.type} onChange={(next) => { setMeeting({ ...meeting, type: next }) }}>
+                  <Choices value={meeting.type} onChange={(value) => { setMeeting({ ...meeting, type: value }) }}>
                     {meetingTypes.map((type) => <option key={type} value={type}>{type}</option>)}
                   </Choices>
                 </FaField>
                 <FaField label={t('faWorkbench:inv.mtgPerson')}>
                   <FaSelect value={meeting.contactId} onChange={(event) => { setMeeting({ ...meeting, contactId: event.currentTarget.value }) }}>
                     <option value="">—</option>
-                    {contacts.map((contact) => <option key={contact.id} value={contact.id}>{contact.name} · {contact.title}</option>)}
+                    {contacts.map((entry) => <option key={entry.id} value={entry.id}>{entry.name} · {entry.title}</option>)}
                   </FaSelect>
                 </FaField>
                 <FaField label={t('faWorkbench:inv.date')}>
@@ -458,7 +436,7 @@ function InvestorDetail({
                   <FaInput type="time" value={meeting.end} onChange={(event) => { setMeeting({ ...meeting, end: event.currentTarget.value }) }} />
                 </FaField>
                 <FaField label={t('faWorkbench:inv.place')}>
-                  <Choices value={meeting.place} onChange={(next) => { setMeeting({ ...meeting, place: next }) }}>
+                  <Choices value={meeting.place} onChange={(value) => { setMeeting({ ...meeting, place: value }) }}>
                     {(options.location_type?.length ? options.location_type : ['线上', '线下']).map((place) => <option key={place} value={place}>{place}</option>)}
                   </Choices>
                 </FaField>
@@ -475,14 +453,18 @@ function InvestorDetail({
                 <FaButton size="sm" variant="primary" disabled={!meeting.day || !meeting.start || !meeting.end || write.busy} onClick={saveMeeting}>{t('faWorkbench:content.save')}</FaButton>
               </FaActs>
             </div>
-          ) : readOnly ? null : (
-            <FaLink onClick={() => { startMeeting() }}>{t('faWorkbench:inv.addMeeting')}</FaLink>
-          )}
-        </span>
-      </div>
+          ) : null}
+        </div>
+      </section>
+
       {write.error ? <FaCxError>{write.error.message}</FaCxError> : null}
     </div>
   )
+}
+
+/** 对象头右侧的跟进状态：颜色和清单里的一样。 */
+export function FollowStatusChip({ status }: { status: string }) {
+  return <FaStatus tone={FOLLOW_TONE[status] ?? 'unknown'}>{status}</FaStatus>
 }
 
 interface MeetingDraft {
@@ -498,5 +480,5 @@ interface MeetingDraft {
   note: string
 }
 
-
-export { InvestorRow }
+/** 一行里没填的格子。 */
+export { FaDash }

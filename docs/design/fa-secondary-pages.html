@@ -1,0 +1,1225 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>二级页面 — 布局与进入退出交互原型</title>
+<style>
+  :root {
+    --paper: #ffffff;
+    --well: #f6f6f7;
+    --well-2: #e4e4e8;
+    --ink: #0a0a0b;
+    --ink-2: #5c5c64;
+    --ink-3: #767680;
+    --line: #ececef;
+    --live: #7c6cf0;
+    --live-ink: #5b4bd9;
+    --need: #e8891c;
+    --need-ink: #a35d00;
+    --alert: #e5484d;
+    --good-ink: #15804b;
+    --radius: 18px;
+    --font: -apple-system, BlinkMacSystemFont, "PingFang SC", "Helvetica Neue", "Microsoft YaHei", sans-serif;
+    --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+    --ease: cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body {
+    margin: 0;
+    background: var(--well);
+    color: var(--ink);
+    font: 14px/1.5 var(--font);
+    -webkit-font-smoothing: antialiased;
+    display: grid;
+    grid-template-rows: 52px minmax(0, 1fr);
+    overflow: hidden;
+  }
+
+  /* ===== 原型工具条（不进应用） ===== */
+  .proto {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 0 16px;
+    border-bottom: 1px solid var(--line);
+    background: var(--paper);
+    overflow-x: auto;
+  }
+  .proto b { font: 600 13px/1 var(--font); margin-right: 6px; white-space: nowrap; }
+  .proto button {
+    height: 30px;
+    padding: 0 13px;
+    border: 0;
+    border-radius: 999px;
+    background: var(--well);
+    color: var(--ink-2);
+    font: 500 12.5px/1 var(--font);
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  .proto button:hover { color: var(--ink); background: var(--well-2); }
+  .proto button.on { background: var(--ink); color: #fff; }
+  .proto .hint { margin-left: auto; color: var(--ink-3); font: 400 11.5px/1.4 var(--mono); white-space: nowrap; }
+
+  /* ===== 整窗：左侧栏 + 内容区 ===== */
+  .shell {
+    display: grid;
+    grid-template-columns: 260px minmax(0, 1fr);
+    min-height: 0;
+  }
+
+  /* 侧栏：顶部三个圆按钮，六个标签竖排，下面是近期项目 */
+  .side {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    background: var(--well);
+  }
+  .side-top {
+    display: flex;
+    flex: none;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 8px;
+    height: 52px;
+    padding: 0 14px;
+  }
+  .side-btn {
+    display: grid;
+    flex: none;
+    width: 38px;
+    height: 38px;
+    place-items: center;
+    border: 0;
+    border-radius: 50%;
+    background: var(--paper);
+    color: var(--ink);
+    cursor: pointer;
+  }
+  .side-btn:hover { background: var(--well-2); }
+  .side-btn svg { width: 17px; height: 17px; }
+
+  .side-tabs {
+    display: flex;
+    flex: none;
+    flex-direction: column;
+    gap: 2px;
+    padding: 2px 10px 6px;
+  }
+  .side-tab {
+    display: flex;
+    width: 100%;
+    align-items: center;
+    gap: 10px;
+    padding: 5px 8px;
+    border: 0;
+    border-radius: 12px;
+    background: none;
+    color: var(--ink-2);
+    font: 500 13.5px/1.4 var(--font);
+    text-align: left;
+    cursor: pointer;
+  }
+  .side-tab:hover, .side-tab[data-current="true"] { background: var(--well-2); color: var(--ink); }
+  .side-tab-icon {
+    display: grid;
+    flex: none;
+    width: 32px;
+    height: 32px;
+    place-items: center;
+    border-radius: 10px;
+    background: var(--paper);
+    color: var(--ink-2);
+  }
+  .side-tab-icon svg { width: 16px; height: 16px; }
+  .side-tab[data-current="true"] .side-tab-icon { background: #1f1f23; color: #fff; }
+
+  .side-label {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 22px 18px 6px;
+    color: var(--ink-2);
+    font: 500 12px/1.3 var(--font);
+  }
+  .side-label .n {
+    padding: 1px 6px;
+    border-radius: 8px;
+    background: var(--well-2);
+    color: var(--ink-3);
+    font: 500 10.5px/1.4 var(--mono);
+  }
+  .side-scroll { flex: 1; min-height: 0; padding: 0 10px 10px; overflow-y: auto; }
+
+  .proj-row {
+    display: grid;
+    grid-template-columns: 26px minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 9px;
+    width: 100%;
+    padding: 7px 8px;
+    border: 0;
+    border-radius: 10px;
+    background: none;
+    color: var(--ink-2);
+    font: 13px/1.4 var(--font);
+    text-align: left;
+    cursor: pointer;
+  }
+  .proj-row:hover { background: var(--well-2); color: var(--ink); }
+  .proj-row[data-current="true"] { background: var(--paper); color: var(--ink); font-weight: 600; box-shadow: inset 0 0 0 1px var(--line); }
+  .proj-face {
+    display: grid;
+    place-items: center;
+    width: 26px;
+    height: 26px;
+    border-radius: 50%;
+    background: #efeff2;
+    color: var(--ink-2);
+    font-size: 11px;
+    font-weight: 700;
+  }
+  .proj-row[data-current="true"] .proj-face { background: var(--ink); color: #fff; }
+  .proj-text { min-width: 0; }
+  .proj-name { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .proj-sub { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink-3); font-size: 11.5px; font-weight: 400; }
+  .proj-day { justify-self: end; color: var(--ink-3); font: 400 10.5px/1 var(--mono); }
+
+  /* ===== 内容区：两级，叠在同一个位置上 ===== */
+  .stage {
+    position: relative;
+    min-height: 0;
+    overflow: hidden;
+    background: var(--paper);
+  }
+  .level {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    background: var(--paper);
+    transition: transform 240ms var(--ease), opacity 180ms ease;
+  }
+  .level[hidden] { display: none; }
+  .level.enter-l2 { transform: translateX(26px); opacity: 0; }
+  .level.leave-l1 { transform: translateX(-12px); opacity: 0; }
+  .level.enter-l1 { transform: translateX(-12px); opacity: 0; }
+  .level.leave-l2 { transform: translateX(26px); opacity: 0; }
+  @media (prefers-reduced-motion: reduce) { .level { transition: none; } }
+
+  /* 一级页顶上的身份行：名字、状态、这一页的标签。内容滚，它不动。 */
+  .top {
+    flex: none;
+    padding: 16px 30px 0;
+    background: var(--paper);
+  }
+  .top-row { display: flex; align-items: center; gap: 10px; }
+  .top-icon {
+    display: grid;
+    place-items: center;
+    width: 36px;
+    height: 36px;
+    flex: none;
+    border-radius: 11px;
+    background: var(--well);
+    color: var(--ink-2);
+  }
+  .top-icon svg { width: 17px; height: 17px; }
+  .top-face {
+    position: relative;
+    display: grid;
+    place-items: center;
+    width: 34px;
+    height: 34px;
+    flex: none;
+    border-radius: 50%;
+    background: #efeff2;
+    color: var(--ink-2);
+    font-size: 12.5px;
+    font-weight: 700;
+  }
+  .top-face i {
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    border: 2px solid var(--paper);
+    background: var(--live);
+  }
+  .top-name { font-size: 17px; font-weight: 650; line-height: 1.3; }
+  .top-sub { margin-top: 1px; color: var(--ink-3); font-size: 12px; }
+  .top-line {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    margin-top: 12px;
+    border-bottom: 1px solid var(--line);
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .top-line::-webkit-scrollbar { display: none; }
+  .seg-tab {
+    position: relative;
+    height: 34px;
+    padding: 0 12px;
+    border: 0;
+    background: none;
+    color: var(--ink-3);
+    font: 500 13px/1 var(--font);
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  .seg-tab:hover { color: var(--ink); }
+  .seg-tab[aria-selected="true"] { color: var(--ink); font-weight: 650; }
+  .seg-tab[aria-selected="true"]::after {
+    content: "";
+    position: absolute;
+    left: 10px;
+    right: 10px;
+    bottom: -1px;
+    height: 2px;
+    border-radius: 2px;
+    background: var(--ink);
+  }
+
+  .scroll {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 4px 30px 56px;
+  }
+  .scroll > * { width: 100%; max-width: 820px; margin-left: auto; margin-right: auto; }
+
+  /* ===== 通用小块 ===== */
+  .pill {
+    display: inline-flex;
+    align-items: center;
+    height: 22px;
+    padding: 0 9px;
+    border-radius: 999px;
+    background: var(--well);
+    color: var(--ink-2);
+    font: 500 11.5px/1 var(--font);
+    white-space: nowrap;
+  }
+  .pill.live { background: rgba(124, 108, 240, .12); color: var(--live-ink); }
+  .pill.need { background: rgba(232, 137, 28, .13); color: var(--need-ink); }
+  .pill.alert { background: rgba(229, 72, 77, .11); color: var(--alert); }
+  .pill.good { background: rgba(21, 128, 75, .1); color: var(--good-ink); }
+  .pill.outline { background: none; box-shadow: inset 0 0 0 1px var(--well-2); }
+
+  .sec { margin-top: 22px; }
+  .sec-head { display: flex; align-items: center; gap: 8px; margin-bottom: 9px; }
+  .sec-head h3 { margin: 0; font-size: 13px; font-weight: 650; }
+  .sec-head .n { color: var(--ink-3); font: 400 11.5px/1 var(--mono); }
+  .sec-head .spacer { flex: 1; }
+
+  .sheet {
+    border-radius: 14px;
+    background: var(--paper);
+    box-shadow: inset 0 0 0 1px var(--line);
+    overflow: hidden;
+  }
+  .row { display: grid; align-items: center; gap: 12px; padding: 11px 14px; border-top: 1px solid var(--line); }
+  .row:first-child { border-top: 0; }
+  .row.head { padding: 8px 14px; background: var(--well); color: var(--ink-3); font: 500 11px/1.3 var(--mono); letter-spacing: .03em; }
+  .row.clickable { cursor: pointer; transition: background .12s ease; }
+  .row.clickable:hover { background: var(--well); }
+  .row.clickable:focus-visible { outline: 2px solid var(--live); outline-offset: -2px; }
+  .cell-title { display: block; font-size: 13.5px; font-weight: 600; }
+  .cell-sub { display: block; color: var(--ink-3); font-size: 12px; margin-top: 2px; }
+  .cell-muted { color: var(--ink-2); font-size: 12.5px; }
+  .chev { color: var(--ink-3); font-size: 15px; justify-self: end; }
+  .row:hover .chev { color: var(--ink); }
+
+  .kpis { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 8px; margin-top: 14px; }
+  .kpi { padding: 10px 12px; border-radius: 12px; background: var(--well); }
+  .kpi b { display: block; font-size: 19px; font-weight: 650; line-height: 1.2; }
+  .kpi span { color: var(--ink-3); font-size: 11.5px; }
+
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 32px;
+    padding: 0 13px;
+    border: 0;
+    border-radius: 10px;
+    background: var(--well);
+    color: var(--ink);
+    font: 500 12.5px/1 var(--font);
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  .btn:hover { background: var(--well-2); }
+  .btn.primary { background: var(--ink); color: #fff; }
+  .btn.primary:hover { background: #26262a; }
+  .btn.danger { color: var(--alert); background: none; }
+  .btn.danger:hover { background: rgba(229, 72, 77, .08); }
+
+  .empty { padding: 26px 14px; color: var(--ink-3); font-size: 13px; text-align: center; }
+
+  /* 看板：项目页 */
+  .board { display: flex; gap: 12px; margin-top: 14px; padding-bottom: 8px; overflow-x: auto; }
+  .board-col { flex: none; width: 208px; }
+  .board-head { display: flex; align-items: center; gap: 7px; padding: 0 4px 8px; font-size: 12.5px; font-weight: 600; }
+  .board-dot { width: 7px; height: 7px; border-radius: 50%; }
+  .board-n { color: var(--ink-3); font: 400 11px/1 var(--mono); }
+  .board-cards { display: grid; gap: 7px; }
+  .board-card {
+    display: grid;
+    gap: 5px;
+    padding: 10px 11px;
+    border: 0;
+    border-radius: 12px;
+    background: var(--well);
+    color: var(--ink);
+    font: 13px/1.4 var(--font);
+    text-align: left;
+    cursor: pointer;
+  }
+  .board-card:hover { background: var(--well-2); }
+  .board-card b { font-weight: 600; }
+  .board-card span { color: var(--ink-3); font-size: 11.5px; }
+
+  /* ===== 二级页：返回放在身份行左边，跟一级页同一个位置 ===== */
+  .objhead {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 16px 30px 14px;
+    border-bottom: 1px solid var(--line);
+    flex: none;
+  }
+  .back-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    height: 32px;
+    padding: 0 10px 0 6px;
+    border: 0;
+    border-radius: 9px;
+    background: var(--well);
+    color: var(--ink);
+    font: 500 12.5px/1 var(--font);
+    cursor: pointer;
+    flex: none;
+  }
+  .back-btn:hover { background: var(--well-2); }
+  .objhead .face {
+    display: grid;
+    place-items: center;
+    width: 40px;
+    height: 40px;
+    flex: none;
+    border-radius: 50%;
+    background: #efeff2;
+    color: var(--ink-2);
+    font-size: 14px;
+    font-weight: 700;
+  }
+  .objhead .who { min-width: 0; flex: 1; }
+  .objhead h1 { margin: 0; font-size: 19px; font-weight: 650; line-height: 1.3; }
+  .objhead .meta { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 5px; }
+  .objhead .acts { display: flex; gap: 6px; flex: none; }
+
+  .facts { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-top: 14px; }
+  .fact { padding: 10px 12px; border-radius: 12px; background: var(--well); }
+  .fact span { display: block; color: var(--ink-3); font-size: 11px; }
+  .fact b { display: block; margin-top: 3px; font-size: 13.5px; font-weight: 600; }
+
+  .kv { display: grid; grid-template-columns: 108px minmax(0, 1fr); gap: 8px 14px; padding: 13px 14px; }
+  .kv dt { color: var(--ink-3); font-size: 12.5px; }
+  .kv dd { margin: 0; font-size: 13px; color: #26262a; }
+
+  .ticks { display: flex; flex-wrap: wrap; gap: 6px; padding: 13px 14px; }
+  .tick {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 30px;
+    padding: 0 10px;
+    border: 0;
+    border-radius: 8px;
+    background: var(--paper);
+    box-shadow: inset 0 0 0 1px var(--well-2);
+    color: var(--ink-2);
+    font: 500 12px/1 var(--font);
+    cursor: pointer;
+  }
+  .tick em { color: var(--ink-3); font: 400 11px/1 var(--mono); font-style: normal; }
+  .tick.on { background: var(--ink); color: #fff; box-shadow: none; }
+  .tick.on em { color: rgba(255, 255, 255, .62); }
+
+  .fb { padding: 12px 14px; border-top: 1px solid var(--line); }
+  .fb:first-of-type { border-top: 0; }
+  .fb .when { color: var(--ink-3); font: 400 11.5px/1.4 var(--mono); }
+  .fb .what { margin-top: 3px; font-size: 13px; }
+
+  .footerbar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex: none;
+    padding: 12px 30px;
+    background: var(--paper);
+    box-shadow: 0 -1px 0 var(--line);
+  }
+  .footerbar .spacer { flex: 1; }
+
+  /* ===== 抽屉 ===== */
+  .scrim { position: fixed; inset: 0; z-index: 20; background: rgba(10, 10, 11, .26); opacity: 0; transition: opacity .18s ease; }
+  .scrim.on { opacity: 1; }
+  .scrim[hidden] { display: none; }
+  .drawer {
+    position: fixed;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 21;
+    display: flex;
+    flex-direction: column;
+    width: min(440px, 92vw);
+    background: var(--paper);
+    box-shadow: -18px 0 36px rgba(10, 10, 11, .12);
+    transform: translateX(100%);
+    transition: transform 260ms var(--ease);
+  }
+  .drawer.on { transform: translateX(0); }
+  .drawer[hidden] { display: none; }
+  .drawer-head { padding: 20px 22px 0; }
+  .drawer-head h2 { margin: 0; font-size: 16px; font-weight: 650; }
+  .drawer-head p { margin: 5px 0 0; color: var(--ink-3); font-size: 12.5px; }
+  .drawer-body { flex: 1; overflow-y: auto; padding: 16px 22px 28px; }
+  .drawer-foot { display: flex; gap: 8px; padding: 13px 22px; box-shadow: 0 -1px 0 var(--line); }
+  .drawer-foot .spacer { flex: 1; }
+
+  .form { display: grid; gap: 13px; }
+  .form label { display: grid; gap: 6px; color: var(--ink-2); font-size: 12.5px; }
+  .form input, .form select, .form textarea {
+    width: 100%;
+    padding: 9px 11px;
+    border: 1px solid var(--well-2);
+    border-radius: 10px;
+    background: var(--paper);
+    color: var(--ink);
+    font: 13px/1.5 var(--font);
+  }
+  .form input:focus, .form select:focus, .form textarea:focus { outline: 2px solid var(--live); outline-offset: -1px; border-color: transparent; }
+  .form .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .chip {
+    display: inline-flex;
+    align-items: center;
+    height: 28px;
+    padding: 0 11px;
+    border: 0;
+    border-radius: 999px;
+    background: var(--well);
+    color: var(--ink-2);
+    font: 500 12px/1 var(--font);
+    cursor: pointer;
+  }
+  .chip:hover { background: var(--well-2); }
+  .chip.on { background: var(--ink); color: #fff; }
+
+  .masked { display: inline-flex; align-items: center; gap: 8px; }
+  .masked .dots { letter-spacing: .18em; color: var(--ink-3); }
+  .masked .btn { height: 26px; padding: 0 10px; font-size: 11.5px; }
+
+  /* 原型说明条（不进应用） */
+  .note {
+    margin: 30px 0 0;
+    padding: 11px 13px;
+    border-radius: 12px;
+    background: var(--well);
+    color: var(--ink-3);
+    font-size: 12px;
+    line-height: 1.65;
+  }
+  .note b { color: var(--ink-2); }
+
+  /* 窄窗口：侧栏收成图标栏，内容保一个最小宽度、横向滚动，不把表格挤成一列。 */
+  @media (max-width: 980px) {
+    .shell { grid-template-columns: 72px minmax(0, 1fr); }
+    .side-top { padding: 0; justify-content: center; }
+    .side-top .side-btn[title="收起侧栏"] { display: none; }
+    .side-tab { justify-content: center; padding: 4px 0; }
+    .side-tab > span:last-child { display: none; }
+    .side-tab-icon { width: 44px; height: 44px; border-radius: 14px; }
+    .side-label, .proj-text, .proj-day { display: none; }
+    .proj-row { grid-template-columns: 1fr; justify-items: center; padding: 6px 0; }
+    .side-scroll { padding: 0 8px 8px; }
+    .top, .objhead, .scroll, .footerbar { padding-left: 18px; padding-right: 18px; }
+    .scroll { overflow-x: auto; }
+    .scroll > * { min-width: 600px; }
+  }
+</style>
+</head>
+<body>
+
+<div class="proto">
+  <b>二级页面原型</b>
+  <button type="button" data-case="a" class="on">项目 · 投资人 → 机构</button>
+  <button type="button" data-case="b">投资人 → 机构 / 联系人</button>
+  <button type="button" data-case="c">事件 → 公司</button>
+  <button type="button" data-case="d">日历 → 日程编辑</button>
+  <span class="hint">点一行进入 · 左上「返回」或 Esc 退出</span>
+</div>
+
+<div class="shell">
+  <aside class="side" id="side"></aside>
+  <main class="stage" id="stage">
+    <section class="level" id="l1" data-level="1"></section>
+    <section class="level" id="l2" data-level="2" hidden></section>
+    <section class="level" id="l3" data-level="3" hidden></section>
+  </main>
+</div>
+
+<div class="scrim" id="scrim" hidden></div>
+<aside class="drawer" id="drawer" hidden></aside>
+
+<script>
+/* ============================================================
+ * 图标（照应用侧栏的六个形状）
+ * ============================================================ */
+const ICON = {
+  search: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="7" cy="7" r="4.4"/><path d="m10.4 10.4 3 3"/></svg>',
+  plus: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M8 3v10M3 8h10"/></svg>',
+  panel: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="2" y="2.5" width="12" height="11" rx="2"/><path d="M6 2.5v11"/></svg>',
+  overview: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="2" y="2" width="5" height="5" rx="1"/><rect x="9" y="2" width="5" height="5" rx="1"/><rect x="2" y="9" width="5" height="5" rx="1"/><rect x="9" y="9" width="5" height="5" rx="1"/></svg>',
+  projects: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="8" cy="8" r="5.6"/><circle cx="8" cy="8" r="2"/></svg>',
+  investors: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="8" cy="8" r="5.6"/><circle cx="8" cy="8" r="1.1" fill="currentColor" stroke="none"/></svg>',
+  events: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M8 2 14 8 8 14 2 8Z"/></svg>',
+  calendar: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="2.5" y="3" width="11" height="10.5" rx="1.5"/><path d="M2.5 6.5h11M5.5 1.8v2.4M10.5 1.8v2.4"/></svg>',
+  contacts: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="8" cy="5.5" r="2.6"/><path d="M3 13.5c.7-2.6 2.6-4 5-4s4.3 1.4 5 4"/></svg>',
+  back: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" width="14" height="14"><path d="M10 3 5 8l5 5"/></svg>',
+};
+
+/* ============================================================
+ * 数据：示意，量级照本机真实库（66 个项目、733 家机构、1437 行对接记录）
+ * ============================================================ */
+const PROJECT = { name: '星桥数据', round: 'A 轮', step: '正在尽调', status: '执行中' };
+const FIRM = { name: '澄远资本', en: 'CHENGYUAN CAPITAL', type: 'VC', stage: 'A 轮', track: '企服、数据', follow: '持续跟进中', contact: '周岚', next: '11-28 15:00 路演', owed: 'BP' };
+const PERSON = { name: '周岚', title: '投资总监', firm: '澄远资本', phone: '138****2041', wechat: 'zhou****lan', email: 'zhou**@chengyuan.cn' };
+
+const SIDE_TABS = ['概览', '项目', '投资人', '事件', '日历', '通讯录'];
+const SIDE_TAB_ICON = ['overview', 'projects', 'investors', 'events', 'calendar', 'contacts'];
+const SIDE_PROJECTS = [
+  { name: '星桥数据', sub: '执行中 · 正在尽调', day: '第 41 天' },
+  { name: '北辰医疗', sub: 'Pitch · 等立项', day: '第 18 天' },
+  { name: '屿见科技', sub: '执行中 · 路演中', day: '第 63 天' },
+  { name: '见山物流', sub: 'Hold · 暂停', day: '第 12 天' },
+  { name: '南禾新材', sub: '已交割', day: '第 120 天' },
+  { name: '青禾生物', sub: 'Leads · 初次见面', day: '第 3 天' },
+];
+
+const PROJECT_TABS = ['概览', '进展', '投资人', '资料', '动态'];
+
+/* ============================================================
+ * 一级页模板：身份行（顶上）+ 分段标签（第二行）+ 内容
+ * ============================================================ */
+function pageHeader({ kind, icon, face, name, sub, tabs, active }) {
+  const lead = kind === 'project'
+    ? `<div class="top-face">${face}<i></i></div>`
+    : `<span class="top-icon">${ICON[icon] || ICON.overview}</span>`;
+  return `
+  <div class="top">
+    <div class="top-row">
+      ${lead}
+      <div>
+        <div class="top-name">${name}</div>
+        <div class="top-sub">${sub}</div>
+      </div>
+    </div>
+    ${tabs ? `
+    <nav class="top-line" role="tablist" aria-label="内容">
+      ${tabs.map((label) => `<button type="button" role="tab" class="seg-tab" aria-selected="${label === active}">${label}</button>`).join('')}
+    </nav>` : ''}
+  </div>`;
+}
+
+/* ============================================================
+ * 案例定义
+ * ============================================================ */
+const CASES = {
+  a: { l1: projectInvestors, l2: firmInProject, l3: firmArchive },
+  b: { l1: investorFirms, l2: firmDetail, l3: personDetail },
+  c: { l1: eventsList, l2: companyPage, drawer: roundForm },
+  d: { l1: calendarList, l2: eventEditor },
+};
+
+/* ---------- 案例 a ---------- */
+function projectInvestors() {
+  const rows = [
+    { name: FIRM.name, en: FIRM.en, follow: '持续跟进中', tone: 'live', contact: '周岚', next: '11-28 15:00', owed: 'BP' },
+    { name: '和裕创投', en: 'HEYU VENTURES', follow: '已路演', tone: 'live', contact: '林知远', next: '—', owed: '—' },
+    { name: '澜石基金', en: 'LANSHI FUND', follow: '待推荐', tone: '', contact: '—', next: '—', owed: 'Teaser' },
+    { name: '青禾资本', en: 'QINGHE CAPITAL', follow: 'Pass', tone: 'alert', contact: '许嘉', next: '—', owed: '—' },
+    { name: '北岩投资', en: 'BEIYAN', follow: '待路演', tone: 'need', contact: '—', next: '12-05 10:00', owed: '—' },
+  ];
+  const kpis = [['12', '推荐机构'], ['4', '路演安排'], ['9', '跟进中'], ['2', 'TS'], ['1', 'SPA'], ['3', '本周新推'], ['1', '本周路演']];
+  return `
+  ${pageHeader({ kind: 'project', face: '星', name: PROJECT.name, sub: `${PROJECT.status} · ${PROJECT.round} · ${PROJECT.step}`, tabs: PROJECT_TABS, active: '投资人' })}
+  <div class="scroll">
+    <div class="kpis">
+      ${kpis.map(([n, label]) => `<div class="kpi"><b>${n}</b><span>${label}</span></div>`).join('')}
+    </div>
+    <section class="sec">
+      <div class="sec-head">
+        <h3>机构清单</h3><span class="n">12</span>
+        <span class="spacer"></span>
+        <button type="button" class="btn">添加机构</button>
+        <button type="button" class="btn">批量导入</button>
+        <button type="button" class="btn">导出</button>
+      </div>
+      <div class="sheet">
+        <div class="row head" style="grid-template-columns:minmax(0,1.5fr) 120px 110px 130px 64px 18px">
+          <span>机构</span><span>跟进</span><span>联系人</span><span>下次见面</span><span>还欠</span><span></span>
+        </div>
+        ${rows.map((r) => `
+        <div class="row clickable" tabindex="0" role="button" data-enter="2"
+             style="grid-template-columns:minmax(0,1.5fr) 120px 110px 130px 64px 18px">
+          <span><span class="cell-title">${r.name}</span><span class="cell-sub">${r.en}</span></span>
+          <span>${r.follow ? `<span class="pill ${r.tone}">${r.follow}</span>` : '—'}</span>
+          <span class="cell-muted">${r.contact}</span>
+          <span class="cell-muted">${r.next}</span>
+          <span class="cell-muted">${r.owed}</span>
+          <span class="chev">›</span>
+        </div>`).join('')}
+      </div>
+    </section>
+    <p class="note"><b>一级页：</b>左栏是侧栏的六个标签和近期项目；内容区顶上只写「星桥数据 · 投资人」。点任意一行进二级页。内容滚动，顶上两行不动。</p>
+  </div>`;
+}
+
+function firmInProject() {
+  const ticks = [
+    ['Teaser 已发', '11-02', true], ['已路演', '11-20', true], ['反馈已收', '11-22', true],
+    ['TS 已发', '—', false], ['SPA 已签', '—', false], ['已交割', '—', false],
+  ];
+  return `
+  ${objectHeader({ face: '澄', name: FIRM.name, meta: `<span class="pill outline">在 ${PROJECT.name} 的跟进</span><span class="pill live">${FIRM.follow}</span><span class="pill outline">${FIRM.type}</span><span class="pill outline">${FIRM.stage}</span><span class="pill outline">${FIRM.track}</span>`, acts: `<button type="button" class="btn">编辑</button><button type="button" class="btn primary" data-enter="3">机构档案</button><button type="button" class="btn danger">删除</button>` })}
+  <div class="scroll">
+    <div class="facts">
+      <div class="fact"><span>联系人</span><b>${FIRM.contact}</b></div>
+      <div class="fact"><span>下次见面</span><b>${FIRM.next}</b></div>
+      <div class="fact"><span>还欠对方</span><b>${FIRM.owed}</b></div>
+      <div class="fact"><span>最近更新</span><b>今天</b></div>
+    </div>
+    <section class="sec">
+      <div class="sec-head"><h3>进度</h3><span class="n">3 / 6</span></div>
+      <div class="sheet"><div class="ticks">
+        ${ticks.map(([label, date, on]) => `<button type="button" class="tick ${on ? 'on' : ''}">${label}<em>${date}</em></button>`).join('')}
+      </div></div>
+    </section>
+    <section class="sec">
+      <div class="sec-head"><h3>反馈历史</h3><span class="n">2</span><span class="spacer"></span><button type="button" class="btn">加一条</button></div>
+      <div class="sheet">
+        <div class="fb"><div class="when">11-22 · 有进展</div><div class="what">看完 Teaser 有兴趣，约了 11-28 路演，关注数据合规和续费率。</div></div>
+        <div class="fb"><div class="when">11-05 · 一般</div><div class="what">A 轮额度还剩一些，等这一轮看完全部项目再定。</div></div>
+      </div>
+    </section>
+    <section class="sec">
+      <div class="sec-head"><h3>会议</h3><span class="n">1</span><span class="spacer"></span><button type="button" class="btn">约一场</button></div>
+      <div class="sheet">
+        <div class="row" style="grid-template-columns:120px minmax(0,1fr) auto">
+          <span class="cell-muted">11-28 15:00</span>
+          <span><span class="cell-title">星桥数据 · 投资人约见公司</span><span class="cell-sub">线上 · 周岚</span></span>
+          <span class="cell-muted">编辑</span>
+        </div>
+      </div>
+    </section>
+    <p class="note"><b>二级页：</b>「在星桥数据的跟进」属于项目分区，左侧栏继续跟「星桥数据」。右上「机构档案」才切到投资人分区。</p>
+  </div>`;
+}
+
+function firmArchive() {
+  return `
+  ${objectHeader({ face: '澄', name: FIRM.name, meta: `<span class="pill outline">机构档案</span><span class="pill live">活跃</span><span class="cell-muted">${FIRM.en}</span>`, acts: '', level: 3 })}
+  <div class="scroll">
+    <section class="sec">
+      <div class="sec-head"><h3>匹配条件</h3></div>
+      <div class="sheet"><dl class="kv">
+        <dt>机构性质</dt><dd>VC · 人民币 + 美元</dd>
+        <dt>投资阶段</dt><dd>A 轮、B 轮</dd>
+        <dt>偏好赛道</dt><dd>企服、数据、硬科技</dd>
+        <dt>决策机制</dt><dd>投委会每周三开，单笔 5000 万以内</dd>
+      </dl></div>
+    </section>
+    <section class="sec">
+      <div class="sec-head"><h3>在谈项目</h3><span class="n">2</span></div>
+      <div class="sheet">
+        <div class="row head" style="grid-template-columns:minmax(0,1.4fr) 110px 110px minmax(0,1fr)"><span>项目</span><span>环节</span><span>状态</span><span>下一步</span></div>
+        <div class="row" style="grid-template-columns:minmax(0,1.4fr) 110px 110px minmax(0,1fr)">
+          <span class="cell-title">星桥数据</span><span class="cell-muted">路演后</span><span><span class="pill live">跟进中</span></span><span class="cell-muted">等 TS 回复</span>
+        </div>
+        <div class="row" style="grid-template-columns:minmax(0,1.4fr) 110px 110px minmax(0,1fr)">
+          <span class="cell-title">北辰医疗</span><span class="cell-muted">初次见面</span><span><span class="pill need">待反馈</span></span><span class="cell-muted">补发材料</span>
+        </div>
+      </div>
+    </section>
+    <section class="sec">
+      <div class="sec-head"><h3>投资人</h3><span class="n">3</span></div>
+      <div class="sheet">
+        <div class="row head" style="grid-template-columns:minmax(0,1fr) 110px 140px minmax(0,1fr)"><span>姓名</span><span>职位</span><span>电话</span><span>在谈项目</span></div>
+        <div class="row" style="grid-template-columns:minmax(0,1fr) 110px 140px minmax(0,1fr)">
+          <span class="cell-title">周岚</span><span class="cell-muted">投资总监</span><span class="cell-muted">138****2041</span><span class="cell-muted">星桥数据</span>
+        </div>
+        <div class="row" style="grid-template-columns:minmax(0,1fr) 110px 140px minmax(0,1fr)">
+          <span class="cell-title">陈默</span><span class="cell-muted">合伙人</span><span class="cell-muted">139****7712</span><span class="cell-muted">北辰医疗</span>
+        </div>
+        <div class="row" style="grid-template-columns:minmax(0,1fr) 110px 140px minmax(0,1fr)">
+          <span class="cell-title">许嘉</span><span class="cell-muted">投资经理</span><span class="cell-muted">—</span><span class="cell-muted">—</span>
+        </div>
+      </div>
+    </section>
+    <p class="note"><b>第三级：</b>机构档案属于投资人分区，左侧栏切到「投资人」。返回回「澄远资本 · 在星桥数据的跟进」，侧栏跟回项目。</p>
+  </div>`;
+}
+
+/* ---------- 案例 b ---------- */
+function investorFirms() {
+  const firms = [
+    ['澄远资本', 'VC · A 轮 · 企服', '3 位联系人'],
+    ['和裕创投', 'VC · 天使 · 硬科技', '2 位联系人'],
+    ['澜石基金', 'PE · B 轮 · 医疗', '5 位联系人'],
+    ['青禾资本', 'VC · A 轮 · 消费', '1 位联系人'],
+    ['北岩投资', 'FA · — · —', '2 位联系人'],
+  ];
+  return `
+  ${pageHeader({ kind: 'tab', icon: 'investors', name: '投资人', sub: '703 家机构 · 491 位投资人', tabs: null })}
+  <div class="scroll">
+    <div class="sec-head" style="margin-top:14px">
+      <div class="chips">
+        <button type="button" class="chip on">机构 703</button>
+        <button type="button" class="chip">投资人 491</button>
+      </div>
+      <span class="spacer" style="flex:1"></span>
+      <button type="button" class="btn primary" id="add-firm">新增机构</button>
+    </div>
+    <div class="sheet" style="margin-top:12px">
+      <div class="row head" style="grid-template-columns:minmax(0,1.6fr) 150px 110px 18px"><span>机构</span><span>性质 · 阶段</span><span>联系人</span><span></span></div>
+      ${firms.map(([name, meta, people]) => `
+      <div class="row clickable" tabindex="0" role="button" data-enter="2" style="grid-template-columns:minmax(0,1.6fr) 150px 110px 18px">
+        <span><span class="cell-title">${name}</span></span>
+        <span class="cell-muted">${meta}</span>
+        <span class="cell-muted">${people}</span>
+        <span class="chev">›</span>
+      </div>`).join('')}
+    </div>
+    <p class="note"><b>一级页：</b>「投资人」是侧栏的标签。内容区顶上只写「投资人」。点一家机构进二级页，点一位投资人进去看联系方式。这两条不在列表下面长出明细。</p>
+  </div>`;
+}
+
+function firmDetail() {
+  return `
+  ${objectHeader({ face: '澄', name: FIRM.name, meta: `<span class="pill live">活跃</span><span class="cell-muted">${FIRM.en}</span>`, acts: `<button type="button" class="btn">编辑</button><button type="button" class="btn danger">删除</button>` })}
+  <div class="scroll">
+    <section class="sec">
+      <div class="sec-head"><h3>匹配条件</h3></div>
+      <div class="sheet"><dl class="kv">
+        <dt>机构性质</dt><dd>VC · 人民币 + 美元</dd>
+        <dt>投资阶段</dt><dd>A 轮、B 轮</dd>
+        <dt>偏好赛道</dt><dd>企服、数据、硬科技</dd>
+      </dl></div>
+    </section>
+    <section class="sec">
+      <div class="sec-head"><h3>联系人</h3><span class="n">3</span><span class="spacer"></span><button type="button" class="btn">添加投资人</button></div>
+      <div class="sheet">
+        ${['周岚 · 投资总监', '陈默 · 合伙人', '许嘉 · 投资经理'].map((line) => `
+        <div class="row clickable" tabindex="0" role="button" data-enter="3" style="grid-template-columns:minmax(0,1fr) 18px">
+          <span class="cell-title">${line}</span><span class="chev">›</span>
+        </div>`).join('')}
+      </div>
+    </section>
+    <p class="note"><b>二级页：</b>点一位投资人进第三级，看联系方式。从第三级返回回到这一页。</p>
+  </div>`;
+}
+
+function personDetail() {
+  return `
+  ${objectHeader({ level: 3, face: '周', name: PERSON.name, meta: `<span class="pill outline">投资人档案</span><span class="pill">${PERSON.title} · ${PERSON.firm}</span><span class="pill outline">A 轮</span><span class="pill outline">企服</span>`, acts: `<button type="button" class="btn">编辑</button><button type="button" class="btn danger">删除</button>` })}
+  <div class="scroll">
+    <section class="sec">
+      <div class="sec-head"><h3>联系方式</h3></div>
+      <div class="sheet"><dl class="kv">
+        <dt>手机</dt><dd><span class="masked"><span class="dots">138****2041</span><button type="button" class="btn">显示</button></span></dd>
+        <dt>微信</dt><dd><span class="masked"><span class="dots">zhou****lan</span><button type="button" class="btn">显示</button></span></dd>
+        <dt>邮箱</dt><dd><span class="masked"><span class="dots">zhou**@chengyuan.cn</span><button type="button" class="btn">显示</button></span></dd>
+      </dl></div>
+    </section>
+    <section class="sec">
+      <div class="sec-head"><h3>信息</h3></div>
+      <div class="sheet"><dl class="kv">
+        <dt>所属机构</dt><dd>${PERSON.firm}</dd>
+        <dt>关注阶段</dt><dd>A 轮、B 轮</dd>
+        <dt>偏好赛道</dt><dd>数据、企服</dd>
+        <dt>备注</dt><dd>偏好看长期续费，关注合规。第一次见面在 11-22。</dd>
+      </dl></div>
+    </section>
+    <p class="note"><b>第三级（浅）：</b>联系方式默认打码，点「显示」才展开。返回回「澄远资本」。</p>
+  </div>`;
+}
+
+/* ---------- 案例 c ---------- */
+function eventsList() {
+  const rows = [
+    ['星桥数据', '杭州星桥数据科技有限公司', 'A 轮 · 8000 万', '2 轮', '数据'],
+    ['北辰医疗', '北辰医疗器械（苏州）有限公司', 'B 轮 · 1.2 亿', '3 轮', '医疗'],
+    ['屿见科技', '上海屿见智能科技有限公司', '天使 · 2000 万', '1 轮', '硬科技'],
+    ['见山物流', '见山物流（深圳）有限公司', 'C 轮 · 3 亿', '3 轮', '物流'],
+  ];
+  return `
+  ${pageHeader({ kind: 'tab', icon: 'events', name: '事件', sub: '投资事件库', tabs: null })}
+  <div class="scroll">
+    <div class="sec-head" style="margin-top:14px">
+      <span class="spacer" style="flex:1"></span>
+      <button type="button" class="btn primary">新增公司</button>
+    </div>
+    <div class="sheet" style="margin-top:12px">
+      <div class="row head" style="grid-template-columns:minmax(0,1.4fr) minmax(0,1.6fr) 150px 90px 18px"><span>公司</span><span>全称</span><span>最近一轮</span><span>融资</span><span></span></div>
+      ${rows.map(([name, full, last, n, track]) => `
+      <div class="row clickable" tabindex="0" role="button" data-enter="2" style="grid-template-columns:minmax(0,1.4fr) minmax(0,1.6fr) 150px 90px 18px">
+        <span><span class="cell-title">${name}</span><span class="cell-sub">${track}</span></span>
+        <span class="cell-muted">${full}</span>
+        <span class="cell-muted">${last}</span>
+        <span class="cell-muted">${n}</span>
+        <span class="chev">›</span>
+      </div>`).join('')}
+    </div>
+    <p class="note"><b>一级页：</b>「事件」是侧栏的标签。点一家公司进二级页。各轮融资在二级页里列，不再在原清单下面逐层展开。</p>
+  </div>`;
+}
+
+function companyPage() {
+  const rounds = [
+    ['2026-11', 'A 轮', '8000 万', '6 亿', '澄远资本、和裕创投', '—'],
+    ['2025-03', 'Pre-A 轮', '2500 万', '1.5 亿', '澜石基金', '青禾资本'],
+  ];
+  return `
+  ${objectHeader({ face: '星', name: '星桥数据', meta: `<span class="pill">杭州星桥数据科技有限公司</span><span class="pill outline">数据</span><span class="pill outline">实时数仓</span>`, acts: `<button type="button" class="btn">编辑</button><button type="button" class="btn danger">删除</button>` })}
+  <div class="scroll">
+    <section class="sec">
+      <div class="sec-head"><h3>公司简介</h3></div>
+      <div class="sheet"><dl class="kv"><dt>业务</dt><dd>实时数仓，客户集中在零售和物流，团队 30 人，总部杭州。</dd></dl></div>
+    </section>
+    <section class="sec">
+      <div class="sec-head"><h3>各轮融资</h3><span class="n">2</span><span class="spacer"></span><button type="button" class="btn" id="add-round">加一轮</button></div>
+      <div class="sheet">
+        <div class="row head" style="grid-template-columns:90px 90px minmax(0,1fr) 90px minmax(0,1.4fr) 90px"><span>日期</span><span>轮次</span><span>金额</span><span>估值</span><span>投资方</span><span>FA</span></div>
+        ${rounds.map(([date, round, amount, value, firms, fa]) => `
+        <div class="row" style="grid-template-columns:90px 90px minmax(0,1fr) 90px minmax(0,1.4fr) 90px">
+          <span class="cell-muted">${date}</span><span><span class="pill outline">${round}</span></span>
+          <span class="cell-title">${amount}</span><span class="cell-muted">${value}</span>
+          <span class="cell-muted">${firms}</span><span class="cell-muted">${fa}</span>
+        </div>`).join('')}
+      </div>
+    </section>
+    <p class="note"><b>二级页 + 抽屉：</b>「加一轮」打开右边抽屉，保存后收起，公司页还在。Esc 先关抽屉，再按一次才返回一级。</p>
+  </div>`;
+}
+
+function roundForm() {
+  return `
+  <div class="drawer-head"><h2>加一轮融资</h2><p>星桥数据</p></div>
+  <div class="drawer-body">
+    <div class="form">
+      <div class="pair">
+        <label>日期<input type="month" value="2026-12"></label>
+        <label>轮次<select><option>—</option><option selected>A 轮</option><option>B 轮</option></select></label>
+      </div>
+      <div class="pair">
+        <label>金额<input type="text" placeholder="例如 8000 万"></label>
+        <label>估值<input type="text" placeholder="例如 6 亿"></label>
+      </div>
+      <label>投资方
+        <div class="chips">
+          <button type="button" class="chip on">澄远资本</button>
+          <button type="button" class="chip on">和裕创投</button>
+          <button type="button" class="chip">澜石基金</button>
+          <button type="button" class="chip">青禾资本</button>
+        </div>
+      </label>
+      <label>FA
+        <div class="chips"><button type="button" class="chip">青禾资本</button><button type="button" class="chip">—</button></div>
+      </label>
+    </div>
+  </div>
+  <div class="drawer-foot">
+    <button type="button" class="btn danger" id="drawer-cancel">取消</button>
+    <span class="spacer"></span>
+    <button type="button" class="btn primary" id="drawer-save">保存</button>
+  </div>`;
+}
+
+/* ---------- 案例 d ---------- */
+function calendarList() {
+  const items = [
+    ['09:30–10:00', '星桥数据 · 内部对齐', '线上'],
+    ['11:00–12:00', '北辰医疗 · 投资人约见公司', '线下 · 苏州工业园区'],
+    ['14:00–14:30', '青禾资本 · 电话沟通', '线上'],
+    ['16:00–17:00', '待办：准备尽调清单', '截止前占位'],
+  ];
+  return `
+  ${pageHeader({ kind: 'tab', icon: 'calendar', name: '日历', sub: '12 月 2 日 · 周三 · 4 项', tabs: null })}
+  <div class="scroll">
+    <div class="sec-head" style="margin-top:14px">
+      <h3>当天</h3><span class="n">4 项</span>
+      <span class="spacer" style="flex:1"></span>
+      <button type="button" class="btn primary">新建日程</button>
+    </div>
+    <div class="sheet">
+      ${items.map(([time, title, place]) => `
+      <div class="row clickable" tabindex="0" role="button" data-enter="2" style="grid-template-columns:130px minmax(0,1fr) 180px 18px">
+        <span class="cell-muted">${time}</span>
+        <span class="cell-title">${title}</span>
+        <span class="cell-muted">${place}</span>
+        <span class="chev">›</span>
+      </div>`).join('')}
+    </div>
+    <p class="note"><b>一级页：</b>「日历」是侧栏的标签。点一场进编辑页，写完保存回到这一天的清单。</p>
+  </div>`;
+}
+
+function eventEditor() {
+  return `
+  ${objectHeader({ face: '星', name: '星桥数据 · 内部对齐', meta: `<span class="pill live">已结束</span><span class="pill outline">项目会议</span><span class="pill outline">线上</span>`, acts: ``, dense: true })}
+  <div class="scroll" style="padding-bottom:20px">
+    <section class="sec" style="margin-top:12px">
+      <div class="form">
+        <label>标题<input type="text" value="星桥数据 · 内部对齐"></label>
+        <div class="pair">
+          <label>日期<input type="date" value="2026-12-02"></label>
+          <label>会议类型<select><option selected>项目会议</option><option>投资人约见公司</option><option>投资人约见投资人</option></select></label>
+        </div>
+        <div class="pair">
+          <label>开始<input type="time" value="09:30"></label>
+          <label>结束<input type="time" value="10:00"></label>
+        </div>
+        <label>地点<div class="chips"><button type="button" class="chip on">线上</button><button type="button" class="chip">线下</button></div></label>
+        <label>链接或地址<input type="text" value="https://meeting.tencent.com/…"></label>
+        <label>参与人<div class="chips"><button type="button" class="chip on">我</button><button type="button" class="chip">林知远</button><button type="button" class="chip">许嘉</button></div></label>
+        <label>备注<textarea rows="3">对齐本周尽调节奏，准备材料清单。</textarea></label>
+      </div>
+    </section>
+    <p class="note"><b>二级页（表单型）：</b>顶部左边「返回」，右边放「删除」；保存和取消在底部操作条上，滚得再长也看得见。</p>
+  </div>
+  <div class="footerbar">
+    <span class="spacer"></span>
+    <button type="button" class="btn" data-leave="1">取消</button>
+    <button type="button" class="btn primary" data-leave="1">保存</button>
+  </div>`;
+}
+
+/* ============================================================
+ * 二级页的对象头：左边返回，中间对象，右边操作
+ * ============================================================ */
+function objectHeader({ face, name, meta, acts, dense = false, level = 2 }) {
+  return `
+  <header class="objhead" ${dense ? 'style="padding-bottom:12px"' : ''}>
+    <button type="button" class="back-btn" data-leave="${level - 1}" aria-label="返回">${ICON.back}<span>返回</span></button>
+    <div class="face">${face}</div>
+    <div class="who">
+      <h1>${name}</h1>
+      <div class="meta">${meta}</div>
+    </div>
+    ${acts ? `<div class="acts">${acts}</div>` : ''}
+  </header>`;
+}
+
+/* ============================================================
+ * 切换逻辑
+ * ============================================================ */
+const el = {
+  side: document.getElementById('side'),
+  l1: document.getElementById('l1'),
+  l2: document.getElementById('l2'),
+  l3: document.getElementById('l3'),
+  scrim: document.getElementById('scrim'),
+  drawer: document.getElementById('drawer'),
+};
+const LEVELS = { 1: el.l1, 2: el.l2, 3: el.l3 };
+const state = { caseId: 'a', level: 1, scrolls: { 1: 0, 2: 0, 3: 0 }, drawerOpen: false };
+const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+const levelEl = (level) => LEVELS[level];
+const scrollOf = (level) => levelEl(level).querySelector('.scroll');
+
+function rememberScroll(level) {
+  const node = scrollOf(level);
+  if (node) state.scrolls[level] = node.scrollTop;
+}
+function restoreScroll(level) {
+  const node = scrollOf(level);
+  if (node) node.scrollTop = state.scrolls[level] ?? 0;
+}
+function paint(level) {
+  const fn = CASES[state.caseId][`l${level}`];
+  if (!fn) return;
+  const node = levelEl(level);
+  node.innerHTML = fn();
+  bindLevel(level);
+}
+
+/** 显示一级：目标滑进来，当前一页滑出去。 */
+function go(level) {
+  const from = state.level;
+  if (from === level) return;
+  rememberScroll(from);
+  const fromNode = levelEl(from);
+  const toNode = levelEl(level);
+  if (!toNode.innerHTML) paint(level);
+  toNode.hidden = false;
+  restoreScroll(level);
+  if (!reducedMotion) {
+    const enterClass = level > from ? 'enter-l2' : 'enter-l1';
+    const leaveClass = level > from ? 'leave-l1' : 'leave-l2';
+    toNode.classList.add(enterClass);
+    fromNode.classList.add(leaveClass);
+    void toNode.offsetWidth;
+    toNode.classList.remove(enterClass);
+    window.setTimeout(() => {
+      fromNode.hidden = true;
+      fromNode.classList.remove(leaveClass);
+    }, 240);
+  } else {
+    fromNode.hidden = true;
+  }
+  state.level = level;
+  // 侧栏跟着层级换：进机构页时跟「投资人」，退出回到项目页时跟回项目。
+  if (state.caseId === 'a') drawSide();
+  const title = toNode.querySelector('h1, .top-name');
+  if (title) {
+    title.setAttribute('tabindex', '-1');
+    window.setTimeout(() => title.focus({ preventScroll: true }), reducedMotion ? 0 : 60);
+  }
+}
+
+function leaveTo(level) {
+  if (level >= state.level) return;
+  go(level);
+}
+
+function bindLevel(level) {
+  const node = levelEl(level);
+  node.querySelectorAll('[data-enter]').forEach((item) => {
+    const enter = () => { go(Number(item.dataset.enter)) };
+    item.addEventListener('click', enter);
+    item.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); enter(); }
+    });
+  });
+  node.querySelectorAll('[data-leave]').forEach((item) => {
+    item.addEventListener('click', () => { leaveTo(Number(item.dataset.leave)) });
+  });
+  const add = node.querySelector('#add-firm, #add-round');
+  if (add) add.addEventListener('click', openDrawer);
+}
+
+function openDrawer() {
+  const fn = CASES[state.caseId].drawer;
+  if (!fn) return;
+  el.drawer.innerHTML = fn();
+  el.scrim.hidden = false;
+  el.drawer.hidden = false;
+  void el.scrim.offsetWidth;
+  el.scrim.classList.add('on');
+  el.drawer.classList.add('on');
+  state.drawerOpen = true;
+  el.drawer.querySelectorAll('#drawer-cancel, #drawer-save').forEach((button) => button.addEventListener('click', closeDrawer));
+  el.drawer.querySelectorAll('.chip').forEach((chip) => chip.addEventListener('click', () => chip.classList.toggle('on')));
+  const first = el.drawer.querySelector('input, select, textarea');
+  if (first) window.setTimeout(() => first.focus(), reducedMotion ? 0 : 80);
+}
+function closeDrawer() {
+  if (!state.drawerOpen) return;
+  state.drawerOpen = false;
+  el.scrim.classList.remove('on');
+  el.drawer.classList.remove('on');
+  window.setTimeout(() => {
+    if (state.drawerOpen) return;
+    el.scrim.hidden = true;
+    el.drawer.hidden = true;
+  }, reducedMotion ? 0 : 260);
+}
+
+document.addEventListener('keydown', (event) => {
+  if (event.key !== 'Escape') return;
+  if (state.drawerOpen) { closeDrawer(); return; }
+  if (state.level > 1) leaveTo(state.level - 1);
+});
+el.scrim.addEventListener('click', closeDrawer);
+
+/* 顶部案例切换：每换一个案例，从一级页重新开始。 */
+document.querySelectorAll('.proto [data-case]').forEach((button) => {
+  button.addEventListener('click', () => {
+    document.querySelectorAll('.proto [data-case]').forEach((other) => other.classList.toggle('on', other === button));
+    state.caseId = button.dataset.case;
+    state.level = 1;
+    state.scrolls = { 1: 0, 2: 0, 3: 0 };
+    Object.entries(LEVELS).forEach(([level, node]) => {
+      node.classList.remove('enter-l1', 'enter-l2', 'leave-l1', 'leave-l2');
+      node.hidden = level !== '1';
+      node.innerHTML = '';
+    });
+    paint(1); paint(2); paint(3);
+    el.l1.hidden = false;
+    bindLevel(1);
+    closeDrawer();
+    drawSide();
+  });
+});
+
+/* ============================================================
+ * 侧栏：顶端三个圆按钮 + 六个标签 + 近期项目
+ * ============================================================ */
+/** 侧栏现在跟哪一块：项目页和「在某个项目里的跟进」都属于项目分区，跟项目；
+ *  「机构档案」「投资人档案」属于投资人分区，跟「投资人」。 */
+function sideTrack() {
+  if (state.caseId === 'a') {
+    if (state.level <= 2) return { tab: null, project: '星桥数据' };
+    return { tab: '投资人', project: null };
+  }
+  return { tab: { b: '投资人', c: '事件', d: '日历' }[state.caseId], project: null };
+}
+
+function drawSide() {
+  const track = sideTrack();
+  const tabIndex = track.tab ? SIDE_TABS.indexOf(track.tab) : -1;
+  el.side.innerHTML = `
+    <div class="side-top">
+      <button type="button" class="side-btn" title="收起侧栏">${ICON.panel}</button>
+      <button type="button" class="side-btn" title="搜索">${ICON.search}</button>
+      <button type="button" class="side-btn" title="新建项目">${ICON.plus}</button>
+    </div>
+    <div class="side-tabs" role="tablist" aria-orientation="vertical">
+      ${SIDE_TABS.map((label, index) => `
+      <button type="button" role="tab" class="side-tab" data-current="${index === tabIndex}">
+        <span class="side-tab-icon">${ICON[SIDE_TAB_ICON[index]]}</span>
+        <span>${label}</span>
+      </button>`).join('')}
+    </div>
+    <div class="side-scroll">
+      <div class="side-label"><span>项目</span><span class="n">${SIDE_PROJECTS.length}</span></div>
+      ${SIDE_PROJECTS.map((project) => `
+      <button type="button" class="proj-row" data-current="${project.name === track.project}">
+        <span class="proj-face">${project.name.slice(0, 1)}</span>
+        <span class="proj-text"><span class="proj-name">${project.name}</span><span class="proj-sub">${project.sub}</span></span>
+        <span class="proj-day">${project.day}</span>
+      </button>`).join('')}
+    </div>`;
+}
+
+/* 启动 */
+paint(1); paint(2); paint(3);
+bindLevel(1);
+drawSide();
+</script>
+</body>
+</html>

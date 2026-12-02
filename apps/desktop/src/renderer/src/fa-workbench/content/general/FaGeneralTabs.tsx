@@ -96,7 +96,7 @@ export function FaGeneralTabPage({
   onOpenInstitution: (roomId: string) => void
 }) {
   if (tab === 'projects') return <ProjectsBoard projects={listed} onOpenProject={onOpenProject} />
-  if (tab === 'investors') return <InvestorsPage onOpenInstitution={onOpenInstitution} />
+  if (tab === 'investors') return <InvestorsPage />
   if (tab === 'events') return <EventsPage onOpenInstitution={onOpenInstitution} />
   if (tab === 'calendar') return <CalendarPage onOpenProject={onOpenProject} />
   return <ContactsPage />

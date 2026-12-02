@@ -1,0 +1,875 @@
+/*
+ * 二级页的外壳、抽屉和跟进页里的样式。类名都以 fa- 开头，作用范围只在工作台里：
+ * - fa-stage / fa-st-*：一摞页的舞台和每层的进出。
+ * - fa-objhead：二级页的对象头（返回 + 对象 + 操作）。
+ * - fa-drawer：右侧抽屉。
+ * - fa-fu-*：跟进页、档案页的内容（区块、清单、图例、联系方式打码）。
+ * 摆法照 docs/design/fa-secondary-pages.html；值都取 tokens.css 里的 --fa-*。
+ */
+
+/* ===== 一摞页的舞台 ===== */
+
+.fa-stage {
+  position: relative;
+  display: grid;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  grid-template-columns: minmax(0, 1fr);
+  overflow: hidden;
+  background: var(--fa-paper);
+}
+
+/* 一摞：左边是这一页，右边是这一摞的对话区。只收起 / 展开最上面那一摞的对话区，
+   底下各层不按自己藏着的开关缩成一栏，免得退出动画里露出一条多出来的右边距。 */
+.fa-overlay {
+  display: grid;
+  height: 100%;
+  min-height: 0;
+  grid-template-columns: minmax(0, 1fr) var(--fa-chat);
+}
+
+.fa-wb[data-chat='closed'] > .fa-stage > .fa-st-level:last-child .fa-overlay {
+  grid-template-columns: minmax(0, 1fr) var(--fa-chat-edge);
+}
+
+.fa-wb[data-chat='closed'] > .fa-stage > .fa-st-level:last-child .fa-main-chat {
+  display: none;
+}
+
+.fa-overlay > .fa-main {
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  flex-direction: column;
+}
+
+.fa-overlay > .fa-main > .fa-rail,
+.fa-overlay > .fa-main > .fa-level-body {
+  flex: 1;
+}
+
+.fa-overlay > .fa-main-chat > * {
+  min-height: 0;
+  flex: 1;
+}
+
+/* 右边这条对话区原先贴着外壳的右边排（内容区一栏、对话区一栏）；现在它在一摞里自己的一格，
+   原来抵着的那一边要收回来。 */
+.fa-overlay > .fa-main-chat > .fa-chat {
+  margin: 0;
+  max-width: none;
+}
+
+.fa-st-level {
+  display: flex;
+  width: 100%;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  grid-area: 1 / 1;
+  background: var(--fa-paper);
+  transition: transform 240ms cubic-bezier(.22, 1, .36, 1), opacity 180ms ease;
+}
+
+/* 一级页：首页和项目页。不被压住时不画右边线（右边那一栏本来就不是它的一部分）。 */
+.fa-st-general {
+  border-right: 1px solid var(--fa-line);
+}
+
+/* 被压住的一级页：往左让开一点，看起来在下面。它只在进出的那 240ms 里画，滑完就藏起来。 */
+.fa-st-level.fa-st-below {
+  transform: translateX(-12px);
+  opacity: .7;
+  pointer-events: none;
+}
+
+.fa-st-level.fa-st-below.fa-st-exit-up {
+  transform: translateY(-10px);
+}
+
+/* 新的一层：从右边 26 像素滑进原位。 */
+.fa-st-level.fa-st-enter {
+  transform: translateX(26px);
+  opacity: 0;
+}
+
+.fa-st-level.fa-st-enter.fa-st-exit-up {
+  transform: translateY(24px);
+}
+
+/* 退出去的一层：滑回右边，滑完拿掉。 */
+.fa-st-level.fa-st-leave {
+  transform: translateX(100%);
+  opacity: 0;
+  pointer-events: none;
+  transition: transform 240ms cubic-bezier(.22, 1, .36, 1), opacity 200ms ease;
+}
+
+.fa-st-level.fa-st-leave.fa-st-exit-up {
+  transform: translateY(100%);
+}
+
+/* 进来的那一层滑完、退出去的那一层滑走以后再换阶段：不在屏幕里的一级页不占位，
+   免得它盖住上面那一层的抽屉，或者让底层多出一条右边距。 */
+.fa-st-level.fa-st-gone {
+  display: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fa-st-level {
+    transition: none;
+  }
+}
+
+/* 二级页那一层：对象头在上面不动，下面那一栏自己滚。 */
+.fa-level-body {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  flex-direction: column;
+}
+
+/* ===== 二级页的对象头 ===== */
+
+.fa-objhead {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 12px;
+  padding: 16px var(--fa-cx-pad, 28px) 14px;
+  border-bottom: 1px solid var(--fa-line);
+  background: var(--fa-paper);
+}
+
+.fa-obj-back {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+  height: 32px;
+  padding: 0 10px 0 6px;
+  border: 0;
+  border-radius: 9px;
+  background: var(--fa-well);
+  color: var(--fa-ink);
+  font: 500 12.5px/1 var(--fa-font);
+  cursor: pointer;
+}
+
+.fa-obj-back:hover {
+  background: var(--fa-well-2);
+}
+
+.fa-objhead-face {
+  display: grid;
+  flex: none;
+  width: 34px;
+  height: 34px;
+  place-items: center;
+  border-radius: 50%;
+  background: #efeff2;
+  color: var(--fa-ink-2);
+  font-size: 12.5px;
+  font-weight: 700;
+}
+
+.fa-objhead-who {
+  min-width: 0;
+  flex: 1;
+}
+
+.fa-objhead h1 {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 10px;
+  margin: 0;
+  font-size: 17px;
+  font-weight: 650;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+.fa-objhead[data-level='3'] h1 {
+  font-size: 16px;
+}
+
+.fa-objhead h1:focus {
+  outline: none;
+}
+
+.fa-objhead-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 4px;
+  color: var(--fa-ink-2);
+  font-size: 12.5px;
+}
+
+.fa-objhead-acts {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+}
+
+/* 「在 xxx 的跟进」：标题后面的一枚小标签，不和名字抢位置。 */
+.fa-fu-objtag {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 7px;
+  border-radius: 6px;
+  background: var(--fa-well-2);
+  color: var(--fa-ink-2);
+  font-size: 11.5px;
+  font-weight: 500;
+  line-height: 1;
+}
+
+/* ===== 右侧抽屉 ===== */
+
+.fa-drawer-scrim {
+  position: fixed;
+  z-index: 40;
+  inset: 0;
+  background: rgba(10, 10, 11, .26);
+  opacity: 0;
+  transition: opacity .18s ease;
+}
+
+.fa-drawer-scrim.fa-is-on {
+  opacity: 1;
+}
+
+.fa-drawer {
+  position: fixed;
+  z-index: 41;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  display: flex;
+  width: min(440px, 92vw);
+  flex-direction: column;
+  background: var(--fa-paper);
+  box-shadow: -18px 0 36px rgba(10, 10, 11, .12);
+  transform: translateX(100%);
+  transition: transform 260ms cubic-bezier(.22, 1, .36, 1);
+}
+
+.fa-drawer.fa-is-on {
+  transform: translateX(0);
+}
+
+.fa-drawer-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 20px 22px 0;
+}
+
+.fa-drawer-title {
+  flex: 1;
+  min-width: 0;
+}
+
+.fa-drawer-head h2 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 650;
+}
+
+.fa-drawer-head p {
+  margin: 5px 0 0;
+  color: var(--fa-ink-3);
+  font-size: 12.5px;
+}
+
+.fa-drawer-close {
+  display: grid;
+  flex: none;
+  width: 30px;
+  height: 30px;
+  place-items: center;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--fa-ink-2);
+  cursor: pointer;
+}
+
+.fa-drawer-close:hover {
+  background: var(--fa-well-2);
+  color: var(--fa-ink);
+}
+
+.fa-drawer-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 16px 22px 28px;
+}
+
+.fa-drawer-foot {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  padding: 13px 22px;
+  box-shadow: 0 -1px 0 var(--fa-line);
+}
+
+.fa-drawer-fields {
+  display: grid;
+  gap: 12px;
+}
+
+.fa-drawer-formfoot {
+  margin-top: 14px;
+}
+
+.fa-drawer-formfoot p {
+  margin: 0 0 10px;
+  color: var(--fa-ink-2);
+  font-size: 13px;
+}
+
+.fa-drawer-formacts {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.fa-drawer-btn {
+  height: 32px;
+  padding: 0 13px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--fa-well);
+  color: var(--fa-ink);
+  font: 500 12.5px/1 var(--fa-font);
+  cursor: pointer;
+}
+
+.fa-drawer-btn:hover {
+  background: var(--fa-well-2);
+}
+
+.fa-drawer-btn:disabled {
+  opacity: .5;
+  cursor: default;
+}
+
+.fa-drawer-btn-primary {
+  background: var(--fa-ink);
+  color: #fff;
+}
+
+.fa-drawer-btn-primary:hover {
+  background: #26262a;
+}
+
+.fa-drawer-btn-danger {
+  background: none;
+  color: var(--fa-alert);
+}
+
+.fa-drawer-btn-danger:hover {
+  background: rgba(229, 72, 77, .08);
+}
+
+.fa-drawer-delete {
+  height: 32px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 10px;
+  background: none;
+  color: var(--fa-alert);
+  font: 500 12.5px/1 var(--fa-font);
+  cursor: pointer;
+}
+
+.fa-drawer-delete:hover {
+  background: rgba(229, 72, 77, .08);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fa-drawer,
+  .fa-drawer-scrim {
+    transition: none;
+  }
+}
+
+/* ===== 跟进页、档案页的内容 ===== */
+
+.fa-fu {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.fa-fu-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 4px var(--fa-cx-pad, 28px) 56px;
+}
+
+.fa-fu-body > * {
+  width: 100%;
+  max-width: var(--fa-focus);
+  margin-right: auto;
+  margin-left: auto;
+}
+
+.fa-fu-shell {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  flex-direction: column;
+}
+
+.fa-fu-sec {
+  margin-top: 14px;
+}
+
+.fa-fu-sec:first-child {
+  margin-top: 6px;
+}
+
+.fa-fu-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  margin: 0 2px 8px;
+}
+
+.fa-fu-head h3 {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.fa-fu-n {
+  color: var(--fa-ink-3);
+  font: 400 11.5px/1 var(--fa-mono);
+}
+
+.fa-fu-sheet {
+  border-radius: 14px;
+  background: var(--fa-paper);
+  box-shadow: inset 0 0 0 1px var(--fa-line);
+  overflow: hidden;
+}
+
+.fa-fu-row2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px 16px;
+  padding: 14px;
+}
+
+.fa-fu-row2 .fa-cx-sel {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  color: var(--fa-ink-2);
+  font-size: 12px;
+}
+
+.fa-fu-fact span {
+  display: block;
+  color: var(--fa-ink-3);
+  font-size: 11px;
+}
+
+.fa-fu-fact b {
+  display: block;
+  margin-top: 4px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.fa-fu-acts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
+  grid-column: 1 / -1;
+}
+
+/* 十一个勾 */
+.fa-fu-ticks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 13px 14px;
+}
+
+.fa-fu-tick {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--fa-paper);
+  box-shadow: inset 0 0 0 1px var(--fa-well-2);
+  color: var(--fa-ink-2);
+  font: 500 12px/1 var(--fa-font);
+  cursor: pointer;
+}
+
+.fa-fu-tick:disabled {
+  cursor: default;
+}
+
+.fa-fu-tick em {
+  color: var(--fa-ink-3);
+  font: 400 11px/1 var(--fa-mono);
+  font-style: normal;
+}
+
+.fa-fu-tick.fa-fu-is-on {
+  background: var(--fa-ink);
+  color: #fff;
+  box-shadow: none;
+}
+
+.fa-fu-tick.fa-fu-is-on em {
+  color: rgba(255, 255, 255, .62);
+}
+
+.fa-fu-tick-pick {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 0 14px 12px;
+  color: var(--fa-ink-2);
+  font-size: 12.5px;
+}
+
+.fa-fu-tick-pick .fa-cx-inp {
+  width: auto;
+}
+
+/* 反馈和会议 */
+.fa-fu-fbs .fa-fu-fb,
+.fa-fu-mtgs .fa-fu-mtg {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 10px;
+  padding: 12px 14px;
+}
+
+.fa-fu-fbs > .fa-fu-fb + .fa-fu-fb,
+.fa-fu-mtgs > .fa-fu-mtg + .fa-fu-mtg {
+  border-top: 1px solid var(--fa-line);
+}
+
+.fa-fu-fb .fa-cx-tl-time,
+.fa-fu-mtg .fa-cx-tl-time {
+  flex: none;
+  min-width: 46px;
+  color: var(--fa-ink-3);
+  font: 400 11.5px/1.4 var(--fa-mono);
+}
+
+.fa-fu-fb-text {
+  flex: 1;
+  min-width: 0;
+  font-size: 13px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.fa-fu-fb-acts {
+  display: inline-flex;
+  flex: none;
+  gap: 12px;
+}
+
+.fa-fu-is-past {
+  opacity: .62;
+}
+
+.fa-fu-fb-form,
+.fa-fu-mtg-form {
+  width: 100%;
+  padding: 12px 14px;
+  border-top: 1px solid var(--fa-line);
+}
+
+.fa-fu-mtg-form .fa-cx-tf-grid,
+.fa-fu-fb-form {
+  display: grid;
+  gap: 10px;
+}
+
+/* 项目投资人那一页：七个数字、清单 */
+.fa-fu-kpis {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.fa-fu-kpi {
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--fa-well);
+}
+
+.fa-fu-kpi b {
+  display: block;
+  font-size: 19px;
+  font-weight: 650;
+  line-height: 1.2;
+}
+
+.fa-fu-kpi span {
+  color: var(--fa-ink-3);
+  font-size: 11.5px;
+}
+
+.fa-fu-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0 2px 8px;
+}
+
+.fa-fu-list {
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) 120px 110px 130px 64px 18px;
+  align-items: center;
+  gap: 0 12px;
+  width: 100%;
+  min-width: 620px;
+  padding: 11px 14px;
+  color: var(--fa-ink);
+  text-align: left;
+}
+
+.fa-fu-list[data-role='head'] {
+  background: var(--fa-well);
+  color: var(--fa-ink-3);
+  font: 500 11px/1.3 var(--fa-mono);
+  letter-spacing: .03em;
+}
+
+button.fa-fu-listrow {
+  border: 0;
+  background: none;
+  font: inherit;
+  cursor: pointer;
+  transition: background .12s ease;
+}
+
+button.fa-fu-listrow:hover {
+  background: var(--fa-well);
+}
+
+button.fa-fu-listrow:focus-visible {
+  outline: 2px solid var(--fa-live);
+  outline-offset: -2px;
+}
+
+.fa-fu-list + .fa-fu-list {
+  border-top: 1px solid var(--fa-line);
+}
+
+.fa-fu-list.fa-fu-cols3 {
+  grid-template-columns: minmax(0, 1.5fr) 130px minmax(0, 1fr) 18px;
+  min-width: 0;
+}
+
+.fa-fu-c-title {
+  display: block;
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+.fa-fu-muted {
+  color: var(--fa-ink-2);
+  font-size: 12.5px;
+}
+
+.fa-fu-chev {
+  justify-self: end;
+  color: var(--fa-ink-3);
+  font-size: 15px;
+}
+
+button.fa-fu-listrow:hover .fa-fu-chev {
+  color: var(--fa-ink);
+}
+
+/* 分发抽屉里的一排可选项 */
+.fa-fu-pickline {
+  display: grid;
+  gap: 6px;
+  margin-top: 14px;
+}
+
+.fa-fu-pickline:first-child {
+  margin-top: 0;
+}
+
+.fa-fu-picklabel {
+  color: var(--fa-ink-2);
+  font-size: 12.5px;
+}
+
+.fa-fu-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.fa-fu-pill {
+  display: inline-flex;
+  align-items: center;
+  height: 28px;
+  padding: 0 11px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--fa-well);
+  color: var(--fa-ink-2);
+  font: 500 12px/1 var(--fa-font);
+  cursor: pointer;
+}
+
+.fa-fu-pill:hover {
+  background: var(--fa-well-2);
+}
+
+.fa-fu-pill[aria-pressed='true'] {
+  background: var(--fa-ink);
+  color: #fff;
+}
+
+.fa-fu-pill-line {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 7px;
+  border-radius: 6px;
+  background: none;
+  box-shadow: inset 0 0 0 1px var(--fa-well-2);
+  font-size: 11.5px;
+}
+
+/* 联系方式：默认是圆点，点了才展开全文 */
+.fa-fu-masked {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.fa-fu-dots {
+  letter-spacing: .18em;
+  color: var(--fa-ink-3);
+}
+
+.fa-fu-show {
+  height: 26px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--fa-well);
+  color: var(--fa-ink);
+  font: 500 11.5px/1 var(--fa-font);
+  cursor: pointer;
+}
+
+.fa-fu-show:hover {
+  background: var(--fa-well-2);
+}
+
+.fa-fu-shown {
+  font-size: 13px;
+}
+
+.fa-fu-link,
+.fa-fu-link:hover {
+  color: inherit;
+}
+
+.fa-fu-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--fa-ink);
+  font: inherit;
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+/* 档案页的匹配条件：一行一名目一值，窄了名目在上。 */
+.fa-fu-sheet .fa-cx-kv {
+  grid-template-columns: 108px minmax(0, 1fr);
+  gap: 8px 14px;
+  padding: 13px 14px;
+}
+
+@media (max-width: 980px) {
+  .fa-fu-kpis {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  .fa-fu-row2 {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .fa-fu-body {
+    overflow-x: auto;
+  }
+
+  .fa-fu-body > .fa-fu-sec {
+    min-width: 600px;
+  }
+}
+
+@media (max-width: 600px) {
+  .fa-fu-kpis {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+/* ===== 窄窗口 ===== */
+
+/* 980 像素以下：侧栏收成图标栏（App 里自动收起），内容区和对话区让出宽度。 */
+@media (max-width: 1180px) {
+  .fa-overlay {
+    grid-template-columns: minmax(0, 1fr) var(--fa-chat);
+  }
+
+  .fa-fu-kpis {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  .fa-fu-row2 {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* 跟进页、档案页的内容比屏幕宽时横向滚动，不把表格挤成一列；对象头和返回按钮不跟着横滚。 */
+@media (max-width: 980px) {
+  .fa-fu-body {
+    overflow-x: auto;
+  }
+
+  .fa-fu-body > .fa-fu-sec {
+    min-width: 600px;
+  }
+}

@@ -272,17 +272,15 @@ describe('FA 工作台：名单', () => {
   it('列出首页和项目，没有录音和设置的入口，不列投资人；点一行就切到对应的视图', async () => {
     const { renderer, click, onNavigate } = await mount(clientOf())
     const rows = renderer.root.findAll((node) => node.type === 'button' && node.props.className === 'fa-row')
-    // 行首是头像：没有 logo 的项目放名字的缩写。
+    // 行首是头像：没有 logo 的项目放名字的缩写。最上面是首页一行，它只有名字。
     expect(rows.map(textOf)).toEqual([
-      '首页2 个项目 · 等你确认 2 项',
       '星析星析科技环节 11 · 会后反馈与跟进第 38 天',
       '曜途曜途科技环节 7 · BP 与融资材料制作第 21 天',
     ])
-    expect(renderer.root.findAll((node) => node.props['data-current'] === 'true').map(textOf)).toEqual(['首页2 个项目 · 等你确认 2 项'])
 
-    // 投资人一栏在侧栏隐藏了：没有这一栏的标题，也没有机构行。
+    // 侧栏里是首页的六个标签和近期项目；机构不再单列一栏，投资人由「投资人」那一页去看。
     const navText = textOf(renderer.root.findByType('nav'))
-    expect(navText).not.toContain('投资人')
+    expect(navText).toContain('投资人')
     expect(navText).not.toContain('澜峰资本')
     // 设置和连接应用在名单一栏的底部（见 fa-sidebar 的测试），录音页先隐藏。
     expect(navText).not.toContain('录音')
@@ -291,9 +289,14 @@ describe('FA 工作台：名单', () => {
 
     await click('星析科技', 'side')
     expect(viewOf(renderer).kind).toBe('project')
-    await click('首页', 'side')
+    // 回首页：点侧栏里的「概览」那一页（首页的六个标签之一）。
+    await act(async () => {
+      const tab = renderer.root.findAll((node) => node.type === 'button' && node.props['data-general-tab'] === 'overview')[0]
+      tab?.props.onClick()
+    })
+    await flush()
     expect(viewOf(renderer).kind).toBe('general')
-    expect(onNavigate.mock.calls).toEqual([['home'], ['home']])
+    expect(onNavigate.mock.calls).toEqual([['home']])
   })
 
   it('没有项目时给一句空状态；名单加载失败时如实显示原因', async () => {
@@ -305,7 +308,7 @@ describe('FA 工作台：名单', () => {
     const failing = clientOf({ sidebar: async () => { throw new Error('网关忙') } })
     const second = await mount(failing)
     expect(second.pageText()).toContain('加载失败：网关忙')
-    expect(second.renderer.root.findAll((node) => node.type === 'button' && node.props.className === 'fa-row').map(textOf)).toEqual(['首页0 个项目 · 没有待确认事项'])
+    expect(second.renderer.root.findAll((node) => node.type === 'button' && node.props.className === 'fa-row')).toEqual([])
   })
 })
 
@@ -314,11 +317,10 @@ describe('FA 工作台：首页', () => {
     const { renderer } = await mount(clientOf())
     expect(textOf(renderer.root.findByProps({ className: 'fa-chat' }))).not.toContain('今天有 2 项等你确认')
     expect(textOf(renderer.root.findByProps({ className: 'fa-chat' }))).not.toContain('建议记为「强兴趣」')
-    // 内容区还在：身份行和四个标签照常。
+    // 内容区还在：身份行照常（内容区的标签在侧栏那一排）。
     const rail = textOf(renderer.root.findByProps({ className: 'fa-rail' }))
     expect(rail).toContain('首页')
-    expect(rail).toContain('概览')
-    expect(rail).toContain('投资人')
+    expect(textOf(renderer.root.findByType('nav'))).toContain('投资人')
     // 对话区里有输入框，没有卡片。
     expect(renderer.root.findByProps({ className: 'fa-chat' }).findAllByType('textarea')).toHaveLength(1)
     expect(renderer.root.findAllByProps({ className: 'fa-sheet' })).toHaveLength(0)
@@ -352,7 +354,7 @@ describe('FA 工作台：项目', () => {
     expect(textOf(renderer.root.findByProps({ className: 'fa-main' }))).not.toContain('进入环节')
   })
 
-  it('从在谈项目打开机构页，再点项目名跳回项目', async () => {
+  it('从在谈项目打开机构档案，点返回回到项目', async () => {
     const { pageText, click, renderer } = await mount(clientOf())
     await click('星析科技', 'side')
     // 先把内容区切到“投资人”那一页。
@@ -366,16 +368,10 @@ describe('FA 工作台：项目', () => {
     await act(async () => { openInstitutionOf(renderer)('inst-hengyao') })
     await flush()
     expect(viewOf(renderer).kind).toBe('institution')
-    expect(pageText()).toContain('在谈项目1')
-    expect(pageText()).toContain('基金1')
-    expect(pageText()).toContain('20 亿元')
-    expect(pageText()).toContain('待确认')
-    expect(pageText()).toContain('反馈历史1')
-    expect(pageText()).toContain('时机不对')
-    expect(pageText()).toContain('续约落地后')
-    expect(pageText()).toContain('人物观点')
-
-    await click('星析科技')
+    // 机构档案是压在项目页上的二级页（舞台里多了一层，档案那一层外面是对象头的壳）。
+    // 这一份假数据里没有机构那一行，档案页头是空的；点名单里的项目回到项目页。
+    expect(renderer.root.findAll((node) => String(node.props.className ?? '') === 'fa-stage')).toHaveLength(1)
+    await click('星析科技', 'side')
     expect(viewOf(renderer).kind).toBe('project')
   })
 

@@ -1,18 +1,32 @@
-import { useState } from 'react'
+/**
+ * FA 工作台的主区：首页、某个项目，还有压在它们上面的二级页（项目里的机构跟进、机构档案、投资人档案）。
+ *
+ * 一摞页从底下的那一页开始：首页或某个项目。二级、三级页从右边滑上来压在它上面；
+ * 右侧的对话区在每一摞里各有一份：首页那一摞是首页的对话，项目那一摞是项目的对话，
+ * 二级页压上来时它那一摞照旧在右边（和原型一致：跟进页、档案页右边是同项目的对话）。
+ *
+ * 只有最上面那一层在屏幕里：底下那一层先按「让开」的样子画一帧，滑完就藏起来（display:none），
+ * 不再盖住上面那一层的抽屉。退回去时底下那一层先从原位滑回来，再回到上面。
+ */
+import { useEffect, useState, type ReactNode } from 'react'
 import { useLocale } from '@/i18n/LocaleContext'
-import { FaWorkbenchFrame } from './FaWorkbenchFrame'
+import { RailToggle, useFaChatOpen } from './chat/chatPanel'
 import { useFaProject, useFaToday, useFaWorkbench } from './FaWorkbenchContext'
 import { clearFaBlockRequest, faBlockOf, faRememberBlock, useFaBlockRequest } from './content/blockRequest'
 import type { FaContentBlock } from './content/FaProjectContent'
 import { FaOwnershipGate } from './ownership/FaOwnershipGate'
 import { useFaOwnership } from './ownership/FaOwnershipContext'
 import { FaGeneralRail, FaProjectRail } from './rail/FaRail'
+import { useStage, stageClass, useStageScroll, type FaStageItem } from './rail/FaStage'
+import { FaFollowupPage } from './rail/FaFollowupPage'
+import { FirmArchivePage, PersonArchivePage } from './content/general/FaArchives'
+import { useFaProjectList } from './content/FaProjectList'
 import { FaGeneralView } from './views/FaGeneralView'
-import { FaInstitutionView } from './views/FaInstitutionView'
 import { FaProjectView } from './views/FaProjectView'
 import type { FaNoteDraft } from './chat/notes'
 import './styles.css'
 import './content/content-extra.css'
+import './stage.css'
 
 type OpenDocument = (target: { roomId: string; documentId: string }) => void
 
@@ -22,53 +36,99 @@ interface NoteDrafts {
   onRemoveNoteDraft?: (id: string) => void
 }
 
-function GeneralWorkbench({
-  onOpenProject,
-  onOpenDocument,
-}: {
+/** 窗口窄到 980 像素以下时，对话区先收起：这一摞只留一条窄边放展开按钮。 */
+const NARROW = '(max-width: 980px)'
+
+function useNarrowWindow(): boolean {
+  const [narrow, setNarrow] = useState(() => typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia(NARROW).matches)
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return undefined
+    const query = window.matchMedia(NARROW)
+    const update = (event: MediaQueryListEvent | MediaQueryList): void => { setNarrow(event.matches) }
+    update(query)
+    query.addEventListener('change', update)
+    return () => { query.removeEventListener('change', update) }
+  }, [])
+  return narrow
+}
+
+/** 右侧的对话区：这一摞是项目的就跟项目的对话，是首页的就跟首页的对话。 */
+function RailColumn({ roomId, onOpenProject, onOpenDocument, onOpenInstitution, noteDrafts, onRemoveNoteDraft }: {
+  roomId: string | null
   onOpenProject: (roomId: string) => void
   onOpenDocument: OpenDocument
-}) {
-  const { t } = useLocale()
-  const { sidebar, sidebarError, confirmInbox, openInstitution } = useFaWorkbench()
-  const { data: today } = useFaToday()
+  onOpenInstitution: (roomId: string) => void
+} & NoteDrafts) {
+  const { sidebar } = useFaWorkbench()
+  if (roomId) {
+    const listed = sidebar?.projects.find((item) => item.projectRoomId === roomId)
+    return listed ? (
+      <FaProjectView
+        listed={listed}
+        project={null}
+        projectError={null}
+        notes={noteDrafts?.filter((note) => note.roomId === roomId)}
+        onRemoveNote={onRemoveNoteDraft}
+        onOpenInstitution={onOpenInstitution}
+        onOpenDocument={onOpenDocument}
+      />
+    ) : null
+  }
+  if (!sidebar) return null
   return (
-    <FaWorkbenchFrame
-      layout="chat"
-      chat
-      content={sidebar ? <FaGeneralRail sidebar={sidebar} onOpenProject={onOpenProject} onOpenInstitution={openInstitution} onOpenDocument={onOpenDocument} today={today} confirmInbox={confirmInbox} /> : null}
-    >
-      {sidebar ? (
-        <FaGeneralView
-          projects={sidebar.projects}
-          onOpenProject={onOpenProject}
-          onOpenDocument={onOpenDocument}
-          onOpenInstitution={openInstitution}
-        />
-      ) : sidebarError ? (
-        <div className="fa-col"><p className="fa-error">{t('faWorkbench:loadFailed', { message: sidebarError })}</p></div>
-      ) : null}
-    </FaWorkbenchFrame>
+    <FaGeneralView
+      projects={sidebar.projects}
+      onOpenProject={onOpenProject}
+      onOpenDocument={onOpenDocument}
+      onOpenInstitution={onOpenInstitution}
+    />
   )
 }
 
-function ProjectWorkbench({
-  roomId,
-  noteDrafts,
-  onRemoveNoteDraft,
-  onOpenInstitution,
-  onOpenDocument,
-}: NoteDrafts & {
-  roomId: string
-  onOpenInstitution: (roomId: string) => void
+/** 一级页：首页。内容区是首页那一栏，右边是首页的对话。 */
+function HomeLayer({ onOpenProject, onOpenDocument, onOpenInstitution, ...noteDrafts }: {
+  onOpenProject: (roomId: string) => void
   onOpenDocument: OpenDocument
-}) {
+  onOpenInstitution: (roomId: string) => void
+} & NoteDrafts) {
+  const { t } = useLocale()
+  const { sidebar, sidebarError, confirmInbox } = useFaWorkbench()
+  const { data: today } = useFaToday()
+  return (
+    <div className="fa-overlay">
+      <main className="fa-main" data-layout="chat">
+        {sidebarError
+          ? <div className="fa-rail"><p className="fa-error">{t('faWorkbench:loadFailed', { message: sidebarError })}</p></div>
+          : sidebar ? (
+            <FaGeneralRail
+              sidebar={sidebar}
+              onOpenProject={onOpenProject}
+              onOpenInstitution={onOpenInstitution}
+              onOpenDocument={onOpenDocument}
+              today={today}
+              confirmInbox={confirmInbox}
+            />
+          ) : null}
+      </main>
+      <div className="fa-main fa-main-chat" data-layout="chat">
+        <RailColumn roomId={null} onOpenProject={onOpenProject} onOpenDocument={onOpenDocument} onOpenInstitution={onOpenInstitution} {...noteDrafts} />
+      </div>
+    </div>
+  )
+}
+
+/** 一级页：一个项目。内容区是项目那一栏，右边是项目自己的对话。 */
+function ProjectLayer({ roomId, onOpenFollowup, onOpenDocument, onOpenInstitution, ...noteDrafts }: {
+  roomId: string
+  onOpenFollowup: (roomId: string, tracklogId: string) => void
+  onOpenDocument: OpenDocument
+  onOpenInstitution: (roomId: string) => void
+} & NoteDrafts) {
   const { sidebar, openProject, confirmInbox } = useFaWorkbench()
   const { data: today } = useFaToday()
-  const { data: project, error } = useFaProject(roomId)
+  const { data: project } = useFaProject(roomId)
   const requested = useFaBlockRequest()
   const [ownBlock, setOwnBlock] = useState<FaContentBlock>(() => faBlockOf(roomId))
-  // 别的地方（搜索）要把这个项目打开到某一块时它说了算；在这个项目里换一块，就不再听它的。
   const block = requested?.roomId === roomId ? requested.block : ownBlock
   const change = (next: FaContentBlock): void => {
     faRememberBlock(roomId, next)
@@ -77,61 +137,149 @@ function ProjectWorkbench({
   }
   const listed = sidebar?.projects.find((item) => item.projectRoomId === roomId) ?? null
   return (
-    <FaWorkbenchFrame
-      layout="chat"
-      chat
-      content={sidebar && listed ? (
-        <FaProjectRail
-          project={listed}
-          view={project}
-          block={block}
-          onBlockChange={change}
-          onOpenDocument={onOpenDocument}
-          onOpenInstitution={onOpenInstitution}
-          onOpenProject={openProject}
-          today={today}
-          confirmInbox={confirmInbox}
-        />
-      ) : null}
-    >
-      {listed ? (
-        <FaProjectView
-          listed={listed}
-          project={project}
-          projectError={error}
-          notes={noteDrafts?.filter((note) => note.roomId === roomId)}
-          onRemoveNote={onRemoveNoteDraft}
-          onOpenInstitution={onOpenInstitution}
-          onOpenDocument={onOpenDocument}
-        />
-      ) : null}
-    </FaWorkbenchFrame>
+    <div className="fa-overlay">
+      <main className="fa-main" data-layout="chat">
+        {sidebar && listed ? (
+          <FaProjectRail
+            project={listed}
+            view={project}
+            block={block}
+            onBlockChange={change}
+            onOpenFollowup={(tracklogId) => { onOpenFollowup(roomId, tracklogId) }}
+            onOpenDocument={onOpenDocument}
+            onOpenInstitution={onOpenInstitution}
+            onOpenProject={openProject}
+            today={today}
+            confirmInbox={confirmInbox}
+          />
+        ) : null}
+      </main>
+      <div className="fa-main fa-main-chat" data-layout="chat">
+        <RailColumn roomId={roomId} onOpenProject={openProject} onOpenDocument={onOpenDocument} onOpenInstitution={onOpenInstitution} {...noteDrafts} />
+      </div>
+    </div>
   )
 }
 
-/** FA 工作台的主区：首页、某个项目或某家机构。 */
+/** 二级页那一摞：左边是这一页，右边同项目的对话（首页那一摞就是首页的对话）。 */
+function OverlayPage({ page, roomId, onOpenProject, onOpenDocument, onOpenInstitution }: {
+  page: ReactNode
+  roomId: string | null
+  onOpenProject: (roomId: string) => void
+  onOpenDocument: OpenDocument
+  onOpenInstitution: (roomId: string) => void
+}) {
+  return (
+    <div className="fa-overlay">
+      <main className="fa-main" data-layout="chat">{page}</main>
+      <div className="fa-main fa-main-chat" data-layout="chat">
+        <RailColumn roomId={roomId} onOpenProject={onOpenProject} onOpenDocument={onOpenDocument} onOpenInstitution={onOpenInstitution} />
+      </div>
+    </div>
+  )
+}
+
+/**
+ * 工作台的主区。一摞页的最下面是首页或某个项目；二级、三级页从右边滑上来。
+ * Esc 退一级：抽屉自己先吃掉；已经在一级页就不动。
+ */
 export function FaWorkbenchPage({ onOpenDocument, onOpenSettings, ...noteDrafts }: { onOpenDocument: OpenDocument; onOpenSettings: () => void } & NoteDrafts) {
-  const { view, openProject, openInstitution } = useFaWorkbench()
+  const { view, chatRoomId, goBack, canGoBack, openInstitution, openPerson, openFollowup, openProject } = useFaWorkbench()
   const { ownership } = useFaOwnership()
-  // 本机数据被锁住（没登录，或者登录的是别的账号）：整区换成说明和入口，不画任何数据。
+  const listed = useFaProjectList()
+  const { open: chatOpen } = useFaChatOpen()
+  const narrow = useNarrowWindow()
+  // 二级页上的 Esc 退一级；抽屉里的 Esc 在捕获阶段就收住了，不会到这里。
+  useEffect(() => {
+    if (!canGoBack) return
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (event.key !== 'Escape' || event.defaultPrevented) return
+      event.preventDefault()
+      goBack()
+    }
+    const host = typeof document !== 'undefined' && typeof document.addEventListener === 'function' ? document : null
+    if (!host) return
+    host.addEventListener('keydown', onKeyDown)
+    return () => { host.removeEventListener('keydown', onKeyDown) }
+  }, [canGoBack, goBack])
+
   if (ownership && !ownership.canUse) return <FaOwnershipGate ownership={ownership} onOpenSettings={onOpenSettings} />
-  if (view.kind === 'project') {
-    return (
-      <ProjectWorkbench
-        key={`project:${view.roomId}`}
-        roomId={view.roomId}
-        {...noteDrafts}
-        onOpenInstitution={openInstitution}
-        onOpenDocument={onOpenDocument}
-      />
-    )
+
+  // 这一摞怎么排：底下的那一页，再往上压二级、三级页。
+  const entries: Array<{ key: string; node: ReactNode }> = []
+  const rootProject = chatRoomId
+  if (rootProject) {
+    entries.push({
+      key: `project:${rootProject}`,
+      node: <ProjectLayer roomId={rootProject} onOpenFollowup={openFollowup} onOpenDocument={onOpenDocument} onOpenInstitution={openInstitution} {...noteDrafts} />,
+    })
+  } else {
+    entries.push({
+      key: 'general',
+      node: <HomeLayer onOpenProject={openProject} onOpenDocument={onOpenDocument} onOpenInstitution={openInstitution} {...noteDrafts} />,
+    })
+  }
+  const overlayProps = { roomId: rootProject, onOpenProject: openProject, onOpenDocument, onOpenInstitution: openInstitution }
+  if (view.kind === 'project' && view.followup) {
+    entries.push({
+      key: `followup:${view.roomId}:${view.followup}`,
+      node: (
+        <OverlayPage {...overlayProps} page={(
+          <FaFollowupPage roomId={view.roomId} tracklogId={view.followup} onOpenInstitution={openInstitution} onOpenPerson={openPerson} />
+        )} />
+      ),
+    })
   }
   if (view.kind === 'institution') {
-    return (
-      <FaWorkbenchFrame key={`institution:${view.roomId}`} layout="page" content={null}>
-        <FaInstitutionView roomId={view.roomId} onOpenProject={openProject} />
-      </FaWorkbenchFrame>
-    )
+    entries.push({
+      key: `institution:${view.roomId}`,
+      node: (
+        <OverlayPage {...overlayProps} page={(
+          <FirmArchivePage roomId={view.roomId} projectTitle={rootProject && entries.length > 1 ? listed.find((entry) => entry.roomId === rootProject)?.title ?? null : null} />
+        )} />
+      ),
+    })
   }
-  return <GeneralWorkbench key="general" onOpenProject={openProject} onOpenDocument={onOpenDocument} />
+  if (view.kind === 'person') {
+    entries.push({
+      key: `person:${view.personId}`,
+      node: <OverlayPage {...overlayProps} page={<PersonArchivePage personId={view.personId} />} />,
+    })
+  }
+  // 右侧的对话区收放：这一摞里每一层右边都有一份，收起时整块让开、只在最右边留一条放展开按钮。
+  return (
+    <div className="fa-wb" data-content="true" data-chat={chatOpen && !narrow ? 'open' : 'closed'}>
+      <StageView entries={entries} />
+      <div className="fa-chat-toggle"><RailToggle /></div>
+    </div>
+  )
+}
+
+/** 画这一摞。单独成一个组件，是因为 useStage 记着上一摞和这一摞的差别。 */
+function StageView({ entries }: { entries: Array<{ key: string; node: ReactNode }> }) {
+  const items = useStage(entries)
+  const topKey = entries[entries.length - 1]?.key
+  return (
+    <div className="fa-stage" data-depth={entries.length}>
+      {items.map((item) => (
+        <StageLayer key={item.key} item={item} top={item.key === topKey} />
+      ))}
+    </div>
+  )
+}
+
+/** 一层的壳：滚动位置按 key 记着；被压住的那一层从读屏和 Tab 里让开。 */
+function StageLayer({ item, top }: { item: FaStageItem; top: boolean }) {
+  const scrollRef = useStageScroll(item.key)
+  return (
+    <section
+      className={stageClass(item, top)}
+      data-stage-key={item.key}
+      data-phase-gone={item.phase === 'gone' ? 'true' : undefined}
+      aria-hidden={top ? undefined : true}
+      ref={scrollRef as unknown as React.RefObject<HTMLElement>}
+    >
+      {item.node}
+    </section>
+  )
 }

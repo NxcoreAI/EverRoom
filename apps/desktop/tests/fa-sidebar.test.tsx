@@ -90,13 +90,12 @@ describe('FA 名单一栏', () => {
       </FaWorkbenchProvider>,
     )
     const navText = textOf(renderer.root.findByType('nav'))
-    expect(navText).toContain('首页1 个项目 · 等你确认 1 项')
     expect(navText).toContain('星析科技')
-    for (const gone of ['录音', '设置', '导入资料', '投资人']) expect(navText).not.toContain(gone)
+    for (const gone of ['录音', '设置', '导入资料']) expect(navText).not.toContain(gone)
 
     const me = renderer.root.findAll((node) => node.type === 'button').find((node) => node.props.className === 'fa-side-me')
-    // 头像上只有账号的首字母；名字、套餐这些在设置弹窗里。
-    expect(textOf(me!)).toBe('L')
+    // 头像上只有账号名的头一个字；名字、套餐这些在设置弹窗里。
+    expect(textOf(me!)).toBe('林')
     expect(me!.props['aria-label']).toBe('设置')
     await act(async () => { me!.props.onClick() })
     expect(onNavigate.mock.calls).toEqual([['settings']])
@@ -148,7 +147,7 @@ describe('FA 名单一栏', () => {
     expect(renderer.root.findAll((node) => node.type === 'button' && node.props.className === 'fa-side-btn')).toHaveLength(0)
     expect(renderer.root.findAll((node) => node.props.className === 'fa-side-rule')).toHaveLength(1)
     // 窄栏里文字不显示：读屏靠 aria-label，鼠标悬停靠 title 知道这一行是哪个项目。
-    const row = renderer.root.findAll((node) => node.type === 'button' && node.props.className === 'fa-row')[1]!
+    const row = renderer.root.findAll((node) => node.type === 'button' && node.props.className === 'fa-row')[0]!
     expect(row.props['aria-label']).toBe('星析科技')
     expect(row.props.title).toBe('星析科技')
 
@@ -166,7 +165,7 @@ describe('FA 名单一栏', () => {
     expect(onOpenSearch).toHaveBeenCalledTimes(1)
     // 没收起时没有分隔线；项目行靠文字说明自己，不另加 aria-label，悬停提示是项目状态。
     expect(expanded.root.findAll((node) => node.props.className === 'fa-side-rule')).toHaveLength(0)
-    expect(expanded.root.findAll((node) => node.type === 'button' && node.props.className === 'fa-row')[1]!.props['aria-label']).toBeUndefined()
+    expect(expanded.root.findAll((node) => node.type === 'button' && node.props.className === 'fa-row')[0]!.props['aria-label']).toBeUndefined()
   })
 
   it('收成窄栏后，底部从上到下是展开、新建项目、连接应用、账号头像；加号打开新建项目弹窗', async () => {

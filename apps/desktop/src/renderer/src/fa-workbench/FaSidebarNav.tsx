@@ -8,7 +8,7 @@ import { openFaDialog } from './dialogs/store'
 import { useFaProjectList, type FaListedProject } from './content/FaProjectList'
 import { FaGeneralTabIcon } from './content/general/FaGeneralTabs'
 import { FA_GENERAL_TABS, setFaGeneralTab, useFaGeneralTab, type FaGeneralTab } from './content/general/generalState'
-import { useFaWorkbench } from './FaWorkbenchContext'
+import { faNavTargetOf, useFaWorkbench } from './FaWorkbenchContext'
 import hkcapLogo from '@/assets/hkcap/full.png'
 import { whoOf } from './roster'
 
@@ -116,6 +116,9 @@ export function FaSidebarNav({ activePage, onNavigate, collapsed = false, onTogg
   })
   const live = ordered.filter((project) => byRoom.get(project.projectRoomId)?.kind !== 'ended')
   const ended = ordered.filter((project) => byRoom.get(project.projectRoomId)?.kind === 'ended')
+  // 侧栏跟哪一块：项目页和项目里的跟进页跟项目；首页的机构和投资人档案跟「投资人」。
+  // 项目页和项目里的跟进页（压在项目上）都算在这个项目上；档案页不算，它属于投资人分区。
+  const nav = faNavTargetOf(view)
   const currentRoom = onHome && view.kind === 'project' ? view.roomId : null
   const generalTab = useFaGeneralTab()
   const [endedOpen, setEndedOpen] = useState(false)
@@ -197,7 +200,8 @@ export function FaSidebarNav({ activePage, onNavigate, collapsed = false, onTogg
       </div>
       <div className="fa-side-tabs" role="tablist" aria-orientation="vertical">
         {FA_GENERAL_TABS.map((option) => {
-          const selected = onHome && view.kind === 'general' && generalTab === option.id
+          // 档案页（机构档案、投资人档案）属于投资人分区：左侧栏亮「投资人」，项目那一行不亮。
+          const selected = onHome && ((view.kind === 'general' && generalTab === option.id) || (nav?.kind === 'investors' && option.id === 'investors'))
           return (
             <button
               key={option.id}

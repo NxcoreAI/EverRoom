@@ -29,8 +29,22 @@ import { faErrorText } from './format'
 
 export type FaView =
   | { kind: 'general' }
-  | { kind: 'project'; roomId: string }
+  | { kind: 'project'; roomId: string; followup?: string }
   | { kind: 'institution'; roomId: string }
+  | { kind: 'person'; personId: string }
+
+/** 左侧栏现在跟哪一块：一级页和项目里的跟进跟项目，档案页跟投资人。 */
+export type FaNavTarget = { kind: 'project'; roomId: string } | { kind: 'investors' }
+
+/**
+ * 左侧栏现在跟哪一块。项目里的跟进页属于项目分区；首页的机构和投资人档案属于投资人分区；
+ * 从项目里打开一家机构的档案，左侧栏切到投资人，返回时跟着视图换回项目。
+ */
+export function faNavTargetOf(view: FaView): FaNavTarget | null {
+  if (view.kind === 'project') return { kind: 'project', roomId: view.roomId }
+  if (view.kind === 'institution' || view.kind === 'person') return { kind: 'investors' }
+  return null
+}
 
 /** 名单每 30 秒刷新一次：状态、角标和排序跟着数据走。 */
 const SIDEBAR_REFRESH_MS = 30_000
@@ -42,7 +56,20 @@ interface FaWorkbenchContextValue {
   view: FaView
   openGeneral: () => void
   openProject: (roomId: string) => void
+  /** 在某个项目里打开一家机构的跟进页：压在这一页上面，返回回到项目的原页。 */
+  openFollowup: (roomId: string, tracklogId: string) => void
   openInstitution: (roomId: string) => void
+  openPerson: (personId: string) => void
+  /** 是不是还能往上退一级。二级页的「返回」和 Esc 用它决定有没有入口。 */
+  canGoBack: boolean
+  /** 现在压着几层：一级页是 1。切换动画按它判断是进一层还是退一层。 */
+  depth: number
+  /** 最底下那一级（这一摞从哪一页开始的）：它决定右边那一栏底下垫着谁。 */
+  root: FaView
+  /** 右边对话区跟着谁：这一摞里最下面的那个项目；没有项目就是首页的对话。 */
+  chatRoomId: string | null
+  /** 二级页的「返回」和 Esc：回到上一级；已经在一级页就没处可退。 */
+  goBack: () => void
   sidebar: FaSidebarView | null
   sidebarError: string | null
   refreshSidebar: () => void
@@ -135,7 +162,10 @@ function FaWorkbenchStateProvider({ client, children }: { client: FaWorkbenchCli
   // 数据被锁住时不取名单：接口会全都拒绝，而且锁屏页不需要任何数据。
   const { ownership } = useFaOwnership()
   const locked = ownership !== null && !ownership.canUse
-  const [view, setView] = useState<FaView>({ kind: 'general' })
+  // 视图是一摞：一级页在底下，二级、三级页往上压。返回就弹一层，换项目、回首页就整摞换掉。
+  const [stack, setStack] = useState<FaView[]>([{ kind: 'general' }])
+  const view: FaView = stack[stack.length - 1] ?? { kind: 'general' }
+  const canGoBack = stack.length > 1
   const [sidebar, setSidebar] = useState<{ data: FaSidebarView | null; error: string | null }>({
     data: null,
     error: null,
@@ -171,7 +201,7 @@ function FaWorkbenchStateProvider({ client, children }: { client: FaWorkbenchCli
   useEffect(() => {
     if (!locked) return
     setSidebar({ data: null, error: null })
-    setView((current) => (current.kind === 'general' ? current : { kind: 'general' }))
+    setStack((current) => (current[current.length - 1]?.kind === 'general' ? current : [{ kind: 'general' }]))
   }, [locked])
 
   useEffect(() => {
@@ -193,10 +223,41 @@ function FaWorkbenchStateProvider({ client, children }: { client: FaWorkbenchCli
     }
   }, [client, nonce, locked])
 
-  const openGeneral = useCallback(() => { setView({ kind: 'general' }) }, [])
+  const openGeneral = useCallback(() => { setStack([{ kind: 'general' }]) }, [])
   // 打开过项目、进过机构页记一笔：搜索面板没有输入时，最上面列“最近打开”。
-  const openProject = useCallback((roomId: string) => { touchFaRecent(`project:${roomId}`); setView({ kind: 'project', roomId }) }, [])
-  const openInstitution = useCallback((roomId: string) => { touchFaRecent(`institution:${roomId}`); setView({ kind: 'institution', roomId }) }, [])
+  const openProject = useCallback((roomId: string) => { touchFaRecent(`project:${roomId}`); setStack([{ kind: 'general' }, { kind: 'project', roomId }]) }, [])
+  /**
+   * 打开一家机构的档案。已经在这家机构上就原地不动；已经在别的机构上就换掉这一层；
+   * 其余情况压一层——返回就回到来的那一页（项目里的跟进、首页的某标签、活动页）。
+   */
+  const openFollowup = useCallback((roomId: string, tracklogId: string) => {
+    setStack((current) => {
+      const top = current[current.length - 1]
+      if (top?.kind === 'project' && top.roomId === roomId && top.followup === tracklogId) return current
+      // 跟进页压在项目页上面：底下先有那个项目的普通一层（从首页的投资人条目进来时补上），
+      // 返回时回到项目页，再返回才回首页。
+      const hasProject = current.some((entry) => entry.kind === 'project' && entry.roomId === roomId)
+      const base = hasProject ? current : [...current, { kind: 'project', roomId } as FaView]
+      return [...base, { kind: 'project', roomId, followup: tracklogId }]
+    })
+  }, [])
+  const openInstitution = useCallback((roomId: string) => {
+    touchFaRecent(`institution:${roomId}`)
+    setStack((current) => {
+      const top = current[current.length - 1]
+      if (top?.kind === 'institution' && top.roomId === roomId) return current
+      if (top?.kind === 'institution') return [...current.slice(0, -1), { kind: 'institution', roomId }]
+      return [...current, { kind: 'institution', roomId }]
+    })
+  }, [])
+  const openPerson = useCallback((personId: string) => {
+    setStack((current) => {
+      const top = current[current.length - 1]
+      if (top?.kind === 'person' && top.personId === personId) return current
+      return [...current, { kind: 'person', personId }]
+    })
+  }, [])
+  const goBack = useCallback(() => { setStack((current) => (current.length > 1 ? current.slice(0, -1) : current)) }, [])
 
   // 新建项目照挂载本地目录的做法：界面生成编号、类别定为"项目"，房间状态提供方把它同步到
   // 后端；再到知识库登记一行，工作台的项目名单读的是知识库这一行。
@@ -226,7 +287,7 @@ function FaWorkbenchStateProvider({ client, children }: { client: FaWorkbenchCli
     notifyFaLibraryChanged()
     refreshSidebar()
     setNamingProjectId(id)
-    setView({ kind: 'project', roomId: id })
+    setStack([{ kind: 'general' }, { kind: 'project', roomId: id }])
     return id
   }, [client, locale, refreshSidebar, roomState.rooms, setRoomState, sidebar.data?.projects])
 
@@ -287,12 +348,21 @@ function FaWorkbenchStateProvider({ client, children }: { client: FaWorkbenchCli
     }
   }, [afterInboxChange])
 
+  // 右边那一栏跟着这一摞里最下面的那个项目；没有项目就是首页。
+  const chatProject = [...stack].reverse().find((entry): entry is { kind: 'project'; roomId: string; followup?: string } => entry.kind === 'project')
   const value = useMemo<FaWorkbenchContextValue>(() => ({
     client,
     view,
     openGeneral,
     openProject,
     openInstitution,
+    openFollowup,
+    openPerson,
+    canGoBack,
+    depth: stack.length,
+    root: stack[0] ?? { kind: 'general' },
+    chatRoomId: chatProject?.roomId ?? null,
+    goBack,
     sidebar: sidebar.data,
     sidebarError: sidebar.error,
     refreshSidebar,
@@ -305,8 +375,8 @@ function FaWorkbenchStateProvider({ client, children }: { client: FaWorkbenchCli
     settleInbox,
     todayVersion,
   }), [
-    actionError, cancelNaming, client, confirmInbox, createProject, namingProjectId, openGeneral, openInstitution, openProject,
-    refreshSidebar, renameProject, settleInbox, sidebar, todayVersion, view,
+    actionError, cancelNaming, canGoBack, client, confirmInbox, createProject, goBack, namingProjectId, openGeneral,
+    openFollowup, openInstitution, openPerson, openProject, refreshSidebar, renameProject, settleInbox, sidebar, todayVersion, view,
   ])
 
   return <FaWorkbenchContext.Provider value={value}>{children}</FaWorkbenchContext.Provider>
