@@ -378,8 +378,256 @@
   box-shadow: 0 0 0 1.5px var(--fa-ink);
 }
 
+/* 执行轨迹：助手这一轮做了哪些事、想了什么。一行汇总，点开是一串工具；不画底色和边框，和正文同一列。 */
+.fa-trace {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-top: 10px;
+}
+
+.fa-trace:first-child {
+  margin-top: 0;
+}
+
+.fa-trace-summary {
+  display: flex;
+  width: fit-content;
+  max-width: 100%;
+  align-items: center;
+  gap: 6px;
+  min-height: 24px;
+  padding: 0 4px 0 0;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--fa-ink-3);
+  font: 500 12.5px/1.4 var(--fa-font);
+  cursor: pointer;
+  text-align: left;
+}
+
+.fa-trace-summary:hover {
+  color: var(--fa-ink-2);
+}
+
+.fa-trace-summary:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 1.5px var(--fa-ink);
+}
+
+.fa-trace-summary strong {
+  overflow: hidden;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fa-trace-summary .fa-trace-chevron {
+  transition: transform 180ms ease;
+}
+
+.fa-trace[data-expanded='true'] > .fa-trace-summary .fa-trace-chevron {
+  transform: rotate(90deg);
+}
+
+.fa-trace-chevron {
+  width: 13px;
+  height: 13px;
+  flex: none;
+}
+
+.fa-trace-status {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  color: var(--fa-ink-3);
+}
+
+.fa-trace-status svg {
+  width: 13px;
+  height: 13px;
+}
+
+.fa-trace[data-running='true'] .fa-trace-summary .fa-trace-status,
+.fa-trace-summary:hover .fa-trace-status {
+  color: var(--fa-live);
+}
+
+.fa-trace-spin {
+  animation: fa-trace-spin 900ms linear infinite;
+}
+
+@keyframes fa-trace-spin {
+  to { transform: rotate(360deg); }
+}
+
+.fa-trace-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 4px 0 2px 2px;
+}
+
+.fa-trace-step {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+/* 工具一行：图标、名字、目标、状态。点开看参数和结果。 */
+.fa-trace-row {
+  min-width: 0;
+}
+
+.fa-trace-row > summary {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr) max-content 13px;
+  align-items: center;
+  gap: 6px;
+  min-height: 24px;
+  padding: 1px 4px;
+  border-radius: 6px;
+  color: var(--fa-ink-2);
+  cursor: pointer;
+  list-style: none;
+}
+
+.fa-trace-row > summary::-webkit-details-marker {
+  display: none;
+}
+
+.fa-trace-row > summary:hover {
+  background: var(--fa-well);
+}
+
+.fa-trace-row > summary:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 1.5px var(--fa-ink);
+}
+
+.fa-trace-rail {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--fa-ink-3);
+}
+
+.fa-trace-rail svg {
+  width: 13px;
+  height: 13px;
+}
+
+.fa-trace-row[data-status='running'] .fa-trace-rail,
+.fa-trace-row[data-status='pending'] .fa-trace-rail {
+  color: var(--fa-live);
+}
+
+.fa-trace-row[data-status='error'] .fa-trace-rail {
+  color: var(--fa-alert-ink);
+}
+
+.fa-trace-text {
+  display: flex;
+  min-width: 0;
+  align-items: baseline;
+  gap: 6px;
+  overflow: hidden;
+  font-size: 12.5px;
+  line-height: 18px;
+  white-space: nowrap;
+}
+
+.fa-trace-text strong {
+  flex: none;
+  color: var(--fa-ink-2);
+  font-weight: 500;
+}
+
+.fa-trace-text span {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--fa-ink-3);
+  text-overflow: ellipsis;
+}
+
+.fa-trace-tag {
+  color: var(--fa-ink-3);
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+
+.fa-trace-row[data-status='error'] .fa-trace-tag {
+  color: var(--fa-alert-ink);
+}
+
+.fa-trace-row > summary .fa-trace-chevron {
+  color: var(--fa-ink-3);
+  transition: transform 180ms ease;
+}
+
+.fa-trace-row[open] > summary .fa-trace-chevron {
+  transform: rotate(90deg);
+}
+
+.fa-trace-details {
+  padding: 2px 4px 6px 22px;
+}
+
+.fa-trace-details pre {
+  max-height: 180px;
+  margin: 4px 0 0;
+  padding: 8px 10px;
+  overflow: auto;
+  border-radius: 10px;
+  background: var(--fa-well);
+  color: var(--fa-ink-2);
+  font: 400 11.5px/1.5 var(--fa-mono);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.fa-trace-error {
+  margin: 4px 0 0;
+  color: var(--fa-alert-ink);
+  font-size: 12.5px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+/* 助手在工具前后写的句子：和正文一样排，不缩进。 */
+.fa-trace-said {
+  margin: 2px 0 4px;
+  color: var(--fa-ink);
+  font-size: 14px;
+  line-height: 1.7;
+  overflow-wrap: anywhere;
+}
+
+/* 思考：和工具行同一列，展开后是一条引文。 */
+.fa-trace-reason-text {
+  margin: 2px 0 2px;
+  padding: 2px 0 2px 10px;
+  border-left: 2px solid var(--fa-line);
+  color: var(--fa-ink-3);
+  font-size: 12.5px;
+  line-height: 1.7;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .fa-typing i {
     animation: none;
+  }
+
+  .fa-trace-spin {
+    animation: none;
+  }
+
+  .fa-trace-chevron,
+  .fa-trace-row > summary .fa-trace-chevron,
+  .fa-trace-summary .fa-trace-chevron {
+    transition: none;
   }
 }
