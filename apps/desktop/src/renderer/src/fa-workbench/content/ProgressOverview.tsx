@@ -136,16 +136,15 @@ export function OverviewFacts({ project, plan }: { project: FaListedProject; pla
   // 负责人在前，团队成员在后，不重复
   const who = [deal.deal_owner, ...(deal.team_members ?? []).filter((id) => id !== deal.deal_owner)].filter(isPerson)
     .map((id) => personName(rows, id, t)).join('、')
-  const track = deal.track.join('、')
-  // 没有的不摆：负责人、创始人、赛道里空着的那一项不画（2026-12-01 用户定的），三样都没有就不画这一行
-  const hasFacts = Boolean(who || deal.founder || track)
+  const track = (Array.isArray(deal.track) ? deal.track : []).join('、')
+  // 负责人、创始人没有就不画；赛道那一格一直留着，点一下就能填（空白的新项目也能写赛道）。
+  // 三样都空的时候这一行只剩一格空的赛道，这是需要的入口，不算杂物。
   return (
     <>
-      {hasFacts ? (
-        <div className="fa-cx-ov-facts">
+      <div className="fa-cx-ov-facts">
           {who ? <Fact label={t('faWorkbench:summary.owner')}>{who}</Fact> : null}
           {deal.founder ? <Fact label={t('faWorkbench:summary.founder')}>{deal.founder}</Fact> : null}
-          {track ? (
+          {(
             <Fact label={t('faWorkbench:summary.track')}>
               <FaInline
                 label={t('faWorkbench:summary.track')}
@@ -153,9 +152,8 @@ export function OverviewFacts({ project, plan }: { project: FaListedProject; pla
                 onSave={(value) => save({ track: value ? value.split(/[、,，]/u).map((item) => item.trim()).filter(Boolean) : [] })}
               />
             </Fact>
-          ) : null}
-        </div>
-      ) : null}
+          )}
+      </div>
       {/* 计划和对话区写的“计划”是同一段。写得长的（真实库里最长 194 个字）在窄窗口里要占七行，
           会把下面该处理的事挤出第一屏：长的只画两行，点一下展开 */}
       {plan ? (plan.length > LONG_PLAN

@@ -245,7 +245,8 @@ function watermarkDrafts(ctx: FaIndexContext): FaSearchDraft[] {
 /* ── 同事 ── */
 
 function profileDrafts(ctx: FaIndexContext): FaSearchDraft[] {
-  return ctx.rows.profiles.map((row): FaSearchDraft => {
+  // 已离职的人不在通讯录里，搜索也找不到；历史记录里的姓名照常显示，不靠这一条。
+  return ctx.rows.profiles.filter((row) => row.in_directory !== false).map((row): FaSearchDraft => {
     const name = row.chinese_name || row.english_name || '—'
     return {
       kind: 'profile', id: row.id,

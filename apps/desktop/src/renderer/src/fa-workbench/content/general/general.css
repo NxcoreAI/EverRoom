@@ -227,6 +227,10 @@ button.fa-g-row, button.fa-g-cal-proj { font: inherit; color: inherit; }
 .fa-g-contacts-text .fa-g-row-sub { line-height: 20px; }
 /* “我”前面留一个空格：读屏和选中复制时不会和姓名粘在一起，排版上不占位 */
 .fa-g-contacts-me { color: var(--fa-ink-3); font: 500 11.5px/1.4 var(--fa-mono); }
+/* 已离职：名字旁边一个浅色标签，整行变淡，不抢在职成员的位置 */
+.fa-g-contacts-gone { background: none; box-shadow: inset 0 0 0 1px var(--fa-rule); color: var(--fa-ink-3); font-weight: 400; }
+.fa-g-contacts-row[data-offboarded="true"] .fa-g-contacts-open,
+.fa-g-contacts-row[data-offboarded="true"] .fa-g-contacts-side { opacity: 0.6; }
 /* 右边顶着排，行高和上下留白和左边一样，从卡片顶上同一个高度起排，姓名和入职日期才对得齐 */
 .fa-g-contacts-row .fa-g-row-side { flex-direction: column; flex-wrap: nowrap; justify-content: flex-start; align-items: flex-end; align-self: start; gap: 3px; padding: 11px 18px 11px 0; }
 /* ---------- 事件：一行一个公司，点开列出各轮融资 ---------- */

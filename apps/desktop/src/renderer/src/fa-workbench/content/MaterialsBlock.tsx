@@ -11,7 +11,6 @@ import { useFaLibrary, useFaWrite } from './FaLibrary'
 import type { FaMaterialFilter } from '../config'
 import { faMonthDay } from '../format'
 import { FaMaterialsList } from '../rail/FaMaterialsList'
-import { MaterialsIntelligence } from './MaterialsIntelligence'
 import { ImportMeeting } from '../meeting/ImportMeeting'
 import { useFaReveal } from '../search/reveal'
 import type { FaSearchReveal } from '../search/types'
@@ -96,12 +95,7 @@ export function MaterialsBlock({
 
   if (!hasProject) {
     // 新表那一行还没建好：文档和文件的清单照常能看、能打开；项目文件等那一行有了再说。
-    return (
-      <>
-        <FaMaterialsList roomId={project.roomId} filter={filter} onFilterChange={setFilter} onOpenDocument={onOpenDocument} />
-        <MaterialsIntelligence roomId={project.roomId} onOpenDocument={onOpenDocument} />
-      </>
-    )
+    return <FaMaterialsList roomId={project.roomId} filter={filter} onFilterChange={setFilter} onOpenDocument={onOpenDocument} />
   }
 
   return (
@@ -177,7 +171,6 @@ export function MaterialsBlock({
         {notice ? <p className="fa-cx-item-meta" role="status">{notice}</p> : null}
         {write.error ? <FaCxError>{write.error.message}</FaCxError> : null}
       </FaSection>
-      <MaterialsIntelligence roomId={project.roomId} onOpenDocument={onOpenDocument} />
     </>
   )
 }

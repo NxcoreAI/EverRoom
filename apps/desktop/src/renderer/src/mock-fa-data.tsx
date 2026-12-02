@@ -53,6 +53,7 @@ const profiles: FaProfile[] = [
   { id: 'p-zhoul', user_id: 'p-zhoul', chinese_name: '周岚', english_name: 'Lan Zhou', title: '副总裁', joined_at: '2022-11-01', in_directory: true, created_at: at(400), updated_at: at(400) },
   { id: 'p-chenx', user_id: 'p-chenx', chinese_name: '陈曦', english_name: 'Xi Chen', title: '经理', joined_at: '2025-03-17', in_directory: true, created_at: at(400), updated_at: at(400) },
   { id: 'p-wuk', user_id: 'p-wuk', chinese_name: '吴恺', english_name: 'Kai Wu', title: '分析师', joined_at: '2026-07-06', in_directory: true, created_at: at(400), updated_at: at(400) },
+  { id: 'p-qianf', user_id: 'p-qianf', chinese_name: '钱锋', english_name: 'Feng Qian', title: '分析师', joined_at: '2021-06-01', in_directory: false, created_at: at(400), updated_at: at(400) },
 ]
 
 const follow: readonly string[] = ['已交割', '三方尽调中', '持续跟进中', '已路演', '待路演', '已推荐', '待推荐', 'Hold', 'Pass']
@@ -610,10 +611,11 @@ export function mockFaData(options: { deny?: readonly FaResourceName[]; superAdm
       const row = store.deals.find((item) => item.id === dealId)
       if (!row) throw new Error('记录不存在')
       const patch: Partial<FaDeal> = { status, board_rank: move.rank }
-      if (status === 'Lose') patch.lose_reason = move.reason ?? '创始人别家'
+      if (status === 'Lose') patch.lose_reason = move.reason ?? '创始人选了别家'
       if (status === 'Pass') patch.rejection_reason = move.reason ?? '赛道不看'
-      store.deals = store.deals.map((item) => (item.id === dealId ? { ...item, ...patch } : item))
-      return { ...row, ...patch }
+      const updated = { ...row, ...patch }
+      store.deals = store.deals.map((item) => (item.id === dealId ? updated : item))
+      return updated
     },
   }
   return api

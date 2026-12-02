@@ -248,7 +248,7 @@ const briefOf = (one: FaTodayMeeting): FaMeetingBrief => ({
       { text: '项目里的文档：星析科技六问', source: 'document:doc-six', file: { fileId: '', cloudDocumentId: 'doc-six', name: '星析科技六问' } },
     ] },
     { key: 'owed', lines: [
-      { text: '还欠对方：续约口径说明' },
+      { text: '待交付事项：续约口径说明' },
       { text: '答应过的下一步：补一页续约口径说明' },
       { text: '还没做完的待办：补一页续约口径说明（12 月 1 日 18:00，李展萍）' },
     ] },

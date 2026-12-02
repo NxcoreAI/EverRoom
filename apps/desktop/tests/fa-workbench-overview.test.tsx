@@ -15,6 +15,7 @@ vi.mock('../src/renderer/src/components/context-room/ContextRoomStateProvider', 
 
 import type { FaLibraryRows } from '../src/renderer/src/fa-workbench/content/FaLibrary'
 import { FaProjectContent } from '../src/renderer/src/fa-workbench/content/FaProjectContent'
+import { FaOwnershipProvider } from '../src/renderer/src/fa-workbench/ownership/FaOwnershipContext'
 import { FaWorkbenchProvider } from '../src/renderer/src/fa-workbench/FaWorkbenchContext'
 
 const ROOM = 'proj-xingxi'
@@ -97,6 +98,7 @@ async function mountOverview(options: { rows: FaLibraryRows; summary?: FaProject
   let renderer!: TestRenderer
   await act(async () => {
     renderer = TestRenderer.create(
+      <FaOwnershipProvider>
       <FaWorkbenchProvider client={clientOf(options.summary === undefined ? null : options.summary)} data={apiOf(options.rows)}>
         <FaProjectContent
           roomId={ROOM} title="星析科技" legacyView={null as unknown as FaProjectWorkbenchView} steps={sidebar.steps}
@@ -105,6 +107,7 @@ async function mountOverview(options: { rows: FaLibraryRows; summary?: FaProject
           confirmBusy={null} confirmError={null} onJumpHandled={vi.fn()} onOpenBlock={vi.fn()}
         />
       </FaWorkbenchProvider>
+      </FaOwnershipProvider>
     )
   })
   await flush()

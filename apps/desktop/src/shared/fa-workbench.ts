@@ -201,6 +201,8 @@ export interface FaTodayView {
   batch: FaInboxItemView[]
   meetings: FaTodayMeeting[]
   dueTasks: FaTodayTask[]
+  /** 到期没做完的待办有几条，超期的也在里面；dueTasks 缺这个数时按它算。 */
+  dueCount?: number
   autoWrites: FaInboxItemView[]
   handled: FaHandledItem[]
 }

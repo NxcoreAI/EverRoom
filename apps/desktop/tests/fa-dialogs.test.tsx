@@ -25,6 +25,7 @@ vi.mock('../src/renderer/src/fa-workbench/dialogs/FaConnectDialog', () => ({
 
 import { FaDialog } from '../src/renderer/src/fa-workbench/dialogs/FaDialog'
 import { FaDialogs, openFaDialog } from '../src/renderer/src/fa-workbench/dialogs/FaDialogs'
+import { FaOwnershipProvider } from '../src/renderer/src/fa-workbench/ownership/FaOwnershipContext'
 
 // 这里刻意不 mock @radix-ui/react-dialog：用真的弹窗库验证关闭、Esc 和出错隔离。
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
@@ -163,7 +164,7 @@ describe('两个弹窗的宿主', () => {
     .map((id) => `${id}=${(document.getElementById(id) as HTMLElement).dataset.open}`).join(' ')
 
   it('openFaDialog 开哪一个，同一时间只开一个；点关闭以后都不开', async () => {
-    await mount(<FaDialogs />)
+    await mount(<FaOwnershipProvider><FaDialogs /></FaOwnershipProvider>)
     expect(state()).toBe('mock-settings=false mock-connect=false')
     await act(async () => { openFaDialog('settings') })
     expect(state()).toBe('mock-settings=true mock-connect=false')
@@ -176,7 +177,7 @@ describe('两个弹窗的宿主', () => {
   it('开和关不重画外面的组件；外面重画时它也不跟着重画', async () => {
     function Parent({ tick }: { tick: number }) {
       renders.parent += 1
-      return <><span>外面 {tick}</span><FaDialogs /></>
+      return <FaOwnershipProvider><span>外面 {tick}</span><FaDialogs /></FaOwnershipProvider>
     }
     renders.parent = 0
     renders.settings = 0

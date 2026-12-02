@@ -30,6 +30,7 @@ vi.mock('../src/renderer/src/components/context-room/ContextRoomStateProvider', 
 
 import { FALLBACK_WORK_ITEMS, type FaLibraryRows } from '../src/renderer/src/fa-workbench/content/FaLibrary'
 import { FaProjectContent } from '../src/renderer/src/fa-workbench/content/FaProjectContent'
+import { FaOwnershipProvider } from '../src/renderer/src/fa-workbench/ownership/FaOwnershipContext'
 import { FaWorkbenchProvider } from '../src/renderer/src/fa-workbench/FaWorkbenchContext'
 
 const ROOM = 'proj-xingxi'
@@ -155,6 +156,7 @@ async function mountProgress(options: { rows: FaLibraryRows; pending?: FaInboxIt
   let renderer!: TestRenderer
   await act(async () => {
     renderer = TestRenderer.create(
+      <FaOwnershipProvider>
       <FaWorkbenchProvider client={client} data={api}>
         <FaProjectContent
           roomId={ROOM} title="星析科技" legacyView={options.legacy ?? null} steps={sidebar.steps} timeline={null}
@@ -162,7 +164,8 @@ async function mountProgress(options: { rows: FaLibraryRows; pending?: FaInboxIt
           onOpenInstitution={vi.fn()} onOpenDocument={vi.fn()} onConfirm={async () => true} onReject={async () => true} onSettle={async () => true}
           confirmBusy={null} confirmError={null} onJumpHandled={vi.fn()} onOpenBlock={onOpenBlock}
         />
-      </FaWorkbenchProvider>,
+      </FaWorkbenchProvider>
+      </FaOwnershipProvider>,
     )
   })
   await flush()
@@ -280,9 +283,11 @@ describe('进展最上面的概览带', () => {
     expect(byClass(renderer, 'fa-cx-ov-fact').map(textOf)[0]).toBe('创始人程叙')
   })
 
-  it('负责人、创始人、赛道都没有：这一行整行不画', async () => {
+  it('负责人、创始人没有就不画；赛道那一格一直留着，空白项目也能点着填', async () => {
     const { renderer } = await mountProgress({ rows: rowsOf([deal('d1', '执行中', { deal_owner: 'N', team_members: [], founder: null, track: [] })], runProgress('d1'), [], []) })
-    expect(byClass(renderer, 'fa-cx-ov-facts')).toHaveLength(0)
+    const facts = byClass(renderer, 'fa-cx-ov-facts')
+    expect(facts).toHaveLength(1)
+    expect(textOf(facts[0]!)).toContain('赛道')
   })
 
   it('组件里写死的每个 fa-cx- 类名，内容区的样式文件里都有对应的规则', () => {

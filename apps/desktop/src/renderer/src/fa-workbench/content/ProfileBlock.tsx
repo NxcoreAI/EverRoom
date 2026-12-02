@@ -114,6 +114,11 @@ function PeopleSelect({ rows, value, label, exclude, onPick, onClear }: {
 }
 
 /** 金额：按元记的数，显示成万、亿。没填就是空的。 */
+/** 空值：null 可能不止 null，新补的行字段也可能是 undefined，显示成空而不是字面 undefined。 */
+function isBlank(value: number | null | undefined): boolean {
+  return value === null || value === undefined
+}
+
 function moneyOf(value: number | null, locale: Parameters<typeof faMoney>[2], t: Parameters<typeof faMoney>[3]): string {
   return faMoney(value, '元', locale, t) ?? ''
 }
@@ -126,10 +131,13 @@ export function ProfileBlock({ project }: { project: FaListedProject }) {
   const deal = project.deal
   const options = optionsOf(rows)
   const externalSources = ['投资人', '创始人', '其他']
+  // 新项目补行时网关只写一部分列，数组和映射字段可能是 null 或缺失：按空值读，别让这一段把整页带崩。
+  const teamMembers = Array.isArray(deal.team_members) ? deal.team_members : []
+  const teamRoles = deal.team_member_roles && typeof deal.team_member_roles === 'object' ? deal.team_member_roles : {}
   // 负责人、内部来源、团队：线上库没填的人记成一位字符 N，在这里当作没填
   const source = isPerson(deal.internal_source) ? deal.internal_source : ''
   const owner = isPerson(deal.deal_owner) ? deal.deal_owner : ''
-  const team = deal.team_members.filter(isPerson)
+  const team = teamMembers.filter(isPerson)
 
   const saveDeal = (fields: Record<string, unknown>) => write.run(async (data, rowsApi) => {
     const saved = await data.update('deals', deal.id, fields as never)
@@ -219,6 +227,18 @@ export function ProfileBlock({ project }: { project: FaListedProject }) {
           <FaFieldRow name={t('faWorkbench:prof.founderPhone')}>
             <FaInline label={t('faWorkbench:prof.founderPhone')} value={deal.founder_contact ?? ''} onSave={(value) => saveDeal({ founder_contact: value || null })} />
           </FaFieldRow>
+          <FaFieldRow name={t('faWorkbench:prof.round')}>
+            <FaInline
+              label={t('faWorkbench:prof.round')}
+              value={deal.funding_round ?? ''}
+              kind="select"
+              options={['', ...(options.funding_round ?? [])]}
+              onSave={(value) => saveDeal({ funding_round: value || null })}
+            />
+          </FaFieldRow>
+          <FaFieldRow name={t('faWorkbench:prof.fundingAmount')}>
+            <FaInline label={t('faWorkbench:prof.fundingAmount')} value={deal.funding_amount ?? ''} onSave={(value) => saveDeal({ funding_amount: value || null })} />
+          </FaFieldRow>
         </div>
       </FaSection>
 
@@ -266,7 +286,7 @@ export function ProfileBlock({ project }: { project: FaListedProject }) {
             <span className="fa-cx-ov-ask">
               <FaInline
                 label={t('faWorkbench:prof.askFrom')}
-                value={deal.estimated_funding_min === null ? '' : String(deal.estimated_funding_min)}
+                value={isBlank(deal.estimated_funding_min) ? '' : String(deal.estimated_funding_min)}
                 display={moneyOf(deal.estimated_funding_min, locale, t) || undefined}
                 kind="number"
                 onSave={(value) => saveDeal({ estimated_funding_min: value ? Number(value) : null })}
@@ -274,7 +294,7 @@ export function ProfileBlock({ project }: { project: FaListedProject }) {
               <span className="fa-cx-ov-muted">–</span>
               <FaInline
                 label={t('faWorkbench:prof.askTo')}
-                value={deal.estimated_funding_max === null ? '' : String(deal.estimated_funding_max)}
+                value={isBlank(deal.estimated_funding_max) ? '' : String(deal.estimated_funding_max)}
                 display={moneyOf(deal.estimated_funding_max, locale, t) || undefined}
                 kind="number"
                 onSave={(value) => saveDeal({ estimated_funding_max: value ? Number(value) : null })}
@@ -290,11 +310,11 @@ export function ProfileBlock({ project }: { project: FaListedProject }) {
             <PeopleSelect rows={rows} value={owner} label={t('faWorkbench:prof.owner')} exclude={[]} onPick={(id) => { void saveDeal({ deal_owner: id }) }} onClear={() => { void saveDeal({ deal_owner: null }) }} />
           </FaFieldRow>
           {team.map((member) => (
-            <FaFieldRow key={member} name={deal.team_member_roles[member] ?? t('faWorkbench:prof.member')}>
+            <FaFieldRow key={member} name={teamRoles[member] ?? t('faWorkbench:prof.member')}>
               <span className="fa-cx-ed-fb">
                 <span className="fa-cx-ef-text">{personName(rows, member, t)}</span>
                 <span className="fa-cx-ef-acts">
-                  <FaLink danger onClick={() => { void saveDeal({ team_members: deal.team_members.filter((id) => id !== member), team_member_roles: Object.fromEntries(Object.entries(deal.team_member_roles).filter(([id]) => id !== member)) }) }}>{t('faWorkbench:content.delete')}</FaLink>
+                  <FaLink danger onClick={() => { void saveDeal({ team_members: teamMembers.filter((id) => id !== member), team_member_roles: Object.fromEntries(Object.entries(teamRoles).filter(([id]) => id !== member)) }) }}>{t('faWorkbench:content.delete')}</FaLink>
                 </span>
               </span>
             </FaFieldRow>
@@ -309,7 +329,7 @@ export function ProfileBlock({ project }: { project: FaListedProject }) {
                   value=""
                   label={t('faWorkbench:prof.addMember')}
                   exclude={taken}
-                  onPick={(id) => { void saveDeal({ team_members: [...team, id], team_member_roles: { ...deal.team_member_roles, [id]: t('faWorkbench:prof.member') } }) }}
+                  onPick={(id) => { void saveDeal({ team_members: [...team, id], team_member_roles: { ...teamRoles, [id]: t('faWorkbench:prof.member') } }) }}
                 />
               </FaFieldRow>
             ) : null
@@ -389,6 +409,8 @@ function EvalSection({ project, options }: { project: FaListedProject; options: 
   }, 0) : 0
   const percent = scored.length ? Math.round((total / (scored.length * 5)) * 100) : 0
   const shareholders = shareholdersOf(report)
+  // 立项评估行可能是网关先建的空行：数组列缺失时按空数组读。
+  const attendees: string[] = Array.isArray(report?.internal_attendees) ? report.internal_attendees : []
 
   const saveOrCreate = (fields: Record<string, unknown>) => {
     if (report) void save(fields as Partial<FaDealCallReport>)
@@ -425,7 +447,7 @@ function EvalSection({ project, options }: { project: FaListedProject; options: 
         <FaFieldRow name={t('faWorkbench:eval.ask')}>
           <FaInline
             label={t('faWorkbench:eval.ask')}
-            value={report.expected_funding_amount === null ? '' : String(report.expected_funding_amount)}
+            value={isBlank(report.expected_funding_amount) ? '' : String(report.expected_funding_amount)}
             display={moneyOf(report.expected_funding_amount, locale, t) || undefined}
             kind="number"
             onSave={(value) => { saveOrCreate({ expected_funding_amount: value ? Number(value) : null }) }}
@@ -434,7 +456,7 @@ function EvalSection({ project, options }: { project: FaListedProject; options: 
         <FaFieldRow name={t('faWorkbench:eval.val')}>
           <FaInline
             label={t('faWorkbench:eval.val')}
-            value={report.expected_valuation_amount === null ? '' : String(report.expected_valuation_amount)}
+            value={isBlank(report.expected_valuation_amount) ? '' : String(report.expected_valuation_amount)}
             display={moneyOf(report.expected_valuation_amount, locale, t) || undefined}
             kind="number"
             onSave={(value) => { saveOrCreate({ expected_valuation_amount: value ? Number(value) : null }) }}
@@ -456,11 +478,11 @@ function EvalSection({ project, options }: { project: FaListedProject; options: 
         </FaFieldRow>
         <FaFieldRow name={t('faWorkbench:eval.ours')}>
           <span className="fa-cx-ed-fb">
-            <span className="fa-cx-ef-text">{report.internal_attendees.length ? report.internal_attendees.map((id) => personName(rows, id, t)).join(t('faWorkbench:eval.attendeesSeparator')) : <span className="fa-cx-ov-muted">{t('faWorkbench:eval.oursMissing')}</span>}</span>
-            {report.internal_attendees.length ? (
+            <span className="fa-cx-ef-text">{attendees.length ? attendees.map((id) => personName(rows, id, t)).join(t('faWorkbench:eval.attendeesSeparator')) : <span className="fa-cx-ov-muted">{t('faWorkbench:eval.oursMissing')}</span>}</span>
+            {attendees.length ? (
               <span className="fa-cx-ef-acts">
-                {report.internal_attendees.map((id) => (
-                  <FaLink key={id} danger onClick={() => { void saveOrCreate({ internal_attendees: report.internal_attendees.filter((one) => one !== id) }) }}>
+                {attendees.map((id) => (
+                  <FaLink key={id} danger onClick={() => { void saveOrCreate({ internal_attendees: attendees.filter((one) => one !== id) }) }}>
                     {t('faWorkbench:eval.oursRemove', { name: personName(rows, id, t) })}
                   </FaLink>
                 ))}
@@ -469,7 +491,7 @@ function EvalSection({ project, options }: { project: FaListedProject; options: 
           </span>
         </FaFieldRow>
         <FaFieldRow name={t('faWorkbench:eval.oursAdd')}>
-          <PeopleSelect rows={rows} value="" label={t('faWorkbench:eval.oursAdd')} exclude={report.internal_attendees} onPick={(id) => { if (!report.internal_attendees.includes(id)) void saveOrCreate({ internal_attendees: [...report.internal_attendees, id] }) }} />
+          <PeopleSelect rows={rows} value="" label={t('faWorkbench:eval.oursAdd')} exclude={attendees} onPick={(id) => { if (!attendees.includes(id)) void saveOrCreate({ internal_attendees: [...attendees, id] }) }} />
         </FaFieldRow>
         <FaFieldRow name={t('faWorkbench:eval.holders')}>
           <span className="fa-cx-ed-fbs">

@@ -14,6 +14,7 @@ vi.mock('../src/renderer/src/components/context-room/ContextRoomStateProvider', 
 
 import { useLocale } from '../src/renderer/src/i18n/LocaleContext'
 import { FaWorkbenchProvider } from '../src/renderer/src/fa-workbench/FaWorkbenchContext'
+import { FaOwnershipProvider } from '../src/renderer/src/fa-workbench/ownership/FaOwnershipContext'
 import { optionsOf } from '../src/renderer/src/fa-workbench/content/FaLibrary'
 import { listProjects } from '../src/renderer/src/fa-workbench/content/FaProjectList'
 import { ProfileBlock } from '../src/renderer/src/fa-workbench/content/ProfileBlock'
@@ -85,7 +86,7 @@ const textOf = (node: Node): string => stringsOf(node).join('')
 const byClass = (renderer: TestRenderer, name: string): Node[] => renderer.root.findAll((node) => typeof node.props?.className === 'string' && node.props.className.split(' ').includes(name))
 
 async function mountProfile(rows: FaLibraryRows) {
-  vi.stubGlobal('window', { dispatchEvent: vi.fn(() => true), setTimeout, clearTimeout })
+  vi.stubGlobal('window', { dispatchEvent: vi.fn(() => true), addEventListener: vi.fn(), removeEventListener: vi.fn(), setTimeout, clearTimeout })
   const api = apiOf(rows)
   const Host = () => {
     const { t } = useLocale()
@@ -94,7 +95,7 @@ async function mountProfile(rows: FaLibraryRows) {
   }
   let renderer!: TestRenderer
   await act(async () => {
-    renderer = TestRenderer.create(<FaWorkbenchProvider client={client} data={api}><Host /></FaWorkbenchProvider>)
+    renderer = TestRenderer.create(<FaOwnershipProvider><FaWorkbenchProvider client={client} data={api}><Host /></FaWorkbenchProvider></FaOwnershipProvider>)
   })
   await flush()
   renderers.push(renderer)
@@ -102,6 +103,22 @@ async function mountProfile(rows: FaLibraryRows) {
 }
 
 const labels = (renderer: TestRenderer): string[] => byClass(renderer, 'fa-cx-fk').map((node) => textOf(node))
+
+
+describe('新项目补行的空字段（网关只写一部分列，读回来可能是 null 或 undefined）', () => {
+  it('团队数组和映射缺字段时照常画出来，不报错', async () => {
+    const bare = { ...deal(), team_members: undefined, team_member_roles: undefined, estimated_funding_min: undefined, estimated_funding_max: undefined } as unknown as FaDeal
+    const { renderer } = await mountProfile(rowsOf({ deals: [bare] }))
+    expect(labels(renderer)).toContain('公司全称')
+    expect(textOf(renderer.root)).toContain('程叙')
+  })
+
+  it('立项评估行缺 internal_attendees 时照常画出来', async () => {
+    const bareReport = { ...report(), internal_attendees: undefined, client_attendees: undefined } as unknown as FaDealCallReport
+    const { renderer } = await mountProfile(rowsOf({ deal_call_reports: [bareReport] }))
+    expect(textOf(renderer.root)).toContain('立项评估')
+  })
+})
 
 describe('档案块：一处只写一次、缺什么写清楚', () => {
   it('预计融资读项目上的两个数，显示成亿，不露出 150000000 这样的原数', async () => {

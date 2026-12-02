@@ -153,7 +153,7 @@ describe('索引', () => {
     expect(count('todo')).toBe(rows.deal_todos.length)
     expect(count('deal-doc')).toBe(rows.deal_documents.length)
     expect(count('watermark')).toBe(rows.watermark_logs.length)
-    expect(count('profile')).toBe(rows.profiles.length)
+    expect(count('profile')).toBe(rows.profiles.filter((row) => row.in_directory !== false).length)
   })
 
   it('每条记录的编号唯一，类目对得上，点了有去处', async () => {

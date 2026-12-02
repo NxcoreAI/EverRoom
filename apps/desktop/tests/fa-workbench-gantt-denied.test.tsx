@@ -28,6 +28,7 @@ vi.mock('../src/renderer/src/components/context-room/ContextRoomStateProvider', 
 
 import { FALLBACK_WORK_ITEMS, type FaLibraryRows } from '../src/renderer/src/fa-workbench/content/FaLibrary'
 import { FaProjectContent } from '../src/renderer/src/fa-workbench/content/FaProjectContent'
+import { FaOwnershipProvider } from '../src/renderer/src/fa-workbench/ownership/FaOwnershipContext'
 import { FaWorkbenchProvider } from '../src/renderer/src/fa-workbench/FaWorkbenchContext'
 
 const ROOM = 'proj-xingxi'
@@ -111,6 +112,7 @@ async function mountGantt(deny: () => Error | null) {
   let renderer!: ReactTestRenderer
   await act(async () => {
     renderer = TestRenderer.create(
+      <FaOwnershipProvider>
       <FaWorkbenchProvider client={client} data={api}>
         <FaProjectContent
           roomId={ROOM} title="星析科技" legacyView={null} steps={sidebar.steps} timeline={null}
@@ -118,7 +120,8 @@ async function mountGantt(deny: () => Error | null) {
           onOpenInstitution={vi.fn()} onOpenDocument={vi.fn()} onConfirm={async () => true} onReject={async () => true} onSettle={async () => true}
           confirmBusy={null} confirmError={null} onJumpHandled={vi.fn()} onOpenBlock={vi.fn()}
         />
-      </FaWorkbenchProvider>,
+      </FaWorkbenchProvider>
+      </FaOwnershipProvider>,
     )
   })
   await flush()

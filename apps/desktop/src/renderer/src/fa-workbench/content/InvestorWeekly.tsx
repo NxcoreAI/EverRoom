@@ -100,10 +100,10 @@ function WeeklySection({
   return (
     <FaSection sub className="fa-srch-at-weekly" title={title}>
       <div className="fa-cx-week-nav">
-        <FaButton size="sm" variant="ghost" aria-label={t('faWorkbench:inv.prevWeek')} onClick={() => { setOffset(offset - 1) }}>{t('faWorkbench:inv.prevWeek')}</FaButton>
+        <FaButton size="sm" variant="ghost" aria-label={t('faWorkbench:inv.prevWeek')} onClick={() => { setOffset(offset - 1); setSummaryDraft(null) }}>{t('faWorkbench:inv.prevWeek')}</FaButton>
         <b>{faShortDay(from)} – {faShortDay(days[6]!)}</b>
-        <FaButton size="sm" variant="ghost" aria-label={t('faWorkbench:inv.nextWeek')} onClick={() => { setOffset(offset + 1) }}>{t('faWorkbench:inv.nextWeek')}</FaButton>
-        {offset !== 0 ? <FaLink onClick={() => { setOffset(0) }}>{t('faWorkbench:inv.thisWeek')}</FaLink> : null}
+        <FaButton size="sm" variant="ghost" aria-label={t('faWorkbench:inv.nextWeek')} onClick={() => { setOffset(offset + 1); setSummaryDraft(null) }}>{t('faWorkbench:inv.nextWeek')}</FaButton>
+        {offset !== 0 ? <FaLink onClick={() => { setOffset(0); setSummaryDraft(null) }}>{t('faWorkbench:inv.thisWeek')}</FaLink> : null}
       </div>
       <div className="fa-cx-week-body">
         {days.map((day) => {
