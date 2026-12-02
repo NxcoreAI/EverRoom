@@ -62,10 +62,11 @@ describe('FA 工作台：项目头像', () => {
     expect(faInitials('   ')).toBe('?')
   })
 
-  it('logo 是完整的网址或本地文件库的条目才能当头像；旧系统的相对路径按没有头像处理', () => {
+  it('logo 是完整的网址、本地文件库的条目或云端对象路径才能当头像；旧系统的相对路径按没有头像处理', () => {
     expect(faLogoUrl('https://example.com/logo.png')).toBe('https://example.com/logo.png')
     expect(faLogoUrl('data:image/png;base64,abc')).toBe('data:image/png;base64,abc')
     expect(faLogoUrl('file-0123456789ab')).toBe('file-0123456789ab')
+    expect(faLogoUrl('fa-deal-files/t/logos/d/1.png')).toBe('fa-deal-files/t/logos/d/1.png')
     expect(faLogoUrl('logos/abc/123.png')).toBeNull()
     expect(faLogoUrl('')).toBeNull()
     expect(faLogoUrl(null)).toBeNull()

@@ -33,13 +33,13 @@ export function faInitials(name: string): string {
 }
 
 /**
- * 项目表里 logo 那一列能不能当头像用：完整网址（http、https、data），
- * 或本地文件库的条目编号（file-…，补旧系统头像时写进去的）。
+ * 项目表里 logo 那一列能不能当头像用：完整网址（http、https、data）、
+ * 本地文件库的条目编号（file-…），或云端对象路径（fa-deal-files/…，由头像组件从云端取回）。
  * 旧系统留下的相对路径（logos/…）指向的桶已经不在了，按没有头像处理，显示名字的缩写。
  */
 export function faLogoUrl(raw: string | null | undefined): string | null {
   const url = raw?.trim() ?? ''
-  return /^(https?:|data:|file-)/i.test(url) ? url : null
+  return /^(https?:|data:|file-|fa-deal-files\/)/i.test(url) ? url : null
 }
 
 /** 项目的名字和头像：姓名、简称、头像地址，外加有没有要处理的事。 */
