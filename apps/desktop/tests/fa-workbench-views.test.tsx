@@ -269,16 +269,16 @@ async function mount(client: FaWorkbenchClient, onOpenDocument = vi.fn()) {
 }
 
 describe('FA 工作台：名单', () => {
-  it('列出总助手和项目，没有录音和设置的入口，不列投资人；点一行就切到对应的视图', async () => {
+  it('列出首页和项目，没有录音和设置的入口，不列投资人；点一行就切到对应的视图', async () => {
     const { renderer, click, onNavigate } = await mount(clientOf())
     const rows = renderer.root.findAll((node) => node.type === 'button' && node.props.className === 'fa-row')
     // 行首是头像：没有 logo 的项目放名字的缩写。
     expect(rows.map(textOf)).toEqual([
-      '总助手2 个项目 · 等你确认 2 项',
+      '首页2 个项目 · 等你确认 2 项',
       '星析星析科技环节 11 · 会后反馈与跟进第 38 天',
       '曜途曜途科技环节 7 · BP 与融资材料制作第 21 天',
     ])
-    expect(renderer.root.findAll((node) => node.props['data-current'] === 'true').map(textOf)).toEqual(['总助手2 个项目 · 等你确认 2 项'])
+    expect(renderer.root.findAll((node) => node.props['data-current'] === 'true').map(textOf)).toEqual(['首页2 个项目 · 等你确认 2 项'])
 
     // 投资人一栏在侧栏隐藏了：没有这一栏的标题，也没有机构行。
     const navText = textOf(renderer.root.findByType('nav'))
@@ -291,7 +291,7 @@ describe('FA 工作台：名单', () => {
 
     await click('星析科技', 'side')
     expect(viewOf(renderer).kind).toBe('project')
-    await click('总助手', 'side')
+    await click('首页', 'side')
     expect(viewOf(renderer).kind).toBe('general')
     expect(onNavigate.mock.calls).toEqual([['home'], ['home']])
   })
@@ -305,18 +305,18 @@ describe('FA 工作台：名单', () => {
     const failing = clientOf({ sidebar: async () => { throw new Error('网关忙') } })
     const second = await mount(failing)
     expect(second.pageText()).toContain('加载失败：网关忙')
-    expect(second.renderer.root.findAll((node) => node.type === 'button' && node.props.className === 'fa-row').map(textOf)).toEqual(['总助手0 个项目 · 没有待确认事项'])
+    expect(second.renderer.root.findAll((node) => node.type === 'button' && node.props.className === 'fa-row').map(textOf)).toEqual(['首页0 个项目 · 没有待确认事项'])
   })
 })
 
-describe('FA 工作台：总助手', () => {
+describe('FA 工作台：首页', () => {
   it('对话区只有真实对话：今天的简报不再写成一串消息，内容区照常', async () => {
     const { renderer } = await mount(clientOf())
     expect(textOf(renderer.root.findByProps({ className: 'fa-chat' }))).not.toContain('今天有 2 项等你确认')
     expect(textOf(renderer.root.findByProps({ className: 'fa-chat' }))).not.toContain('建议记为「强兴趣」')
     // 内容区还在：身份行和四个标签照常。
     const rail = textOf(renderer.root.findByProps({ className: 'fa-rail' }))
-    expect(rail).toContain('总助手')
+    expect(rail).toContain('首页')
     expect(rail).toContain('概览')
     expect(rail).toContain('投资人')
     // 对话区里有输入框，没有卡片。

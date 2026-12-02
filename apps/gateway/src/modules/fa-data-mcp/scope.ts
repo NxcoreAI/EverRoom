@@ -3,7 +3,7 @@
  *
  * 三种调用方：
  * - 应用里“FA 项目”对话的一次运行：读和写都限定在对话绑定的那个项目。
- * - 应用里“FA 总助手”的一次运行：能读全部；只能改不属于项目的记录，能新建项目。
+ * - 应用里“FA 首页”的一次运行：能读全部；只能改不属于项目的记录，能新建项目。
  * - 本机的 MCP 客户端：带着网关令牌，读和写都不限，和界面一样。
  */
 import { failure, type FaMcpResult } from "./result.js";
@@ -57,8 +57,8 @@ export function rejectNonFaRun(caller: FaMcpCaller): FaMcpResult | null {
   return failure("scope_blocked", "FA 数据工具只在 FA 工作台的对话里可用。");
 }
 
-/** 总助手里才给用的工具（新建项目、备份导入、待确认项）。项目对话里工具不出现；被直接调到时也不做。 */
+/** 首页里才给用的工具（新建项目、备份导入、待确认项）。项目对话里工具不出现；被直接调到时也不做。 */
 export function rejectGeneralOnly(caller: FaMcpCaller): FaMcpResult | null {
   if (caller.kind === "http" || !caller.roomId) return null;
-  return failure("scope_blocked", "这项操作在总助手的对话里做，项目对话里不能用。", { hint: "请用户到总助手里说。" });
+  return failure("scope_blocked", "这项操作在首页的对话里做，项目对话里不能用。", { hint: "请用户到首页里说。" });
 }

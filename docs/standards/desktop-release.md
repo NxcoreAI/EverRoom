@@ -22,7 +22,7 @@ scripts/release-desktop-local.sh
 1. 同步当前源码到两个构建目录（`$PERAGO_BUILD_ROOT/fa` 和 `$PERAGO_BUILD_ROOT/win`，默认在 `~/build-everroomfa`）。
 2. macOS：编译、打包、逐层签名、提交苹果公证、staple、重打成带票据的 dmg 和 zip。
 3. Windows：交叉编译（Electron 的 win32 运行时），出免安装版和 NSIS 安装包，再压一份免安装 zip。
-4. 收产物到 `~/build-everroomfa/release-Perago-<版本>/`，生成 `SHA256SUMS.txt`。本机只留这一轮的产物目录，上一轮的会删掉。
+4. 收产物到 `~/build-everroomfa/release-谦恒资本 HKirin-<版本>/`，生成 `SHA256SUMS.txt`。本机只留这一轮的产物目录，上一轮的会删掉。
 5. 核对 mac 的签名和公证票据。
 6. 上传到阿里云 OSS 的 `oss://<桶>/perago/<版本>/`（对象公开读，支持断点续传）。上传完立刻清掉服务器 `/tmp` 的中转目录。
 7. 生成下载页，发到 SaaS 服务器，重启 API，打印页面地址。
@@ -129,10 +129,10 @@ PERAGO_DL_TOKEN=d7k2m9x4q1p8
 ```bash
 cd "$PERAGO_BUILD_ROOT/fa/release"
 rm -rf .dmg-src && mkdir .dmg-src
-cp -a mac-arm64/Perago.app .dmg-src/ && ln -s /Applications .dmg-src/Applications
-hdiutil create -volname Perago -srcfolder .dmg-src -fs HFS+ -imagekey zlib-level=9 -ov -format UDZO Perago-<版本>-arm64.dmg
+cp -a mac-arm64/谦恒资本 HKirin.app .dmg-src/ && ln -s /Applications .dmg-src/Applications
+hdiutil create -volname "谦恒资本 HKirin" -srcfolder .dmg-src -fs HFS+ -imagekey zlib-level=9 -ov -format UDZO 谦恒资本 HKirin-<版本>-arm64.dmg
 rm -rf .dmg-src
-ditto -c -k --sequesterRsrc --keepParent mac-arm64/Perago.app Perago-<版本>-arm64.zip
+ditto -c -k --sequesterRsrc --keepParent mac-arm64/谦恒资本 HKirin.app 谦恒资本 HKirin-<版本>-arm64.zip
 ```
 
 补打后用 `spctl -a -vv` 和 `xcrun stapler validate` 对 app 确认签名与票据即可，不需要重新公证。
@@ -146,17 +146,17 @@ ditto -c -k --sequesterRsrc --keepParent mac-arm64/Perago.app Perago-<版本>-ar
 curl -s https://api.perago.vyitec.com/api/v1/perago-dl/<令牌>/ | grep -c aliyuncs.com
 
 # 2. 任取一个文件，状态 206、大小和本地一致
-curl -sI https://<桶>.oss-cn-beijing.aliyuncs.com/perago/<版本>/Perago-<版本>-windows-x64.exe
+curl -sI https://<桶>.oss-cn-beijing.aliyuncs.com/perago/<版本>/谦恒资本 HKirin-<版本>-windows-x64.exe
 
 # 3. 下载速度（应到 MB/s 级别；低于 1MB/s 说明请求走到了隧道而不是 OSS）
-curl -s -r 0-33554431 -o /dev/null -w '%{speed_download}\n' https://<桶>.oss-cn-beijing.aliyuncs.com/perago/<版本>/Perago-<版本>-windows-x64.exe
+curl -s -r 0-33554431 -o /dev/null -w '%{speed_download}\n' https://<桶>.oss-cn-beijing.aliyuncs.com/perago/<版本>/谦恒资本 HKirin-<版本>-windows-x64.exe
 ```
 
-mac 包要在 `~/build-everroomfa/release-Perago-<版本>/` 里核对：
+mac 包要在 `~/build-everroomfa/release-谦恒资本 HKirin-<版本>/` 里核对：
 
 ```bash
-xcrun stapler validate Perago-<版本>-arm64.dmg   # 或挂载后对 .app 做
-spctl -a -vv /Volumes/Perago/Perago.app
+xcrun stapler validate 谦恒资本 HKirin-<版本>-arm64.dmg   # 或挂载后对 .app 做
+spctl -a -vv /Volumes/谦恒资本 HKirin/谦恒资本 HKirin.app
 ```
 
 **没有验证到的东西要如实说**：Windows 包没有在 Windows 上真跑过；mac 包除了 `spctl` 之外没有做首次启动测试。

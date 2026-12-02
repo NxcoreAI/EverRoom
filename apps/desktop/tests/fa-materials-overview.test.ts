@@ -1,5 +1,5 @@
 /**
- * 总助手概览上的“资料整理”：哪些项目列、怎么排、缺字段的一份不崩。
+ * 首页概览上的“资料整理”：哪些项目列、怎么排、缺字段的一份不崩。
  * 数据是构造的最小一份，形状照 FaMaterialsSummary。
  */
 import { describe, expect, it } from 'vitest'
@@ -20,7 +20,7 @@ function summary(roomId: string, over: Partial<FaMaterialsSummary> = {}): FaMate
   }
 }
 
-describe('总助手概览的资料整理', () => {
+describe('首页概览的资料整理', () => {
   it('只列整理过的，按要处理的多少排', () => {
     const rows = overviewRows([
       ['r-a', summary('r-a', { conflicts: [{ id: 'c1', status: 'open' } as FaMaterialsSummary['conflicts'][number]] })],

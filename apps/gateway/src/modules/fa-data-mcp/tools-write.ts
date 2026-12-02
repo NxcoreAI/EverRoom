@@ -80,7 +80,7 @@ function projectsTouched(deps: FaDataMcpDeps, resource: FaResource, row: FaRow |
 
 /**
  * 看这次写入在不在范围里。不在就返回原因，在就返回 null。
- * 总助手不碰项目档案：记录归某个项目，或者这次要挂到某个项目上，都算。
+ * 首页不碰项目档案：记录归某个项目，或者这次要挂到某个项目上，都算。
  */
 function guardWrite(
   deps: FaDataMcpDeps,
@@ -94,17 +94,17 @@ function guardWrite(
   const dealIds = projectsTouched(deps, resource, row, patch);
   if (scope.mode === "general") {
     if (resource.name === "deals" && creating) {
-      return failure("scope_blocked", "总助手里新建项目用 fa_project_create。", { hint: "改某个项目的资料，请用户到那个项目的对话里做。" });
+      return failure("scope_blocked", "首页里新建项目用 fa_project_create。", { hint: "改某个项目的资料，请用户到那个项目的对话里做。" });
     }
     // 项目下的记录（日程除外，日程可以不归项目）都是项目档案。
     const projectRecord = resource.projectScoped && resource.name !== "calendar_events";
     if (resource.name === "deals" || dealIds.length > 0 || (creating && projectRecord)) {
-      return failure("scope_blocked", "总助手不改项目档案。", { hint: TO_PROJECT_CHAT });
+      return failure("scope_blocked", "首页不改项目档案。", { hint: TO_PROJECT_CHAT });
     }
     return null;
   }
   if (scope.mode !== "project") return null;
-  if (resource.name === "deals" && creating) return failure("scope_blocked", "项目对话里不能再新建项目。", { hint: "请用户到总助手里说。" });
+  if (resource.name === "deals" && creating) return failure("scope_blocked", "项目对话里不能再新建项目。", { hint: "请用户到首页里说。" });
   const bound = boundProject(deps, scope, writeContextOf(caller));
   if ("failure" in bound) return bound.failure;
   if (dealIds.some((dealId) => dealId !== bound.value.dealId)) return failure("scope_blocked", OUT_OF_PROJECT);

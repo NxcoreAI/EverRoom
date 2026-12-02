@@ -1,5 +1,5 @@
 /*
- * 总助手四个标签页（投资人、事件、日历、通讯录）的样式，还有机构页顶上的“返回”。
+ * 首页四个标签页（投资人、事件、日历、通讯录）的样式，还有机构页顶上的“返回”。
  * 搬自原型 demo 里对应的四段（.claude/fa-demo-src/g-inv.css、g-events.css、g-cal.css、g-contacts.css，和 five.css 末尾那一段共用的骨架），
  * 类名前面加了 fa-g-，变量名换成应用里的 --fa-*。按钮、输入框、表单这些原件照旧用 content.css 里的（fa-cx-*）。
  * 这一份在样式表里排在 content.css 以前（它从 FaRail 那一支引进来），所以盖住原件的规则都多带一级（.fa-g-xxx .fa-cx-yyy）。
@@ -30,7 +30,7 @@ button.fa-g-row, button.fa-g-cal-proj { font: inherit; color: inherit; }
 .fa-inst-match b { margin-right: 4px; color: var(--fa-ink-2); font-size: 12.5px; font-weight: 500; }
 .fa-inst-ic { margin: 6px 0 0; }
 
-  /* ---------- 总助手三个标签页共用的骨架：工具行、筛选行、清单的一行、展开块 ---------- */
+  /* ---------- 首页三个标签页共用的骨架：工具行、筛选行、清单的一行、展开块 ---------- */
   /* 工具行：左边是页内的切换和搜索，右边是这一页的按钮。窄了自动换行 */
   .fa-g-tool { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 8px 10px; }
   .fa-g-tool .fa-g-spacer { flex: 1; }
@@ -55,7 +55,7 @@ button.fa-g-row, button.fa-g-cal-proj { font: inherit; color: inherit; }
   .fa-g-detail { padding: 12px 18px 14px; background: var(--fa-well-2); }
   .fa-g-detail > * + * { margin-top: 10px; }
   .fa-g-detail .fa-cx-acts { justify-content: flex-start; }
-/* ---------- 总助手：投资人标签 ---------- */
+/* ---------- 首页：投资人标签 ---------- */
   /* 工具行离内容区顶边远一点：顶边有 14 像素的渐隐，贴着放会把药丸和输入框的上沿淡掉 */
   .fa-g-inv-tool { margin-top: 10px; }
   /* 页内切换和“新增”一样高。窄窗口里搜索框让一点宽度出来，“新增”不掉到第二行 */
@@ -271,7 +271,7 @@ button.fa-g-row, button.fa-g-cal-proj { font: inherit; color: inherit; }
 .fa-g-ev-merged { margin-left: 6px; color: var(--fa-ink-3); font-size: 12px; font-weight: 400; }
 /* 可选项很多时（事件页的机构、投资人、FA），小标签前面的筛选框：和标签一样高、一样圆 */
 .fa-g-inv-chips .fa-cx-inp.fa-g-pick-filter { flex: 0 1 132px; width: 132px; max-width: 100%; height: 27px; padding: 0 11px; border-radius: 999px; font-size: 12px; }
-/* 总助手概览的“资料整理”：一行一个项目，左边是冲突、缺口、数据的个数，冲突有就染成警示色 */
+/* 首页概览的“资料整理”：一行一个项目，左边是冲突、缺口、数据的个数，冲突有就染成警示色 */
 .fa-g-mat-marks { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 14px; }
 .fa-g-mat-marks > span { display: inline-flex; align-items: center; gap: 4px; }
 .fa-g-mat-marks > span > svg { color: var(--fa-ink-3); }

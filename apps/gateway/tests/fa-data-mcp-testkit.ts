@@ -24,9 +24,9 @@ export const projectCaller = (roomId: string): FaMcpCaller => ({
   kind: "run", sessionId: "session-project", runId: "run-project", roomId, pageLabel: "FA 项目", prompt: "把这个项目的待办标完成",
 });
 
-/** “FA 总助手”对话里的一次运行，不绑房间。 */
+/** “FA 首页”对话里的一次运行，不绑房间。 */
 export const GENERAL: FaMcpCaller = {
-  kind: "run", sessionId: "session-general", runId: "run-general", roomId: null, pageLabel: "FA 总助手", prompt: "今天有什么事",
+  kind: "run", sessionId: "session-general", runId: "run-general", roomId: null, pageLabel: "FA 首页", prompt: "今天有什么事",
 };
 
 /** 别的页面的对话，例如 Room 里的助手。 */

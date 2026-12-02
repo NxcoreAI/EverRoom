@@ -16,6 +16,8 @@ export interface DocumentLifecycleHooks {
   trashed?: (document: RoomDocument) => void;
   restored?: (document: RoomDocument) => void;
   deleted?: (document: RoomDocument) => void;
+  /** 恢复时撤销知识侧还没执行的清理（trash 期间可能已排队）。 */
+  restoreKnowledge?: (document: RoomDocument) => void;
 }
 
 export class DocumentLifecycleService {
@@ -69,6 +71,8 @@ export class DocumentLifecycleService {
       enqueueSearchIndex(tx, { itemType: "document", refId: documentId, priority: "high" });
     });
     const restored = this.repository.get(documentId)!;
+    // outbox 那条 document.delete 可能已认领、知识侧清理已排队：撤销没执行的清理。
+    this.hooks.restoreKnowledge?.(restored);
     this.hooks.restored?.(restored);
     return restored;
   }

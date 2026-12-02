@@ -167,13 +167,13 @@ async function mount(roomId = ROOM) {
   return { ...view, onOpenDocument }
 }
 
-/** 另起一条假的通道，打开总助手转过去的那个项目。 */
+/** 另起一条假的通道，打开首页转过去的那个项目。 */
 async function mountProject(roomId = ROOM) {
   const fake = setup()
   return { ...fake, ...(await mount(roomId)) }
 }
 
-const GENERAL = 'FA 总助手'
+const GENERAL = 'FA 首页'
 const OTHER = 'room-yaotu'
 const projectOf = (id: string, title: string, presence: Partial<FaPresence> = {}): FaSidebarProject => ({
   projectRoomId: id, title, summary: null, dealId: null, dealType: null, round: null, askAmount: null, askCurrency: null,
@@ -183,7 +183,7 @@ const projectOf = (id: string, title: string, presence: Partial<FaPresence> = {}
 const XINGXI = projectOf(ROOM, '星析科技', { pendingInbox: 2, overdueTasks: 1, owed: 1 })
 const YAOTU = projectOf(OTHER, '曜途科技')
 
-/** 总助手的对话区。项目默认两个：星析科技（ROOM）和曜途科技。 */
+/** 首页的对话区。项目默认两个：星析科技（ROOM）和曜途科技。 */
 async function mountGeneral(options: { setup?: Parameters<typeof setup>[0]; projects?: FaSidebarProject[] } = {}) {
   const fake = setup(options.setup ?? {})
   const onOpenProject = vi.fn()
@@ -523,8 +523,8 @@ const intentTool = (result: unknown, completedAt = '2026-11-27T03:00:02.000Z') =
   id: 't1', runId: 'run-1', name: 'context_room_document_intent', args: {}, result, status: 'completed', startedAt: AT, completedAt,
 })
 
-describe('FA 总助手对话', () => {
-  it('有自己的一段对话：会话归在“FA 总助手”名下，不归属项目；每一轮都带着全部项目', async () => {
+describe('FA 首页对话', () => {
+  it('有自己的一段对话：会话归在“FA 首页”名下，不归属项目；每一轮都带着全部项目', async () => {
     const view = await mountGeneral()
     expect(view.agent.listSessions).toHaveBeenCalledWith(GENERAL, null)
     await view.type('今天有什么要处理的？')
@@ -536,7 +536,7 @@ describe('FA 总助手对话', () => {
     // 当天的工作台数据第二天就过期，这段对话不写记忆。
     expect(input.captureMemory).toBe(false)
     expect(input.context).toMatchObject({ pageLabel: GENERAL })
-    // 总助手不固定在哪个项目上。
+    // 首页不固定在哪个项目上。
     expect(input.context).not.toHaveProperty('selectedRoomId')
     expect(input.context.rooms.map((room) => room.id)).toEqual([ROOM, OTHER])
     // 气泡里只有用户自己那句。项目现状跟在原话后面带给助手。
@@ -563,7 +563,7 @@ describe('FA 总助手对话', () => {
     expect((runInput(view.agent, 1) as { displayPrompt?: string }).displayPrompt).toBe('那启明创投呢？')
   })
 
-  it('原话里只提到一个项目时，不发给总助手：转给那个项目的对话并打开它，这里留一句已转给谁', async () => {
+  it('原话里只提到一个项目时，不发给首页：转给那个项目的对话并打开它，这里留一句已转给谁', async () => {
     const view = await mountGeneral()
     await view.type('把星析科技的尽调清单更新一下')
     await view.pressEnter()
@@ -584,7 +584,7 @@ describe('FA 总助手对话', () => {
     expect(reopened.agent.startRun).not.toHaveBeenCalled()
   })
 
-  it('提到两个项目时要跨项目比较，还是总助手自己答；只打了项目名时只是打开它', async () => {
+  it('提到两个项目时要跨项目比较，还是首页自己答；只打了项目名时只是打开它', async () => {
     const view = await mountGeneral()
     await view.type('星析科技和曜途科技哪个推进得快？')
     await view.pressEnter()
@@ -629,7 +629,7 @@ describe('FA 总助手对话', () => {
     )
     expect(view.text()).toContain('交给哪个项目？')
     await view.click(view.buttonNamed('曜途科技'))
-    // 总助手只跑过问“哪个项目”的那两轮；转交不发起新的运行。
+    // 首页只跑过问“哪个项目”的那两轮；转交不发起新的运行。
     expect(view.agent.startRun).toHaveBeenCalledTimes(2)
     expect(view.onOpenProject).toHaveBeenCalledWith(OTHER)
     expect(view.text()).toContain('已转给「曜途科技」，在它的对话里继续。')
@@ -639,7 +639,7 @@ describe('FA 总助手对话', () => {
     expect(project.agent.startRun.mock.calls[0]![1]).toMatchObject({ prompt: '再写一份', context: { selectedRoomId: OTHER } })
   })
 
-  it('在“交给哪个项目”里点过或取消过以后，离开总助手再回来，不再问一遍', async () => {
+  it('在“交给哪个项目”里点过或取消过以后，离开首页再回来，不再问一遍', async () => {
     const session = sessionOf(SESSION, null, GENERAL)
     const asked = {
       sessions: [session],
@@ -784,7 +784,7 @@ describe('对话区收起', () => {
     expect(onState).toHaveBeenLastCalledWith(expect.objectContaining({ open: true }))
   })
 
-  it('总助手的身份行里也有收起按钮', async () => {
+  it('首页的身份行里也有收起按钮', async () => {
     setup()
     const view = await show(<GeneralSurface />)
     expect(view.button('收起对话')).toBeDefined()
@@ -800,7 +800,7 @@ function ProjectSurface() {
   )
 }
 
-/** 总助手的整页。 */
+/** 首页的整页。 */
 function GeneralSurface() {
   return (
     <FaWorkbenchFrame layout="chat" chat content={<div className="fa-rail"><p>内容区</p></div>}>
@@ -864,7 +864,7 @@ describe('工作台框架：对话区收起和展开', () => {
   })
 })
 
-describe('总助手的转交判断', () => {
+describe('首页的转交判断', () => {
   const projects = [{ id: 'room-a', title: '星析科技' }, { id: 'room-b', title: '星析' }, { id: 'room-c', title: '曜途科技' }]
 
   it('只提到一个项目才算；一个名字套着另一个名字时算一个', () => {
@@ -902,7 +902,7 @@ describe('总助手的转交判断', () => {
   })
 })
 
-describe('带给总助手的数据', () => {
+describe('带给首页的数据', () => {
   it('项目现状写成一行', () => {
     expect(projectLine(XINGXI, t)).toBe('- 星析科技：环节 3 · 尽职调查 · 第 12 天；等你确认 2 项，1 项任务超期，还欠对方 1 份材料')
     expect(projectLine(YAOTU, t)).toBe('- 曜途科技：环节 3 · 尽职调查 · 第 12 天；暂无需要你处理的事项')

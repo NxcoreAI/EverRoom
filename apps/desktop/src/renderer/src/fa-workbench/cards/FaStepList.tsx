@@ -31,7 +31,7 @@ function StepChips({ sidebar, step, onOpenProject }: {
   )
 }
 
-/** 全部项目按环节排开，放在总助手的内容区。 */
+/** 全部项目按环节排开，放在首页的内容区。 */
 export function FaStepList({ sidebar, onOpenProject }: {
   sidebar: FaSidebarView
   onOpenProject: (roomId: string) => void

@@ -127,7 +127,7 @@ function RailHeader({
   )
 }
 
-/** 总助手的内容区：顶上能切到投资人、日历、通讯录；概览是全部项目按环节排开。 */
+/** 首页的内容区：顶上能切到投资人、日历、通讯录；概览是全部项目按环节排开。 */
 export function FaGeneralRail({
   sidebar,
   onOpenProject,
@@ -178,7 +178,7 @@ export function FaGeneralRail({
           view={{ kind: 'general' }}
           today={today}
           block="progress"
-          onBlockChange={() => { /* 总助手没有分块 */ }}
+          onBlockChange={() => { /* 首页没有分块 */ }}
           onOpenInstitution={() => { /* 概览里不跳机构 */ }}
           onOpenDocument={onOpenDocument}
           onOpenProject={onOpenProject}

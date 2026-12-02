@@ -1,5 +1,5 @@
 /**
- * 内容区的顶层：取全量数据，画总助手或某个项目。
+ * 内容区的顶层：取全量数据，画首页或某个项目。
  * 数据底座挂在工作台的最外层（FaWorkbenchProvider），这里不再自己包一层，免得同一份数据取两遍。
  */
 import type { FaInboxItemView, FaProjectWorkbenchView, FaSidebarView, FaTodayView } from '../../../../shared/fa-workbench'

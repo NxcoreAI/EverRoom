@@ -1,5 +1,5 @@
 /**
- * 总助手标签页（投资人、日历、事件）的表单和清单共用的小件：回车和 Esc、小标签、成排的可选标签、贴底的“取消”“保存”、删除确认。
+ * 首页标签页（投资人、日历、事件）的表单和清单共用的小件：回车和 Esc、小标签、成排的可选标签、贴底的“取消”“保存”、删除确认。
  */
 import { useState, type KeyboardEvent, type ReactNode } from 'react'
 import { useLocale } from '@/i18n/LocaleContext'

@@ -584,9 +584,9 @@
           '<button type="button" class="cbtn" data-act="open-search" title="搜索" aria-label="搜索">' + icon('search') + '</button>' +
           '<button type="button" class="cbtn" data-act="new-project" title="新建项目" aria-label="新建项目">' + icon('plus') + '</button>') +
       '</div>' +
-      '<button type="button" class="tile" data-act="open-general" ' + on(onWork && state.view === 'general') + ' title="总助手">' +
+      '<button type="button" class="tile" data-act="open-general" ' + on(onWork && state.view === 'general') + ' title="首页">' +
         gface(PENDING > 0, 'gface-lg') +
-        '<span class="tile-name">总助手</span>' +
+        '<span class="tile-name">首页</span>' +
         '<span class="tile-sub">' + projects.length + ' 个项目 · 等你确认 ' + PENDING + '</span>' +
       '</button>' +
       '<div class="side-scroll"><div class="glabel">项目</div>' + rows + '</div>' +
@@ -610,7 +610,7 @@
     if (state.page === 'recording') return renderRecording();
     if (state.view === 'general') {
       return '<div class="work">' +
-        '<div class="float">' + gface(PENDING > 0) + '<b>总助手</b><span class="sub">' + projects.length + ' 个项目 · ' + PENDING + ' 件等你确认</span></div>' +
+        '<div class="float">' + gface(PENDING > 0) + '<b>首页</b><span class="sub">' + projects.length + ' 个项目 · ' + PENDING + ' 件等你确认</span></div>' +
         '<div class="brief">' + [['等你确认', 3, 4], ['今天的会', 2, 3], ['到期', 4, 5]].map(function (c) {
           var widths = [92, 74, 84, 66, 78];
           return '<article class="gcard"><h3>' + c[0] + '<em>' + c[1] + '</em></h3>' + widths.slice(0, c[2]).map(function (w) { return '<div class="ghost" style="width:' + w + '%"></div>'; }).join('') + '</article>';

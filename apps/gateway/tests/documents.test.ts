@@ -1,7 +1,7 @@
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { TiptapJsonContent } from '@nxcore/agent-contract'
 import { createDatabase } from '../src/infrastructure/database/client.js'
 import {
@@ -503,6 +503,21 @@ describe('document transactions', () => {
       && (job.payload as { version?: number }).version === imported.version
       && job.createdAt.getTime() >= new Date(trashedAt).getTime())
     expect(reingest.length).toBeGreaterThanOrEqual(1)
+  })
+
+  it('restore 通知知识侧撤销已排队的清理（outbox 认领后清理才入队，只撤 document.delete 不够）', async () => {
+    const { service } = await createHarness()
+    const restoredKnowledge = vi.fn()
+    service.restoreDocumentKnowledge = restoredKnowledge
+    const imported = await service.import({
+      id: 'doc-restore-hook',
+      roomId: 'room-1',
+      title: '资料',
+      contentJson: { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: '事实内容' }] }] },
+    })
+    await service.delete(imported.id)
+    await service.restore(imported.id)
+    expect(restoredKnowledge).toHaveBeenCalledWith(expect.objectContaining({ id: imported.id, deletedAt: null }))
   })
 
   it('lists available Rooms and refuses to create a draft before the user selects one', async () => {

@@ -122,7 +122,7 @@ async function send(element: React.ReactElement) {
 }
 
 describe.each([
-  ['总助手', () => (
+  ['首页', () => (
     <FaGeneralChat projects={[project]} onOpenProject={() => undefined} onOpenDocument={() => undefined} />
   )],
   ['项目对话', () => <FaProjectChat roomId={ROOM} title="星析科技" onOpenDocument={() => undefined} />],

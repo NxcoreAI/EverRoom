@@ -109,7 +109,7 @@ export function mergeOutputs(...lists: FaChatOutput[][]): FaChatOutput[] {
 
 /**
  * 站内链接：fa://document/[<项目编号>/]<文档编号>、fa://file/<文件编号>/<文件名>。
- * 文档链接带上项目编号时，总助手的对话也能打开别的项目里的文档。
+ * 文档链接带上项目编号时，首页的对话也能打开别的项目里的文档。
  */
 export function outputHref(output: FaChatOutput): string {
   if (output.kind === 'document') {

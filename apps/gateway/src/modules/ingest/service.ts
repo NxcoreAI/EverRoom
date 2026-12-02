@@ -373,15 +373,14 @@ export class IngestService {
     // 记忆删除必须先行：软删台账后 ledgerHit 不再命中，但记忆文档按
     // callerRef 直查，顺序无碍——先删记忆保证 knowledge 清理失败重试时
     // 台账行还在（幂等可重放）。
-    try {
-      await this.memory.deleteDocumentsByCallerRef(sourceId);
-    } catch (error) {
-      this.logger.warn(
-        { event: "ingest.event.delete.memory_failed", eventId, err: (error as Error).message },
-        "memory cascade delete failed on event delete",
-      );
+    // 记忆删除失败必须中止：台账行留下，重试时才还能按 callerRef 再删一次。
+    // 吞掉失败再软删台账，行就永久消失，记忆文档会残留在全文检索里。
+    await this.memory.deleteDocumentsByCallerRef(sourceId);
+    // 只剩记忆链路的来源（只要记忆、不归属任何 Room）：删完就没有下游可清，
+    // 不再入队 knowledge 清理，免得和恢复后的重新 ingest 抢着删投影。
+    if (row.pipelines.room || row.pipelines.wiki) {
+      this.cleanupSources([{ sourceKind, sourceId }]);
     }
-    this.cleanupSources([{ sourceKind, sourceId }]);
     return { deleted: 1 };
   }
 
@@ -1138,7 +1137,8 @@ export class IngestService {
     verdict: IngestFilterVerdict,
   ): Promise<void> {
     // 判定期间用户按了暂停：不扇出，改判 held（category=paused，与暂停闸
-    // 暂存同语义，可在导入记录里手动恢复）。agent 已跑完，verdict 原样保留。
+    // 暂存同语义，可在导入记录里手动恢复）。agent 的原始判定不保留——
+    // filterVerdict 换成 heldVerdict，恢复时重新走一遍扇出与判定。
     if (this.gatePaused) {
       this.pendingFanouts.delete(pending.eventId);
       const heldVerdict: IngestFilterVerdict = {

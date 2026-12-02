@@ -35,7 +35,7 @@ function readableDeal(deps: FaDataMcpDeps, caller: FaMcpCaller, given: unknown):
 function writableDeal(deps: FaDataMcpDeps, caller: FaMcpCaller, given: unknown): { row: FaRow } | { failure: FaMcpResult } {
   const deal = readableDeal(deps, caller, given);
   if ("failure" in deal) return deal;
-  if (scopeOf(caller).mode === "general") return { failure: failure("scope_blocked", "总助手不改项目档案。", { hint: TO_PROJECT_CHAT }) };
+  if (scopeOf(caller).mode === "general") return { failure: failure("scope_blocked", "首页不改项目档案。", { hint: TO_PROJECT_CHAT }) };
   return deal;
 }
 

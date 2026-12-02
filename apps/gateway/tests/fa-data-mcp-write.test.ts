@@ -198,10 +198,10 @@ describe("FA 数据 MCP：写", () => {
     expect(test.service.get("deal_todos", theirsTodo).completed).toBe(false);
   });
 
-  it("总助手里：不改项目档案，能改机构库，能建不归项目的日程", async () => {
-    const deal = createProject(test, "room-general", "总助手不能改的项目");
-    const firmId = idOf(await firm("总助手建的机构", GENERAL));
-    const edited = await test.call("fa_update", { resource: "investment_firms", id: firmId, fields: { org_description: "总助手改的" } }, GENERAL);
+  it("首页里：不改项目档案，能改机构库，能建不归项目的日程", async () => {
+    const deal = createProject(test, "room-general", "首页不能改的项目");
+    const firmId = idOf(await firm("首页建的机构", GENERAL));
+    const edited = await test.call("fa_update", { resource: "investment_firms", id: firmId, fields: { org_description: "首页改的" } }, GENERAL);
     expect(edited.status).toBe("ok");
     expect((await test.call("fa_create", { resource: "investor_contacts", fields: { name: "李四", firm_id: firmId } }, GENERAL)).status).toBe("ok");
     expect((await test.call("fa_create", {
@@ -216,7 +216,7 @@ describe("FA 数据 MCP：写", () => {
     const noDeal = await test.call("fa_create", { resource: "deal_todos", fields: { title: "没给项目", deadline: "2026-11-28T06:00:00Z" } }, GENERAL);
     expect(noDeal.status).toBe("scope_blocked");
     expect((await test.call("fa_update", { resource: "deals", id: deal.id, fields: { highlights: "改项目" } }, GENERAL)).status).toBe("scope_blocked");
-    expect((await test.call("fa_create", { resource: "deals", fields: { room_id: "room-again", short_name: "总助手直接建" } }, GENERAL)).status).toBe("scope_blocked");
+    expect((await test.call("fa_create", { resource: "deals", fields: { room_id: "room-again", short_name: "首页直接建" } }, GENERAL)).status).toBe("scope_blocked");
     expect((await test.call("fa_delete", { resource: "deals", id: deal.id, confirm: true }, GENERAL)).status).toBe("scope_blocked");
   });
 

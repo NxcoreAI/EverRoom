@@ -1,6 +1,6 @@
 // 临时入口：纯浏览器里挂 FA 工作台页，助手通道是假的，按消息里的关键词演一段固定的流程。
 // 用来走查对话区：发送、流式回复、停止、授权、选文档、选项目、转交、生成的东西怎么打开。
-// 地址带 ?frame=1 时只挂页面骨架和总助手的对话（中间的内容区是一块替身），内容区在改的时候也能验证对话区。
+// 地址带 ?frame=1 时只挂页面骨架和首页的对话（中间的内容区是一块替身），内容区在改的时候也能验证对话区。
 import { createRoot } from 'react-dom/client'
 import { lazy, Suspense, useSyncExternalStore, type ReactNode } from 'react'
 import type { AgentEvent, AgentMessage, AgentRun, AgentSession, AgentSessionSnapshot } from '@nxcore/agent-contract'
@@ -96,8 +96,8 @@ const finish = (sessionId: string, runId: string) => {
 }
 const startScript = (sessionId: string, runId: string, prompt: string, picked: boolean, shown = prompt) => {
   push(sessionId, runId, 'run.started')
-  if (sessions.get(sessionId)?.pageLabel === 'FA 总助手') {
-    // 总助手的几段：要写东西但没说哪个项目、问“哪个”、其余照常回答。
+  if (sessions.get(sessionId)?.pageLabel === 'FA 首页') {
+    // 首页的几段：要写东西但没说哪个项目、问“哪个”、其余照常回答。
     if (shown.includes('写')) {
       later(250, () => {
         push(sessionId, runId, 'tool.requested', { toolCallId: `t-intent-${runId}`, name: 'context_room_document_intent', args: {} })
@@ -341,7 +341,7 @@ window.addEventListener('fa:materials-changed', () => { calls.materialsChanged +
 const FaWorkbenchPage = lazy(() => import('./fa-workbench/FaWorkbenchPage').then((module) => ({ default: module.FaWorkbenchPage })))
 const FRAME_ONLY = new URLSearchParams(window.location.search).has('frame')
 
-/** 只挂骨架：中间放一块替身的内容区，右边是真的总助手对话。 */
+/** 只挂骨架：中间放一块替身的内容区，右边是真的首页对话。 */
 function FrameOnly() {
   return (
     <FaWorkbenchFrame
@@ -367,7 +367,7 @@ function ProjectSwitch() {
   return (
     <nav className="fa-side-nav" aria-label="页面">
       <button type="button" className="fa-row" data-view={String(view.kind === 'general')} onClick={() => { openGeneral() }}>
-        <span className="fa-row-text"><span className="fa-row-name">总助手</span></span>
+        <span className="fa-row-text"><span className="fa-row-name">首页</span></span>
       </button>
       {sidebar.projects.map((item) => (
         <button key={item.projectRoomId} type="button" className="fa-row" data-view={String(view.kind === 'project')} onClick={() => { openProject(item.projectRoomId) }}>

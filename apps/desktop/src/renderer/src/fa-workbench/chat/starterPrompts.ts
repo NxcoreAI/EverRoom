@@ -16,7 +16,7 @@ interface Cache {
   at: number
 }
 
-/** 每条对话各自一份：总助手和项目对话的最近记录不一样。 */
+/** 每条对话各自一份：首页和项目对话的最近记录不一样。 */
 const caches = new Map<string, Cache>()
 
 export function resetStarterPromptsForTests(): void {
@@ -33,9 +33,9 @@ function recentTitles(sessions: readonly AgentSession[]): Array<{ title: string;
 }
 
 export function useStarterPrompts(input: {
-  /** 这段对话是哪一页：总助手或项目。 */
+  /** 这段对话是哪一页：首页或项目。 */
   pageLabel: string
-  /** 项目对话给项目的名字，总助手没有。 */
+  /** 项目对话给项目的名字，首页没有。 */
   roomTitle: string | null
   locale: AppLocale
   /** 只有空对话才要建议。 */
@@ -46,7 +46,7 @@ export function useStarterPrompts(input: {
   const [prompts, setPrompts] = useState<readonly string[]>([])
   // 会话列表每个渲染都可能换一个新数组，按内容算的 key 才是稳定的。
   const recentKey = recentTitles(sessions).map((item) => item.title).join('/')
-  // 总助手和每个项目的建议各自一份，切项目时不会串。
+  // 首页和每个项目的建议各自一份，切项目时不会串。
   const cacheKey = `${pageLabel}|${roomTitle ?? ''}`
 
   // 空对话时才生成；对话一开始、或者这一段不显示建议，就把旧的清掉。

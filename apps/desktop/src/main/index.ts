@@ -190,10 +190,11 @@ import { MigrationCoordinator } from './migrations/coordinator'
 import { OfficePreviewRegistry, type AgentArtifactFailureReason } from './office/office-preview-registry'
 import { notifyPreviewRequested, previewRequestFromOpenResult } from './office/preview-request'
 
-// 应用名的单一来源是 package.json 的 productName。数据目录（appData/<应用名>）、窗口标题和
-// 下载子目录都用它。换一个名字就是一个独立的应用：包名和数据目录都和 EverRoom 分开。
+// 应用名（悬停图标、窗口标题、安装包）的单一来源是 package.json 的 productName。
 const APP_NAME = (createRequire(join(app.getAppPath(), 'package.json'))('./package.json') as { productName?: string })
   .productName || 'EverRoom'
+// 数据目录名不跟显示名走：改名时沿用 Perago，已有的账号、对话和本地数据原地仍在。
+const DATA_DIRECTORY_NAME = 'Perago'
 
 function loadPackagedEnvironment(): void {
   if (!app.isPackaged) return
@@ -224,7 +225,7 @@ async function rateLimitAware<T>(operation: () => Promise<T>): Promise<T | IpcRa
 }
 
 const appDataDirectory = app.getPath('appData')
-const defaultDataDirectory = join(appDataDirectory, APP_NAME)
+const defaultDataDirectory = join(appDataDirectory, DATA_DIRECTORY_NAME)
 const envFilePath = process.env.NXCORE_ENV_FILE?.trim() || join(defaultDataDirectory, '.env')
 if (existsSync(envFilePath)) loadEnvFile(envFilePath)
 const dataDirectory = process.env.NXCORE_DATA_DIR?.trim() || defaultDataDirectory

@@ -107,7 +107,7 @@ export function contentGroups(
       const mine = Boolean(project) || general
       const doc: FaSearchDoc = {
         key: docKey('message', item.refId), kind: 'message', category: 'chat', id: item.refId,
-        // 工作台里每段对话固定属于一个项目（或总助手），标题写它属于谁，比会话自己的名字好认。
+        // 工作台里每段对话固定属于一个项目（或首页），标题写它属于谁，比会话自己的名字好认。
         title: project?.title ?? (general ? ctx.t('faWorkbench:general.name') : item.title),
         sub: item.snippet,
         note: when,

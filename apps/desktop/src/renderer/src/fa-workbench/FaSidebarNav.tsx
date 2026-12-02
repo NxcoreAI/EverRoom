@@ -3,9 +3,11 @@ import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import type { PageId } from '@/data/navigation'
 import { useLocale } from '@/i18n/LocaleContext'
 import type { FaSidebarProject } from '../../../shared/fa-workbench'
-import { FaFace, FaGeneralFace } from './avatar'
+import { FaFace } from './avatar'
 import { openFaDialog } from './dialogs/store'
 import { useFaProjectList, type FaListedProject } from './content/FaProjectList'
+import { FaGeneralTabIcon } from './content/general/FaGeneralTabs'
+import { FA_GENERAL_TABS, setFaGeneralTab, useFaGeneralTab, type FaGeneralTab } from './content/general/generalState'
 import { useFaWorkbench } from './FaWorkbenchContext'
 import hkcapLogo from '@/assets/hkcap/full.png'
 import { whoOf } from './roster'
@@ -91,8 +93,8 @@ function ProjectRow({
   )
 }
 
-/** 名单一栏：没收起时顶部是三个圆按钮；下面是总助手卡片和项目名单，已结束的收在最后、默认折起来。
- *  名单整列只占一个 Tab 焦点，上下键在行间走，回车打开。 */
+/** 名单一栏：没收起时顶部是三个圆按钮；下面竖排首页的六个标签，再往下是“近期项目”。
+ *  项目名单整列只占一个 Tab 焦点，上下键在行间走，回车打开。 */
 export function FaSidebarNav({ activePage, onNavigate, collapsed = false, onToggleNav, onOpenSearch }: {
   activePage: PageId
   onNavigate: (page: PageId) => void
@@ -106,7 +108,6 @@ export function FaSidebarNav({ activePage, onNavigate, collapsed = false, onTogg
   const listed = useFaProjectList()
   const onHome = activePage === 'home'
   const projects = sidebar?.projects ?? []
-  const pending = sidebar?.pendingCount ?? 0
   const byRoom = new Map(listed.map((entry) => [entry.roomId, entry]))
   const ordered = [...projects].sort((a, b) => {
     const left = byRoom.get(a.projectRoomId)
@@ -116,18 +117,19 @@ export function FaSidebarNav({ activePage, onNavigate, collapsed = false, onTogg
   const live = ordered.filter((project) => byRoom.get(project.projectRoomId)?.kind !== 'ended')
   const ended = ordered.filter((project) => byRoom.get(project.projectRoomId)?.kind === 'ended')
   const currentRoom = onHome && view.kind === 'project' ? view.roomId : null
+  const generalTab = useFaGeneralTab()
   const [endedOpen, setEndedOpen] = useState(false)
   // 打开一个已结束的项目时，“已结束”那一组自动展开，能看到它。
   const showEnded = endedOpen || Boolean(currentRoom && ended.some((project) => project.projectRoomId === currentRoom))
 
   // 焦点：名单里看得见的那些行只有一个 Tab 停靠点；上下键在行间走，Home 和 End 到两头，回车打开。
-  const rowKeys = ['general', ...[...live, ...(showEnded ? ended : [])]
+  const rowKeys = [...live, ...(showEnded ? ended : [])]
     .filter((project) => project.projectRoomId !== namingProjectId)
-    .map((project) => project.projectRoomId)]
+    .map((project) => project.projectRoomId)
   const [focusKey, setFocusKey] = useState<string | null>(null)
   const tabIndexOf = (key: string): number => {
     if (focusKey !== null && rowKeys.includes(focusKey)) return focusKey === key ? 0 : -1
-    return currentRoom === key || (key === 'general' && onHome && view.kind === 'general') ? 0 : -1
+    return currentRoom === key ? 0 : -1
   }
   const move = (key: string, step: number): void => {
     const at = rowKeys.indexOf(key)
@@ -146,6 +148,12 @@ export function FaSidebarNav({ activePage, onNavigate, collapsed = false, onTogg
     else if (event.key === 'End') { event.preventDefault(); move(key, rowKeys.length) }
   }
   const open = (roomId: string) => { openProject(roomId); onNavigate('home') }
+  // 标签：先记下选中的那一页再切过去；已经在首页里就直接换页，从项目页或机构页回来时一起跳回首页。
+  const pickGeneralTab = (tab: FaGeneralTab): void => {
+    setFaGeneralTab(tab)
+    if (!(onHome && view.kind === 'general')) openGeneral()
+    if (!onHome) onNavigate('home')
+  }
 
   return (
     <nav className="fa-side-nav" aria-label={t('faWorkbench:nav.name')}>
@@ -187,27 +195,28 @@ export function FaSidebarNav({ activePage, onNavigate, collapsed = false, onTogg
           </>
         )}
       </div>
-      <button
-        type="button"
-        className="fa-row"
-        data-general="true"
-        data-roster-key="general"
-        data-current={String(onHome && view.kind === 'general')}
-        tabIndex={tabIndexOf('general')}
-        title={t('faWorkbench:general.name')}
-        onClick={() => { openGeneral(); onNavigate('home') }}
-        onKeyDown={onRowKeyDown('general')}
-      >
-        <FaGeneralFace hasPending={pending > 0} size="lg" />
-        <span className="fa-row-text">
-          <span className="fa-row-name">{t('faWorkbench:general.name')}</span>
-          <span className="fa-row-sub">
-            {t('faWorkbench:general.projectCount', { n: projects.length })}
-            {' · '}
-            {pending > 0 ? t('faWorkbench:presence.need', { n: pending }) : t('faWorkbench:general.noPendingShort')}
-          </span>
-        </span>
-      </button>
+      <div className="fa-side-tabs" role="tablist" aria-orientation="vertical">
+        {FA_GENERAL_TABS.map((option) => {
+          const selected = onHome && view.kind === 'general' && generalTab === option.id
+          return (
+            <button
+              key={option.id}
+              type="button"
+              role="tab"
+              aria-selected={selected}
+              className="fa-side-tab"
+              data-general-tab={option.id}
+              data-current={String(selected)}
+              title={collapsed ? t(option.label) : undefined}
+              aria-label={collapsed ? t(option.label) : undefined}
+              onClick={() => { pickGeneralTab(option.id) }}
+            >
+              <span className="fa-side-tab-icon" aria-hidden="true"><FaGeneralTabIcon tab={option.id} /></span>
+              {collapsed ? null : <span className="fa-side-tab-name">{t(option.label)}</span>}
+            </button>
+          )
+        })}
+      </div>
       {collapsed ? <div className="fa-side-rule" aria-hidden="true" /> : null}
       <div className="fa-side-scroll">
         <div className="fa-side-label">

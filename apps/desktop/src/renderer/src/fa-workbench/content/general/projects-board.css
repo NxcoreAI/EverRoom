@@ -1,0 +1,148 @@
+/*
+ * 首页“项目”页：全部项目按八种状态排成看板。
+ * 一列一种状态，列宽固定；放不下时整块横向滚动。列里的卡片竖向排，页面上下滚动。
+ */
+
+.fa-board {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin-top: 12px;
+  padding-bottom: 12px;
+  overflow-x: auto;
+}
+
+.fa-board-col {
+  display: flex;
+  flex: 0 0 212px;
+  flex-direction: column;
+}
+
+.fa-board-head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 4px 10px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.fa-board-dot {
+  width: 8px;
+  height: 8px;
+  flex: none;
+  border-radius: 50%;
+}
+
+.fa-board-name {
+  color: var(--fa-ink);
+}
+
+.fa-board-n {
+  color: var(--fa-ink-3);
+  font-size: 12px;
+  font-weight: 400;
+}
+
+.fa-board-cards {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.fa-board-card {
+  display: flex;
+  width: 100%;
+  flex: none;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px 12px;
+  border: 1px solid var(--fa-line);
+  border-radius: 12px;
+  background: var(--fa-paper);
+  color: var(--fa-ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color var(--shell-motion-duration) var(--shell-motion-easing),
+    background var(--shell-motion-duration) var(--shell-motion-easing);
+}
+
+.fa-board-card:hover {
+  border-color: #c9c9d0;
+  background: var(--fa-well);
+}
+
+/* 已结束的列：整列淡一点 */
+.fa-board-col[data-kind='ended'] .fa-board-card {
+  opacity: .78;
+}
+
+.fa-board-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.fa-board-top > .fa-face {
+  width: 26px;
+  height: 26px;
+  flex: none;
+}
+
+.fa-board-title {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.fa-board-pname {
+  overflow: hidden;
+  font-weight: 500;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.fa-board-day {
+  flex: none;
+  color: var(--fa-ink-3);
+  font: 400 12px/1 var(--fa-mono);
+  white-space: nowrap;
+}
+
+.fa-board-sub {
+  overflow: hidden;
+  color: var(--fa-ink-2);
+  font-size: 12.5px;
+  line-height: 1.45;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.fa-board-attn {
+  color: var(--fa-alert-ink);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+/* 身份行里的标签图标：和首页星形头像一样大，灰底圆角 */
+.fa-g-tab-face {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  background: var(--fa-well);
+  color: var(--fa-ink-2);
+}
+
+.fa-g-tab-face svg {
+  width: 20px;
+  height: 20px;
+}

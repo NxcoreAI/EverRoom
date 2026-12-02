@@ -11,7 +11,7 @@ import { useFaProjectChat, FA_CHAT_PAGE_LABEL } from './useFaProjectChat'
 
 /**
  * 项目的对话区。每一轮都带着这个项目，所以助手写出的文档和文件归得到项目下面。
- * 总助手转过来的一句话，等这个项目的会话接好了再发出去。
+ * 首页转过来的一句话，等这个项目的会话接好了再发出去。
  */
 export function FaProjectChat({
   roomId,

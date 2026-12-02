@@ -1,5 +1,5 @@
 /**
- * 总助手“事件”页的算法：哪些公司列出来、各轮融资怎么排、搜索、表单里填的字怎么变成要存的那一行。
+ * 首页“事件”页的算法：哪些公司列出来、各轮融资怎么排、搜索、表单里填的字怎么变成要存的那一行。
  * 数据是数据底座的 investment_events（一家公司一条）和 investment_event_rounds（一轮一条）。
  */
 import type { FaFields, FaInvestmentEvent, FaInvestmentEventRound, FaInvestorRef, FaTrackCategory } from '../../../../../shared/fa-data'

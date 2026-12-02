@@ -639,7 +639,7 @@ export function App() {
       const detail = (event as CustomEvent<{ fileId: string; originalName: string; documentId?: string }>).detail
       const files = window.nxcore?.files
       if (!detail?.fileId || !files) return
-      // 工作台页面：项目的内容区原位预览；没有内容区接手时（总助手、机构页）照旧开顶栏标签。
+      // 工作台页面：项目的内容区原位预览；没有内容区接手时（首页、机构页）照旧开顶栏标签。
       if (takeOverOfficeOpen(activePageRef.current, detail)) return
       /* 旧系统迁来的项目文件记着云端的存储路径，不是本地文件编号：先从云端取回原件再打开。 */
       void withCloudOriginal(detail)

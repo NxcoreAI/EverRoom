@@ -1,5 +1,5 @@
 /*
- * 名单一栏（侧栏）：顶部的圆按钮、总助手卡片、两行名单、底部的账号和“连接应用”。
+ * 名单一栏（侧栏）：顶部的圆按钮、首页卡片、两行名单、底部的账号和“连接应用”。
  * 类名一律 fa- 前缀，样式值取自 Grok Bot 侧栏的截图，颜色用 --fa-* 令牌。
  * 这里不改通用外壳的类，外壳的收起规则只在 [data-fa-nav='rail'] 下覆盖。
  */
@@ -27,14 +27,6 @@
   gap: 8px;
   height: var(--topbar-height);
   padding: 0 14px;
-}
-
-/* 应用标识：侧栏顶部左侧，高度和圆按钮对齐。 */
-.fa-side-brand {
-  display: block;
-  height: 22px;
-  width: auto;
-  margin-right: auto;
 }
 
 /* 不出顶栏时，这一行就是拖动窗口的区域；mac 上左边让给红绿灯。按钮自己不拖。 */
@@ -85,6 +77,68 @@
   flex: 1;
   flex-direction: column;
   min-height: 0;
+}
+
+/* ===== 首页的六个标签：竖排在最上面 ===== */
+
+.fa-side-tabs {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 2px;
+  padding: 2px 10px 6px;
+}
+
+.fa-side-tab {
+  --fa-ring: var(--fa-well);
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 14px;
+  background: none;
+  color: var(--fa-ink);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+  transition: background var(--shell-motion-duration) var(--shell-motion-easing);
+}
+
+.fa-side-tab:hover,
+.fa-side-tab[data-current='true'] {
+  --fa-ring: #e4e4e8;
+  background: #e4e4e8;
+}
+
+.fa-side-tab-icon {
+  display: grid;
+  flex: none;
+  width: 32px;
+  height: 32px;
+  place-items: center;
+  border-radius: 10px;
+  background: var(--fa-paper);
+  color: var(--fa-ink-2);
+}
+
+.fa-side-tab-icon svg {
+  width: 16px;
+  height: 16px;
+}
+
+.fa-side-tab[data-current='true'] .fa-side-tab-icon {
+  background: #1f1f23;
+  color: #fff;
+}
+
+.fa-side-tab-name {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
 .fa-side-scroll {
@@ -211,7 +265,7 @@
   transform: rotate(180deg);
 }
 
-/* 总助手是一张居中的卡片：头像在上，名字和一句数据在下。
+/* 首页是一张居中的卡片：头像在上，名字和一句数据在下。
    和项目行一样，只有悬停和选中时带浅灰底。 */
 .fa-row[data-general] {
   display: flex;
@@ -446,13 +500,43 @@
   height: 24px;
 }
 
-/* 总助手卡片下面的短分隔线，只在窄栏里显示。 */
+/* 首页卡片下面的短分隔线，只在窄栏里显示。 */
 .fa-side-rule {
   display: none;
 }
 
+/* 窄栏里的六个标签：只剩方形的图标，一列居中 */
+.app-shell[data-fa-nav='rail'] .fa-side-tabs {
+  align-items: center;
+  padding: 2px 0 6px;
+}
+
+.app-shell[data-fa-nav='rail'][data-fa-bare='false'] .fa-side-tabs {
+  padding-top: 18px;
+}
+
+.app-shell[data-fa-nav='rail'] .fa-side-tab {
+  justify-content: center;
+  width: 52px;
+  height: 52px;
+  margin: 0 auto;
+  padding: 0;
+  border-radius: 16px;
+}
+
+.app-shell[data-fa-nav='rail'] .fa-side-tab-icon {
+  width: 46px;
+  height: 46px;
+  border-radius: 14px;
+}
+
+.app-shell[data-fa-nav='rail'] .fa-side-tab-icon svg {
+  width: 21px;
+  height: 21px;
+}
+
 /* ===== 收成窄栏：照 Grok Bot 折叠后的样子 =====
-   上面是总助手的方块卡片和一条分隔线，中间只有项目头像，
+   上面是首页的方块卡片和一条分隔线，中间只有项目头像，
    底部从上到下是展开、新建、连接应用三个图标，最后是账号头像。 */
 
 .app-shell[data-shell='fa'][data-fa-nav='rail'] {
@@ -560,7 +644,7 @@
   text-align: center;
 }
 
-/* 总助手是一块同样的方块，同样只有悬停和选中时带浅灰底。 */
+/* 首页是一块同样的方块，同样只有悬停和选中时带浅灰底。 */
 .app-shell[data-fa-nav='rail'] .fa-row[data-general] {
   display: grid;
   width: 52px;

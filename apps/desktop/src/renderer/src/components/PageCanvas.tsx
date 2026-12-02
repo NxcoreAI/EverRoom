@@ -77,7 +77,7 @@ export function PageCanvas({
 }) {
   const { t } = useLocale()
   let content = null
-  // "首页"这个页面编号在 FA 版放工作台（总助手、项目、机构）。
+  // "首页"这个页面编号在 FA 版放工作台（首页、项目、机构）。
   if (page === 'home') {
     content = <FaWorkbenchPage onOpenDocument={onOpenDocument} onOpenSettings={() => onNavigate('settings')} noteDrafts={noteDrafts} onRemoveNoteDraft={onRemoveNoteDraft} />
   }

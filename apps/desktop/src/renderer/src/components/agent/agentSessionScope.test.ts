@@ -44,15 +44,15 @@ describe('agent session scope', () => {
   })
 
   it('keeps the general assistant conversation out of the global panel and lists it on its own', () => {
-    const general: AgentSessionScope = { key: 'fa-general', session: { pageLabel: 'FA 总助手', roomId: null } }
-    const generalSession = { pageLabel: 'FA 总助手', roomId: null }
+    const general: AgentSessionScope = { key: 'fa-general', session: { pageLabel: 'FA 首页', roomId: null } }
+    const generalSession = { pageLabel: 'FA 首页', roomId: null }
     const globalSession = { pageLabel: 'Agent', roomId: null }
     const projectSession = { pageLabel: 'FA 项目', roomId: 'room-a' }
 
     expect(sessionScopeKey(general)).toBe('fa-general')
     expect(sessionStorageKeyBase(general)).toBe('nxcore-ce:agent-session:fa-general')
-    expect(sessionListQuery(general)).toEqual(['FA 总助手', null])
-    expect(sessionCreateTarget(general)).toEqual({ pageLabel: 'FA 总助手', roomId: null })
+    expect(sessionListQuery(general)).toEqual(['FA 首页', null])
+    expect(sessionCreateTarget(general)).toEqual({ pageLabel: 'FA 首页', roomId: null })
     expect(isUserSession(generalSession)).toBe(false)
     expect(isUserSession(generalSession, general)).toBe(true)
     expect(isUserSession(globalSession, general)).toBe(false)

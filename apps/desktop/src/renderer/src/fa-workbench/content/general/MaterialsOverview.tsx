@@ -1,5 +1,5 @@
 /**
- * 总助手概览上的“资料整理”：所有项目合起来，有多少处对不上、几个缺口、几个该定的数还没定。
+ * 首页概览上的“资料整理”：所有项目合起来，有多少处对不上、几个缺口、几个该定的数还没定。
  * 一行一个项目，按要处理的多少排。点“看整理结果”去项目的资料那一块，点“去处理”展开“等你确认”里那一条。
  *
  * 资料整理按项目各取一份（和项目“资料”那一块用同一个接口）；没整理过的项目不算在里面。
@@ -102,48 +102,62 @@ export function MaterialsOverview({
     { files: 0, conflicts: 0, gaps: 0, undecided: 0 },
   )
 
+  // 汇总这一行只写有数的：没有冲突、没有缺口就不写这一项，免得一行里叠满零。
+  const summary = [
+    totals.files > 0 ? t('faWorkbench:matx.sumFiles', { n: totals.files }) : null,
+    totals.conflicts > 0 ? t('faWorkbench:matx.sumConflicts', { n: totals.conflicts }) : null,
+    totals.gaps > 0 ? t('faWorkbench:matx.sumGaps', { n: totals.gaps }) : null,
+  ].filter((part): part is string => part !== null).join(' · ')
+
   return (
     <FaSection title={t('faWorkbench:matx.allTitle')} count={list.length}>
-      <p className="fa-cx-item-meta">
-        {t('faWorkbench:matx.allCounts', { files: totals.files, conflicts: totals.conflicts, gaps: totals.gaps })}
-      </p>
+      {summary ? <p className="fa-cx-item-meta">{summary}</p> : null}
       <div className="fa-sheet">
-        {list.map((row) => (
-          <div key={row.roomId} className="fa-line fa-line-no-time" data-fa-materials={row.roomId}>
-            <span className="fa-line-mark" aria-hidden="true"><TriangleAlert size={15} strokeWidth={1.8} /></span>
-            <div className="fa-line-text">
-              <div className="fa-line-title">{row.title}</div>
-              <div className="fa-line-sub fa-g-mat-marks">
-                <span data-tone={row.openConflicts ? 'warn' : undefined}>
-                  <TriangleAlert size={13} strokeWidth={1.8} aria-hidden="true" />
-                  {t('faWorkbench:matx.marks.conflicts', { n: row.openConflicts })}
-                </span>
-                <span>
-                  <CircleDashed size={13} strokeWidth={1.8} aria-hidden="true" />
-                  {t('faWorkbench:matx.marks.gaps', { n: row.openGaps })}
-                </span>
-                <span>
-                  <Hash size={13} strokeWidth={1.8} aria-hidden="true" />
-                  {t('faWorkbench:matx.marks.evidences', { n: row.summary.counts?.evidences ?? 0 })}
-                </span>
-                {row.summary.lastRun?.finishedAt ? <FaCxSub>{t('faWorkbench:matx.marks.ranAt', { date: row.summary.lastRun.finishedAt.slice(0, 10) })}</FaCxSub> : null}
+        {list.map((row) => {
+          const evidences = row.summary.counts?.evidences ?? 0
+          return (
+            <div key={row.roomId} className="fa-line fa-line-no-time" data-fa-materials={row.roomId}>
+              <span className="fa-line-mark" aria-hidden="true"><TriangleAlert size={15} strokeWidth={1.8} /></span>
+              <div className="fa-line-text">
+                <div className="fa-line-title">{row.title}</div>
+                <div className="fa-line-sub fa-g-mat-marks">
+                  {row.openConflicts > 0 ? (
+                    <span data-tone="warn">
+                      <TriangleAlert size={13} strokeWidth={1.8} aria-hidden="true" />
+                      {t('faWorkbench:matx.marks.conflicts', { n: row.openConflicts })}
+                    </span>
+                  ) : null}
+                  {row.openGaps > 0 ? (
+                    <span>
+                      <CircleDashed size={13} strokeWidth={1.8} aria-hidden="true" />
+                      {t('faWorkbench:matx.marks.gaps', { n: row.openGaps })}
+                    </span>
+                  ) : null}
+                  {evidences > 0 ? (
+                    <span>
+                      <Hash size={13} strokeWidth={1.8} aria-hidden="true" />
+                      {t('faWorkbench:matx.marks.evidences', { n: evidences })}
+                    </span>
+                  ) : null}
+                  {row.summary.lastRun?.finishedAt ? <FaCxSub>{t('faWorkbench:matx.marks.ranAt', { date: row.summary.lastRun.finishedAt.slice(0, 10) })}</FaCxSub> : null}
+                </div>
               </div>
-            </div>
-            <span className="fa-cx-pf-acts">
-              {row.firstInboxId ? (
-                <button type="button" className="fa-cx-link" onClick={() => { openGeneralInboxItem(row.firstInboxId!) }}>{t('faWorkbench:matx.goHandle')}</button>
-              ) : null}
-              <FaLink
-                onClick={() => {
-                  requestFaBlock(row.roomId, 'resources')
-                  onOpenProject(row.roomId)
-                }}
-              >
-                {t('faWorkbench:matx.openBlock')}
-              </FaLink>
-            </span>
+              <span className="fa-cx-pf-acts">
+                {row.firstInboxId ? (
+                  <button type="button" className="fa-cx-link" onClick={() => { openGeneralInboxItem(row.firstInboxId!) }}>{t('faWorkbench:matx.goHandle')}</button>
+                ) : null}
+                <FaLink
+                  onClick={() => {
+                    requestFaBlock(row.roomId, 'resources')
+                    onOpenProject(row.roomId)
+                  }}
+                >
+                  {t('faWorkbench:matx.openBlock')}
+                </FaLink>
+              </span>
           </div>
-        ))}
+          )
+        })}
       </div>
     </FaSection>
   )

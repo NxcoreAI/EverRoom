@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Perago 桌面端一键发布：mac 打包签名公证 → Windows 交叉打包 → 校验 → 上传阿里云 OSS → 更新服务器上的下载页。
+# 谦恒资本 HKirin（原名 Perago）桌面端一键发布：mac 打包签名公证 → Windows 交叉打包 → 校验 → 上传阿里云 OSS → 更新服务器上的下载页。
 # 给 agent 看的使用说明在 docs/standards/desktop-release.md，先读那份再改这里。
 #
 # 用法（在仓库根目录跑）：
@@ -150,7 +150,7 @@ win_desktop="$win_dir/apps/desktop"
 if (( ! skip_win )) && (( reuse_win )); then
   log "复用已打好的 Windows 产物（--reuse-win）"
   built_win=1
-  [[ -f "$win_desktop/dist/Perago Setup $version.exe" ]] || die "--reuse-win 但 $win_desktop/dist 里没有安装包"
+  [[ -f "$win_desktop/dist/$product Setup $version.exe" ]] || die "--reuse-win 但 $win_desktop/dist 里没有安装包"
 elif (( ! skip_win )); then
   log "Windows 交叉打包"
   built_win=1
@@ -210,8 +210,8 @@ elif (( ! skip_win )); then
   mv -f "$win_desktop/package.json.buildbak" "$win_desktop/package.json"
   trap - EXIT
   ( cd "$win_desktop/dist" \
-      && cp "Perago Setup $version.exe" "$product-$version-windows-x64.exe" \
-      && cp "Perago $version.exe" "$product-$version-windows-x64-portable.exe" \
+      && cp "$product Setup $version.exe" "$product-$version-windows-x64.exe" \
+      && cp "$product $version.exe" "$product-$version-windows-x64-portable.exe" \
       && rm -f "$product-$version-windows-x64-portable.zip" \
       && zip -qr -y "$product-$version-windows-x64-portable.zip" win-unpacked -x "*/__MACOSX/*" "*.DS_Store" "*/._*" )
 fi
@@ -283,7 +283,7 @@ log "发布下载页"
 dl_dir="/home/lighthouse/perago-dl"
 oss_public_base="https://$OSS_BUCKET.$OSS_ENDPOINT/perago/$version"
 VERSION="$version" PRODUCT="$product" OSSBASE="$oss_public_base" OUT="$stage/index.html" node scripts/render-download-page.mjs
-ssh -o BatchMode=yes "$deploy_host" "mkdir -p $dl_dir && printf 'Perago 下载页。文件在阿里云 OSS；不同版本的页面互相覆盖。\n' > $dl_dir/README.txt"
+ssh -o BatchMode=yes "$deploy_host" "mkdir -p $dl_dir && printf '$product 下载页。文件在阿里云 OSS；不同版本的页面互相覆盖。\n' > $dl_dir/README.txt"
 scp -o BatchMode=yes -q "$stage/index.html" "$deploy_host:$dl_dir/index.html"
 scp -o BatchMode=yes -q "$stage/SHA256SUMS.txt" "$deploy_host:$dl_dir/SHA256SUMS.txt"
 ssh -o BatchMode=yes -q "$deploy_host" "systemctl restart everroom-fa-api.service >/dev/null; \

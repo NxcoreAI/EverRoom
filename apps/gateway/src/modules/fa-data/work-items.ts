@@ -36,11 +36,7 @@ const STEP_ITEMS: Readonly<Record<number, readonly string[]>> = {
 };
 
 /** 旧模型的当前环节换算成八种状态：环节 1 是线索，2 到 4 是争取中，5 到 14 是执行中，15 是已交割。 */
-export function statusOfStep(step: number): string {
-  if (step <= 1) return "Leads";
-  if (step <= 4) return "Pitch";
-  return step <= 14 ? "执行中" : "已交割";
-}
+export { statusOfStep } from "../fa-workbench/steps.js";
 
 export interface FaProgressSeed {
   readonly phase: string;

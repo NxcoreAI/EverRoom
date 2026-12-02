@@ -16,6 +16,7 @@ import {
   faMaterialRuns,
   fileEntries,
   jobs,
+  roomSourceMemberships,
 } from "../../infrastructure/database/schema.js";
 import type { DocumentUnderstandingService } from "../document-understanding/service.js";
 import type { FaInboxService } from "../fa-workbench/inbox.js";
@@ -39,6 +40,8 @@ export interface MaterialsServiceOptions {
   inbox: FaInboxService;
   /** 让助手给没归类的说法归类。没配模型时是 null，只按规则归类。 */
   recogniseLabels?: (labels: string[]) => Promise<Array<{ label: string; item: string | null }>>;
+  /** 这个项目归了哪些文件。自动整理（文件导入完成、重试）没有调用方的清单，从它这里取。 */
+  listRoomFiles?: (roomId: string) => Array<{ id: string }>;
   now?: () => Date;
 }
 
@@ -67,6 +70,7 @@ export class FaMaterialsService {
   private readonly documents: MaterialsServiceOptions["documents"];
   private readonly inbox: FaInboxService;
   private readonly recogniseLabels: MaterialsServiceOptions["recogniseLabels"];
+  private readonly listRoomFiles: MaterialsServiceOptions["listRoomFiles"];
   private readonly now: () => Date;
   private running = false;
   private rerun = new Set<string>();
@@ -77,12 +81,20 @@ export class FaMaterialsService {
     this.documents = options.documents;
     this.inbox = options.inbox;
     this.recogniseLabels = options.recogniseLabels;
+    this.listRoomFiles = options.listRoomFiles;
     this.now = options.now ?? (() => new Date());
   }
 
   /** 这个项目有哪些文件要整理：归到项目名下的文件，取当前版本。 */
   private filesOf(roomId: string, listRoomFiles?: (roomId: string) => Array<{ id: string }>): Array<{ fileEntryId: string; fileVersionId: string; fileName: string }> {
     const ids = new Set((listRoomFiles?.(roomId) ?? []).map((file) => file.id));
+    // 清单取不到（自动整理没有调用方传的那一份）或者清单里少了条目时，按房间户口表里的文件补一次。
+    if (ids.size === 0) {
+      for (const row of this.db.select({ sourceId: roomSourceMemberships.sourceId }).from(roomSourceMemberships)
+        .where(and(eq(roomSourceMemberships.roomId, roomId), eq(roomSourceMemberships.sourceKind, "file"))).all()) {
+        ids.add(row.sourceId);
+      }
+    }
     // 还有没建项目文件行、只在房间名下的文档：按房间来源成员表再补一次。
     const entries = this.db.select({ id: fileEntries.id, originalName: fileEntries.originalName, currentVersionId: fileEntries.currentVersionId, sourceKind: fileEntries.sourceKind })
       .from(fileEntries)
@@ -146,19 +158,23 @@ export class FaMaterialsService {
   /** 一次整理。 */
   async runOnce(runId: string, roomId: string, listRoomFiles?: (roomId: string) => Array<{ id: string }>): Promise<RunStats> {
     this.db.update(faMaterialRuns).set({ status: "running" }).where(eq(faMaterialRuns.id, runId)).run();
-    const files = this.filesOf(roomId, listRoomFiles);
+    // 调用方没带清单（自动整理、助手发起）时用服务自己的取法；都没有就一份文件也不读，不假装整理过。
+    const lister = listRoomFiles ?? this.fileListers.get(runId) ?? this.listRoomFiles;
+    const files = this.filesOf(roomId, lister);
     const outcomes: FileOutcome[] = [];
     const evidences: PlacedEvidence[] = [];
+    // 归到项目名下、但这一轮读不了或读不到的份（格式不支持、文件早没了）：单独记下，不算读过。
+    const skipped: Array<{ fileEntryId: string; fileName: string; reason: string }> = [];
     for (const file of files) {
       const fileName = file.fileName;
       if (!this.documents.supports(fileName)) {
-        outcomes.push({ fileEntryId: file.fileEntryId, fileName, status: "failed", evidences: 0, warnings: [], error: "document_format_not_supported" });
+        skipped.push({ fileEntryId: file.fileEntryId, fileName, reason: "document_format_not_supported" });
         continue;
       }
       try {
         const parsed = await this.documents.parseVersion(file.fileEntryId, file.fileVersionId);
         if (!parsed) {
-          outcomes.push({ fileEntryId: file.fileEntryId, fileName, status: "failed", evidences: 0, warnings: [], error: "document_format_not_supported" });
+          skipped.push({ ...file, reason: "document_not_parsed" });
           continue;
         }
         const hash = await hashOf(this.files, file.fileEntryId, file.fileVersionId);
@@ -173,7 +189,7 @@ export class FaMaterialsService {
         evidences.push(...extracted);
         outcomes.push({ fileEntryId: file.fileEntryId, fileName, status: parsed.deduplicated ? "reused" : "parsed", evidences: extracted.length, warnings: parsed.artifact.warnings.slice(0, 12) });
       } catch (error) {
-        outcomes.push({ fileEntryId: file.fileEntryId, fileName, status: "failed", evidences: 0, warnings: [], error: error instanceof Error ? error.message : String(error) });
+        skipped.push({ fileEntryId: file.fileEntryId, fileName, reason: error instanceof Error ? error.message : String(error) });
       }
     }
 
@@ -189,6 +205,8 @@ export class FaMaterialsService {
     const unlabeled = new Set(finalEvidences.filter((evidence) => evidence.itemKey.startsWith("label:")).map((evidence) => evidence.itemKey)).size;
     const stats: RunStats = {
       files: files.length,
+      read: files.length - skipped.length,
+      skipped: skipped.length,
       parsed: outcomes.filter((outcome) => outcome.status === "parsed").length,
       reused: outcomes.filter((outcome) => outcome.status === "reused").length,
       failed: outcomes.filter((outcome) => outcome.status === "failed").length,
@@ -198,7 +216,7 @@ export class FaMaterialsService {
     };
     this.db.update(faMaterialRuns).set({
       status: "done",
-      stats: { ...stats, mapped, files: outcomes },
+      stats: { ...stats, mapped, files: outcomes, skippedFiles: skipped, outcomes: stats.files },
       finishedAt: this.now(),
     }).where(eq(faMaterialRuns.id, runId)).run();
     return stats;

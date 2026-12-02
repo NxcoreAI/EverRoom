@@ -85,7 +85,7 @@ function clientOf(projects: Array<{ projectRoomId: string; title: string }>): Fa
   }
 }
 
-/** 现在在哪个视图、总助手的哪一页，画出来给断言用。 */
+/** 现在在哪个视图、首页的哪一页，画出来给断言用。 */
 function Probe() {
   const { view } = useFaWorkbench()
   const generalTab = useFaGeneralTab()
@@ -190,7 +190,7 @@ describe('搜索面板', () => {
     expect(byClass(renderer, 'fa-srch-mark').map(textOf)).toContain('澜峰')
   })
 
-  it('上下键换选中的那一条，回车打开它：打开机构是切到总助手的投资人页', async () => {
+  it('上下键换选中的那一条，回车打开它：打开机构是切到首页的投资人页', async () => {
     const renderer = await mount()
     await type(renderer, '澜峰资本')
     const keys = rowKeys(renderer)

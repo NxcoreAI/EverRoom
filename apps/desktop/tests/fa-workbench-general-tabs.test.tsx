@@ -1,5 +1,5 @@
 /**
- * 总助手的四个标签页（投资人、事件、日历、通讯录）、标签栏和机构页的“返回”。
+ * 首页的四个标签页（投资人、事件、日历、通讯录）、标签栏和机构页的“返回”。
  * 前半是纯逻辑（怎么列、怎么筛、哪些日程看得到）。后半把页面画出来点一遍：搜、筛、展开、打字后点保存和按回车、
  * 联系方式的打码和点开、超级管理员删机构和投资人（不是超级管理员的没有这个入口）、加和删一轮融资、新建和删一家公司、翻月、改一场会、删一场会、
  * 从机构页回到原来那一页。
@@ -114,7 +114,7 @@ const fullClient: FaWorkbenchClient = {
   }),
 }
 
-/** 画出来。full 是真的工作台外层（机构页的“返回”要从那里拿打开总助手的办法）；平时只包数据底座。 */
+/** 画出来。full 是真的工作台外层（机构页的“返回”要从那里拿打开首页的办法）；平时只包数据底座。 */
 async function mount(m: Mods, data: FaDataApi, node: ReactElement, full = false): Promise<TestRenderer> {
   // 提示要往 window 上发事件，名单会定时刷新：测试环境给一个最小的 window。
   vi.stubGlobal('window', { dispatchEvent: vi.fn(() => true), setTimeout, clearTimeout })
@@ -348,7 +348,7 @@ function apiOf(rows: Partial<FaLibraryRows>): FaDataApi & Spies {
 
 /* ── 纯逻辑 ── */
 
-describe('总助手标签页：投资人页的算法', () => {
+describe('首页标签页：投资人页的算法', () => {
   it('机构和投资人按名称排；投资人的阶段和赛道自己没填时跟着所属机构；没挂机构的不带', async () => {
     const m = await load()
     const firmViews = m.firmsOf(invRows)
@@ -430,7 +430,7 @@ describe('总助手标签页：投资人页的算法', () => {
   })
 })
 
-describe('总助手标签页：日历的算法', () => {
+describe('首页标签页：日历的算法', () => {
   it('看得到的日程：不挂项目的、挂在我参与的项目上的；不是成员的项目、已放弃或丢失的项目、找不到项目的都不列', async () => {
     const m = await load()
     const rows = {
@@ -545,7 +545,7 @@ describe('总助手标签页：日历的算法', () => {
   })
 })
 
-describe('总助手标签页：通讯录的顺序、联系方式的查看记录、标签页的状态', () => {
+describe('首页标签页：通讯录的顺序、联系方式的查看记录、标签页的状态', () => {
   it('自己最前，其余按入职先后，没填入职日期的在后面', async () => {
     const m = await load()
     const list = [profile('p-c', '陈曦', { joined_at: '2025-03-17' }), profile('p-me', '李展萍'), profile('p-a', '吴恺'), profile('p-b', '周岚', { joined_at: '2022-11-01' })]
@@ -573,7 +573,7 @@ describe('总助手标签页：通讯录的顺序、联系方式的查看记录�
 
 /* ── 画出来点一遍 ── */
 
-describe('总助手“投资人”页', () => {
+describe('首页“投资人”页', () => {
   const LANFENG = 'f:firm-lanfeng'
   const FIRM_FORM = 'fa-g-inv-form'
 
@@ -898,7 +898,7 @@ describe('总助手“投资人”页', () => {
   })
 })
 
-describe('总助手“日历”页', () => {
+describe('首页“日历”页', () => {
   const rowsOf = (renderer: TestRenderer): Node[] => byClass(renderer, 'fa-g-cal-row')
   const dayButton = (renderer: TestRenderer, date: string): Node | undefined => byClass(renderer, 'fa-g-cal-day').find((node) => node.props['data-date'] === date)
   const clickDay = async (renderer: TestRenderer, date: string) => clickNode(dayButton(renderer, date), `${date} 那一天`)
@@ -1037,7 +1037,7 @@ describe('总助手“日历”页', () => {
   })
 })
 
-describe('总助手“通讯录”页、标签栏、机构页的“返回”', () => {
+describe('首页“通讯录”页、标签栏、机构页的“返回”', () => {
   it('通讯录：一行一个人，自己最前并标“我”，右边是入职日期；这一页只读，没有能点的行', async () => {
     const m = await load()
     const renderer = await mount(m, apiOf(invRows), <m.ContactsPage />)
@@ -1055,7 +1055,7 @@ describe('总助手“通讯录”页、标签栏、机构页的“返回”', (
     expect(textOf(renderer.root)).toContain('还没有团队成员')
   })
 
-  it('标签栏：概览、投资人、日历、通讯录；打开总助手回到概览，从机构页返回回到走以前那一页，只管一次', async () => {
+  it('标签栏：概览、投资人、日历、通讯录；打开首页回到概览，从机构页返回回到走以前那一页，只管一次', async () => {
     const m = await load()
     const Probe = () => {
       const { tab, bar } = m.useFaGeneralTabs()
@@ -1068,7 +1068,7 @@ describe('总助手“通讯录”页、标签栏、机构页的“返回”', (
     expect(first.root.findByType('span').props['data-tab']).toBe('overview')
     await click(first, '日历')
     expect(first.root.findByType('span').props['data-tab']).toBe('calendar')
-    // 再开一次总助手：回到概览
+    // 再开一次首页：回到概览
     const second = await mount(m, apiOf({}), <Probe />, true)
     expect(second.root.findByType('span').props['data-tab']).toBe('overview')
     // 从机构页回来：回到走以前那一页
@@ -1081,7 +1081,7 @@ describe('总助手“通讯录”页、标签栏、机构页的“返回”', (
     expect(fourth.root.findByType('span').props['data-tab']).toBe('overview')
   })
 
-  it('机构页的“返回”：从总助手的某一页进来才有；点了回到总助手那一页；从别处进来没有', async () => {
+  it('机构页的“返回”：从首页的某一页进来才有；点了回到首页那一页；从别处进来没有', async () => {
     const m = await load()
     const View = () => <span data-view={m.useFaWorkbench().view.kind} />
     const open = async (roomId: string) => mount(m, apiOf({}), <><m.FaInstitutionBack roomId={roomId} /><View /></>, true)
@@ -1094,7 +1094,7 @@ describe('总助手“通讯录”页、标签栏、机构页的“返回”', (
     expect(textOf(fromInv.root.findByType('button'))).toBe('投资人')
     await click(fromInv, '投资人')
     expect(fromInv.root.findByType('span').props['data-view']).toBe('general')
-    // 机构页收掉，总助手这一栏挂上来：回到投资人那一页
+    // 机构页收掉，首页这一栏挂上来：回到投资人那一页
     renderers.splice(renderers.indexOf(fromInv), 1)
     act(() => { fromInv.unmount() })
     const Probe = () => <span data-tab={m.useFaGeneralTabs().tab} />
@@ -1127,7 +1127,7 @@ describe('总助手“通讯录”页、标签栏、机构页的“返回”', (
     const selected = () => railTabs().map((node) => node.props['aria-selected'])
     const rosterGeneral = () => renderer.root.findAll((node) => node.type === 'button' && node.props['data-general'] === 'true')[0]
 
-    // 打开总助手：概览
+    // 打开首页：概览
     expect(railTabs().map(textOf)).toEqual(['概览', '投资人', '事件', '日历', '通讯录'])
     expect(selected()).toEqual([true, false, false, false, false])
     expect(railTabs().every((node) => node.parent?.props.role === 'tablist')).toBe(true)
@@ -1155,21 +1155,21 @@ describe('总助手“通讯录”页、标签栏、机构页的“返回”', (
     expect(rosterGeneral().props['data-current']).toBe('true')
     expect(renderer.root.findAll((node) => hasClass(node, 'fa-g-back-link'))).toHaveLength(0)
 
-    // 已经在总助手里，名单里再点一次总助手：照原型回到概览。各页自己的状态还在，切回去还展开着
-    await clickNode(rosterGeneral(), '名单里的“总助手”')
+    // 已经在首页里，名单里再点一次首页：照原型回到概览。各页自己的状态还在，切回去还展开着
+    await clickNode(rosterGeneral(), '名单里的“首页”')
     expect(selected()).toEqual([true, false, false, false, false])
     expect(rowOf(renderer, 'f:firm-lanfeng')).toBeUndefined()
     await clickNode(railTabs()[3], '“日历”标签')
     expect(selected()).toEqual([false, false, false, true, false])
     expect(rosterGeneral().props['data-current']).toBe('true')
-    await clickNode(rosterGeneral(), '名单里的“总助手”')
+    await clickNode(rosterGeneral(), '名单里的“首页”')
     expect(selected()).toEqual([true, false, false, false, false])
     await clickNode(railTabs()[1], '“投资人”标签')
     expect(rowOf(renderer, 'f:firm-lanfeng')?.props['aria-expanded']).toBe(true)
   })
 })
 
-describe('总助手“事件”页的算法', () => {
+describe('首页“事件”页的算法', () => {
   it('一家公司一条，带着它的各轮融资；融资按时间从新到旧，没填时间的在最后；找不到公司的融资不列', async () => {
     const m = await load()
     const list = m.companiesOf(companies, rounds)
@@ -1282,7 +1282,7 @@ describe('总助手“事件”页的算法', () => {
   })
 })
 
-describe('总助手“事件”页', () => {
+describe('首页“事件”页', () => {
   const FORM = 'fa-g-ev-form'
   const rowTexts = (renderer: TestRenderer): string[] => byClass(renderer, 'fa-g-row').map((node) => textOf(node))
   const roundTexts = (renderer: TestRenderer): string[] => byClass(renderer, 'fa-g-ev-round').map(textOf)

@@ -16,31 +16,52 @@ import {
   faMaterialGapMarks,
   faMaterialRuns,
   faMaterialWebChecks,
+  faProjects,
+  documents,
   fileEntries,
   rooms,
+  roomDocumentLinks,
 } from "../../infrastructure/database/schema.js";
 import { FA_DATA_ITEMS, faDataItem, faGroupName, type FaStage } from "./catalog.js";
+import { stepOfStatus } from "../fa-workbench/steps.js";
 import { groupEvidences, type PlacedEvidence, type ValueGroup } from "./group.js";
 import type { ConflictView, DataItemView, GapView, MaterialsSummary, RunStats, WebCheckView } from "./types.js";
 
-const DOC_TYPES = ["pitch_deck", "teaser", "bp", "other"] as const;
 const DOC_TYPE_NAMES: Record<string, string> = { pitch_deck: "Pitch Deck", teaser: "Teaser", bp: "BP", other: "其他材料" };
 const STAGE_RANK: Record<FaStage, number> = { basic: 1, pitch: 2, execution: 3 };
 
 /** 项目到了哪一步：按十五环节，7 开始要 BP 一级的材料，13 开始要条款。 */
-function stageOf(deal: { currentStep: number } | null): FaStage {
-  const step = deal?.currentStep ?? 1;
+function stageOfStep(step: number): FaStage {
   if (step >= 13) return "execution";
   if (step >= 7) return "pitch";
   return "basic";
 }
 
+/**
+ * 项目现在到了哪一步。本机的项目一律记在 fa_projects（房间号对上这张表），
+ * 旧模型的 fa_deals 只是老数据：两边取靠后的那个，导入的库上没有 fa_deals 行也照样判。
+ */
+function stageOfProject(project: { status: string } | null, deal: { currentStep: number } | null): FaStage {
+  const step = Math.max(project ? stepOfStatus(project.status) : 1, deal?.currentStep ?? 1);
+  return stageOfStep(step);
+}
+
 function runStatsOf(stats: Record<string, unknown> | null): RunStats {
   const number = (key: string) => (typeof stats?.[key] === "number" ? stats[key] as number : 0);
   return {
-    files: number("files"), parsed: number("parsed"), reused: number("reused"), failed: number("failed"),
+    files: number("files"), read: number("read"), skipped: number("skipped"),
+    parsed: number("parsed"), reused: number("reused"), failed: number("failed"),
     evidences: number("evidences"), conflicts: number("conflicts"), unlabeled: number("unlabeled"),
   };
+}
+
+/** 上次整理读了几份文件、认出几处数。
+ *  records 是旧的记录，那时 `files` 是份数；现在的记录 `files` 是逐份的结果，份数叫 `outcomes`。
+ *  旧记录没记 `read`，那时读不了的也照样送去比对，所以 `read` 当 `parsed` 用。 */
+function readOf(stats: Record<string, unknown> | null): { files: number; evidences: number } {
+  const parsed = runStatsOf(stats);
+  const files = typeof stats?.outcomes === "number" ? stats.outcomes : typeof stats?.files === "number" ? stats.files : 0;
+  return { files: files > 0 ? parsed.read || parsed.parsed : 0, evidences: parsed.evidences };
 }
 
 /** 证据表里的行转成比对用的出处。 */
@@ -160,35 +181,83 @@ function itemViews(
     || left.period.localeCompare(right.period));
 }
 
-/** 缺口：该有的材料、该有的数据。点过“确实没有”的不再列。 */
+/**
+ * 缺口：该有的材料、该有的数据。点过“确实没有”的不再列。
+ *
+ * 先看这份资料本身读到了什么：
+ * - 从没读到过文件（整理没跑、或清单没取到）：不列缺口。那时每个项目都会被报成整份清单都缺，
+ *   那是统计没跑，不是资料缺。
+ * - 读到的文件几乎都没认出数的：识别没接上，也不列缺口。
+ * 数据项看资料和项目档案：资料认出来的算有；融资轮次、融资金额这类档案上已有的也算有。
+ */
 function gapsOf(
   db: GatewayDatabase,
+  project: typeof faProjects.$inferSelect | null,
   deal: { id: string; currentStep: number } | null,
   groups: ValueGroup[],
   marked: Map<string, Date>,
+  read: { files: number; evidences: number } | null,
+  delivered: Delivered,
 ): GapView[] {
   const gaps: GapView[] = [];
   const add = (key: string, kind: "material" | "item", title: string, detail: string) => {
     if (marked.has(key)) return;
     gaps.push({ key, kind, title, detail, markedAt: null });
   };
-  // 材料：项目文件按类别看。
-  const uploaded = new Set(deal
-    ? db.select({ docType: faDealDocuments.docType }).from(faDealDocuments).where(eq(faDealDocuments.dealId, deal.id)).all().map((row) => row.docType)
-    : []);
-  for (const type of DOC_TYPES) {
-    if (uploaded.has(type)) continue;
-    add(`material:${type}`, "material", `${DOC_TYPE_NAMES[type]} 还没有`, type === "other" ? "按需补充" : "对外材料里常用的一份");
-  }
-  // 数据：按项目进度看该有的数据项。同一项只要有一个期间有数就算有。
-  const stage = STAGE_RANK[stageOf(deal)];
+  if (!read || read.files === 0) return gaps;
+  const stage = stageOfProject(project, deal);
+  // 资料里认出来的那些项的键。识别没接上（读到的文件几乎都没认出数）时只有计划、没有数据项，
+  // 那照样算“还没判”，不看材料也不看数。
   const have = new Set(groups.map((group) => group.itemKey));
-  for (const item of FA_DATA_ITEMS) {
-    if (!item.stages || !item.stages.some((needed) => STAGE_RANK[needed] <= stage)) continue;
-    if (have.has(item.key)) continue;
+  if (have.size === 0) return gaps;
+  const items = FA_DATA_ITEMS.filter((item) => item.stages?.some((needed) => STAGE_RANK[needed] <= STAGE_RANK[stage]));
+  // 材料：按团队在用的几类看。线索阶段不问；Pitch 起看 BP 和 Teaser；执行中再加 Pitch Deck。
+  const types = stage === "basic" ? [] : stage === "pitch" ? ["bp", "teaser"] : ["bp", "teaser", "pitch_deck"];
+  for (const type of types) {
+    if (delivered.has(type)) continue;
+    add(`material:${type}`, "material", `${DOC_TYPE_NAMES[type]} 还没有`, "对外材料里常用的一份");
+  }
+  // 数据：该有的项按资料和项目档案各看一次。
+  for (const item of items) {
+    if (have.has(item.key) || (item.fromProfile && profileHas(project, item.key))) continue;
     add(`item:${item.key}`, "item", `${item.name} 还没有`, "这个阶段该有的数");
   }
   return gaps;
+}
+
+/** 项目档案上已有的数：判缺的时候现读，不在整理结果里另存。 */
+function profileHas(project: typeof faProjects.$inferSelect | null, key: string): boolean {
+  if (!project) return false;
+  const filled = (...values: Array<string | null>) => values.some((value) => (value ?? "").trim().length > 0);
+  if (key === "financing.round") return filled(project.fundingRound);
+  if (key === "financing.amount") {
+    return filled(project.fundingAmount) || project.estimatedFundingMin != null || project.estimatedFundingMax != null;
+  }
+  return false;
+}
+
+/**
+ * 资料里“已经给过”的对外材料：项目文件行（bp、teaser 这类分类）加上归到项目名下的文档。
+ * 文档不论原文件在不在文件库里都算：用户已经把这份材料放进项目了。
+ */
+interface Delivered {
+  has: (type: string) => boolean;
+}
+
+const DELIVERED_DOC = /(?:[（(]\s*(?:bp|teaser|pitch\s*deck)\s*[）)]|(?:^|[^a-z])(?:bp|teaser|pitch\s*deck)(?:$|[^a-z]))/iu;
+
+function deliveredOf(db: GatewayDatabase, roomId: string, dealId: string | null): Delivered {
+  // 什么算“给过”：项目文件行里记着的分类，或者归到项目名下、名字写着 BP / Teaser / Pitch Deck 的文档。
+  const types = new Set(dealId
+    ? db.select({ docType: faDealDocuments.docType }).from(faDealDocuments).where(eq(faDealDocuments.dealId, dealId)).all().map((row) => row.docType)
+    : []);
+  for (const row of db.select({ title: documents.title }).from(roomDocumentLinks)
+    .innerJoin(documents, eq(documents.id, roomDocumentLinks.documentId))
+    .where(and(eq(roomDocumentLinks.roomId, roomId), isNull(documents.deletedAt))).all()) {
+    const found = DELIVERED_DOC.exec(row.title);
+    if (found) types.add(found[1]!.toLowerCase().replace(/\s+/gu, "_"));
+  }
+  return { has: (type) => types.has(type) };
 }
 
 function conflictViews(rows: Array<typeof faMaterialConflicts.$inferSelect>): ConflictView[] {
@@ -256,12 +325,19 @@ export function buildMaterialsSummary(
   const openConflictKeys = new Set(conflictRows.filter((row) => row.status === "open").map((row) => `${row.itemKey}\u0001${row.period}`));
   const deal = db.select({ id: faDeals.id, currentStep: faDeals.currentStep }).from(faDeals)
     .where(and(eq(faDeals.projectRoomId, roomId), eq(faDeals.status, "active"), isNull(faDeals.deletedAt))).get() ?? null;
+  const project = db.select().from(faProjects).where(eq(faProjects.roomId, roomId)).get() ?? null;
   const marked = new Map(db.select().from(faMaterialGapMarks).where(eq(faMaterialGapMarks.roomId, roomId)).all()
     .map((row) => [row.key, row.createdAt] as const));
-  const gaps = gapsOf(db, deal, groups, marked);
+  // 最近一次跑完的整理真正读了几份文件、认出几处数；没跑过或没读到时是空。判缺口要看它，不能只看有没有行。
+  const lastStats = lastRunRow ? runStatsOf(lastRunRow.stats) : null;
+  const read = lastRunRow && lastRunRow.status === "done"
+    ? readOf(lastRunRow.stats)
+    : null;
+  const delivered = deliveredOf(db, roomId, deal?.id ?? null);
+  const gaps = gapsOf(db, project, deal, groups, marked, read, delivered);
   const webRows = db.select().from(faMaterialWebChecks).where(eq(faMaterialWebChecks.roomId, roomId)).all();
   const conflicts = conflictViews(conflictRows);
-  const stats: RunStats = lastRunRow ? runStatsOf(lastRunRow.stats) : runStatsOf(null);
+  const stats: RunStats = lastStats ?? runStatsOf(null);
 
   const state: MaterialsSummary["state"] = !lastRunRow ? "never"
     : lastRunRow.status === "queued" ? "queued"
@@ -280,7 +356,8 @@ export function buildMaterialsSummary(
       finishedAt: lastRunRow.finishedAt ? lastRunRow.finishedAt.toISOString() : null,
     } : null,
     counts: {
-      files: new Set(evidenceRows.map((row) => row.fileEntryId)).size,
+      // 份数：真正读过的文件；还没读到的时候是归到项目名下的份数。
+      files: lastStats ? Math.max(lastStats.read, lastStats.files) : new Set(evidenceRows.map((row) => row.fileEntryId)).size,
       evidences: evidenceRows.length,
       conflicts: conflicts.filter((conflict) => conflict.status === "open").length,
       decisions: decisions.filter((decision) => decision.status === "decided").length,

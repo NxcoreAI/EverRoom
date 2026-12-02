@@ -11,8 +11,9 @@ on:
   push:
     branches: [FA]
 
+# 顶层只读：macos/windows 构建只产出 artifact，不需要写仓库；写权限只在 publish。
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: fa-desktop-release
@@ -335,9 +336,15 @@ jobs:
           done
           notes="FA 试点构建（不签名）。macOS 首次启动需在 Finder 中右键打开以放行 Gatekeeper；Windows 可能触发 SmartScreen 提示。"
           notes="$notes"$'\n'"注意：FA 构建有独立的安装标识和数据目录，可以和正式版 EverRoom 装在同一台电脑上，数据互不影响。应用内自动更新已禁用，更新请从 Releases 页手动下载。"
-          gh release create "$tag" "${expected[@]}" \
-            --target "$GITHUB_SHA" \
-            --prerelease \
-            --latest=false \
-            --title "FA 试点 $version" \
-            --notes "$notes"
+          # 重跑失败的 publish job 时 tag 已存在：沿用原 release，把这次构建的
+          # 产物补传上去（同一 run-number 重跑产物相同；换了 run 则 tag 不同）。
+          if gh release view "$tag" > /dev/null 2>&1; then
+            gh release upload "$tag" "${expected[@]}" --clobber
+          else
+            gh release create "$tag" "${expected[@]}" \
+              --target "$GITHUB_SHA" \
+              --prerelease \
+              --latest=false \
+              --title "FA 试点 $version" \
+              --notes "$notes"
+          fi

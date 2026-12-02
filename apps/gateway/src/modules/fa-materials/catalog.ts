@@ -44,6 +44,8 @@ export interface FaDataItem {
   notBefore?: string[];
   /** 到了哪一步就该有。到了就要人定下来。 */
   stages?: FaStage[];
+  /** 这条项目档案自己有这个数时，资料里没有也不算缺。值的来源见 PROFILE_FIELDS。 */
+  fromProfile?: boolean;
 }
 
 const item = (key: string, name: string, group: FaItemGroup, kind: FaValueKind, aliases: string[], extra: Partial<FaDataItem> = {}): FaDataItem =>
@@ -72,8 +74,8 @@ export const FA_DATA_ITEMS: readonly FaDataItem[] = [
   item("finance.arr", "ARR", "finance", "money", ["年度经常性收入"], { abbr: ["ARR"], defaultUnit: "元" }),
   item("finance.mrr", "MRR", "finance", "money", ["月度经常性收入"], { abbr: ["MRR"], defaultUnit: "元" }),
 
-  item("financing.round", "融资轮次", "financing", "text", ["融资轮次", "本轮融资", "融资轮", "轮次", "融资阶段"], { stages: ["basic", "pitch", "execution"] }),
-  item("financing.amount", "本轮融资额", "financing", "money", ["融资金额", "融资额", "本轮融资", "融资规模", "募资金额", "募集金额", "募资净额", "交易对价", "交易金额", "拟融资", "计划融资", "融资"], { defaultUnit: "元", stages: ["pitch", "execution"] }),
+  item("financing.round", "融资轮次", "financing", "text", ["本轮融资", "融资轮次", "融资轮", "轮次", "融资阶段", "天使轮融资", "上一轮融资", "上一轮", "本轮", "这一轮"], { stages: ["basic", "pitch", "execution"], fromProfile: true }),
+  item("financing.amount", "本轮融资额", "financing", "money", ["融资金额", "融资额", "本轮融资", "融资规模", "募资金额", "募集金额", "募资净额", "交易对价", "交易金额", "拟融资", "计划融资", "融资"], { defaultUnit: "元", stages: ["pitch", "execution"], fromProfile: true }),
   item("financing.cumulative", "累计融资额", "financing", "money", ["累计融资", "累计募资", "历次融资", "历史融资", "累计融资金额"], { defaultUnit: "元" }),
   item("financing.pre_money", "投前估值", "financing", "money", ["投前估值", "融资前估值"], { abbr: ["Pre-money"], defaultUnit: "元", stages: ["execution"] }),
   item("financing.post_money", "投后估值", "financing", "money", ["投后估值", "融资后估值"], { abbr: ["Post-money"], defaultUnit: "元", stages: ["execution"] }),

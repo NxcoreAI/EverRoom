@@ -1,5 +1,5 @@
 /**
- * 点了一条搜索结果以后去哪里。只管跳：项目开到哪一块、总助手切到哪一页、文件在哪里打开。
+ * 点了一条搜索结果以后去哪里。只管跳：项目开到哪一块、首页切到哪一页、文件在哪里打开。
  * “把那一行展开、滚到它”交给 reveal.ts。
  */
 import { useCallback } from 'react'
@@ -54,7 +54,7 @@ export function useFaSearchOpen(deps: FaSearchOpenDeps): (hit: FaSearchHit) => v
       }
       case 'general': {
         const tab = target.tab as FaGeneralTab
-        // 总助手的内容区已经挂着：直接切页。还没挂（在项目里、机构页里，或者不在工作台页上）：
+        // 首页的内容区已经挂着：直接切页。还没挂（在项目里、机构页里，或者不在工作台页上）：
         // 先记下“从这一页来”，它挂上来时会回到记下的那一页，不然会回到概览。
         const drawn = typeof document !== 'undefined' && document.querySelector('.fa-rail') !== null
         onNavigate('home')

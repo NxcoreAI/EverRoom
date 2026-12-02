@@ -76,7 +76,7 @@ function FaDocumentPick({
   )
 }
 
-/** 总助手没听清是哪个项目时，列出项目让用户点。点了就把原话交给那个项目。 */
+/** 首页没听清是哪个项目时，列出项目让用户点。点了就把原话交给那个项目。 */
 function FaProjectPick({
   request,
   onPick,
@@ -114,7 +114,7 @@ const threadOf = (anchor: HTMLElement | null): HTMLElement | null => (
 
 /**
  * 工作台的对话：用户和助手的对话，最下面是输入框。空对话时消息区正中浮着几条开场建议。
- * 项目的对话固定属于一个项目，每一轮都带着它；总助手不固定属于哪个项目，
+ * 项目的对话固定属于一个项目，每一轮都带着它；首页不固定属于哪个项目，
  * 遇到只跟一个项目有关的事就转交给那个项目（onHandOff）。
  */
 export function FaChat({
@@ -139,11 +139,11 @@ export function FaChat({
   avatar: (live: boolean) => ReactNode
   session: ReturnType<typeof useAgentSession>
   send: (prompt: string, activeDocument?: AgentActiveDocumentContext, display?: string) => Promise<string | null>
-  /** 这段对话固定属于的项目；总助手没有。 */
+  /** 这段对话固定属于的项目；首页没有。 */
   roomId: string | null
-  /** 空对话时生成开场建议用的页面名（总助手或项目）。 */
+  /** 空对话时生成开场建议用的页面名（首页或项目）。 */
   pageLabel: string
-  /** 空对话时生成开场建议用的项目名；总助手没有。 */
+  /** 空对话时生成开场建议用的项目名；首页没有。 */
   roomTitle: string | null
   /** 攒着还没发给助手的批注：在文件里选中一段写下的话。发下一条消息时一并带过去。 */
   notes?: readonly FaChatNote[]
@@ -151,12 +151,12 @@ export function FaChat({
   /** 工作台里的项目。 */
   projects: FaChatProject[]
   onOpenDocument: (roomId: string, documentId: string) => void
-  /** 总助手用：把一句话交给某个项目的对话，由那边接着做。 */
+  /** 首页用：把一句话交给某个项目的对话，由那边接着做。 */
   onHandOff?: (target: { roomId: string; prompt: string; activeDocument?: AgentActiveDocumentContext }) => void
   onOpenProject?: (roomId: string) => void
-  /** 对话里出现的机构名（总助手和项目的投资人那一段）：打开机构页。 */
+  /** 对话里出现的机构名（首页和项目的投资人那一段）：打开机构页。 */
   onOpenInstitution?: (roomId: string) => void
-  /** 插在对话里的旁白（总助手的转交记录），按时间和消息排在一起。 */
+  /** 插在对话里的旁白（首页的转交记录），按时间和消息排在一起。 */
   asides?: FaChatAside[]
 }) {
   const { t, locale } = useLocale()
@@ -229,7 +229,7 @@ export function FaChat({
     const office = window.nxcore?.office
     if (!office?.onAgentFile) return
     return office.onAgentFile((payload) => {
-      // 项目的对话只认自己项目的文件；总助手的对话哪个项目的都认。
+      // 项目的对话只认自己项目的文件；首页的对话哪个项目的都认。
       if (roomId !== null && payload.roomId !== roomId) return
       if (payload.type === 'done' && payload.fileId) {
         const output: FaChatOutput = {
@@ -316,7 +316,7 @@ export function FaChat({
   const onLink = (href: string) => {
     const target = faLinkTarget(href)
     if (target) {
-      // 项目名、机构名：交给外壳打开。总助手那边也要（对话里的项目名、投资人那一块的机构名）。
+      // 项目名、机构名：交给外壳打开。首页那边也要（对话里的项目名、投资人那一块的机构名）。
       if (onOpenProject && target.kind === 'project') {
         onOpenProject(target.roomId)
         return
@@ -387,7 +387,7 @@ export function FaChat({
       const snapshot = await documents.get(document.documentId)
       const request = buildAgentDocumentSelectionRunRequest(selection.originalPrompt, snapshot)
       if (onHandOff) {
-        // 总助手：改文档是项目的事，带着选中的文档转给文档所在的项目。
+        // 首页：改文档是项目的事，带着选中的文档转给文档所在的项目。
         onHandOff({ roomId: document.roomId, prompt: selection.originalPrompt, activeDocument: request.activeDocument })
         return
       }

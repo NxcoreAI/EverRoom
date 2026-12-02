@@ -12,7 +12,7 @@ export type FaSearchCategory = 'project' | 'investor' | 'event' | 'schedule' | '
 
 export type FaSearchTab = 'all' | FaSearchCategory
 
-/** 标签页的先后：照应用里的位置排，先是项目，再是总助手的四页，再是挂在项目上的东西。 */
+/** 标签页的先后：照应用里的位置排，先是项目，再是首页的四页，再是挂在项目上的东西。 */
 export const FA_SEARCH_CATEGORIES: ReadonlyArray<FaSearchCategory> = [
   'project', 'investor', 'event', 'schedule', 'team', 'todo', 'material', 'chat',
 ]

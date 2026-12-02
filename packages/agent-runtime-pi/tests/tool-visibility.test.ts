@@ -78,8 +78,8 @@ describe("PiAgentRuntime：按运行显隐工具", () => {
         },
         {
           name: "fa_general_only",
-          label: "总助手才有",
-          description: "只在 FA 总助手里出现",
+          label: "首页才有",
+          description: "只在 FA 首页里出现",
           parameters: { type: "object", properties: {} },
           when: (input) => (input.pageLabel ?? "").startsWith("FA ") && !input.roomId,
           execute: async () => ({ content: "{}" }),
@@ -110,7 +110,7 @@ describe("PiAgentRuntime：按运行显隐工具", () => {
 
     try {
       await run({ pageLabel: "Agent" });
-      await run({ pageLabel: "FA 总助手" });
+      await run({ pageLabel: "FA 首页" });
       await run({ pageLabel: "FA 项目", roomId: "room-project" });
       await run({ pageLabel: "Agent", roomId: "room-project", toolsEnabled: false });
 

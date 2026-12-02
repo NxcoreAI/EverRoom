@@ -331,7 +331,11 @@ function normalizeVerdict(value: unknown): IngestFilterVerdict {
  *   （runFilterBatch 按 !informative 拦截——不提升的话，本该放行的低置信
  *   判定照样被拦，阈值就形同虚设了）。
  * kind=fail-open 保留给过滤器故障放行（informed 判定缺失/解析失败），
- * 台账落 bypassed 便于观测。 */
+ * 台账落 bypassed 便于观测。
+ *
+ * 阈值以下的判定提升为 informative 是「宁漏勿错杀」的有意取舍：过滤器误杀
+ * 会整条丢数据，放行只多写一条记忆。所以这些内容会真实进入记忆管线、
+ * 台账落 passed，不是仅改观测字段。 */
 function applyThreshold(verdict: IngestFilterVerdict, threshold: number): FilterOutcome {
   if (verdict.informative) {
     return { kind: "pass", verdict };

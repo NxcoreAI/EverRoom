@@ -598,6 +598,48 @@ describe("台账事件级手动删除（邮件类数据删除入口）", () => {
     sqlite.close();
   });
 
+  it("deleteEventCascade：记忆删除失败时不软删台账，重试还能再删一次", async () => {
+    const requestSourceCleanups = vi.fn();
+    const deleteDocumentsByCallerRef = vi.fn()
+      .mockRejectedValueOnce(new Error("memory core 忙"))
+      .mockResolvedValueOnce(["mdoc-retry-1"]);
+    const knowledge = {
+      enabled: true, routerEnabled: true,
+      submitEnvelope: vi.fn().mockReturnValue({ queued: true, jobId: "route-job-retry" }),
+      requestSourceCleanups,
+    } as unknown as KnowledgeService;
+    const memory = {
+      enabled: true,
+      importToMemoryCore: vi.fn().mockResolvedValue({
+        document: { id: "mdoc-retry-1" }, chunkCount: 1, deduplicated: false,
+      }),
+      deleteDocumentsByCallerRef,
+    } as unknown as MemoryService;
+
+    const dataDir = await mkdtemp(join(tmpdir(), "nxcore-ingest-delete-retry-"));
+    temporaryDirectories.push(dataDir);
+    const { db, sqlite } = createDatabase(join(dataDir, "gateway.sqlite"), resolve("drizzle"));
+    const service = new IngestService(
+      db, new FilesService(db, dataDir), knowledge, memory, silentLogger, undefined, null,
+    );
+    const result = await service.ingestConnector({
+      kind: "mail", sourceId: "mail-del-retry", dataType: "mail", title: "重试删除", markdown: "内容",
+    });
+
+    // 第一次删除：记忆删除失败 → 整体报错，台账行不动、清理不排。
+    await expect(service.deleteEventCascade(result.eventId)).rejects.toThrow("memory core 忙");
+    const failed = db.select().from(ingestEvents).where(eq(ingestEvents.id, result.eventId)).get();
+    expect(failed?.deletedAt).toBeNull();
+    expect(requestSourceCleanups).not.toHaveBeenCalled();
+
+    // 重试：记忆删成功后才软删台账并排清理。
+    await expect(service.deleteEventCascade(result.eventId)).resolves.toEqual({ deleted: 1 });
+    expect(deleteDocumentsByCallerRef).toHaveBeenCalledTimes(2);
+    const removed = db.select().from(ingestEvents).where(eq(ingestEvents.id, result.eventId)).get();
+    expect(removed?.deletedAt).not.toBeNull();
+    sqlite.close();
+  });
+
   it("删除同 sourceId 的多版本事件一次清干净，且不误伤其他来源", async () => {
     const submitEnvelope = vi.fn().mockReturnValue({ queued: true, jobId: "route-job-1" });
     const importToMemoryCore = vi.fn().mockResolvedValue({

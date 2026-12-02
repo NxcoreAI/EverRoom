@@ -11,6 +11,7 @@ import {
   faMaterialDecisions,
   faMaterialEvidences,
   faMaterialGapMarks,
+  faProjects,
   fileBlobs,
   fileEntries,
   fileVersions,
@@ -220,14 +221,42 @@ describe("资料整理：整理、找冲突、等你确认、定论", () => {
     expect(revenue.sources.length).toBeGreaterThan(0);
     expect(revenue.sources[0]!.locator).toBeTruthy();
     expect(summary.conflicts.length).toBeGreaterThan(0);
-    expect(summary.gaps.some((gap) => gap.key === "material:pitch_deck")).toBe(true);
+    // Pitch 阶段：BP 已经交了，只问 Teaser；Pitch Deck 是执行中才要的。
+    expect(summary.gaps.some((gap) => gap.key === "material:teaser")).toBe(true);
+    expect(summary.gaps.some((gap) => gap.key === "material:pitch_deck")).toBe(false);
     expect(summary.gaps.some((gap) => gap.key === "item:finance.revenue")).toBe(false);
   });
 
-  it("缺口点过“确实没有”以后不再列", () => {
-    testDb.db.insert(faMaterialGapMarks).values({ roomId: ROOM, key: "material:pitch_deck", note: "", markedBy: "user", createdAt: AT }).run();
+  it("有项目档案时按档案判：档案上有的数不算缺", () => {
+    testDb.db.insert(faProjects).values({
+      id: "proj-xinglan", roomId: ROOM, shortName: "星河科技", status: "执行中",
+      createdAt: AT, updatedAt: AT,
+    }).run();
+    // 到了 13（条款与谈判准备）：执行中阶段，要 Pitch Deck。
+    testDb.db.update(faDeals).set({ currentStep: 13 }).where(eq(faDeals.id, "deal-xinglan")).run();
+    // 档案上没填：轮次算缺（这份语料里没有轮次的写法）。
+    const before = buildMaterialsSummary(testDb.db, ROOM, {});
+    expect(before.gaps.some((gap) => gap.key === "item:financing.round")).toBe(true);
+    // 档案上填了：不算缺。
+    testDb.db.update(faProjects).set({ fundingRound: "B+ 轮" }).where(eq(faProjects.id, "proj-xinglan")).run();
     const summary = buildMaterialsSummary(testDb.db, ROOM, {});
-    expect(summary.gaps.some((gap) => gap.key === "material:pitch_deck")).toBe(false);
+    expect(summary.gaps.some((gap) => gap.key === "item:financing.round")).toBe(false);
+    // 执行中才问 Pitch Deck；项目文件只有 BP，所以它算缺。
+    expect(summary.gaps.some((gap) => gap.key === "material:pitch_deck")).toBe(true);
+  });
+
+  it("从没读到文件时不列缺口：整理没跑不等于资料缺", () => {
+    const empty = "room-empty";
+    seedRoom(testDb.db, empty, "空项目", "项目");
+    const summary = buildMaterialsSummary(testDb.db, empty, {});
+    expect(summary.state).toBe("never");
+    expect(summary.gaps).toEqual([]);
+  });
+
+  it("缺口点过“确实没有”以后不再列", () => {
+    testDb.db.insert(faMaterialGapMarks).values({ roomId: ROOM, key: "material:teaser", note: "", markedBy: "user", createdAt: AT }).run();
+    const summary = buildMaterialsSummary(testDb.db, ROOM, {});
+    expect(summary.gaps.some((gap) => gap.key === "material:teaser")).toBe(false);
   });
 
   it("接口：读结果、排任务、读一处原文、标缺口", async () => {

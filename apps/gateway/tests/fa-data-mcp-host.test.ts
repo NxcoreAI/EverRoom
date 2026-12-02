@@ -45,7 +45,7 @@ describe("FA 数据 MCP：协议", () => {
     await test.host.closeSession("handshake");
   });
 
-  it("工具列表：23 个，顺序固定。注解说明哪些只读、哪些会改数据。只给总助手的标记不出现在协议里", async () => {
+  it("工具列表：23 个，顺序固定。注解说明哪些只读、哪些会改数据。只给首页的标记不出现在协议里", async () => {
     const listed = first(await test.host.exchange("list", { jsonrpc: "2.0", id: 2, method: "tools/list" })) as { result: { tools: Array<Record<string, unknown>> } };
     const tools = listed.result.tools;
     expect(tools).toHaveLength(23);
@@ -161,7 +161,7 @@ describe("FA 数据 MCP：接进运行时", () => {
     expect(tools).toHaveLength(23);
     expect(tools.map((tool) => tool.name)).toEqual(test.host.listTools().map((tool) => tool.name));
     for (const tool of tools) {
-      expect(tool.when?.(runOf("FA 总助手", null)), tool.name).toBe(true);
+      expect(tool.when?.(runOf("FA 首页", null)), tool.name).toBe(true);
       expect(tool.when?.(runOf("FA 项目", "room-1")), tool.name).toBe(!tool.name.match(/^(fa_project_create|fa_import_preview|fa_import_run|fa_inbox_list|fa_inbox_decide)$/u));
       expect(tool.when?.(runOf("Agent", "room-1")), tool.name).toBe(false);
       expect(tool.when?.(runOf("Agent", null)), tool.name).toBe(false);
@@ -175,14 +175,14 @@ describe("FA 数据 MCP：接进运行时", () => {
   it("运行里的调用带着对话、运行和用户原话。返回的文字给模型，结构给界面", async () => {
     const tools = createFaDataPiTools(test.host);
     const create = tools.find((tool) => tool.name === "fa_create")!;
-    const result = await create.execute({ ...runOf("FA 总助手", null), prompt: "帮我建一家机构" }, { resource: "investment_firms", fields: { org_name: "运行时建的机构" } }, undefined, undefined);
+    const result = await create.execute({ ...runOf("FA 首页", null), prompt: "帮我建一家机构" }, { resource: "investment_firms", fields: { org_name: "运行时建的机构" } }, undefined, undefined);
     expect(result.content).toContain("已新增机构");
     expect(result.details).toMatchObject({ status: "ok" });
     const log = test.db.get(sql`select source, evidence from fa_ext_activity_log where resource = 'investment_firms' order by rowid desc limit 1`) as { source: string; evidence: string };
     expect(log.source).toBe("agent");
     expect(JSON.parse(log.evidence)).toMatchObject({ kind: "agent_run", session_id: "session-1", run_id: "run-1", prompt: "帮我建一家机构" });
     const guide = tools.find((tool) => tool.name === "fa_guide")!;
-    const text = await guide.execute(runOf("FA 总助手", null), { topic: "sync" }, undefined, undefined);
+    const text = await guide.execute(runOf("FA 首页", null), { topic: "sync" }, undefined, undefined);
     expect(text.content).toContain("云端");
     expect(text.details).not.toHaveProperty("text");
   });

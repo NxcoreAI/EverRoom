@@ -397,18 +397,18 @@ describe('全文检索的结果转成记录', () => {
     expect(groups.material[0]?.doc.target).toEqual({ kind: 'document', roomId: 'proj-xingxi', documentId: 'doc-1' })
   })
 
-  it('对话：项目的对话标题写项目名，点了去那个项目的对话区；总助手的去总助手；别的会话照原来的办法打开', async () => {
+  it('对话：项目的对话标题写项目名，点了去那个项目的对话区；首页的去首页；别的会话照原来的办法打开', async () => {
     const index = build(await loadRows())
     const groups = contentGroups([
       hit({ id: 'm1', itemType: 'message', refId: 'msg-1', title: 'FA 项目', roomIds: ['proj-xingxi'], snippet: '数据室清单周三前给。' }),
-      hit({ id: 'm2', itemType: 'message', refId: 'msg-2', title: '总助手的会话', pageId: FA_GENERAL_CHAT_PAGE_LABEL, snippet: '今天有两场会。' }),
+      hit({ id: 'm2', itemType: 'message', refId: 'msg-2', title: '首页的会话', pageId: FA_GENERAL_CHAT_PAGE_LABEL, snippet: '今天有两场会。' }),
       hit({ id: 'm3', itemType: 'message', refId: 'msg-3', title: '产品调研', pageId: 'home', sessionId: 'session-1', snippet: '定价要改。' }),
     ], index, '清单', { t, now: NOW })
     const [project, general, legacy] = groups.chat
     expect(project?.doc.title).toBe('星析科技')
     expect(project?.doc.target).toEqual({ kind: 'message', roomId: 'proj-xingxi', messageId: 'msg-1' })
     expect(project?.doc.sub).toBe('数据室清单周三前给。')
-    expect(general?.doc.title).toBe('总助手')
+    expect(general?.doc.title).toBe('首页')
     expect(general?.doc.target).toEqual({ kind: 'message', roomId: null, messageId: 'msg-2' })
     expect(legacy?.doc.target).toMatchObject({ kind: 'message', legacy: { sessionId: 'session-1' } })
   })

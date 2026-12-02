@@ -52,7 +52,7 @@
   .shell.no-side.no-chat { grid-template-columns: minmax(0, 1fr); }
   .shell.no-chat .chat { display: none; }
 
-  /* 侧栏：名单。照 Grok Bot 的样子：顶上是搜索和新建，下面是总助手的卡片，再是分组的名单，最底下是本人和设置 */
+  /* 侧栏：名单。照 Grok Bot 的样子：顶上是搜索和新建，下面是首页的卡片，再是分组的名单，最底下是本人和设置 */
   .side { min-height: 0; display: flex; flex-direction: column; padding: 10px 10px 12px; background: var(--well); overflow: hidden; }
   .shell.no-side .side { display: none; }
   /* 名单收起时，“打开名单”是身份行里的第一个按钮 */
@@ -90,7 +90,7 @@
   .row-text { min-width: 0; }
   .row-name { display: flex; align-items: center; gap: 6px; font-size: 15.5px; font-weight: 600; line-height: 1.3; white-space: nowrap; overflow: hidden; }
   .row-sub { display: block; margin-top: 1px; color: var(--ink-2); font-size: 13.5px; line-height: 1.4; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  /* 总助手的头像：黑底星形，有待确认事项时带琥珀色角标 */
+  /* 首页的头像：黑底星形，有待确认事项时带琥珀色角标 */
   .gface { position: relative; display: grid; place-items: center; flex: none; width: 30px; height: 30px; border-radius: 50%; background: var(--ink); color: #fff; }
   .gface.lg { width: 48px; height: 48px; }
   .gface.sm { width: 26px; height: 26px; }
@@ -669,7 +669,7 @@
     .g.inv2 { --min: 520px; }
   }
 
-  /* ---------- 总助手的库页面（投资人、事件、日历、通讯录）共用的骨架 ---------- */
+  /* ---------- 首页的库页面（投资人、事件、日历、通讯录）共用的骨架 ---------- */
   /* 工具行：左边是页内的切换和搜索，右边是这一页的按钮。窄了自动换行 */
   .gtool { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 8px 10px; }
   .gtool .spacer { flex: 1; }
@@ -891,7 +891,7 @@ span.gcontacts-open { cursor: default; }
   /* 新建公司的表单在清单的最上面 */
   .gevents-form { padding: 8px; }
 
-/* ---------- 总助手：投资人标签 ---------- */
+/* ---------- 首页：投资人标签 ---------- */
   /* 工具行离内容区顶边远一点：顶边有 14 像素的渐隐，贴着放会把药丸和输入框的上沿淡掉 */
   .ginv-tool { margin-top: 10px; }
   /* 页内切换和“新增”一样高。窄窗口里搜索框让一点宽度出来，“新增”不掉到第二行 */
@@ -1526,7 +1526,7 @@ span.gcontacts-open { cursor: default; }
   const viewLogs = [{ who: '陈曦', contact: '林一舟', inst: 'qilin', at: TODAY + ' 09:12' }, { who: '陈曦', contact: '王珉', inst: 'lanfeng', at: '11-24 15:40' }];
   // 编辑联系方式的申请：在客户端提交，审批在管理端
   const editRequests = [{ id: 'r1', who: '吴恺', contact: '陈砚秋', inst: 'fengrui', at: '11-24 16:20', status: 'pending' }];
-  // 项目级的大决定：经手人提交，项目负责人在总助手里批准
+  // 项目级的大决定：经手人提交，项目负责人在首页里批准
   const approvals = [{ id: 'ap1', project: 'tuoxing', title: '投资人清单（18 家，出局 9 家）', by: '吴恺', at: '11-25 09:10', status: 'pending' }];
   // 客户端连接的数据来源
   const APPS = [
@@ -1748,7 +1748,7 @@ span.gcontacts-open { cursor: default; }
   };
   projects.forEach(addProjectSources);
 
-  // 对话各人一份，留在本机：总助手的对话和每个项目的对话都按“人”分开存；drafts 存各对话输入框里没发出的文字
+  // 对话各人一份，留在本机：首页的对话和每个项目的对话都按“人”分开存；drafts 存各对话输入框里没发出的文字
   const state = { view: 'global', projectId: null, instId: null, open: new Set(), selected: new Set(['b1', 'b2', 'b3']), edit: null, log: [], threads: {}, drafts: {}, scrollThread: false, focusChat: false, content: { kind: 'gsteps' }, paraTo: null, jumpTo: null, rosterStop: '', focusPane: false, docMenu: false, fe: null, feFocus: false, inv: null, taskForm: null, taskDel: '', doneTasks: '', pausePick: null, pfFilter: 'all', pfOpen: '', pfRecs: '', pfRename: '', pfDel: '', lastTab: 'prog', endedOpen: false, restOpen: false, ovPlan: '', moreSteps: new Set(), openPre: new Set(), openEng: new Set(), openClosing: new Set(), passPick: null, passReasons: [], losePick: {}, me: 'lizp', personId: null, search: '', searchOpen: false, searchFocus: false, sideOff: false, appsOpen: false, contactOpen: new Set(), contactShown: new Set(), contactEdit: null, newLead: false };
 
   /* ---------- 工具 ---------- */
@@ -1756,7 +1756,7 @@ span.gcontacts-open { cursor: default; }
   const project = (id) => projects.find((p) => p.id === id);
   const institution = (id) => institutions.find((i) => i.id === id);
   const draft = (id) => inbox.find((d) => d.id === id);
-  // 总助手只管“我参与的项目”，待确认项按这一条筛。投资人库的录入不挂在项目上，全员都看得到
+  // 首页只管“我参与的项目”，待确认项按这一条筛。投资人库的录入不挂在项目上，全员都看得到
   const pending = () => inbox.filter((d) => d.status === 'pending' && (!d.project || onTeam(project(d.project), me().name)));
   const openTasks = (pid) => tasks.filter((t) => t.status === 'open' && (pid ? t.project === pid : t.project ? onTeam(project(t.project), me().name) : t.owner === me().name));
   const dueTasks = () => openTasks().filter((t) => t.due <= NOW.date).sort((a, b) => a.due.localeCompare(b.due));
@@ -1875,7 +1875,7 @@ span.gcontacts-open { cursor: default; }
       <div class="side-scroll" aria-describedby="rosterHint">
         <button class="botcard" data-action="open-global" aria-current="${v === 'global'}" tabindex="${rosterTab('global')}">
           <span class="bot-tile${pending().length ? ' has' : ''}">${gFace('bot')}<i class="star">${icon('spark', 13)}</i></span>
-          <span class="bot-name">总助手</span><span class="bot-sub">${esc(gSub())}</span>
+          <span class="bot-name">首页</span><span class="bot-sub">${esc(gSub())}</span>
         </button>
         ${rowsL.length || !kw ? `<div class="label">项目${rowsL.length ? `<span class="n">${live.length}</span>` : ''}</div>` : ''}
         ${rowsL.map((x) => dealRow(x, cur(x))).join('')}
@@ -1979,7 +1979,7 @@ span.gcontacts-open { cursor: default; }
     return `<div class="md">${out.join('')}</div>`;
   }
   const agentMsg = (avatar, text) => `<div class="msg">${avatar}<div class="msg-body">${mdHtml(text)}</div></div>`;
-  // 总助手的头像：黑底星形，有待确认事项时带琥珀色角标
+  // 首页的头像：黑底星形，有待确认事项时带琥珀色角标
   const gFace = (size) => `<span class="gface${size ? ' ' + size : ''}${pending().length ? ' has' : ''}" aria-hidden="true">${icon('spark', size === 'bot' ? 22 : size === 'sm' ? 14 : size === 'lg' ? 17 : 16)}<i class="dot"></i></span>`;
   const gSub = () => `${projects.length} 个项目 · ${pending().length ? `${pending().length} 项等你确认` : '没有待确认事项'}`;
   const sysLine = (text, undo) => `<div class="sys">${icon('check', 14)}<span>${esc(text)}</span>${undo ? `<button class="link" data-action="undo" data-id="${undo}">撤销</button>` : ''}</div>`;
@@ -2075,7 +2075,7 @@ span.gcontacts-open { cursor: default; }
     return `- **${mdEsc(t.title)}** — ${t.project ? projMd(project(t.project)) : '个人'} · ${mdEsc(t.owner)} · ${md(t.due)}${t.dueTime ? ' ' + t.dueTime : ''}${when ? ` · ${when}` : ''}`;
   };
 
-  /* ---------- 总助手的对话：当天的简报。跟着处理进度变 ---------- */
+  /* ---------- 首页的对话：当天的简报。跟着处理进度变 ---------- */
   const lifeGroups = () => Object.keys(LIFE).map((k) => ({ life: LIFE[k], list: dealsOf().filter((x) => x.p.life === k).map((x) => x.p) })).filter((g) => g.list.length);
   const engagementsOf = (instId) => projects.reduce((acc, p) => acc.concat(p.engagements.filter((e) => e.inst === instId).map((e) => ({ p, e }))), []);
   const myApprovals = () => approvals.filter((a) => a.status === 'pending' && project(a.project).lead === me().name);
@@ -2096,7 +2096,7 @@ span.gcontacts-open { cursor: default; }
     }
     return lines.join('\n').trimEnd();
   }
-  // 项目级的大决定：经手人提交以后，项目负责人在总助手里批准
+  // 项目级的大决定：经手人提交以后，项目负责人在首页里批准
   function mdApprovals() {
     const ap = myApprovals();
     if (!ap.length) return '';
@@ -2138,7 +2138,7 @@ span.gcontacts-open { cursor: default; }
     }
     return lines.join('\n').trimEnd();
   }
-  // 总助手的内容区里，“等你确认”逐条列出来
+  // 首页的内容区里，“等你确认”逐条列出来
   function inboxHtml() {
     const single = pending().filter((d) => d.tier === 'single');
     const batch = pending().filter((d) => d.tier === 'batch');
@@ -2179,7 +2179,7 @@ span.gcontacts-open { cursor: default; }
       <div class="line-act"><button class="link" data-action="ap-no" data-id="${a.id}">退回</button><button class="btn btn-sm btn-primary" data-action="ap-ok" data-id="${a.id}">批准</button></div></div>`;
   }
   const approvalsHtml = () => { const ap = myApprovals(); return ap.length ? csec(`等我批准<span class="n">${ap.length}</span>`, `<div class="sheet">${ap.map(apRow).join('')}</div>`) : ''; };
-  // 机构没有自己的对话：问到它，总助手用档案和来源回答
+  // 机构没有自己的对话：问到它，首页用档案和来源回答
   function instAnswer(i) {
     const names = [...new Set(engagementsOf(i.id).map(({ p }) => projMd(p)))];
     const m = lastMtg(i.id);
@@ -2237,10 +2237,10 @@ span.gcontacts-open { cursor: default; }
     const val = state.drafts[tkey('global')] || '';
     // 没有待确认的事项时，开头明说一句
     const brief = [mdPending() || '现在没有等你确认的事项。', mdApprovals(), mdToday(), mdBookkeeping()].filter(Boolean);
-    return `<div class="thread" id="thread" aria-label="总助手的对话">${brief.map((text) => agentMsg(gFace('sm'), text)).join('')}${gThread().map(globalMessageHtml).join('')}</div>
+    return `<div class="thread" id="thread" aria-label="首页的对话">${brief.map((text) => agentMsg(gFace('sm'), text)).join('')}${gThread().map(globalMessageHtml).join('')}</div>
       <form class="composer" data-form="chat" data-id="global">
         <div class="asks">${GASKS.map((a) => `<button type="button" class="ask" data-action="gask" data-ask="${a.key}">${a.chip}</button>`).join('')}</div>
-        <div class="box"><textarea id="chatInput" rows="1" placeholder="问任何项目或任何投资人" aria-label="给总助手发消息">${esc(val)}</textarea><button type="submit" class="send" aria-label="发送" ${val.trim() ? '' : 'disabled'}>${icon('up', 17)}</button></div>
+        <div class="box"><textarea id="chatInput" rows="1" placeholder="问任何项目或任何投资人" aria-label="给首页发消息">${esc(val)}</textarea><button type="submit" class="send" aria-label="发送" ${val.trim() ? '' : 'disabled'}>${icon('up', 17)}</button></div>
       </form>`;
   }
   // 在对话里也能直接说：都确认、确认某一条、驳回某一条。“某一条”可以写编号，也可以写标题里的词
@@ -3317,7 +3317,7 @@ span.gcontacts-open { cursor: default; }
       + sec('项目成员', 1 + others.length, `<div class="sheet"><div class="item"><p class="p-text">负责人 ${esc(p.lead)}${others.length ? ` · 团队成员 ${esc(others.join('、'))}` : ''}</p><p class="p-text">你不是项目成员，详情只有项目成员和超级管理员能看。</p></div></div>`);
   }
 
-  /* ---------- 新建线索：名单右上角的加号。表单放在总助手的内容区 ---------- */
+  /* ---------- 新建线索：名单右上角的加号。表单放在首页的内容区 ---------- */
   function leadForm() {
     const f = (k, label, ph) => `<dt>${label}</dt><dd><input class="inp" data-lead="${k}" placeholder="${ph}" aria-label="${label}"></dd>`;
     return `<div class="sheet"><div class="item"><div class="item-top"><span class="item-title">登记一条新线索</span></div><dl class="kv">${f('name', '项目名称', '公司或项目的简称')}${f('track', '赛道', '例如 企业服务')}${f('round', '轮次', '例如 A 轮')}${f('ask', '拟融资', '例如 5,000 万')}${f('src', '来源', '谁转介、在哪里认识')}</dl>
@@ -3374,7 +3374,7 @@ span.gcontacts-open { cursor: default; }
   }
 
   /* ---------- 写入档案 ---------- */
-  // 处理过的每一件事记一条，总助手的对话里报给用户
+  // 处理过的每一件事记一条，首页的对话里报给用户
   const note = (kind, label, title, extra) => state.log.unshift(Object.assign({ kind, label, title, project: null, inst: null, at: NOW.time }, extra));
   function confirmDraft(d) {
     const p = d.project ? project(d.project) : null;
@@ -3532,7 +3532,7 @@ span.gcontacts-open { cursor: default; }
     }
     el.focus({ preventScroll: !!focus.scroll || !!focus.stay });
   }
-  // 打开一个视图时内容区默认显示什么：项目显示进展，总助手显示项目分布和等你确认的事。
+  // 打开一个视图时内容区默认显示什么：项目显示进展，首页显示项目分布和等你确认的事。
   // 同一个项目里来回（比如从机构页回来）才记住上次看的那一块；换了一个项目就回到进展
   function defaultContent(view, sameProject) {
     if (view === 'project') {
@@ -3774,7 +3774,7 @@ span.gcontacts-open { cursor: default; }
       + (c.kind === 'src' ? readerHtml(c) : TAB_HTML[c.tab](p));
   }
 
-  /* ---------- 总助手的标签页 ---------- */
+  /* ---------- 首页的标签页 ---------- */
   // 概览是原来的一整页。其余的标签由各模块自己登记，排在概览后面。只有一个标签时不画切换栏
   const GLOBAL_TABS = [{ key: 'overview', name: '概览', order: 0, html: overviewHtml }];
   function registerGlobalTab(key, name, order, html) {
@@ -3792,7 +3792,7 @@ span.gcontacts-open { cursor: default; }
     state.docMenu = false;
     render();
   }
-  // 总助手的内容区不逐个列项目，名单已经列过了。概览放这几段：项目分布、等你确认、等我批准、今天的会、今天到期、等你处理的、其余（默认收起）
+  // 首页的内容区不逐个列项目，名单已经列过了。概览放这几段：项目分布、等你确认、等我批准、今天的会、今天到期、等你处理的、其余（默认收起）
   function globalContent() {
     const c = state.content;
     const need = pending().length;
@@ -3800,7 +3800,7 @@ span.gcontacts-open { cursor: default; }
     // 读原文时，选中是从哪一页进来的那一页
     const on = c.kind === 'gtab' ? c.tab : c.kind === 'src' && c.back && typeof c.back === 'object' ? c.back.tab : 'overview';
     const tabs = GLOBAL_TABS.length < 2 ? '' : `<div class="tabrow"><div class="tabs" role="tablist">${GLOBAL_TABS.map((t) => `<button class="tab" role="tab" aria-selected="${t.key === on}" data-action="gtab" data-tab="${t.key}">${t.name}</button>`).join('')}</div></div>`;
-    const who = whoHtml(gFace('lg'), '总助手', `${need ? `<button type="button" class="st st-pending st-jump" data-action="jump" data-id="等你确认" title="去看这一段">${need} 项等你确认</button>` : st('none', '没有等你确认的事项')}<span>${projects.length} 个项目${late ? ` · ${late} 个项目超期` : ''}</span>`, tabs);
+    const who = whoHtml(gFace('lg'), '首页', `${need ? `<button type="button" class="st st-pending st-jump" data-action="jump" data-id="等你确认" title="去看这一段">${need} 项等你确认</button>` : st('none', '没有等你确认的事项')}<span>${projects.length} 个项目${late ? ` · ${late} 个项目超期` : ''}</span>`, tabs);
     if (c.kind === 'src') return who + readerHtml(c);
     return who + `<div class="cbody">${(c.kind === 'gtab' ? gtab(c.tab).html : overviewHtml)()}</div>`;
   }
@@ -3843,7 +3843,7 @@ span.gcontacts-open { cursor: default; }
 
   /* ---------- 读原文：占满内容区，最上面一个链接回到原来那一块 ---------- */
   const BACK_NAME = Object.assign({ gsteps: '项目分布', page: '返回' }, BLOCKS);
-  // 回去的目标有两种写法：一个名字（项目里的块），或者总助手里某一页的内容状态
+  // 回去的目标有两种写法：一个名字（项目里的块），或者首页里某一页的内容状态
   const backName = (back) => (back && typeof back === 'object' ? (gtab(back.tab) || {}).name || '返回' : BACK_NAME[back] || '返回');
   const readerHtml = (c) => `<div class="cbody"><div class="reader">${sideOpen()}<button class="link reader-back" data-action="back">${icon('up', 15)}<span>${backName(c.back)}</span></button></div>${srcHtml(c.id)}</div>`;
   // 从引用进来：记住从哪一块来的，回去的时候回到那一块
@@ -3863,7 +3863,7 @@ span.gcontacts-open { cursor: default; }
     const name = f.view === 'project' ? project(f.id).name
       : f.view === 'institution' ? institution(f.id).name
       : f.view === 'person' ? (TEAM.find((x) => x.id === f.id) || {}).name
-      : f.content && f.content.kind === 'gtab' ? gtab(f.content.tab).name : '总助手';
+      : f.content && f.content.kind === 'gtab' ? gtab(f.content.tab).name : '首页';
     return `<div class="reader"><button class="link reader-back" data-action="back-page">${icon('up', 15)}<span>${esc(name)}</span></button></div>`;
   }
   function runAct(kind, id) {
@@ -4798,7 +4798,7 @@ document.body.addEventListener('keydown', (e) => {
 
 {
   // ---------- 模块：g-inv ----------
-/* ---------- 总助手的“投资人”标签：投资机构、投资人两个页内标签 ---------- */
+/* ---------- 首页的“投资人”标签：投资机构、投资人两个页内标签 ---------- */
   // 机构和人直接读主代码的数据：名单、机构页、事件标签用的是同一批。这里不改它们。
   // 库里新建的记录，和主数据没有的补充信息（英文名、简介、交流信息），放在模块自己的数组和表里
   const INV_P = 'g-inv-';
@@ -5393,13 +5393,13 @@ document.body.addEventListener('keydown', (e) => {
       case 'brief': openBrief(id); render(); break;
       case 'new-menu': state.docMenu = !state.docMenu; render(); break;
       case 'new-doc': newDoc(project(state.projectId), el.dataset.type); break;
-      // 总助手里“今天到期”的完成
+      // 首页里“今天到期”的完成
       case 'done': {
         const t = tasks.find((x) => x.id === id);
         if (t) { t.status = 'done'; toast('已完成'); render({ action: 'done', id: (dueTasks()[0] || {}).id }); }
         break;
       }
-      // 总助手里今天的会后面“反馈待确认”：滚到那一条待确认的事上
+      // 首页里今天的会后面“反馈待确认”：滚到那一条待确认的事上
       case 'goto-item': state.open.add(id); render({ action: 'confirm', id, scroll: true }); break;
       case 'toggle-ended': state.endedOpen = !state.endedOpen; render({ action: 'toggle-ended' }); break;
       case 'toggle-rest': state.restOpen = !state.restOpen; render({ action: 'toggle-rest' }); break;

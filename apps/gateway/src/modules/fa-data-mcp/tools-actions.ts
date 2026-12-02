@@ -29,11 +29,11 @@ const DEALS: FaResource = resourceOf("deals");
 const OUT_OF_PROJECT = "这个对话只能改当前项目。要改别的项目，请用户到那个项目的对话里做。";
 const TO_PROJECT_CHAT = "写进某个项目的事，请用户到那个项目的对话里做。";
 
-/** 总助手不改项目档案。项目对话里只能动当前项目。 */
+/** 首页不改项目档案。项目对话里只能动当前项目。 */
 function guardProjectRecord(deps: FaDataMcpDeps, caller: FaMcpCaller, dealId: string | null): FaMcpResult | null {
   const scope = scopeOf(caller);
   if (scope.mode === "unrestricted") return null;
-  if (scope.mode === "general") return failure("scope_blocked", "总助手不改项目档案。", { hint: TO_PROJECT_CHAT });
+  if (scope.mode === "general") return failure("scope_blocked", "首页不改项目档案。", { hint: TO_PROJECT_CHAT });
   const bound = boundProject(deps, scope, writeContextOf(caller));
   if ("failure" in bound) return bound.failure;
   if (dealId !== null && dealId !== bound.value.dealId) return failure("scope_blocked", OUT_OF_PROJECT);

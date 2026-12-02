@@ -22,6 +22,10 @@ export interface FileOutcome {
 
 export interface RunStats {
   files: number;
+  /** 真正读了内容的有几份；读不了的（格式不支持、旧邮件这类）不算。 */
+  read: number;
+  /** 归到项目名下但没有读的份数。 */
+  skipped: number;
   parsed: number;
   reused: number;
   failed: number;

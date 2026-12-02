@@ -35,6 +35,21 @@ export function isFaStep(step: number): boolean {
   return Number.isInteger(step) && step >= 1 && step <= FA_STEPS.length;
 }
 
+/** 旧模型的当前环节换算成八种状态：环节 1 是线索，2 到 4 是争取中，5 到 14 是执行中，15 是已交割。 */
+export function statusOfStep(step: number): string {
+  if (step <= 1) return "Leads";
+  if (step <= 4) return "Pitch";
+  return step <= 14 ? "执行中" : "已交割";
+}
+
+/** 项目档案上的状态换算成环节；认不出的状态按环节 1。跟 statusOfStep 互为反算。 */
+export function stepOfStatus(status: string): number {
+  if (status === "已交割") return 15;
+  if (status === "执行中") return 9;
+  if (status === "Pitch") return 6;
+  return 1;
+}
+
 export function faStepOf(step: number): FaStep {
   const index = Math.min(Math.max(Math.trunc(step), 1), FA_STEPS.length) - 1;
   return FA_STEPS[index]!;

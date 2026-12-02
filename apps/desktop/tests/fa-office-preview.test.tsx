@@ -161,7 +161,7 @@ describe('内容区的原位预览：请求交给谁', () => {
     const request = { fileId: 'file-1', originalName: 'BP.docx' }
     expect(takeOverOfficeOpen('files', request)).toBe(false)
     expect(takeOverOfficeOpen('home', { fileId: 'file-1', originalName: '名单.csv' })).toBe(false)
-    // 没有内容区挂着（总助手、机构页）：不接手，调用方照旧开顶栏标签。
+    // 没有内容区挂着（首页、机构页）：不接手，调用方照旧开顶栏标签。
     expect(takeOverOfficeOpen('home', request)).toBe(false)
 
     const seen: unknown[] = []

@@ -66,7 +66,7 @@ describe("FA 数据 MCP：登记项目文件", () => {
     expect((guessed.data as { doc_type: string }).doc_type).toBe("other");
   });
 
-  it("不是 PDF、找不到的文件不登记。总助手里不登记项目文件", async () => {
+  it("不是 PDF、找不到的文件不登记。首页里不登记项目文件", async () => {
     const deal = createProject(test, "room-doc-bad", "文件不对的项目");
     const word = join(scratch, "合同.docx");
     writeFileSync(word, "不是 PDF");
@@ -113,7 +113,7 @@ describe("FA 数据 MCP：分发文件", () => {
     expect(((again.data as { files: Array<{ path: string }> }).files[0]!.path).endsWith("星析科技 BP-分发的机构甲 (2).pdf")).toBe(true);
   });
 
-  it("只能分发 Teaser 或 BP。不能发给别的项目的机构。总助手里不分发", async () => {
+  it("只能分发 Teaser 或 BP。不能发给别的项目的机构。首页里不分发", async () => {
     const deal = createProject(test, "room-dist-bad", "分发不对的项目");
     const other = createProject(test, "room-dist-other", "另一个项目");
     const deck = await test.call("fa_create", {
@@ -193,7 +193,7 @@ describe("FA 数据 MCP：备份导入", () => {
     expect((await test.call("fa_import_run", { path }, GENERAL)).status).toBe("preview_required");
   });
 
-  it("备份导入在总助手里做", async () => {
+  it("备份导入在首页里做", async () => {
     expect((await test.call("fa_import_preview", { path }, projectCaller("room-x"))).status).toBe("scope_blocked");
   });
 });

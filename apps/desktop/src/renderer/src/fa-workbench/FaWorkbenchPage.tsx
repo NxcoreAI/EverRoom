@@ -109,7 +109,7 @@ function ProjectWorkbench({
   )
 }
 
-/** FA 工作台的主区：总助手、某个项目或某家机构。 */
+/** FA 工作台的主区：首页、某个项目或某家机构。 */
 export function FaWorkbenchPage({ onOpenDocument, onOpenSettings, ...noteDrafts }: { onOpenDocument: OpenDocument; onOpenSettings: () => void } & NoteDrafts) {
   const { view, openProject, openInstitution } = useFaWorkbench()
   const { ownership } = useFaOwnership()

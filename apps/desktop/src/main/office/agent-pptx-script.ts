@@ -3,9 +3,10 @@
  * 整册构建脚本，产出 deck.pptx 字节。require 白名单只有 pptxgenjs 与 apply_theme——
  * 没有 process/fs/网络等宿主能力，输出经 writeFile 代理强制写入本次临时目录。
  *
- * ponytail: vm 不是安全边界（恶意脚本仍可经构造器链逃逸），当前威胁模型是「自家
- * 主 Agent 生成的脚本」而非不可信输入；若要对抗提示注入，升级路径是子进程 +
- * node:permission 沙箱，而不是在 vm 上继续加固。
+ * vm 不是安全边界，这是试点期接受的取舍（PR #325 审查已记录）：主 Agent 会读第三方
+ * 材料，提示注入后的脚本理论上能经宿主 realm 的构造器链摸到主进程 process，等于
+ * 无审批的任意代码执行。正式的修法是子进程 + node --permission（把 process 关在
+ * 子进程里），不是继续在 vm 上打补丁；在那之前，用至少以下几层压低风险。
  */
 import { createRequire } from 'node:module'
 import * as nodeFs from 'node:fs'
@@ -104,6 +105,31 @@ function loadApplyTheme(
     console: capturedConsole(consoleTail),
   }, { filename: 'apply_theme.js' })
   return module.exports
+}
+
+/**
+ * 沙箱里的全局面：只留脚本要用的那几样。刻意不给 require 的 .resolve / .cache
+ * 以外的模块解析器、不给 process、Buffer、setTimeout 的宿主版本——脚本需要的一切
+ * 都经白名单 require 或同步运算完成。构造器链逃逸防不住（见文件头），这里只缩小
+ * 顺手可用的面。
+ */
+function createSandboxContext(
+  sandboxRequire: (name: string) => unknown,
+  consoleShim: Pick<Console, 'log' | 'warn' | 'error'>,
+): Record<string, unknown> {
+  const context: Record<string, unknown> = {
+    require: Object.freeze(sandboxRequire),
+    console: Object.freeze(consoleShim),
+    setTimeout: (callback: (...args: unknown[]) => void, ms?: number, ...args: unknown[]) =>
+      setTimeout(callback as () => void, Math.min(Number(ms) || 0, 30_000), ...args),
+    clearTimeout: (handle: unknown) => clearTimeout(handle as NodeJS.Timeout),
+    Promise,
+    Map,
+    Set,
+    JSON,
+    Math,
+  }
+  return vm.createContext(context)
 }
 
 function capturedConsole(consoleTail: string[]): Pick<Console, 'log' | 'warn' | 'error'> {
@@ -457,7 +483,7 @@ export async function runAgentPptxScript(
 
     const runPromise = vm.runInNewContext(
       `(async () => {\n${scriptBody}\n})()`,
-      { require: sandboxRequire, console: capturedConsole(consoleTail) },
+      createSandboxContext(sandboxRequire, capturedConsole(consoleTail)),
       { timeout: 10_000 },
     ) as Promise<unknown>
     const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS

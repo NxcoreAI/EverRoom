@@ -30,7 +30,7 @@ interface ParsedRequest {
 
 const REQUEST_TOOLS = new Set(['context_room_list', 'context_room_document_intent'])
 
-/** 用户点过、取消过的“请选择”，按工具调用的编号记着。总助手转交过去要离开对话区，回来时问过的那一句不该再问一遍。 */
+/** 用户点过、取消过的“请选择”，按工具调用的编号记着。首页转交过去要离开对话区，回来时问过的那一句不该再问一遍。 */
 const dismissedToolIds = new Set<string>()
 
 export function dismissedRequests(): ReadonlySet<string> {
@@ -113,7 +113,7 @@ export function findPendingProjectRequest(
 
 /**
  * 这句话是不是只跟一个项目有关：提到了项目名单里的名字，而且只提到一个。
- * 一个都没提到，或者提到了两个以上（要跨项目比较），都返回 null，由总助手自己回答。
+ * 一个都没提到，或者提到了两个以上（要跨项目比较），都返回 null，由首页自己回答。
  * 一个项目的名字套着另一个项目的名字时（“星析”和“星析科技”）算一个：提到长的那个，短的也跟着命中了。
  */
 export function onlyProjectMentioned(prompt: string, projects: FaChatProject[]): FaChatProject | null {

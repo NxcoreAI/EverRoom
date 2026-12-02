@@ -1,5 +1,5 @@
 /**
- * 总助手顶上的项目分布圆饼：每段多少、段怎么排、占比怎么写、颜色和状态的对应。
+ * 首页顶上的项目分布圆饼：每段多少、段怎么排、占比怎么写、颜色和状态的对应。
  * 测试环境没有 DOM，这里先测纯函数，再用 react-test-renderer 把组件画出来，确认段数、颜色和悬停说明。
  */
 import TestRenderer, { act } from 'react-test-renderer'

@@ -1,13 +1,13 @@
 import type { AgentSession } from '@nxcore/agent-contract'
 
-/** 工作台自己管的对话（项目对话、总助手对话）在网关里用的页面名都从这个前缀开始。 */
+/** 工作台自己管的对话（项目对话、首页对话）在网关里用的页面名都从这个前缀开始。 */
 export const SCOPED_CONVERSATION_PAGE_LABEL_PREFIX = 'FA '
 
 export const AGENT_SESSION_KEY_BASE = 'nxcore-ce:agent-session'
 
 /**
  * 会话作用域。缺省是全局那一份对话；工作台自己的对话传 session，会话就归到这个页面名下面。
- * 按项目分开的对话（FA 工作台的项目对话区）再带上项目编号；不归属任何一个项目的对话（总助手）给 null。
+ * 按项目分开的对话（FA 工作台的项目对话区）再带上项目编号；不归属任何一个项目的对话（首页）给 null。
  */
 export interface AgentSessionScope {
   /** 存会话编号用的键。作用域不同的对话互不串。 */
@@ -43,7 +43,7 @@ export function sessionCreateTarget(scope?: AgentSessionScope | null): { pageLab
 
 /**
  * 哪些会话算这个作用域里用户的对话。远程命令和 AI 后台任务不算。
- * 全局作用域不列工作台自己管的对话：归在某个 Room 下的（项目对话），和页面名带着工作台前缀的（总助手对话），
+ * 全局作用域不列工作台自己管的对话：归在某个 Room 下的（项目对话），和页面名带着工作台前缀的（首页对话），
  * 它们只在工作台里显示。
  */
 export function isUserSession(

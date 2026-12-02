@@ -90,7 +90,7 @@ describe('FA 名单一栏', () => {
       </FaWorkbenchProvider>,
     )
     const navText = textOf(renderer.root.findByType('nav'))
-    expect(navText).toContain('总助手1 个项目 · 等你确认 1 项')
+    expect(navText).toContain('首页1 个项目 · 等你确认 1 项')
     expect(navText).toContain('星析科技')
     for (const gone of ['录音', '设置', '导入资料', '投资人']) expect(navText).not.toContain(gone)
 

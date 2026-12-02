@@ -2,7 +2,7 @@ import { useSyncExternalStore } from 'react'
 import type { AgentActiveDocumentContext } from '@nxcore/agent-contract'
 
 /**
- * 一句要交给某个项目的话。总助手收到只跟一个项目有关的话，或者用户在“交给哪个项目”里点了以后，
+ * 一句要交给某个项目的话。首页收到只跟一个项目有关的话，或者用户在“交给哪个项目”里点了以后，
  * 把话放在这里，再打开那个项目；项目的对话区一挂载就从这里取走、发出去。
  */
 export interface FaHandOff {
@@ -14,7 +14,7 @@ export interface FaHandOff {
   displayPrompt?: string
 }
 
-/** 总助手对话里留的一笔“转给了谁”。只放在内存里，应用重启后没有。 */
+/** 首页对话里留的一笔“转给了谁”。只放在内存里，应用重启后没有。 */
 export interface FaHandOffNote {
   id: string
   roomId: string

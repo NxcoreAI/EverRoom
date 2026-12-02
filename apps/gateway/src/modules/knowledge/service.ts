@@ -187,6 +187,13 @@ interface RouteJobPayload {
 interface CleanupJobPayload {
   sourceKind: SourceKind;
   sourceId: string;
+  /**
+   * restore 时给已入队的站内文档清理打的标记。清理与恢复是两条独立的异步链，
+   * 只靠「入队时有没有撤销」处理不了「清理已被 worker 认领、恢复随后发生」
+   * 的窗口：执行前复查到文档已恢复（或已不存在）就跳过。
+   * 查询靠 jobs.restored_at 这个按 payload 生成的列（迁移 0104），不改老行。
+   */
+  restoredAt?: number;
 }
 
 interface PromoteJobPayload {
@@ -1689,6 +1696,50 @@ export class KnowledgeService {
     this.enqueueCleanup("everroom-doc", documentId);
   }
 
+  /**
+   * 文档恢复后处理它还排着的知识清理（restore 场景）：
+   * - pending 的还没执行，可以直接删掉；
+   * - running 的不能安全打断（wiki 重 ingest 中途撤销，KS 侧会停在半截），
+   *   给它打上 restoredAt 标记，runCleanupJob 执行到一半复查到就跳过。
+   * 返回处理过的清理任务数。
+   */
+  restoreSourceCleanup(sourceKind: SourceKind, sourceId: string): number {
+    const serializedPayload = JSON.stringify({ sourceKind, sourceId });
+    const active = this.db.select({ id: jobs.id, status: jobs.status, payload: jobs.payload }).from(jobs)
+      .where(and(eq(jobs.type, CLEANUP_JOB_TYPE), inArray(jobs.status, ["pending", "running"])))
+      .all()
+      .filter((job) => {
+        const payload = job.payload as CleanupJobPayload | null;
+        return payload && payload.restoredAt === undefined
+          && JSON.stringify({ sourceKind: payload.sourceKind, sourceId: payload.sourceId }) === serializedPayload;
+      });
+    const now = Date.now();
+    for (const job of active) {
+      if (job.status === "pending") {
+        this.db.delete(jobs).where(eq(jobs.id, job.id)).run();
+      } else {
+        const payload = job.payload as CleanupJobPayload;
+        this.db.update(jobs)
+          .set({ payload: { ...payload, restoredAt: now }, updatedAt: new Date(now) })
+          .where(eq(jobs.id, job.id)).run();
+      }
+    }
+    if (active.length > 0) {
+      this.logger.info(
+        { event: "knowledge.cleanup.restored", sourceKind, sourceId, count: active.length },
+        "document cleanup cancelled or marked by restore",
+      );
+    }
+    return active.length;
+  }
+
+  /** 站内文档在清理执行到一半时是否已被恢复（runCleanupJob 在每个阶段前复查）。 */
+  private documentRestoredSince(documentId: string): boolean {
+    const row = this.db.select({ deletedAt: documents.deletedAt }).from(documents)
+      .where(eq(documents.id, documentId)).get();
+    return row?.deletedAt === null;
+  }
+
   private enqueueCleanup(sourceKind: SourceKind, sourceId: string): void {
     const payload: CleanupJobPayload = { sourceKind, sourceId };
     this.insertJob(CLEANUP_JOB_TYPE, payload);
@@ -2624,6 +2675,17 @@ export class KnowledgeService {
   }
 
   private async runCleanupJob(payload: CleanupJobPayload): Promise<void> {
+    // 清理与恢复是两条独立的异步链：执行前、以及每做完一步（有网络等待）后
+    // 复查站内文档是否已从回收站恢复。恢复的 ingest 会重建投影，这里再删
+    // 就是删新数据。只认 everroom-doc，别的来源没有「恢复」这回事。
+    const restored = () => payload.sourceKind === "everroom-doc" && this.documentRestoredSince(payload.sourceId);
+    if (restored()) {
+      this.logger.info(
+        { event: "knowledge.cleanup.skipped_restored", sourceId: payload.sourceId },
+        "document restored; cleanup skipped",
+      );
+      return;
+    }
     this.entityRegistry.removeSourceLinks(payload.sourceKind, payload.sourceId);
     this.relationRegistry.removeSource(payload.sourceKind, payload.sourceId);
     const decisions = this.db.select().from(routeDecisions)
@@ -2652,6 +2714,13 @@ export class KnowledgeService {
         const knowledgeId = this.registry.resolveRoomWikiId(entry.roomId);
         if (!knowledgeId) continue;
         await this.ks.rawRm(knowledgeId, [entry.filename]);
+        if (restored()) {
+          this.logger.info(
+            { event: "knowledge.cleanup.stopped_restored", sourceId: payload.sourceId },
+            "document restored mid-cleanup; remaining cleanup stopped",
+          );
+          return;
+        }
         try {
           await this.ks.ingest(knowledgeId);
           await this.waitUntilSettled(knowledgeId);

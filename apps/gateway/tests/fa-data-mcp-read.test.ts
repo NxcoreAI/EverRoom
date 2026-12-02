@@ -143,7 +143,7 @@ describe("FA 数据 MCP：读", () => {
     expect(page.items).toHaveLength(1);
   });
 
-  it("项目对话里只看得到当前项目，不用给项目编号。总助手看得到全部", async () => {
+  it("项目对话里只看得到当前项目，不用给项目编号。首页看得到全部", async () => {
     const first = createProject(test, "room-scope-a", "甲项目");
     const second = createProject(test, "room-scope-b", "乙项目");
     const mine = await todo(String(first.id), "甲的待办", "2026-11-28T06:00:00Z", projectCaller("room-scope-a"));

@@ -350,17 +350,17 @@ describe("会议模块：自动搜索", () => {
     ]);
   });
 
-  it("腾讯会议一天最多主动搜 10 次（个人版额度），用完不再搜", async () => {
+  it("腾讯会议一天最多主动搜 5 次（个人版 10 次里一半留给读内容和手动操作）", async () => {
     seedMeeting(test);
     test.feishu.status = async () => ({ ok: false, reason: "飞书账号没有登录" });
-    // 从本地零点开始：一天 12 段都在同一天里，预算只有 10 次。
+    // 从本地零点开始：一天 12 段都在同一天里，自动搜索只花 5 次。
     test.clock = new Date("2026-11-27T16:00:00Z");
     const service = meetingService(test);
     for (let slice = 0; slice < 12; slice += 1) {
       await service.tick();
       advance(2 * HOUR);
     }
-    expect(test.tencent.listCalls).toBe(10);
+    expect(test.tencent.listCalls).toBe(5);
   });
 
   it("搜失败了十分钟后再试，不是每分钟都去撞", async () => {

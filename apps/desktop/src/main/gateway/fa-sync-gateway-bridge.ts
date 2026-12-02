@@ -38,12 +38,11 @@ export class FaSyncGatewayBridge {
   }
 
   async run(): Promise<{ pushed: number; failed: number; pulled: number }> {
-    const response = await this.request<{ data: { pushed: number; failed: number; pulled: number } }>('/v1/fa-sync/run', {
+    return this.request<{ pushed: number; failed: number; pulled: number }>('/v1/fa-sync/run', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: '{}',
     })
-    return response.data
   }
 
   async setSession(session: FaCloudSessionView): Promise<void> {
@@ -64,55 +63,50 @@ export class FaSyncGatewayBridge {
 
   /** 项目文件的原件从云端取回本地（网关注册进本地文件库）。 */
   async materializeDocument(documentId: string, roomId?: string): Promise<{ fileId: string; cached: boolean }> {
-    const response = await this.request<{ data: { fileId: string; cached: boolean } }>(
+    return this.request<{ fileId: string; cached: boolean }>(
       `/v1/fa-sync/documents/${encodeURIComponent(documentId)}/materialize`,
       { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(roomId ? { roomId } : {}) },
     )
-    return response.data
   }
 
   /** 旧系统的项目头像补到本地：线上存的项目 logo 下进本地文件库，项目表的 logo_url 改成本地条目。 */
   async importLogos(): Promise<FaLogoImportSummaryView> {
-    const response = await this.request<{ data: FaLogoImportSummaryView }>('/v1/fa-sync/import-logos', {
+    return this.request<FaLogoImportSummaryView>('/v1/fa-sync/import-logos', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: '{}',
     })
-    return response.data
   }
 
   /** 按云端对象路径取一份文件（头像等），网关把它缓存到本地文件库。 */
   async materializeLogo(objectKey: string): Promise<{ fileId: string; cached: boolean } | null> {
-    const response = await this.request<{ data: { fileId: string; cached: boolean } | null }>(
+    const result = await this.request<{ fileId: string; cached: boolean } | null>(
       `/v1/fa-sync/objects/materialize`,
       { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ objectKey }) },
     )
-    return response.data ?? null
+    return result ?? null
   }
 
   /** 换项目头像：本地选好的图片推到云端。 */
   async replaceDealLogo(dealId: string, localFileId: string): Promise<{ objectKey: string }> {
-    const response = await this.request<{ data: { objectKey: string } }>(
+    return this.request<{ objectKey: string }>(
       `/v1/fa-sync/deals/${encodeURIComponent(dealId)}/logo`,
       { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ localFileId }) },
     )
-    return response.data
   }
 
   /** 本机 FA 数据的归属：哪个账号、现在能不能用。 */
   async ownership(): Promise<FaDataOwnership> {
-    const response = await this.request<{ data: FaDataOwnership }>('/v1/fa/account/ownership')
-    return response.data
+    return this.request<FaDataOwnership>('/v1/fa/account/ownership')
   }
 
   /** 把当前登录账号交给网关（null 是登出）。返回交完以后归属的样子。 */
   async setAccount(userId: string | null): Promise<FaDataOwnership> {
-    const response = await this.request<{ data: FaDataOwnership }>('/v1/fa/account', {
+    return this.request<FaDataOwnership>('/v1/fa/account', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ userId }),
     })
-    return response.data
   }
 
   private async request<T>(path: string, init: RequestInit = {}): Promise<T> {

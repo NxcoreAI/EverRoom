@@ -16,6 +16,12 @@ interface FaOwnershipContextValue {
 
 const FaOwnershipContext = createContext<FaOwnershipContextValue | null>(null)
 
+/** 归属只认带 canUse 的对象：通道没就绪或主进程给了空值时，按“还没有结果”处理，整页不能崩。 */
+function normalizeOwnership(value: unknown): FaDataOwnership | null {
+  if (!value || typeof value !== 'object') return null
+  return typeof (value as { canUse?: unknown }).canUse === 'boolean' ? value as FaDataOwnership : null
+}
+
 export function FaOwnershipProvider({ children }: { children: ReactNode }) {
   const [ownership, setOwnership] = useState<FaDataOwnership | null>(null)
 
@@ -23,7 +29,7 @@ export function FaOwnershipProvider({ children }: { children: ReactNode }) {
     const api = window.nxcore?.faSync
     if (!api) return null
     try {
-      const next = await api.ownershipAfterSync({ quiet: true })
+      const next = normalizeOwnership(await api.ownershipAfterSync({ quiet: true }))
       setOwnership(next)
       return next
     } catch {
@@ -35,7 +41,7 @@ export function FaOwnershipProvider({ children }: { children: ReactNode }) {
     // 启动读一次、账号变化时读一次（setState 在异步回调里）。
     const initial = window.setTimeout(() => { void refresh() }, 0)
     const api = window.nxcore?.faSync
-    const offOwnership = api?.onOwnershipChanged((next) => setOwnership(next))
+    const offOwnership = api?.onOwnershipChanged((next) => setOwnership(normalizeOwnership(next)))
     const onAccountChanged = (event: Event) => {
       const account = (event as CustomEvent<CloudAccountStatus>).detail
       // 账号状态落定以后再读：主进程收到登录/登出会先交给网关，这里拿的是交完的结果。

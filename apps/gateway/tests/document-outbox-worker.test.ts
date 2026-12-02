@@ -4,7 +4,7 @@ import { join, resolve } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { eq } from "drizzle-orm";
 import { createDatabase } from "../src/infrastructure/database/client.js";
-import { jobs } from "../src/infrastructure/database/schema.js";
+import { jobs, documents } from "../src/infrastructure/database/schema.js";
 import {
   DOCUMENT_DELETE_JOB_TYPE,
   DOCUMENT_INGEST_JOB_TYPE,
@@ -26,9 +26,10 @@ async function createHarness() {
   disposables.push(() => sqlite.close());
   const ingestCommittedDocument = vi.fn().mockResolvedValue(null);
   const requestDocumentCleanup = vi.fn();
+  const restoreSourceCleanup = vi.fn();
   const deleteDocumentsByCallerRef = vi.fn().mockResolvedValue([]);
   const ingest = { ingestCommittedDocument } as unknown as IngestService;
-  const knowledge = { enabled: true, requestDocumentCleanup } as unknown as KnowledgeService;
+  const knowledge = { enabled: true, requestDocumentCleanup, restoreSourceCleanup } as unknown as KnowledgeService;
   const memory = { enabled: true, deleteDocumentsByCallerRef } as unknown as MemoryService;
   const logger = { info: vi.fn(), warn: vi.fn(), error: vi.fn() };
   const worker = new DocumentOutboxWorker(db, ingest, knowledge, memory, logger, {
@@ -41,6 +42,7 @@ async function createHarness() {
     worker,
     ingestCommittedDocument,
     requestDocumentCleanup,
+    restoreSourceCleanup,
     deleteDocumentsByCallerRef,
   };
 }
@@ -119,6 +121,11 @@ describe("document outbox worker", () => {
 
   it("runs both Knowledge and Memory cleanup for permanent deletes", async () => {
     const test = await createHarness();
+    // 仍然是回收站状态：进程重启前 trash 留下的 job 重跑，正常清理。
+    test.db.insert(documents).values({
+      id: "doc-delete", title: "要永久删的文档", contentJson: { type: "doc", content: [] },
+      deletedAt: new Date(),
+    }).run();
     test.db.transaction((tx) => enqueueDocumentDelete(tx, {
       documentId: "doc-delete", roomId: "room-1",
     }, new Date()));
@@ -126,10 +133,27 @@ describe("document outbox worker", () => {
     await test.worker.drain();
 
     expect(test.requestDocumentCleanup).toHaveBeenCalledWith("doc-delete");
+    expect(test.restoreSourceCleanup).not.toHaveBeenCalled();
     expect(test.deleteDocumentsByCallerRef).toHaveBeenCalledWith("doc-delete");
     expect(test.db.select().from(jobs).all()[0]).toMatchObject({
       type: DOCUMENT_DELETE_JOB_TYPE,
       status: "completed",
     });
+  });
+
+  it("trash 后已恢复：清理不再入队，已排队的撤销（不会删掉重建的投影）", async () => {
+    const test = await createHarness();
+    test.db.insert(documents).values({
+      id: "doc-restored", title: "恢复的文档", contentJson: { type: "doc", content: [] },
+    }).run();
+    test.db.transaction((tx) => enqueueDocumentDelete(tx, {
+      documentId: "doc-restored", roomId: "room-1",
+    }, new Date()));
+
+    await test.worker.drain();
+
+    expect(test.requestDocumentCleanup).not.toHaveBeenCalled();
+    expect(test.restoreSourceCleanup).toHaveBeenCalledWith("everroom-doc", "doc-restored");
+    expect(test.deleteDocumentsByCallerRef).toHaveBeenCalledWith("doc-restored");
   });
 });

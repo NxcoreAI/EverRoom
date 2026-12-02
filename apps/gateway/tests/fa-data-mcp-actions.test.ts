@@ -77,7 +77,7 @@ describe("FA 数据 MCP：新建项目", () => {
     expect(test.service.list("deals", { q: "星析科技" }).total).toBe(1);
   });
 
-  it("新建项目在总助手里做。项目对话里不给", async () => {
+  it("新建项目在首页里做。项目对话里不给", async () => {
     const inProject = await test.call("fa_project_create", { title: "又一个项目" }, projectCaller("room-any"));
     expect(inProject.status).toBe("scope_blocked");
     expect((await test.call("fa_project_create", { title: "空名字", fields: {} }, OTHER_CHAT)).status).toBe("scope_blocked");
@@ -143,7 +143,7 @@ describe("FA 数据 MCP：改项目状态", () => {
     expect(unknown.hint).toContain("Leads、Pitch、执行中");
   });
 
-  it("项目对话里不用给项目编号。总助手里不改状态", async () => {
+  it("项目对话里不用给项目编号。首页里不改状态", async () => {
     const deal = createProject(test, "room-status", "对话里改状态");
     await completeEvaluation(String(deal.id));
     const inChat = await test.call("fa_transition_deal", { to: "Pitch" }, projectCaller("room-status"));
@@ -197,7 +197,7 @@ describe("FA 数据 MCP：记工作项", () => {
     expect(noItem.hint).toContain("正式路演");
   });
 
-  it("“评估与内部立项”记完成以前，立项评估要先填完。总助手里不记", async () => {
+  it("“评估与内部立项”记完成以前，立项评估要先填完。首页里不记", async () => {
     const deal = createProject(test, "room-item-3", "立项的项目");
     const blocked = await test.call("fa_set_work_item", { deal_id: deal.id, phase: "评估与内部立项", state: "done" });
     expect(blocked.status).toBe("rule_blocked");
@@ -322,7 +322,7 @@ describe("FA 数据 MCP：待确认项", () => {
     expect((again.data as { failed: unknown[] }).failed).toHaveLength(1);
   });
 
-  it("只在总助手里做。工具不在时说用不了", async () => {
+  it("只在首页里做。工具不在时说用不了", async () => {
     expect((await test.call("fa_inbox_decide", { ids: [randomUUID()], action: "confirm" }, projectCaller("room-x"))).status).toBe("scope_blocked");
     const bare = createMcpDb({ files: null, backup: false, inbox: false });
     // 依赖里没有待确认项的服务时，两个工具照常登记，调用时说用不了。

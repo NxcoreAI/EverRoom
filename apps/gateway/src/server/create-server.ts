@@ -935,6 +935,12 @@ export async function createServer(config: GatewayConfig, overrides: ServerOverr
       toRoomId: moved.toRoomId,
     });
   };
+  // 文档恢复：撤销 trash 期间已排队的知识清理（document.delete 被认领后清理
+  // 才会入队；没撤销会删掉刚重建的投影）。running 的清理无法安全打断，由恢复
+  // 入队的 ingest 在清理结束后重建。
+  documentService.restoreDocumentKnowledge = (document) => {
+    if (knowledgeService.enabled) knowledgeService.restoreSourceCleanup("everroom-doc", document.id);
+  };
   // 知识涌现（思路板块）：漫步的四源投影，只读不写回基础图谱。
   // 聚焦模式由 RouteMindmapService（写作路线导图）承接。
   const emergenceService = new EmergenceService({
@@ -2567,6 +2573,8 @@ export async function createServer(config: GatewayConfig, overrides: ServerOverr
     documents: documentUnderstandingService,
     inbox: new FaInboxService(db),
     recogniseLabels: createLabelRecogniser((prompt) => invokeAgent(agentResolver, BUILTIN_AGENT_IDS.knowledge, prompt, { timeoutMs: 90_000 })),
+    // 自动整理（导入完成、重试）没有调用方带的清单：从这里取，否则一份文件也读不到。
+    listRoomFiles: (roomId) => knowledgeService.listRoomFiles(roomId),
   });
   faMaterialsServiceRef.current = faMaterialsService;
   const kickMaterials = () => {

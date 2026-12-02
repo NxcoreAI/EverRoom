@@ -15,7 +15,7 @@ export interface FaMcpTool {
   readonly inputSchema: Record<string, unknown>;
   /** 只读工具：不改数据，注解里标 readOnlyHint，可以并行调用。 */
   readonly readOnly: boolean;
-  /** 只给总助手和本机客户端：项目对话里不出现。 */
+  /** 只给首页和本机客户端：项目对话里不出现。 */
   readonly generalOnly?: boolean;
   /** 只往里加、不改也不删已有记录的工具。注解里 destructiveHint 是 false。 */
   readonly additive?: boolean;

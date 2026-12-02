@@ -39,7 +39,7 @@ export const FA_INBOX_OPEN_EVENT = 'fa:inbox-open'
 export const FA_INBOX_ITEM_ID = 'fa-inbox-item'
 
 /**
- * 换一页再展开某一条（总助手的“资料整理”点“去处理”）：那一页的清单还没挂上，事件会丢。
+ * 换一页再展开某一条（首页的“资料整理”点“去处理”）：那一页的清单还没挂上，事件会丢。
  * 先记在这里，清单挂上来时取走，用它当“点过的那一条”。
  */
 let requestedOpenId: string | null = null

@@ -26,7 +26,7 @@ export function createFaDataPiTools(host: FaDataMcpHost): PiAgentRuntimeTool[] {
     description: definition.description,
     parameters: definition.inputSchema,
     executionMode: definition.annotations.readOnlyHint ? "parallel" as const : "sequential" as const,
-    // 页面标签以 "FA " 开头的是 FA 工作台的对话。只给总助手的工具，在绑定了房间的项目对话里不给。
+    // 页面标签以 "FA " 开头的是 FA 工作台的对话。只给首页的工具，在绑定了房间的项目对话里不给。
     when: (input: StartRuntimeRunInput): boolean => isFaRun(input) && !(definition.generalOnly && Boolean(input.roomId)),
     execute: async (input: StartRuntimeRunInput, params: Record<string, unknown>): Promise<PiAgentRuntimeToolResult> => {
       const result = await host.callTool(definition.name, params, callerOfRun(input));

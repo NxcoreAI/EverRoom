@@ -6,11 +6,11 @@ import { SCOPED_CONVERSATION_PAGE_LABEL_PREFIX, type AgentSessionScope } from '@
 import { useAgentSession } from '@/components/agent/useAgentSession'
 import { roomReferenceOf } from './useFaProjectChat'
 
-/** FA 总助手对话在网关里的页面名。全局面板的会话叫“Agent”，两边互不列出。 */
-export const FA_GENERAL_CHAT_PAGE_LABEL = `${SCOPED_CONVERSATION_PAGE_LABEL_PREFIX}总助手`
+/** FA 首页对话在网关里的页面名。全局面板的会话叫“Agent”，两边互不列出。 */
+export const FA_GENERAL_CHAT_PAGE_LABEL = `${SCOPED_CONVERSATION_PAGE_LABEL_PREFIX}首页`
 
 /**
- * 总助手的一段对话：工作台里只有这一段，不归属任何一个项目。
+ * 首页的一段对话：工作台里只有这一段，不归属任何一个项目。
  * 每一轮都带着全部项目，助手知道有哪些项目；哪一轮都不固定在某个项目上。
  */
 export function useFaGeneralChat(projects: FaSidebarView['projects']) {

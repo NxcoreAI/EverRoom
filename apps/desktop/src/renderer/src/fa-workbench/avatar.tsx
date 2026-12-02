@@ -122,7 +122,7 @@ export function FaGram({ name, large = false }: { name: string; large?: boolean 
   )
 }
 
-/** 总助手的头像：黑底星形，有待确认事项时带琥珀色角标。 */
+/** 首页的头像：黑底星形，有待确认事项时带琥珀色角标。 */
 export function FaGeneralFace({ size, hasPending = false }: { size?: 'sm' | 'lg'; hasPending?: boolean }) {
   const sizeClass = size === 'sm' ? ' fa-gface-sm' : size === 'lg' ? ' fa-gface-lg' : ''
   return (

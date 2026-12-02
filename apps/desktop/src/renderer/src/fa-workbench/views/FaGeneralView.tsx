@@ -1,7 +1,7 @@
 import type { FaSidebarView } from '../../../../shared/fa-workbench'
 import { FaGeneralChat } from '../chat/FaGeneralChat'
 
-/** 总助手的对话区：只有用户和助手的对话，可以发消息。环节清单在中间的内容区。 */
+/** 首页的对话区：只有用户和助手的对话，可以发消息。环节清单在中间的内容区。 */
 export function FaGeneralView({
   projects,
   onOpenProject,
