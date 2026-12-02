@@ -658,6 +658,8 @@ const api: NxcoreDesktopApi = {
       invokeFaDataSilently<{ id: string }>('fa-data:confirm', itemId, reject),
     registerRoom: (input: { id: string; title: string }) =>
       invokeFaData<{ id: string; title: string; created: number }>('fa-data:register-room', input),
+    moveOnBoard: (dealId: string, move: import('../shared/fa-data').FaBoardMove) =>
+      invokeFaData<import('../shared/fa-data').FaDeal>('fa-data:move-on-board', dealId, move),
     pickImportBackup: () =>
       invokeFaData<FaImportPreview | null>('fa-data:import-preview'),
     runImport: (path: string) =>

@@ -1,14 +1,22 @@
 /**
- * 首页“项目”页：全部项目按状态排成看板，一列一种状态。
- * 列的顺序和名字用 model 里的八种状态：Leads、Pitch、执行中、Follow、Hold、已交割、Lose、Pass。
- * 卡片是项目名、第几天、正在做的工作；要人处理的排一行红字。点卡片打开项目页。
- * 项目本身按名单的先后进来，同一列里要人处理的本来就在前面（见 listProjects 的排序）。
+ * 首页“项目”页：全部项目按状态排成看板，一列一种状态。原型见 docs/design/fa-project-board-drag.html。
+ *
+ * 卡片可以拖：拖起来一张浮起的副本跟着指针走，原地留一个浅色槽位，滑到别的列时那一列微微染色、卡片就近吸附，
+ * 放下时有一下轻微的落位回弹。指针贴着看板左右边缘时看板自动横滚，贴着列上下边缘时这一列自动滚动。
+ * 换列就在网关上改状态（规则照旧检查；暂停、不接要先写原因时在这里问一句，标为丢失先选原因），同一列只记排位。
+ * 键盘也能拖：Tab 聚焦卡片，空格拿起，方向键换列和换位，回车放下，Esc 取消。
+ *
+ * 卡片只放三样：项目名和第几天、正在做的工作、要人处理的一件事。没有要处理的事就不写那一行。
  */
+import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react'
 import { useLocale } from '@/i18n/LocaleContext'
+import { useFaWorkbench } from '../../FaWorkbenchContext'
 import { FA_STATUS, FA_LIFE_ORDER, type FaLife, type FaLifeKind } from '../model'
 import { FaFace } from '../../avatar'
 import { whoOf } from '../../roster'
 import type { FaListedProject } from '../FaProjectList'
+import { useFaLibrary, useFaWrite } from '../FaLibrary'
+import { FaButton, FaReasons, FaTextarea } from '../atoms'
 import { FaGeneralBody } from './FaGeneralBody'
 import './projects-board.css'
 
@@ -30,6 +38,27 @@ function kindOf(life: FaLife): FaLifeKind {
   return 'active'
 }
 
+/** 放下以后要跟着一起写原因的三列。 */
+const NEEDS_REASON: Partial<Record<FaLife, true>> = { hold: true, lose: true, pass: true }
+
+interface DragState {
+  project: FaListedProject
+  fromCol: FaLife
+  fromIndex: number
+  /** 停在哪一列、这一列里的第几位。位置按去掉被拖卡片以后的列表算。 */
+  toCol: FaLife
+  toIndex: number
+  /** 指针按下时在卡片里的位置；键盘拿起时是 -1，表示这次没有浮起的副本。 */
+  offsetX: number
+  offsetY: number
+  width: number
+  /** 指针拖时用：指针的落点和平滑后的副本位置，单位是页面坐标。 */
+  target: { x: number; y: number }
+  ghost: { x: number; y: number; tilt: number }
+}
+
+type Order = Record<FaLife, readonly string[]>
+
 export function ProjectsBoard({
   projects,
   onOpenProject,
@@ -37,36 +66,378 @@ export function ProjectsBoard({
   projects: readonly FaListedProject[]
   onOpenProject: (roomId: string) => void
 }) {
+  const { t } = useLocale()
+  const { sidebar } = useFaWorkbench()
+  const { reload } = useFaLibrary()
+  const write = useFaWrite()
+  const stepDays = new Map((sidebar?.projects ?? []).map((project) => [project.projectRoomId, project.step.days]))
+
+  /** 拖动中先按这份顺序排，放下后立刻按新位置排；数据回来以后它和库里的顺序一致，就丢掉。 */
+  const [order, setOrder] = useState<Order | null>(null)
+  const [drag, setDrag] = useState<DragState | null>(null)
+  const [asking, setAsking] = useState<{ project: FaListedProject; toCol: FaLife; toIndex: number } | null>(null)
+  const [reason, setReason] = useState('')
+  const [notice, setNotice] = useState<string | null>(null)
+  const boardRef = useRef<HTMLDivElement>(null)
+  const dragRef = useRef<DragState | null>(null)
+  dragRef.current = drag
+  const suppressClick = useRef(false)
+  const down = useRef<{ project: FaListedProject; life: FaLife; index: number; x: number; y: number; rect: DOMRect; started: boolean } | null>(null)
+  const projectsRef = useRef(projects)
+  projectsRef.current = projects
+
+  /** 库里的顺序（按列）。 */
+  const freshOrder = (): Order => Object.fromEntries(
+    FA_LIFE_ORDER.map((life) => [life, projectsRef.current.filter((project) => project.life === life).map((project) => project.dealId)]),
+  ) as unknown as Order
+
+  /** 按本地顺序排好的每一列。 */
+  const byLife = new Map<FaLife, FaListedProject[]>(FA_LIFE_ORDER.map((life) => [life, []]))
+  for (const project of projects) if (project.life) byLife.get(project.life)!.push(project)
+  if (order) {
+    for (const life of FA_LIFE_ORDER) {
+      const rank = order[life]
+      const at = (id: string) => { const index = rank.indexOf(id); return index < 0 ? Number.MAX_SAFE_INTEGER : index }
+      byLife.get(life)!.sort((a, b) => at(a.dealId) - at(b.dealId))
+    }
+  }
+
+  /** 把一张卡片从一列的一个位置挪到另一列的一个位置（顺序按去掉它以后的列表算）。 */
+  const place = (from: Order, project: FaListedProject, fromCol: FaLife, toCol: FaLife, toIndex: number): Order => {
+    const next: Record<FaLife, string[]> = { ...from } as Record<FaLife, string[]>
+    next[fromCol] = next[fromCol].filter((id) => id !== project.dealId)
+    const list = [...next[toCol]].filter((id) => id !== project.dealId)
+    list.splice(toIndex, 0, project.dealId)
+    next[toCol] = list
+    return next
+  }
+
+  /** 数据回来、和本地顺序一致了就把本地顺序丢掉，以后都按库里的排。 */
+  useEffect(() => {
+    if (!order) return
+    const fresh = freshOrder()
+    const same = FA_LIFE_ORDER.every((life) => fresh[life].length === order[life].length && fresh[life].every((id, index) => id === order[life][index]))
+    if (same) setOrder(null)
+  }, [order, projects])
+
+  /** 网关拦下的写入把原因放在 write.error 里，下一次渲染才拿得到。 */
+  useEffect(() => {
+    if (!write.busy && write.error) setNotice(t('faWorkbench:board.moveFailed', { message: write.error.message }))
+  }, [t, write.busy, write.error])
+
+  /* ── 指针拖：按住要移动一点才算拖；拖动中每一帧把副本往指针那里追，卡片让出放下的位置 ── */
+
+  useEffect(() => {
+    if (!drag || drag.offsetX < 0) return
+    let frame = 0
+    const step = () => {
+      const current = dragRef.current
+      const board = boardRef.current
+      if (!current || current.offsetX < 0 || !board) return
+      const br = board.getBoundingClientRect()
+      // 指针贴着看板左右边缘：看板自己横滚。
+      const edge = 64
+      if (current.target.x < br.left + edge) board.scrollLeft -= (1 - Math.max(0, current.target.x - br.left) / edge) * 13
+      else if (current.target.x > br.right - edge) board.scrollLeft += (1 - Math.max(0, br.right - current.target.x) / edge) * 13
+      // 指针贴着目标列的上下边缘：这一列自己滚动。
+      const col = board.querySelector<HTMLElement>(`[data-col="${current.toCol}"]`)
+      const body = col?.querySelector<HTMLElement>('.fa-board-cards')
+      if (col && body) {
+        const cr = col.getBoundingClientRect()
+        if (current.target.y < cr.top + 52) body.scrollTop -= (1 - Math.max(0, current.target.y - cr.top) / 52) * 11
+        else if (current.target.y > cr.bottom - 52) body.scrollTop += (1 - Math.max(0, cr.bottom - current.target.y) / 52) * 11
+      }
+      setDrag((value) => {
+        if (!value) return value
+        // 副本追指针，带一点滞后；横向速度带出一点转角。
+        const wantX = value.target.x - value.offsetX
+        const wantY = value.target.y - value.offsetY
+        const nx = value.ghost.x + (wantX - value.ghost.x) * 0.34
+        const ny = value.ghost.y + (wantY - value.ghost.y) * 0.34
+        const tilt = Math.max(-2.6, Math.min(2.6, (nx - value.ghost.x) * 0.28))
+        return { ...value, ghost: { x: nx, y: ny, tilt } }
+      })
+      frame = requestAnimationFrame(step)
+    }
+    frame = requestAnimationFrame(step)
+    return () => { cancelAnimationFrame(frame) }
+  }, [drag !== null && drag.offsetX >= 0, drag?.project.dealId])
+
+  /** 指针落在哪一列、哪一位：在卡片中线以上算排在它前面。 */
+  const aim = (state: DragState, x: number, y: number): DragState => {
+    const board = boardRef.current
+    if (!board) return state
+    let life: FaLife = state.toCol
+    for (const section of board.querySelectorAll<HTMLElement>('.fa-board-col')) {
+      const r = section.getBoundingClientRect()
+      if (x >= r.left - 8 && x <= r.right + 8) { life = section.dataset.col as FaLife; break }
+    }
+    const section = board.querySelector<HTMLElement>(`[data-col="${life}"]`)
+    // 被拖的那一张在列表里画成槽位，不算在卡片里，所以数出来的位置就是“去掉自己以后”的位置。
+    const cards = section ? [...section.querySelectorAll<HTMLElement>('.fa-board-card:not(.fa-board-ghost)')] : []
+    let index = cards.length
+    for (let i = 0; i < cards.length; i += 1) {
+      const r = cards[i]!.getBoundingClientRect()
+      if (y < r.top + r.height / 2) { index = i; break }
+    }
+    return { ...state, toCol: life, toIndex: index, target: { x, y } }
+  }
+
+  useEffect(() => {
+    const move = (event: PointerEvent) => {
+      const start = down.current
+      if (!start) return
+      if (!start.started) {
+        if (Math.hypot(event.clientX - start.x, event.clientY - start.y) < 4) return
+        start.started = true
+        setOrder(freshOrder())
+        setDrag({
+          project: start.project,
+          fromCol: start.life,
+          fromIndex: start.index,
+          toCol: start.life,
+          toIndex: start.index,
+          offsetX: start.x - start.rect.left,
+          offsetY: start.y - start.rect.top,
+          width: start.rect.width,
+          target: { x: event.clientX, y: event.clientY },
+          ghost: { x: start.rect.left, y: start.rect.top, tilt: 0 },
+        })
+        document.body.classList.add('fa-board-dragging')
+      }
+      const current = dragRef.current
+      if (current && current.offsetX >= 0) setDrag(aim(current, event.clientX, event.clientY))
+    }
+    const up = () => {
+      const start = down.current
+      down.current = null
+      document.body.classList.remove('fa-board-dragging')
+      if (!start?.started) return
+      // 松开以后还会跟一下 click：这一下不再当成“打开项目”。
+      suppressClick.current = true
+      window.setTimeout(() => { suppressClick.current = false }, 0)
+      const current = dragRef.current
+      if (current && current.offsetX >= 0) void settle(current)
+    }
+    window.addEventListener('pointermove', move)
+    window.addEventListener('pointerup', up)
+    return () => {
+      window.removeEventListener('pointermove', move)
+      window.removeEventListener('pointerup', up)
+      document.body.classList.remove('fa-board-dragging')
+    }
+    // 事件处理里读的都是 ref 上的最新值，不用跟着每次渲染重建。
+  }, [])
+
+  /* ── 放下 ── */
+
+  /** 换列时规则要原因的先问一句，其余直接写；同一列只记排位。 */
+  const settle = async (state: DragState) => {
+    const { project, fromCol, fromIndex, toCol, toIndex } = state
+    setDrag(null)
+    focusProject(project.dealId)
+    if (fromCol === toCol && fromIndex === toIndex) return
+    // 先按新位置排：数据回来以前也看到卡片已经过去了。
+    setOrder((current) => place(current ?? freshOrder(), project, fromCol, toCol, toIndex))
+    if (fromCol !== toCol && NEEDS_REASON[toCol]) {
+      setReason('')
+      setAsking({ project, toCol, toIndex })
+      return
+    }
+    await commit(project, toCol, toIndex)
+  }
+
+  const commit = async (project: FaListedProject, toCol: FaLife, toIndex: number, why?: string) => {
+    setNotice(null)
+    const ok = await write.run(async (data, rows) => {
+      const saved = await data.moveOnBoard(project.dealId, {
+        column: FA_LIFE_ORDER.indexOf(toCol),
+        rank: toIndex,
+        ...(why?.trim() ? { reason: why.trim() } : {}),
+      })
+      rows.apply('deals', saved)
+    })
+    // 排位、状态变更记录、工作项联动都在别的表上，整体重取；本地的顺序和数据一致时自己会丢掉。
+    reload()
+    if (!ok) setOrder(null)
+  }
+
+  const confirmReason = async () => {
+    if (!asking) return
+    const { project, toCol, toIndex } = asking
+    setAsking(null)
+    await commit(project, toCol, toIndex, reason)
+  }
+
+  const cancelReason = () => {
+    setAsking(null)
+    setOrder(null)
+  }
+
+  /** 键盘拖：空格拿起，方向键换列换位，回车放下，Esc 取消。 */
+  const keyDrag = (event: KeyboardEvent<HTMLElement>) => {
+    if (!drag || drag.offsetX >= 0) return
+    let handled = true
+    const countIn = (life: FaLife) => othersOf(byLife.get(life)!).length
+    if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+      const index = Math.max(0, Math.min(FA_LIFE_ORDER.length - 1, FA_LIFE_ORDER.indexOf(drag.toCol) + (event.key === 'ArrowLeft' ? -1 : 1)))
+      const toCol = FA_LIFE_ORDER[index]!
+      setDrag({ ...drag, toCol, toIndex: Math.min(drag.toIndex, countIn(toCol)) })
+      boardRef.current?.querySelector(`[data-col="${toCol}"]`)?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+    } else if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
+      const toIndex = Math.max(0, Math.min(countIn(drag.toCol), drag.toIndex + (event.key === 'ArrowUp' ? -1 : 1)))
+      setDrag({ ...drag, toIndex })
+    } else if (event.key === 'Enter') {
+      void settle(drag)
+    } else if (event.key === 'Escape') {
+      setDrag(null)
+      setOrder(null)
+    } else {
+      handled = false
+    }
+    if (handled) event.preventDefault()
+  }
+
+  /** 这一列去掉被拖的那一张以后的项目。拖动中的位置都按它算。 */
+  const othersOf = (list: readonly FaListedProject[]) => list.filter((project) => project.dealId !== drag?.project.dealId)
+
+  /** 放下以后把焦点还给这张卡（键盘拖结束时它在原地被换成空位，焦点会丢）。 */
+  const focusProject = (dealId: string) => {
+    window.requestAnimationFrame(() => {
+      const card = [...(boardRef.current?.querySelectorAll<HTMLElement>('.fa-board-card') ?? [])].find((element) => element.dataset.dealId === dealId)
+      card?.focus({ preventScroll: true })
+    })
+  }
+
   return (
     <FaGeneralBody>
       {() => (
-        <div className="fa-board">
+        <div className="fa-board" ref={boardRef} onKeyDown={keyDrag}>
+          {notice ? <p className="fa-board-notice" role="alert">{notice}</p> : null}
           {FA_LIFE_ORDER.map((life) => {
-            const list = projects.filter((project) => project.life === life)
+            const list = byLife.get(life)!
+            const target = drag?.toCol === life
+            const fromHere = drag?.fromCol === life
+            const others = othersOf(list)
+            const hintAt = target && drag ? drag.toIndex : -1
+            const count = list.length + (target && !fromHere ? 1 : 0) - (fromHere && !target ? 1 : 0)
             return (
-              <section key={life} className="fa-board-col" data-kind={kindOf(life)} aria-label={FA_STATUS[life]}>
+              <section key={life} className="fa-board-col" data-col={life} data-kind={kindOf(life)} data-target={target ? 'yes' : undefined} aria-label={FA_STATUS[life]}>
                 <div className="fa-board-head">
                   <span className="fa-board-dot" style={{ background: LIFE_TONE[life] }} aria-hidden="true" />
                   <span className="fa-board-name">{FA_STATUS[life]}</span>
-                  <span className="fa-board-n">{list.length}</span>
+                  <span className="fa-board-n">{count}</span>
                 </div>
                 <div className="fa-board-cards">
-                  {list.map((project) => <ProjectCard key={project.roomId} project={project} onOpen={() => { onOpenProject(project.roomId) }} />)}
+                  {list.map((project) => {
+                    const isDragged = drag?.project.dealId === project.dealId
+                    // 放下的位置画一条空行，让卡片让开。位置按去掉被拖卡片以后的列表算。
+                    const at = others.findIndex((other) => other.dealId === project.dealId)
+                    return (
+                      <div key={project.roomId} className="fa-board-slot">
+                        {!isDragged && target && at === hintAt ? <div className="fa-board-hint" aria-hidden="true" /> : null}
+                        {/* 被拿起的那一张留在原地（不卸载，键盘焦点才不会丢），画成一格浅色的空位。 */}
+                        <ProjectCard
+                          project={project}
+                          days={stepDays.get(project.roomId) ?? null}
+                          lifted={isDragged}
+                          onOpen={() => { if (!suppressClick.current) onOpenProject(project.roomId) }}
+                          onDown={(event) => {
+                            if (drag || (event.pointerType === 'mouse' && event.button !== 0)) return
+                            down.current = { project, life, index: others.indexOf(project), x: event.clientX, y: event.clientY, rect: event.currentTarget.getBoundingClientRect(), started: false }
+                          }}
+                          onKey={(event) => {
+                            if (event.key === ' ' && !drag) {
+                              event.preventDefault()
+                              setOrder(freshOrder())
+                              setDrag({ project, fromCol: life, fromIndex: others.indexOf(project), toCol: life, toIndex: others.indexOf(project), offsetX: -1, offsetY: -1, width: 0, target: { x: 0, y: 0 }, ghost: { x: 0, y: 0, tilt: 0 } })
+                            }
+                          }}
+                        />
+                      </div>
+                    )
+                  })}
+                  {target && drag && hintAt >= others.length ? <div className="fa-board-hint" aria-hidden="true" /> : null}
                 </div>
               </section>
             )
           })}
+          {drag && drag.offsetX >= 0 ? <Ghost drag={drag} days={stepDays.get(drag.project.roomId) ?? null} /> : null}
+          <p className="fa-g-sr" aria-live="polite">
+            {drag ? t('faWorkbench:board.held', { name: drag.project.title, col: FA_STATUS[drag.toCol], n: drag.toIndex + 1 }) : ''}
+          </p>
+          {asking ? (
+            <div className="fa-board-ask" role="dialog" aria-modal="true" aria-label={t('faWorkbench:board.why', { col: FA_STATUS[asking.toCol] })}>
+              <div className="fa-board-ask-card">
+                <p className="fa-board-ask-title">{t('faWorkbench:board.why', { col: FA_STATUS[asking.toCol] })}</p>
+                <FaReasons label={t('faWorkbench:board.whyLabel')}>
+                  <FaTextarea rows={2} autoFocus value={reason} onChange={(event) => { setReason(event.currentTarget.value) }} />
+                </FaReasons>
+                <div className="fa-board-ask-acts">
+                  <FaButton onClick={cancelReason}>{t('faWorkbench:board.cancel')}</FaButton>
+                  <FaButton variant="primary" disabled={!reason.trim()} onClick={() => { void confirmReason() }}>{t('faWorkbench:board.confirm')}</FaButton>
+                </div>
+              </div>
+            </div>
+          ) : null}
         </div>
       )}
     </FaGeneralBody>
   )
 }
 
-function ProjectCard({ project, onOpen }: { project: FaListedProject; onOpen: () => void }) {
+function ProjectCard({
+  project, days, lifted, onOpen, onDown, onKey,
+}: {
+  project: FaListedProject
+  days: number | null
+  /** 被拿在手里：这一张留在原地，画成一格浅色的空位。 */
+  lifted: boolean
+  onOpen: () => void
+  onDown: (event: ReactPointerEvent<HTMLButtonElement>) => void
+  onKey: (event: KeyboardEvent<HTMLButtonElement>) => void
+}) {
   const { t } = useLocale()
-  const days = project.changedAt ? daysIn(project.changedAt) : null
   return (
-    <button type="button" className="fa-board-card" data-mood={project.near.mood} onClick={onOpen}>
+    <button
+      type="button"
+      className="fa-board-card"
+      data-mood={project.near.mood}
+      data-deal-id={project.dealId}
+      data-lifted={lifted ? 'yes' : undefined}
+      aria-hidden={lifted ? true : undefined}
+      tabIndex={lifted ? -1 : undefined}
+      onClick={onOpen}
+      onPointerDown={onDown}
+      onKeyDown={onKey}
+      onKeyUp={(event) => { if (event.key === ' ') event.preventDefault() }}
+    >
+      <CardBody project={project} days={days} t={t} />
+    </button>
+  )
+}
+
+/** 跟着指针走的那一张：同样的内容，浮起来、带一点阴影和转角。 */
+function Ghost({ drag, days }: { drag: DragState; days: number | null }) {
+  const { t } = useLocale()
+  return (
+    <div
+      className="fa-board-card fa-board-ghost"
+      style={{
+        width: drag.width,
+        transform: `translate3d(${drag.ghost.x}px, ${drag.ghost.y}px, 0) rotate(${drag.ghost.tilt.toFixed(2)}deg) scale(1.02)`,
+      }}
+      aria-hidden="true"
+    >
+      <CardBody project={drag.project} days={days} t={t} />
+    </div>
+  )
+}
+
+function CardBody({ project, days, t }: { project: FaListedProject; days: number | null; t: ReturnType<typeof useLocale>['t'] }) {
+  const attn = project.kind === 'ended' ? '' : project.attention
+  return (
+    <>
       <span className="fa-board-top">
         <FaFace who={whoOf(project.roomId, project.title)} mood={project.near.mood} />
         <span className="fa-board-title">
@@ -75,14 +446,8 @@ function ProjectCard({ project, onOpen }: { project: FaListedProject; onOpen: ()
         </span>
       </span>
       {project.note ? <span className="fa-board-sub">{project.note}</span> : null}
-      {project.attention ? <span className="fa-board-attn">{project.attention}</span> : null}
-    </button>
+      {/* 没有要处理的事就不写一行：“暂无需要你处理的事项”放在每张卡上只是噪声。 */}
+      {attn && attn !== t('faWorkbench:presence.calm') ? <span className="fa-board-attn">{attn}</span> : null}
+    </>
   )
-}
-
-/** 进到这种状态以后第几天，从 1 起。 */
-function daysIn(since: string): number {
-  const time = new Date(since).getTime()
-  if (Number.isNaN(time)) return 1
-  return Math.max(1, Math.floor((Date.now() - time) / 86_400_000) + 1)
 }

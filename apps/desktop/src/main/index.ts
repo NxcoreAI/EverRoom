@@ -780,6 +780,7 @@ const FA_DATA_CHANNELS = {
   confirm: 'fa-data:confirm',
   confirmWithEdits: 'fa-data:confirm-with-edits',
   registerRoom: 'fa-data:register-room',
+  moveOnBoard: 'fa-data:move-on-board',
   importPreview: 'fa-data:import-preview',
   importRun: 'fa-data:import-run',
   importLast: 'fa-data:import-last',
@@ -4375,6 +4376,16 @@ function registerFaDataHandlers(): void {
       const id = String(value.id)
       const title = String(value.title)
       return call((bridge) => bridge.registerRoom({ id, title }))
+    },
+    moveOnBoard: (_event, id: unknown, input: unknown) => {
+      const value = input as { column?: unknown; rank?: unknown; reason?: unknown } | null
+      if (!value || !Number.isInteger(value.column) || !Number.isInteger(value.rank)) throw new Error('FA 看板拖拽的参数无效。')
+      const reason = typeof value.reason === 'string' && value.reason ? value.reason.slice(0, 300) : undefined
+      return call((bridge) => bridge.moveOnBoard(recordId(id), {
+        column: value.column as number,
+        rank: value.rank as number,
+        ...(reason ? { reason } : {}),
+      }))
     },
     importPreview: (event, path: unknown) => importFaBackup(event, path, 'preview'),
     importRun: (_event, path: unknown) => importFaBackup(null, path, 'run'),

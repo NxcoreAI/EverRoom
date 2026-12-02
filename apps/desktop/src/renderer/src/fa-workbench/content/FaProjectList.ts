@@ -142,7 +142,14 @@ export function listProjects(
     }, now)
     return { deal, life, plan, ...bundle, near, change }
   })
-  listed.sort((a, b) => compareLife({ life: a.life, rank: a.near.rank }, { life: b.life, rank: b.near.rank }))
+  listed.sort((a, b) => {
+    const life = compareLife({ life: a.life, rank: a.near.rank }, { life: b.life, rank: b.near.rank })
+    if (life !== 0) return life
+    // 同一列里，拖过的按看板排位排（没有的排后面，保持原来的先后）。
+    const rankA = a.deal.board_rank ?? Number.MAX_SAFE_INTEGER
+    const rankB = b.deal.board_rank ?? Number.MAX_SAFE_INTEGER
+    return rankA - rankB
+  })
   return listed.map((entry) => {
     const kind = lifeKind(entry.life)
     const changedAt = entry.change?.created_at ?? null

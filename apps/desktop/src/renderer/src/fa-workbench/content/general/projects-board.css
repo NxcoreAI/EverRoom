@@ -1,148 +1,191 @@
 /*
- * 首页“项目”页：全部项目按八种状态排成看板。
- * 一列一种状态，列宽固定；放不下时整块横向滚动。列里的卡片竖向排，页面上下滚动。
+ * 首页“项目”页：全部项目按八种状态排成看板。原型见 docs/design/fa-project-board-drag.html。
+ * 列按内容区的宽度分，宽一点时几列就把一屏占满；窄了每列守住下限，放不下时看板横向滚动，列里竖向滚动。
+ * 卡片拖动时的两样：浮起的副本（.fa-board-ghost，原地那一张自己变成浅色空位）、放下位置的提示（.fa-board-hint）。
  */
 
+/* 看板撑满内容区；内容区那一列的宽度上限对它不生效（八列要的是整块宽度）。 */
+.fa-g-body:has(.fa-board) { padding-bottom: 0; }
+.fa-cx-cbody > .fa-board { max-width: none; margin: 0; }
 .fa-board {
   display: flex;
-  align-items: flex-start;
-  gap: 10px;
-  margin-top: 12px;
-  padding-bottom: 12px;
+  flex: 1;
+  gap: 12px;
+  min-height: 0;
+  margin-top: 8px;
+  padding-bottom: 18px;
   overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
 }
+.fa-board::-webkit-scrollbar { display: none; }
+.fa-board-dragging { cursor: grabbing; user-select: none; }
+.fa-board-dragging .fa-board-card { cursor: grabbing; }
 
+/* 一列：浅灰底、大圆角；拖到这一列时空位用列的颜色浅浅染一下。 */
 .fa-board-col {
+  --tone: #9c9ca6;
   display: flex;
-  flex: 0 0 212px;
+  flex: 1 1 236px;
   flex-direction: column;
+  min-width: 236px;
+  max-width: 300px;
+  min-height: 0;
+  padding: 4px 8px 10px;
+  border-radius: var(--fa-radius);
+  background: var(--fa-well);
+  transition: background 220ms cubic-bezier(.22, 1, .36, 1);
 }
+.fa-board-col[data-target='yes'] { background: color-mix(in srgb, var(--tone) 5%, var(--fa-well)); }
+.fa-board-col[data-kind='ended'] .fa-board-card { opacity: .8; }
+.fa-board-col[data-kind='ended'] .fa-board-card:hover { opacity: 1; }
 
 .fa-board-head {
   display: flex;
   flex: none;
   align-items: center;
-  gap: 6px;
-  padding: 2px 4px 10px;
-  font-size: 13px;
-  font-weight: 600;
+  gap: 8px;
+  padding: 10px 6px 12px;
 }
-
-.fa-board-dot {
-  width: 8px;
-  height: 8px;
-  flex: none;
-  border-radius: 50%;
-}
-
-.fa-board-name {
-  color: var(--fa-ink);
-}
-
+.fa-board-dot { width: 8px; height: 8px; flex: none; border-radius: 50%; transition: transform 220ms cubic-bezier(.22, 1, .36, 1); }
+.fa-board-col[data-target='yes'] .fa-board-dot { transform: scale(1.25); }
+.fa-board-name { font-size: 13px; font-weight: 600; }
 .fa-board-n {
+  min-width: 22px;
+  margin-left: auto;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: rgba(10, 10, 11, .055);
   color: var(--fa-ink-3);
-  font-size: 12px;
-  font-weight: 400;
+  font: 500 11.5px/1.55 var(--fa-mono);
+  text-align: center;
 }
 
 .fa-board-cards {
   display: flex;
+  flex: 1;
   flex-direction: column;
   gap: 8px;
+  min-height: 0;
+  padding: 0 2px 4px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
 }
+.fa-board-cards::-webkit-scrollbar { display: none; }
+.fa-board-slot { position: relative; flex: none; }
 
+/* 卡片：白底、浅线、拖的时候整张能拿起来。 */
 .fa-board-card {
   display: flex;
   width: 100%;
   flex: none;
   flex-direction: column;
-  gap: 2px;
-  padding: 10px 12px;
+  gap: 7px;
+  padding: 11px 12px 12px;
   border: 1px solid var(--fa-line);
-  border-radius: 12px;
+  border-radius: 14px;
   background: var(--fa-paper);
+  box-shadow: 0 1px 2px rgba(10, 10, 11, .05);
   color: var(--fa-ink);
   font: inherit;
   text-align: left;
-  cursor: pointer;
-  transition: border-color var(--shell-motion-duration) var(--shell-motion-easing),
-    background var(--shell-motion-duration) var(--shell-motion-easing);
+  cursor: grab;
+  touch-action: none;
+  transition: border-color 180ms cubic-bezier(.25, .8, .25, 1), box-shadow 180ms cubic-bezier(.25, .8, .25, 1), transform 180ms cubic-bezier(.22, 1, .36, 1);
 }
-
-.fa-board-card:hover {
-  border-color: #c9c9d0;
-  background: var(--fa-well);
+.fa-board-card:hover { border-color: #e2e2e7; box-shadow: 0 6px 18px rgba(10, 10, 11, .07); transform: translateY(-1px); }
+.fa-board-card:active { cursor: grabbing; }
+/* 被拿起的那一张留在原地：外面还占着位置，里面画成一格浅色的空位。 */
+.fa-board-card[data-lifted='yes'],
+.fa-board-card[data-lifted='yes']:hover {
+  border-color: transparent;
+  background: rgba(10, 10, 11, .05);
+  box-shadow: none;
+  cursor: grabbing;
+  transform: none;
 }
+.fa-board-card[data-lifted='yes'] > * { visibility: hidden; }
 
-/* 已结束的列：整列淡一点 */
-.fa-board-col[data-kind='ended'] .fa-board-card {
-  opacity: .78;
+/* 浮起的副本：跟指针走，位置和转角由脚本写在 transform 上。 */
+.fa-board-ghost {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 60;
+  pointer-events: none;
+  box-shadow: 0 18px 40px rgba(10, 10, 11, .16), 0 4px 12px rgba(10, 10, 11, .08);
+  will-change: transform;
 }
+.fa-board-ghost:hover { transform: none; }
 
-.fa-board-top {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-}
-
-.fa-board-top > .fa-face {
-  width: 26px;
-  height: 26px;
+/* 放下位置的提示：浅色底，没有边框。 */
+.fa-board-hint {
   flex: none;
+  width: 100%;
+  min-height: 76px;
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--tone) 10%, rgba(10, 10, 11, .03));
+  animation: fa-board-slot-in 220ms cubic-bezier(.22, 1, .36, 1) both;
+}
+@keyframes fa-board-slot-in {
+  from { opacity: 0; transform: scale(.97); }
+  to { opacity: 1; transform: scale(1); }
 }
 
-.fa-board-title {
-  display: flex;
-  min-width: 0;
-  flex: 1;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 8px;
-}
-
-.fa-board-pname {
-  overflow: hidden;
-  font-weight: 500;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-
-.fa-board-day {
-  flex: none;
-  color: var(--fa-ink-3);
-  font: 400 12px/1 var(--fa-mono);
-  white-space: nowrap;
-}
-
-.fa-board-sub {
-  overflow: hidden;
-  color: var(--fa-ink-2);
-  font-size: 12.5px;
-  line-height: 1.45;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-
+.fa-board-top { display: flex; align-items: center; gap: 9px; min-width: 0; }
+.fa-board-top > .fa-face { width: 26px; height: 26px; flex: none; }
+.fa-board-title { display: flex; min-width: 0; flex: 1; align-items: baseline; justify-content: space-between; gap: 8px; }
+.fa-board-pname { overflow: hidden; font-size: 13.5px; font-weight: 500; white-space: nowrap; text-overflow: ellipsis; }
+.fa-board-day { flex: none; color: var(--fa-ink-3); font: 400 11.5px/1 var(--fa-mono); white-space: nowrap; }
+.fa-board-sub { overflow: hidden; color: var(--fa-ink-2); font-size: 12.5px; line-height: 1.45; white-space: nowrap; text-overflow: ellipsis; }
 .fa-board-attn {
+  align-self: flex-start;
+  max-width: 100%;
+  padding: 0 7px;
+  border-radius: 999px;
+  background: #fdf3e6;
+  color: var(--fa-need-ink);
+  font-size: 11px;
+  line-height: 18px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.fa-board-card[data-mood='alert'] .fa-board-attn { background: #fdeceb; color: var(--fa-alert-ink); }
+
+/* 网关拦下了这次拖动：在页面的顶上说明原因。 */
+.fa-board-notice {
+  flex: none;
+  width: 100%;
+  margin: 0 0 4px;
+  padding: 8px 12px;
+  border-radius: 12px;
+  background: #fdeceb;
   color: var(--fa-alert-ink);
-  font-size: 12px;
-  line-height: 1.4;
+  font-size: 13px;
 }
 
-/* 身份行里的标签图标：和首页星形头像一样大，灰底圆角 */
-.fa-g-tab-face {
+/* 要原因的那一句：拖到暂停、丢失、不接时先问。 */
+.fa-board-ask {
+  position: fixed;
+  inset: 0;
+  z-index: 70;
   display: grid;
   place-items: center;
-  flex: none;
-  width: 48px;
-  height: 48px;
-  border-radius: 50%;
-  background: var(--fa-well);
-  color: var(--fa-ink-2);
+  background: rgba(10, 10, 11, .18);
 }
+.fa-board-ask-card {
+  width: min(360px, calc(100vw - 48px));
+  padding: 18px;
+  border-radius: var(--fa-radius);
+  background: var(--fa-paper);
+  box-shadow: 0 24px 48px rgba(10, 10, 11, .18);
+}
+.fa-board-ask-title { margin: 0 0 12px; font-size: 14px; font-weight: 600; }
+.fa-board-ask-acts { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
 
-.fa-g-tab-face svg {
-  width: 20px;
-  height: 20px;
+@media (prefers-reduced-motion: reduce) {
+  .fa-board-card, .fa-board-col, .fa-board-dot { transition-duration: 1ms; }
+  .fa-board-hint { animation-duration: 1ms; }
 }

@@ -2422,6 +2422,8 @@ export const faProjects = sqliteTable(
     investmentLogic: text("investment_logic"),
     rejectionReason: text("rejection_reason"),
     updatedBy: text("updated_by"),
+    /** 看板里同一列内的排位，只在本机用，不同步云端（见 fa-sync 的 LOCAL_ONLY_COLUMNS）。 */
+    boardRank: integer("board_rank"),
   },
   (table) => [uniqueIndex("fa_projects_room_idx").on(table.roomId), index("fa_projects_status_idx").on(table.status)],
 );

@@ -1033,5 +1033,11 @@
   "ownership.loginRequiredBody": "本机数据已经归一个账号所有。用那个账号登录，数据就显示出来。",
   "ownership.otherAccountTitle": "本机数据属于其他账号",
   "ownership.otherAccountBody": "这份数据归本机数据的所有者账号。请换回那个账号登录。如果那份数据确实不要了，到设置页的数据管理里删除本机数据，再用现在的账号开始。",
-  "ownership.openSettings": "打开设置"
+  "ownership.openSettings": "打开设置",
+  "board.held": "已拿起 {name}，在{col}第 {n} 位。方向键移动，回车放下，Esc 取消",
+  "board.why": "拖到{col}，写一句原因",
+  "board.whyLabel": "原因",
+  "board.cancel": "取消",
+  "board.confirm": "确定",
+  "board.moveFailed": "没有改成：{message}"
 }

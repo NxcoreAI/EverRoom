@@ -92,7 +92,7 @@ const dealBase: Omit<FaDeal, 'id' | 'room_id' | 'short_name' | 'status'> = {
   is_exclusive: null, fa_fee_rate: '', estimated_funding_min: null, estimated_funding_max: null,
   company_address: '', team_member_roles: {}, founder_team_background: '', funding_history: '',
   business_details: '', launch_date: null, priority: '中', tracklog_sort_config: null, lose_reason: '',
-  investment_logic: null, rejection_reason: null, updated_by: 'p-lizp',
+  investment_logic: null, rejection_reason: null, updated_by: 'p-lizp', board_rank: null,
 }
 const deal = (id: string, roomId: string, title: string, status: string, extra: Partial<FaDeal> = {}): FaDeal =>
   ({ ...dealBase, id, room_id: roomId, short_name: title, status, ...extra })
@@ -603,6 +603,17 @@ export function mockFaData(options: { deny?: readonly FaResourceName[]; superAdm
         store.deals.unshift(deal(`deal-${id}`, id, title, 'Leads', { created_at: NOW, updated_at: NOW }))
       }
       return { id, title, created: 1 }
+    },
+    // 看板拖拽：只改状态和排位，不做网关那一套规则检查（规则在真实网关上测）。
+    moveOnBoard: async (dealId, move) => {
+      const status = ['Leads', 'Pitch', '执行中', 'Follow', 'Hold', '已交割', 'Lose', 'Pass'][move.column] ?? 'Leads'
+      const row = store.deals.find((item) => item.id === dealId)
+      if (!row) throw new Error('记录不存在')
+      const patch: Partial<FaDeal> = { status, board_rank: move.rank }
+      if (status === 'Lose') patch.lose_reason = move.reason ?? '创始人别家'
+      if (status === 'Pass') patch.rejection_reason = move.reason ?? '赛道不看'
+      store.deals = store.deals.map((item) => (item.id === dealId ? { ...item, ...patch } : item))
+      return { ...row, ...patch }
     },
   }
   return api

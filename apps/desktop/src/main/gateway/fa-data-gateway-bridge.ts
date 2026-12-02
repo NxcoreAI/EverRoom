@@ -1,5 +1,6 @@
 import {
   isFaDataErrorCode,
+  type FaBoardMove,
   type FaDataErrorCode,
   type FaFields,
   type FaListQuery,
@@ -92,6 +93,15 @@ export class FaDataGatewayBridge {
 
   remove(resource: FaResourceName, id: string): Promise<{ id: string }> {
     return this.write<{ id: string }>(resource, 'DELETE', id)
+  }
+
+  /** 看板拖拽：网关一次写入状态和排位，规则照旧检查。重复执行结果不变，断了可以重试。 */
+  async moveOnBoard(dealId: string, move: FaBoardMove): Promise<FaRow<'deals'>> {
+    return this.request<FaRow<'deals'>>(`/v1/fa/board/deals/${encodeURIComponent(dealId)}`, {
+      method: 'PATCH',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(move),
+    })
   }
 
   /** 在界面上登记一条新线索：只登记房间和类别，新表那一行由网关补上。 */

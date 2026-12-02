@@ -6,7 +6,7 @@
 import { sql, type SQL } from "drizzle-orm";
 import type { FaActor } from "./actor.js";
 import { FaDataError } from "./errors.js";
-import { FA_INTERNAL_MEETING_TYPE, FA_MGMT_VISIT_TYPE, FA_ROADSHOW_TYPE, FA_TODO_EVENT_TYPE, isOption } from "./options.js";
+import { FA_INTERNAL_MEETING_TYPE, FA_MGMT_VISIT_TYPE, FA_ROADSHOW_TYPE, FA_TODO_EVENT_TYPE, isOption, optionLabels } from "./options.js";
 import { resourceOf, tableName, type FaResource, type FaResourceName } from "./resources.js";
 import { deleteRow, insertRow, selectAllWhere, selectById, selectWhere, updateRow, type FaDb, type FaRow } from "./rows.js";
 
@@ -175,6 +175,51 @@ const STATUS_MOVES: Readonly<Record<string, readonly string[]>> = {
 /** 接口上只给规则用的字段：不是表里的列，不存进表。改项目状态时用它附一句说明，记进状态变更的“原因”。 */
 export function ruleInputsOf(resource: FaResource): readonly string[] {
   return resource.name === "deals" ? ["transition_note"] : [];
+}
+
+/* ── 看板拖拽 ── */
+
+/** 看板列的顺序：状态名和下标一一对应。拖到第几列就转成这一列的状态。 */
+export const FA_BOARD_COLUMNS = ["Leads", "Pitch", "执行中", "Follow", "Hold", "已交割", "Lose", "Pass"] as const;
+
+export interface FaBoardMove {
+  readonly column: number;
+  readonly rank: number;
+  readonly reason?: string;
+}
+
+/** 拖一下要补的那一句话：规则里要求的那句说明在这里补上，用户写了原因就用用户的。 */
+function boardMoveNote(columns: readonly string[], from: string, to: string, move: FaBoardMove): string {
+  const note = typeof move.reason === "string" ? move.reason.trim() : "";
+  if (note) return note;
+  if (from === "Leads" && to === "Pitch") return `看板拖到${columns[1]}前的首次访谈`;
+  if (to === "执行中") return "看板拖到执行中，签约启动";
+  if (to === "Follow") return "看板拖到 Follow，进入持续跟进";
+  if (to === "已交割") return "看板拖到已交割，这笔交易完成";
+  if (to === "Hold") return "看板拖到 Hold";
+  return "";
+}
+
+/**
+ * 看板里把一张卡片拖到某列、某个位置。
+ * 同一列只是调排位，不碰状态。换列就按状态转换的规则走：要原因的那几种，用户没写就用一句默认的说明，
+ * 因为拖这一下本身就是他的决定。规则照旧检查，检查不过在写入前就拦下，状态和排位都不变。
+ * 返回和状态一起要写的字段；同列移动返回 null。
+ */
+export function prepareBoardMove(ctx: FaRuleContext, deal: FaRow, move: FaBoardMove): FaRow | null {
+  const to = FA_BOARD_COLUMNS[move.column];
+  if (to === undefined) throw new FaDataError("invalid_value", "没有这一列", "column");
+  if (!Number.isInteger(move.rank) || move.rank < 0 || move.rank > 100_000) throw new FaDataError("invalid_value", "位置要是正整数", "rank");
+  const from = text(deal.status);
+  if (from === to) return null;
+  const values: FaRow = { status: to, transition_note: boardMoveNote(FA_BOARD_COLUMNS, from, to, move) };
+  if (to === "Lose" || to === "Pass") {
+    const reason = text(move.reason) || optionLabels(ctx.db, to === "Lose" ? "lose_reason" : "pass_reason")[0] || "";
+    if (to === "Lose") values.lose_reason = reason;
+    else values.rejection_reason = reason;
+  }
+  checkStatusChange(ctx, deal, to, values);
+  return values;
 }
 
 /**

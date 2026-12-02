@@ -118,6 +118,21 @@ export function faDataRoutes(db: GatewayDatabase, options: FaDataRouteOptions = 
         }
       });
 
+    // 看板里拖了一张卡片：换列改状态、同一列只调排位。原因由界面在拖之前问好，一起送进来。
+    app.patch("/v1/fa/board/deals/:id", { schema: { tags: Tag, params: Type.Object({ id: Name }), body: Type.Unknown(), response: { 200: Envelope } } },
+      async (request, reply) => {
+        try {
+          const body = request.body as { column?: unknown; rank?: unknown; reason?: unknown };
+          const column = Number(body.column);
+          const rank = Number(body.rank);
+          if (!Number.isInteger(column) || !Number.isInteger(rank)) throw new FaDataError("invalid_value", "要写列号和位置", "column");
+          const reason = typeof body.reason === "string" ? body.reason.slice(0, 300) : undefined;
+          return { data: service.moveDealOnBoard(request.params.id, { column, rank, ...(reason ? { reason } : {}) }, contextOf(request)) };
+        } catch (error) {
+          sendError(reply, error);
+        }
+      });
+
     app.delete("/v1/fa/:resource/:id", { schema: { tags: Tag, params: RecordParams, response: { 200: Envelope } } }, async (request, reply) => {
       try {
         service.remove(request.params.resource, request.params.id, contextOf(request));

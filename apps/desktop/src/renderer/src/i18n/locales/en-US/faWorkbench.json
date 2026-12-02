@@ -1033,5 +1033,11 @@
   "ownership.loginRequiredBody": "The data on this device belongs to an account. Sign in with that account to see it.",
   "ownership.otherAccountTitle": "This device's data belongs to another account",
   "ownership.otherAccountBody": "This data belongs to the account that owns it. Sign back in with that account. If you no longer need the data, delete it in Settings, Data management, then start with the current account.",
-  "ownership.openSettings": "Open settings"
+  "ownership.openSettings": "Open settings",
+  "board.held": "Picked up {name}, position {n} in {col}. Arrow keys move, Enter drops, Esc cancels",
+  "board.why": "Moving to {col}: write a reason",
+  "board.whyLabel": "Reason",
+  "board.cancel": "Cancel",
+  "board.confirm": "OK",
+  "board.moveFailed": "Not moved: {message}"
 }

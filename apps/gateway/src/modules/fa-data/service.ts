@@ -17,11 +17,13 @@ import {
   assertProjectMember,
   changesOf,
   logActivity,
+  prepareBoardMove,
   prepareCreate,
   prepareRemove,
   prepareUpdate,
   retiredRoomOf,
   ruleInputsOf,
+  type FaBoardMove,
   type FaChange,
   type FaRuleContext,
   type FaWriteSource,
@@ -318,6 +320,31 @@ export class FaDataService {
       const changes = changesOf(comparableFields(resource), before, saved);
       logActivity(ctx, { resource: resource.name, recordId: id, action: "update", dealId: dealIdOf(resource, saved), changes });
       this.notify(ctx, { action: "update", resource: resource.name, recordId: id, dealId: dealIdOf(resource, saved), before, after: saved, changes });
+      return saved;
+    }, context);
+  }
+
+  /**
+   * 看板里拖了一张卡片：换列改状态、同一列只调排位（board_rank）。
+   * 换列走和“改状态”同一条检查；状态变更的记录、工作项的联动都照旧。
+   * 用户在拖之前写的原因（暂停、丢失、不接）一并放进同一次修改。返回改后的项目。
+   */
+  moveDealOnBoard(id: string, move: FaBoardMove, context: { source?: FaWriteSource; evidence?: unknown } = {}): FaRow {
+    return this.inTransaction((db, ctx) => {
+      const resource = resourceOf("deals");
+      const before = selectById(db, resource, id);
+      if (!before) throw new FaDataError("record_not_found", "记录不存在");
+      assertProjectMember(db, id, ctx.actor);
+      // 换列要写的字段已由规则查过一遍；这里连同排位一起交回同一套更新流程，改动记录、工作项联动也照旧。
+      const fields = prepareBoardMove(ctx, before, move);
+      const patch: FaRow = { ...fields, board_rank: move.rank };
+      prepareUpdate(ctx, resource, before, patch);
+      updateRow(db, resource, id, { ...patch, updated_at: ctx.now.toISOString(), updated_by: ctx.actor.id });
+      afterUpdate(ctx, resource, before, selectById(db, resource, id)!, patch);
+      const saved = selectById(db, resource, id)!;
+      const changes = changesOf(comparableFields(resource), before, saved);
+      logActivity(ctx, { resource: resource.name, recordId: id, action: "update", dealId: id, changes });
+      this.notify(ctx, { action: "update", resource: resource.name, recordId: id, dealId: id, before, after: saved, changes });
       return saved;
     }, context);
   }

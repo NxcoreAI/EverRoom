@@ -1,0 +1,700 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>项目看板 · 拖拽原型</title>
+<style>
+  :root {
+    color-scheme: light;
+    --paper: #ffffff;
+    --well: #f6f6f7;
+    --well-2: #ececef;
+    --ink: #0a0a0b;
+    --ink-2: #5c5c64;
+    --ink-3: #767680;
+    --line: #ececef;
+    --need-ink: #a35d00;
+    --alert-ink: #cf3a40;
+    --good-ink: #15804b;
+    --radius: 18px;
+    --ease: cubic-bezier(.22, 1, .36, 1);
+    --ease-soft: cubic-bezier(.25, .8, .25, 1);
+    --font: -apple-system, BlinkMacSystemFont, "PingFang SC", "Helvetica Neue", "Microsoft YaHei", sans-serif;
+    --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body { margin: 0; background: var(--paper); color: var(--ink); font: 400 14px/1.6 var(--font); -webkit-font-smoothing: antialiased; overflow: hidden; }
+  button { font: inherit; color: inherit; }
+  :focus-visible { outline: 2px solid #7c6cf0; outline-offset: 2px; border-radius: 12px; }
+
+  .app { display: flex; height: 100%; flex-direction: column; }
+
+  .top {
+    display: flex;
+    flex: none;
+    align-items: baseline;
+    gap: 10px;
+    padding: 18px 22px 6px;
+  }
+  .top h1 { margin: 0; font-size: 17px; font-weight: 600; letter-spacing: .1px; }
+  .top .total { color: var(--ink-3); font-size: 12.5px; }
+
+  /* 看板：八列并排，放不下横向滚动；每列内部竖向滚动 */
+  .board {
+    display: flex;
+    flex: 1;
+    gap: 12px;
+    min-height: 0;
+    padding: 10px 22px 20px;
+    overflow-x: auto;
+    overflow-y: hidden;
+    scrollbar-width: none;
+  }
+  .board::-webkit-scrollbar { display: none; }
+
+  .col {
+    --tone: #9c9ca6;
+    display: flex;
+    flex: 1 1 236px;
+    flex-direction: column;
+    min-width: 236px;
+    max-width: 300px;
+    min-height: 0;
+    padding: 4px 8px 10px;
+    border-radius: var(--radius);
+    background: var(--well);
+    transition: background 220ms var(--ease-soft);
+  }
+  .col.is-target { background: color-mix(in srgb, var(--tone) 5%, var(--well)); }
+  .col.is-target .dot { transform: scale(1.25); }
+  .col[data-kind="ended"] .card { opacity: .8; }
+  .col[data-kind="ended"] .card:hover { opacity: 1; }
+
+  .col-head {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 6px 12px;
+  }
+  .dot { width: 8px; height: 8px; flex: none; border-radius: 50%; background: var(--tone); transition: transform 220ms var(--ease); }
+  .col-name { font-size: 13px; font-weight: 600; }
+  .col-n {
+    min-width: 22px;
+    margin-left: auto;
+    padding: 1px 7px;
+    border-radius: 999px;
+    background: rgba(10, 10, 11, .055);
+    color: var(--ink-3);
+    font: 500 11.5px/1.55 var(--mono);
+    text-align: center;
+    transition: transform 220ms var(--ease), background 220ms var(--ease-soft);
+  }
+  .col-n.bump { transform: scale(1.18); background: color-mix(in srgb, var(--tone) 16%, rgba(10,10,11,.055)); }
+
+  .col-body {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: 8px;
+    min-height: 0;
+    padding: 0 2px 4px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: none;
+  }
+  .col-body::-webkit-scrollbar { display: none; }
+
+  /* 卡片 */
+  .card {
+    display: flex;
+    flex: none;
+    width: 100%;
+    flex-direction: column;
+    gap: 7px;
+    padding: 11px 12px 12px;
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    background: var(--paper);
+    box-shadow: 0 1px 2px rgba(10, 10, 11, .05);
+    font: inherit;
+    text-align: left;
+    cursor: grab;
+    touch-action: none;
+    transition: border-color 180ms var(--ease-soft), box-shadow 180ms var(--ease-soft), transform 180ms var(--ease);
+  }
+  .card:hover { border-color: #e2e2e7; box-shadow: 0 6px 18px rgba(10, 10, 11, .07); transform: translateY(-1px); }
+  .card:active { cursor: grabbing; }
+  .card.is-dragging-card { display: none; }
+
+  .card-top { display: flex; align-items: center; gap: 9px; min-width: 0; }
+  .face {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 26px;
+    height: 26px;
+    border-radius: 50%;
+    color: #fff;
+    font-size: 12px;
+    font-weight: 600;
+  }
+  .pname { overflow: hidden; font-size: 13.5px; font-weight: 500; white-space: nowrap; text-overflow: ellipsis; }
+  .day { flex: none; margin-left: auto; color: var(--ink-3); font: 400 11.5px/1 var(--mono); white-space: nowrap; }
+
+  .card-work { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .work { overflow: hidden; flex: 1; color: var(--ink-2); font-size: 12.5px; line-height: 1.45; white-space: nowrap; text-overflow: ellipsis; }
+  .attn {
+    flex: none;
+    padding: 0 7px;
+    border-radius: 999px;
+    background: #fdf3e6;
+    color: var(--need-ink);
+    font-size: 11px;
+    line-height: 18px;
+    white-space: nowrap;
+  }
+  .attn[data-level="alert"] { background: #fdeceb; color: var(--alert-ink); }
+
+  /* 拖起时空出的槽位：浅色底，不带边框 */
+  .drop-slot {
+    flex: none;
+    border-radius: 14px;
+    background: rgba(10, 10, 11, .045);
+    animation: slot-in 220ms var(--ease) both;
+  }
+  @keyframes slot-in {
+    from { opacity: 0; transform: scale(.97); }
+    to { opacity: 1; transform: scale(1); }
+  }
+  /* 键盘拿起时，槽位用列的色点亮一下 */
+  .drop-slot.is-kb {
+    background: color-mix(in srgb, var(--tone) 12%, rgba(10, 10, 11, .04));
+    box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--tone) 55%, transparent);
+  }
+
+  /* 跟着指针走的卡片 */
+  .ghost {
+    position: fixed;
+    top: 0;
+    left: 0;
+    z-index: 1000;
+    pointer-events: none;
+    cursor: grabbing;
+    box-shadow: 0 18px 40px rgba(10, 10, 11, .16), 0 4px 12px rgba(10, 10, 11, .08);
+    will-change: transform;
+  }
+  .ghost.card:hover { transform: none; }
+
+  body.is-dragging { cursor: grabbing; user-select: none; }
+  body.is-dragging .card { cursor: grabbing; }
+
+  .sr-live { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation-duration: 1ms !important; transition-duration: 1ms !important; }
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <header class="top">
+    <h1>项目</h1>
+    <span class="total" id="total"></span>
+  </header>
+  <div class="board" id="board"></div>
+</div>
+<div class="sr-live" id="live" aria-live="polite"></div>
+
+<script>
+  const STATUSES = [
+    { id: 'leads',  name: 'Leads',  tone: '#8c8cf0', kind: 'active' },
+    { id: 'pitch',  name: 'Pitch',  tone: '#4a6fe8', kind: 'active' },
+    { id: 'run',    name: '执行中', tone: '#3f9e5f', kind: 'active' },
+    { id: 'follow', name: 'Follow', tone: '#c9962b', kind: 'active' },
+    { id: 'hold',   name: 'Hold',   tone: '#d07a3a', kind: 'paused' },
+    { id: 'won',    name: '已交割', tone: '#1f1f23', kind: 'ended' },
+    { id: 'lose',   name: 'Lose',   tone: '#b4342a', kind: 'ended' },
+    { id: 'pass',   name: 'Pass',   tone: '#9c9ca6', kind: 'ended' },
+  ];
+
+  const FACE = ['#ef4444', '#3b82f6', '#f97316', '#22b573', '#e22c9b', '#12a5a5'];
+
+  const PROJECTS = [
+    { id: 'p01', col: 'leads',  name: '智象未来', day: 3,   work: '首次访谈定在周五上午', attn: '',          level: 'need' },
+    { id: 'p02', col: 'leads',  name: '昆仑芯动', day: 6,   work: '等创始人确认意向',     attn: '等确认 4 天', level: 'need' },
+    { id: 'p03', col: 'leads',  name: '澜舟智造', day: 2,   work: '整理赛道地图',         attn: '',          level: 'need' },
+    { id: 'p04', col: 'leads',  name: '元象空间', day: 9,   work: '约第二次访谈',         attn: '超期 2 天',  level: 'alert' },
+    { id: 'p05', col: 'pitch',  name: '驭光科技', day: 18,  work: 'BP 反馈已发，等回复',  attn: '',          level: 'need' },
+    { id: 'p06', col: 'pitch',  name: '清越智造', day: 15,  work: '等对方回 TS 意见',     attn: '等确认 3 天', level: 'need' },
+    { id: 'p07', col: 'pitch',  name: '灵犀云',   day: 12,  work: '补一页竞争分析',       attn: '',          level: 'need' },
+    { id: 'p08', col: 'run',    name: '曦智科技', day: 34,  work: '尽调材料已交，等法务', attn: '',          level: 'need' },
+    { id: 'p09', col: 'run',    name: '星河动力', day: 41,  work: '跟进 B 轮融资节奏',    attn: '',          level: 'need' },
+    { id: 'p10', col: 'run',    name: '聚芯计算', day: 27,  work: '安排供应商访谈',       attn: '欠访谈纪要', level: 'need' },
+    { id: 'p11', col: 'follow', name: '火石创造', day: 52,  work: '季度经营数据已更新',   attn: '',          level: 'need' },
+    { id: 'p12', col: 'follow', name: '数位科技', day: 48,  work: '投后月报已发',         attn: '',          level: 'need' },
+    { id: 'p13', col: 'hold',   name: '揽星河',   day: 66,  work: '等下一轮窗口',         attn: '',          level: 'need' },
+    { id: 'p14', col: 'hold',   name: '云际智航', day: 74,  work: '维持联系',             attn: '',          level: 'need' },
+    { id: 'p15', col: 'won',    name: '光鉴科技', day: 120, work: '投后第一次董事会',     attn: '',          level: 'need' },
+    { id: 'p16', col: 'won',    name: '星尘智能', day: 169, work: '退出节奏评估',         attn: '',          level: 'need' },
+    { id: 'p17', col: 'won',    name: '明澈医疗', day: 96,  work: '季度报表已收',         attn: '',          level: 'need' },
+    { id: 'p18', col: 'lose',   name: '蓝湖动力', day: 88,  work: '对方估值区间不符',     attn: '',          level: 'need' },
+    { id: 'p19', col: 'pass',   name: '摩象科技', day: 22,  work: '赛道太早期',           attn: '',          level: 'need' },
+    { id: 'p20', col: 'pass',   name: '云脉数据', day: 31,  work: '已有领投',             attn: '',          level: 'need' },
+  ];
+
+  const board = document.getElementById('board');
+  const totalEl = document.getElementById('total');
+  const live = document.getElementById('live');
+
+  const faceOf = (p) => FACE[PROJECTS.indexOf(p) % FACE.length];
+  const itemsIn = (colId) => PROJECTS.filter((p) => p.col === colId);
+
+  function cardHTML(p) {
+    return `
+      <span class="card-top">
+        <span class="face" style="background:${faceOf(p)}" aria-hidden="true">${p.name[0]}</span>
+        <span class="pname">${p.name}</span>
+        <span class="day">第 ${p.day} 天</span>
+      </span>
+      <span class="card-work">
+        <span class="work">${p.work}</span>
+        ${p.attn ? `<span class="attn" data-level="${p.level}">${p.attn}</span>` : ''}
+      </span>`;
+  }
+
+  function makeCard(p) {
+    const el = document.createElement('button');
+    el.type = 'button';
+    el.className = 'card';
+    el.dataset.id = p.id;
+    el.dataset.col = p.col;
+    el.setAttribute('aria-label', `${p.name}，${p.work}`);
+    el.innerHTML = cardHTML(p);
+    return el;
+  }
+
+  function build() {
+    board.innerHTML = '';
+    for (const s of STATUSES) {
+      const col = document.createElement('section');
+      col.className = 'col';
+      col.dataset.col = s.id;
+      col.dataset.kind = s.kind;
+      col.style.setProperty('--tone', s.tone);
+      col.setAttribute('aria-label', s.name);
+      col.innerHTML = `
+        <header class="col-head">
+          <span class="dot" aria-hidden="true"></span>
+          <span class="col-name">${s.name}</span>
+          <span class="col-n">0</span>
+        </header>
+        <div class="col-body"></div>`;
+      const body = col.querySelector('.col-body');
+      for (const p of itemsIn(s.id)) body.append(makeCard(p));
+      board.append(col);
+    }
+    refreshCounts();
+    totalEl.textContent = `${PROJECTS.length} 个项目`;
+  }
+
+  function refreshCounts(extra) {
+    for (const col of board.querySelectorAll('.col')) {
+      const n = col.querySelector('.col-n');
+      const count = col.querySelectorAll('.card:not(.is-dragging-card)').length
+        + (extra && extra.col === col.dataset.col ? 1 : 0)
+        + (extra && extra.from === col.dataset.col ? -1 : 0)
+        - (extra && extra.from === extra.col && extra.from === col.dataset.col ? 1 : 0);
+      const shown = Math.max(0, count);
+      if (n.textContent !== String(shown)) {
+        n.textContent = String(shown);
+        n.classList.remove('bump');
+        void n.offsetWidth;
+        n.classList.add('bump');
+        setTimeout(() => n.classList.remove('bump'), 220);
+      }
+    }
+  }
+
+  /* ---------------- FLIP：让同列卡片在槽位移动时平滑让位 ---------------- */
+  function flip(cards, mutate) {
+    const first = new Map();
+    for (const el of cards) first.set(el, el.getBoundingClientRect());
+    mutate();
+    for (const el of cards) {
+      if (!el.isConnected) continue;
+      const a = first.get(el);
+      const b = el.getBoundingClientRect();
+      const dx = a.left - b.left;
+      const dy = a.top - b.top;
+      if (Math.abs(dx) > 0.5 || Math.abs(dy) > 0.5) {
+        el.animate(
+          [{ transform: `translate(${dx}px, ${dy}px)` }, { transform: 'translate(0, 0)' }],
+          { duration: 230, easing: 'cubic-bezier(.22, 1, .36, 1)' },
+        );
+      }
+    }
+  }
+
+  /* ---------------- 拖拽 ---------------- */
+  let drag = null; // { p, from, fromIndex, card, slot, ghost, offX, offY, gx, gy, tx, ty, rot, raf, pointerX, pointerY, targetCol, kb }
+  let pending = null;
+
+  function colOf(x, y) {
+    for (const col of board.querySelectorAll('.col')) {
+      const r = col.getBoundingClientRect();
+      if (x >= r.left - 8 && x <= r.right + 8) return col;
+    }
+    return null;
+  }
+
+  function indexAt(col, y) {
+    const cards = [...col.querySelectorAll('.card:not(.is-dragging-card)')];
+    for (let i = 0; i < cards.length; i += 1) {
+      const r = cards[i].getBoundingClientRect();
+      if (y < r.top + r.height / 2) return i;
+    }
+    return cards.length;
+  }
+
+  function moveSlot(col, index) {
+    const d = drag;
+    if (!d) return;
+    const slot = d.slot;
+    const current = slot.parentElement;
+    if (current === col && indexOfSlot(col) === index) return;
+
+    const scopes = [...new Set([current, col].filter(Boolean))];
+    const cards = scopes.flatMap((c) => [...c.querySelectorAll('.card')]);
+    flip(cards, () => {
+      const body = col.querySelector('.col-body');
+      const cards = [...body.querySelectorAll('.card:not(.is-dragging-card)')];
+      const before = cards[index] || null;
+      body.insertBefore(slot, before);
+    });
+  }
+
+  function indexOfSlot(col) {
+    const body = col.querySelector('.col-body');
+    const kids = [...body.children].filter((el) => el.classList.contains('card') && !el.classList.contains('is-dragging-card'));
+    const slot = drag.slot;
+    let i = 0;
+    for (const el of body.children) {
+      if (el === slot) return i;
+      if (el.classList.contains('card') && !el.classList.contains('is-dragging-card')) i += 1;
+    }
+    return i;
+  }
+
+  function beginDrag(card, e) {
+    const p = PROJECTS.find((x) => x.id === card.dataset.id);
+    const fromCol = card.closest('.col');
+    const rect = card.getBoundingClientRect();
+
+    const slot = document.createElement('div');
+    slot.className = 'drop-slot';
+    slot.style.height = `${rect.height}px`;
+
+    card.classList.add('is-dragging-card');
+    card.before(slot);
+
+    const ghost = document.createElement('div');
+    ghost.className = 'card ghost';
+    ghost.innerHTML = cardHTML(p);
+    ghost.style.width = `${rect.width}px`;
+    document.body.append(ghost);
+
+    if (!e) {
+      slot.classList.add('is-kb');
+      ghost.style.display = 'none';
+    }
+
+    drag = {
+      p,
+      from: fromCol.dataset.col,
+      card,
+      slot,
+      ghost,
+      offX: (e?.clientX ?? rect.left + rect.width / 2) - rect.left,
+      offY: (e?.clientY ?? rect.top + 20) - rect.top,
+      gx: rect.left,
+      gy: rect.top,
+      tx: rect.left,
+      ty: rect.top,
+      rot: 0,
+      pointerX: e?.clientX ?? rect.left + rect.width / 2,
+      pointerY: e?.clientY ?? rect.top + 20,
+      targetCol: fromCol,
+      kb: !e,
+      raf: 0,
+    };
+
+    document.body.classList.add('is-dragging');
+    fromCol.classList.add('is-target');
+    if (e) {
+      drag.tx = drag.pointerX - drag.offX;
+      drag.ty = drag.pointerY - drag.offY;
+    }
+    live.textContent = `已拿起 ${p.name}，用方向键选择位置，Enter 放下，Esc 取消`;
+    loop();
+  }
+
+  function loop() {
+    if (!drag) return;
+    const d = drag;
+
+    // 指针靠近看板左右边缘时横向滚动
+    const br = board.getBoundingClientRect();
+    const edge = 64;
+    if (!d.kb) {
+      let vx = 0;
+      if (d.pointerX < br.left + edge) vx = -(1 - Math.max(0, d.pointerX - br.left) / edge) * 13;
+      else if (d.pointerX > br.right - edge) vx = (1 - Math.max(0, br.right - d.pointerX) / edge) * 13;
+      if (vx) board.scrollLeft += vx;
+
+      // 指针靠近目标列上下边缘时，该列内部滚动
+      if (d.targetCol) {
+        const cr = d.targetCol.getBoundingClientRect();
+        const body = d.targetCol.querySelector('.col-body');
+        const vyEdge = 52;
+        let vy = 0;
+        if (d.pointerY < cr.top + vyEdge) vy = -(1 - Math.max(0, d.pointerY - cr.top) / vyEdge) * 11;
+        else if (d.pointerY > cr.bottom - vyEdge) vy = (1 - Math.max(0, cr.bottom - d.pointerY) / vyEdge) * 11;
+        if (vy) body.scrollTop += vy;
+      }
+    }
+
+    // 卡片轻轻往槽位吸一点
+    if (!d.kb) {
+      const sr = d.slot.getBoundingClientRect();
+      if (sr.width) {
+        const magX = 0.14;
+        const magY = 0.08;
+        d.tx += (sr.left - d.tx) * magX;
+        d.ty += (sr.top - d.ty) * magY;
+      }
+      // 追指针：位置平滑，不瞬移
+      const nx = d.gx + (d.tx - d.gx) * 0.34;
+      const ny = d.gy + (d.ty - d.gy) * 0.34;
+      const vel = nx - d.gx;
+      d.rot += (Math.max(-2.6, Math.min(2.6, vel * 0.28)) - d.rot) * 0.2;
+      d.gx = nx;
+      d.gy = ny;
+      d.ghost.style.transform = `translate3d(${d.gx}px, ${d.gy}px, 0) rotate(${d.rot.toFixed(2)}deg) scale(1.02)`;
+    }
+
+    d.raf = requestAnimationFrame(loop);
+  }
+
+  function updateTarget(clientX, clientY) {
+    const d = drag;
+    if (!d) return;
+    d.pointerX = clientX;
+    d.pointerY = clientY;
+    if (!d.kb) {
+      d.tx = clientX - d.offX;
+      d.ty = clientY - d.offY;
+    }
+    const col = colOf(clientX, clientY);
+    if (col) {
+      if (col !== d.targetCol) {
+        d.targetCol?.classList.remove('is-target');
+        col.classList.add('is-target');
+        d.targetCol = col;
+      }
+      const index = indexAt(col, clientY);
+      if (!d.kb) {
+        // 由槽位当前所在判断是否需要换位
+        const body = col.querySelector('.col-body');
+        if (!body.contains(d.slot)) moveSlot(col, index);
+        else {
+          const at = indexOfSlot(col);
+          // 指针越过相邻卡片的中心才换位，避免抖动
+          if (index !== at) {
+            const cards = [...body.querySelectorAll('.card:not(.is-dragging-card)')];
+            if (index === at + 1 || index === at - 1) moveSlot(col, index);
+            else if (index !== at) moveSlot(col, index);
+          }
+        }
+      }
+    }
+  }
+
+  function dropAnim(toRect, onDone) {
+    const d = drag;
+    const from = `translate3d(${d.gx}px, ${d.gy}px, 0) rotate(${d.rot.toFixed(2)}deg) scale(1.02)`;
+    const to = `translate3d(${toRect.left}px, ${toRect.top}px, 0) rotate(0deg) scale(1)`;
+    const a = d.ghost.animate([{ transform: from }, { transform: to }], {
+      duration: 190,
+      easing: 'cubic-bezier(.2, .9, .3, 1)',
+      fill: 'forwards',
+    });
+    a.onfinish = onDone;
+  }
+
+  function settle(card) {
+    const anim = card.animate(
+      [
+        { transform: 'translateY(-3px) scale(1.015)', boxShadow: '0 14px 30px rgba(10,10,11,.14)' },
+        { transform: 'translateY(0) scale(1)', boxShadow: '0 1px 2px rgba(10,10,11,.05)' },
+      ],
+      { duration: 260, easing: 'cubic-bezier(.22, 1, .36, 1)' },
+    );
+    anim.finished.catch(() => {});
+  }
+
+  function cleanup() {
+    if (!drag) return;
+    cancelAnimationFrame(drag.raf);
+    drag.ghost.remove();
+    drag.slot.remove();
+    drag.card.classList.remove('is-dragging-card');
+    document.body.classList.remove('is-dragging');
+    for (const c of board.querySelectorAll('.col')) c.classList.remove('is-target');
+    drag = null;
+  }
+
+  function commit() {
+    const d = drag;
+    if (!d) return;
+    const col = d.slot.closest('.col');
+    if (!col) { cancelDrag(); return; }
+    const index = indexOfSlot(col);
+    const targetId = col.dataset.col;
+    const rect = d.slot.getBoundingClientRect();
+
+    cancelAnimationFrame(d.raf);
+    d.raf = 0;
+
+    dropAnim(rect, () => {
+      const p = d.p;
+      // 数据换位
+      const others = PROJECTS.filter((x) => x.col === targetId && x.id !== p.id);
+      const rest = PROJECTS.filter((x) => x.id !== p.id);
+      const at = Math.min(index, others.length);
+      const target = others[at];
+      const globalIndex = target ? rest.indexOf(target) : rest.length;
+      rest.splice(globalIndex, 0, p);
+      PROJECTS.length = 0;
+      PROJECTS.push(...rest);
+      p.col = targetId;
+
+      const body = col.querySelector('.col-body');
+      const oldCards = [...body.querySelectorAll('.card')].filter((el) => !el.classList.contains('is-dragging-card'));
+      const first = new Map(oldCards.map((el) => [el, el.getBoundingClientRect()]));
+
+      cleanup();
+
+      // 把这张卡插到没动过的卡片前面（排除它自己）
+      const cardsNow = [...body.querySelectorAll('.card')].filter((el) => el !== d.card);
+      const before = cardsNow[index] || null;
+      body.insertBefore(d.card, before);
+
+      // 其余卡片平滑归位
+      for (const el of oldCards) {
+        const a = first.get(el);
+        const b = el.getBoundingClientRect();
+        const dy = a.top - b.top;
+        if (Math.abs(dy) > 0.5) el.animate([{ transform: `translateY(${dy}px)` }, { transform: 'translateY(0)' }], { duration: 230, easing: 'cubic-bezier(.22, 1, .36, 1)' });
+      }
+      settle(d.card);
+      d.card.focus({ preventScroll: true });
+      refreshCounts();
+      live.textContent = `${d.p.name} 已移到 ${STATUSES.find((s) => s.id === targetId).name}`;
+    });
+  }
+
+  function cancelDrag() {
+    const d = drag;
+    if (!d) return;
+    cancelAnimationFrame(d.raf);
+    d.raf = 0;
+    const beforeRect = d.card.getBoundingClientRect();
+    const slotRect = d.slot.getBoundingClientRect();
+    const home = d.card.classList.contains('is-dragging-card') ? slotRect : beforeRect;
+    // 回到原槽位
+    if (!d.kb) {
+      dropAnim(home, () => {
+        cleanup();
+        settle(d.card);
+        d.card.focus({ preventScroll: true });
+        refreshCounts();
+        live.textContent = '已取消';
+      });
+    } else {
+      cleanup();
+      d.card.focus({ preventScroll: true });
+      refreshCounts();
+    }
+  }
+
+  /* ---------------- 事件 ---------------- */
+  board.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0) return;
+    const card = e.target.closest('.card');
+    if (!card || card.classList.contains('ghost')) return;
+    pending = { card, x: e.clientX, y: e.clientY };
+  });
+
+  window.addEventListener('pointermove', (e) => {
+    if (pending && !drag) {
+      if (Math.hypot(e.clientX - pending.x, e.clientY - pending.y) > 4) {
+        beginDrag(pending.card, e);
+        pending = null;
+      }
+      return;
+    }
+    if (drag && !drag.kb) updateTarget(e.clientX, e.clientY);
+  });
+
+  window.addEventListener('pointerup', () => {
+    pending = null;
+    if (drag && !drag.kb) commit();
+  });
+
+  window.addEventListener('keydown', (e) => {
+    if (drag?.kb) {
+      const d = drag;
+      const cols = [...board.querySelectorAll('.col')];
+      let ci = cols.indexOf(d.targetCol);
+      let index = indexOfSlot(cols[ci]);
+      let handled = true;
+      if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+        ci = Math.max(0, Math.min(cols.length - 1, ci + (e.key === 'ArrowLeft' ? -1 : 1)));
+        const col = cols[ci];
+        d.targetCol.classList.remove('is-target');
+        col.classList.add('is-target');
+        d.targetCol = col;
+        const max = col.querySelectorAll('.card:not(.is-dragging-card)').length;
+        moveSlot(col, Math.min(index, max));
+        col.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      } else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+        index = Math.max(0, Math.min(index + (e.key === 'ArrowUp' ? -1 : 1), d.targetCol.querySelectorAll('.card:not(.is-dragging-card)').length));
+        moveSlot(d.targetCol, index);
+      } else if (e.key === 'Enter' || e.key === ' ') {
+        commit();
+      } else if (e.key === 'Escape') {
+        cancelDrag();
+      } else {
+        handled = false;
+      }
+      if (handled) e.preventDefault();
+      return;
+    }
+    if (e.key === 'Escape' && drag) { cancelDrag(); e.preventDefault(); }
+    if ((e.key === ' ' || e.key === 'Enter') && !drag) {
+      const card = document.activeElement?.closest?.('.card');
+      if (card && card.closest('.board')) {
+        beginDrag(card, null);
+        e.preventDefault();
+      }
+    }
+  });
+
+  // 键盘拿起后，方向键更新槽位；槽位的列高亮同步
+  build();
+</script>
+</body>
+</html>

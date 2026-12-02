@@ -175,7 +175,7 @@ export const FA_RESOURCES: Readonly<Record<FaResourceName, FaResource>> = {
   deals: define("deals", {
     table: faProjects,
     dates: ["fa_signing_date", "fa_expiry_date", "launch_date"],
-    filters: ["id", "status", "deal_owner", "room_id"],
+    filters: ["id", "status", "deal_owner", "room_id", "board_rank"],
     search: ["short_name", "project_code", "company_full_name", "founder"],
     sort: ["created_at", "updated_at", "status", "short_name"],
     defaultSort: ["created_at", "desc"],

@@ -76,6 +76,8 @@ export interface FaDeal {
   investment_logic: string | null
   rejection_reason: string | null
   updated_by: string | null
+  /** 看板里同一列内的排位，只在本机用，不同步云端。 */
+  board_rank: number | null
 }
 
 /** 一项工作的进度。一个项目里一项只有一行。 */
@@ -537,6 +539,11 @@ export interface FaDataApi {
   confirmWithEdits(itemId: string, edits: Record<string, unknown>): Promise<{ id: string }>
   /** 登记一条新线索（只有房间，没有新表那一行）。 */
   registerRoom(input: { id: string; title: string }): Promise<{ id: string; title: string; created: number }>
+  /**
+   * 看板里把一张项目卡片放到某列、某个位置。换列时就地改状态，规则照旧检查；
+   * reason 是拖之前用户写的原因（暂停、丢失、不接），没有就由网关补一句默认说明。
+   */
+  moveOnBoard(dealId: string, move: FaBoardMove): Promise<FaDeal>
   /** 数据迁移：选一份线上库的备份，先看清里面有什么。用户取消选文件时返回 null。 */
   pickImportBackup(): Promise<FaImportPreview | null>
   /** 数据迁移：导入刚才选的那一份。路径只能来自 pickImportBackup。 */
@@ -553,6 +560,16 @@ export interface FaImportResult {
   skipped: string[]
 }
 export interface FaImportSummary { fileName: string; at: string; result: Record<string, number> }
+
+/** 看板拖拽：拖到第几列（从 0 起，顺序见看板的八列）、这一列里的第几位，和拖之前写的原因。 */
+export interface FaBoardMove {
+  /** 列的下标：0 Leads、1 Pitch、2 执行中、3 Follow、4 Hold、5 已交割、6 Lose、7 Pass。 */
+  column: number
+  /** 放下以后在这一列里的位置，从 0 起。 */
+  rank: number
+  /** 暂停原因、丢失原因、不接的原因。不写时由网关补一句默认说明。 */
+  reason?: string
+}
 
 export interface FaSaveRequest {
   path: string
