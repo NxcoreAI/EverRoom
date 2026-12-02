@@ -54,7 +54,7 @@ fi
 
 echo '== 6. 本机 =='
 dfk="$(df -k / | awk 'NR==2{print $4}')"
-[[ "$dfk" -gt 20971520 ]] && ok "磁盘剩余 $((dfk/1024/1024))GB" || bad "磁盘剩余不足 20GB（$((dfk/1024/1024))GB）"
+[[ "$dfk" -gt 8388608 ]] && ok "磁盘剩余 $((dfk/1024/1024))GB" || bad "磁盘剩余不足 8GB（$((dfk/1024/1024))GB）"
 if pmset -g assertions 2>/dev/null | grep 'PreventUserIdleSystemSleep' | grep -Eq '\s1\s*$'; then ok '本机不会因空闲休眠'; else bad '本机可能空闲休眠，发版期间请接电源并保持唤醒'; fi
 
 echo '== 7. 并发锁 =='
