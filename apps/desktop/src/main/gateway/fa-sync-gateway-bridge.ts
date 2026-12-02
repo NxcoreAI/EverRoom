@@ -109,6 +109,15 @@ export class FaSyncGatewayBridge {
     })
   }
 
+  /** 显式认领没记归属的本机数据：网关按账号和同事档案核对，对不上就拒绝。 */
+  async claimOwnership(userId: string): Promise<FaDataOwnership> {
+    return this.request<FaDataOwnership>('/v1/fa/account/claim', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ userId }),
+    })
+  }
+
   private async request<T>(path: string, init: RequestInit = {}): Promise<T> {
     const connection = await this.ensureConnection()
     const response = await fetch(`${connection.baseUrl}${path}`, {

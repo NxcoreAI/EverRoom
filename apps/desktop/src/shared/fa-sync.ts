@@ -40,6 +40,8 @@ export interface FaSyncApi {
   ownership(options?: { quiet?: boolean }): Promise<FaDataOwnership>
   /** 先把当前账号交给网关，再读归属。进内容区以前用它。 */
   ownershipAfterSync(options?: { quiet?: boolean }): Promise<FaDataOwnership>
+  /** 显式认领一份没记归属的本机数据：只给和这份数据对得上的账号，网关再验一次。 */
+  claimOwnership(userId: string): Promise<FaDataOwnership>
   /** 归属有变化时推一次（登录、换账号、登出、网关重启补交）。 */
   onOwnershipChanged(listener: (ownership: FaDataOwnership) => void): () => void
 }

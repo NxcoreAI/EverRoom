@@ -5,8 +5,8 @@
 import type { FaInboxItemView, FaProjectWorkbenchView, FaSidebarView, FaTodayView } from '../../../../shared/fa-workbench'
 // 会议的条目种类在它自己的模块里登记进“等你确认”；内容区是这些清单都经过的地方，从这里带上它。
 import '../meeting/register'
-import '../materials/register'
 import { FaGeneralContent } from './FaGeneralContent'
+import { FaContentBoundary } from './FaContentBoundary'
 import { FaProjectContent, type FaContentBlock, type FaContentJump } from './FaProjectContent'
 import { useFaLibrary } from './FaLibrary'
 import { FaCxError } from './atoms'
@@ -50,38 +50,42 @@ export function FaContentArea(props: FaContentAreaProps) {
   if (props.view.kind === 'project') {
     const view = props.view
     return (
-      <FaProjectContent
-        roomId={view.roomId}
-        title={view.title}
-        legacyView={props.legacyView ?? null}
-        steps={props.steps ?? []}
-        pendingItems={pendingItems.filter((item) => item.projectRoomId === view.roomId)}
-        block={props.block}
-        jump={props.jump ?? null}
-        onOpenInstitution={props.onOpenInstitution}
+      <FaContentBoundary key={`${view.roomId}:${props.block}`} label={t('faWorkbench:content.renderFailed')}>
+        <FaProjectContent
+          roomId={view.roomId}
+          title={view.title}
+          legacyView={props.legacyView ?? null}
+          steps={props.steps ?? []}
+          pendingItems={pendingItems.filter((item) => item.projectRoomId === view.roomId)}
+          block={props.block}
+          jump={props.jump ?? null}
+          onOpenInstitution={props.onOpenInstitution}
+          onOpenDocument={props.onOpenDocument}
+          onConfirm={props.onConfirm}
+          onReject={props.onReject}
+          onSettle={props.onSettle}
+          confirmBusy={props.confirmBusy}
+          confirmError={props.confirmError}
+          onJumpHandled={props.onJumpHandled ?? (() => {})}
+          onOpenBlock={props.onBlockChange}
+        />
+      </FaContentBoundary>
+    )
+  }
+  return (
+    <FaContentBoundary label={t('faWorkbench:content.renderFailed')}>
+      <FaGeneralContent
+        pendingByRoom={pendingByRoom}
+        pendingItems={pendingItems}
+        today={props.today}
+        onOpenProject={props.onOpenProject}
         onOpenDocument={props.onOpenDocument}
         onConfirm={props.onConfirm}
         onReject={props.onReject}
         onSettle={props.onSettle}
         confirmBusy={props.confirmBusy}
         confirmError={props.confirmError}
-        onJumpHandled={props.onJumpHandled ?? (() => {})}
-        onOpenBlock={props.onBlockChange}
       />
-    )
-  }
-  return (
-    <FaGeneralContent
-      pendingByRoom={pendingByRoom}
-      pendingItems={pendingItems}
-      today={props.today}
-      onOpenProject={props.onOpenProject}
-      onOpenDocument={props.onOpenDocument}
-      onConfirm={props.onConfirm}
-      onReject={props.onReject}
-      onSettle={props.onSettle}
-      confirmBusy={props.confirmBusy}
-      confirmError={props.confirmError}
-    />
+    </FaContentBoundary>
   )
 }

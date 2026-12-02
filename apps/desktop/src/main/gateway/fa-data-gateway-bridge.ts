@@ -156,8 +156,9 @@ export class FaDataGatewayBridge {
 
   /** 上一次导入。 */
   async importLast(): Promise<unknown> {
+    // 没导过的时候网关回 data: null：当作“没有上一次”，不报错。
     const response = await this.request<{ data: unknown }>('/v1/fa/source-import/last')
-    return response.data
+    return response?.data ?? null
   }
 
   /** 取网关生成的一份文件：导出的表格、打了水印的 PDF。只认 FA 自己的接口，不做通用的取文件通道。 */

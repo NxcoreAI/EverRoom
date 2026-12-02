@@ -23,11 +23,12 @@ import { useState } from 'react'
 import { FaSidebar } from './fa-workbench/FaSidebar'
 import { FaDialogs, openFaDialog } from './fa-workbench/dialogs/FaDialogs'
 import { withSettingsMocks } from './mock-nxcore-settings'
-import { mockFaMaterials } from './mock-fa-materials'
 import { mockFaData, mockSummary } from './mock-fa-data'
 import { addMeetingsToCalendar, mockMeetings, type MockMeetingScenario } from './mock-fa-meeting'
 import { FaWorkbenchPage } from './fa-workbench/FaWorkbenchPage'
-import { FaWorkbenchProvider } from './fa-workbench/FaWorkbenchContext'
+import { FaWorkbenchProvider, useFaWorkbench } from './fa-workbench/FaWorkbenchContext'
+import { requestFaBlock } from './fa-workbench/content/blockRequest'
+import type { FaContentBlock } from './fa-workbench/content/FaProjectContent'
 import { FaOwnershipProvider } from './fa-workbench/ownership/FaOwnershipContext'
 import zh from './i18n/locales/zh-CN/faWorkbench.json'
 import en from './i18n/locales/en-US/faWorkbench.json'
@@ -239,25 +240,10 @@ nextMonth.setDate(1)
 nextMonth.setMonth(nextMonth.getMonth() + 1)
 const meetings = mockMeetings(scenario === 'one' || scenario === 'many' ? scenario : 'none', at, { feishuPausedUntil: params.has('paused') ? nextMonth.toISOString() : null })
 
-// 资料整理的一条待确认：毛利率两处对不上，选一处定下来。
-const mockMaterialsItems: FaInboxItemView[] = [{
-  id: 'inbox-mock-1', kind: 'fact', tier: 'single', status: 'pending', title: '毛利率（2024）：几处对不上，定一下',
-  meta: '2 处出处', occurredAt: at(1) ?? new Date().toISOString(), projectRoomId: 'proj-xingxi', projectTitle: '星析科技',
-  institutionRoomId: null, institutionTitle: null, personRoomId: null, personName: null,
-  proposal: { lead: null, scheduleActionId: null, engagement: null, task: null },
-  feedback: null, signal: null, engagement: null, writes: null, resolvedAt: null,
-  detail: {
-    type: 'materials-decision', decisionId: 'decision-mock-1', itemKey: 'finance.gross_margin', itemName: '毛利率',
-    period: '2024', conflictId: 'conf-1', sides: [
-      { value: 58.3, text: null, unit: '%', currency: null, approx: false, basis: 'actual', sources: [{ evidenceId: 'ev-g1', fileName: 'BP V4.docx', place: '正文', locator: 'docx:para:8', part: 'text', quote: '毛利率 58.3%' }] },
-      { value: 55, text: null, unit: '%', currency: null, approx: false, basis: 'unknown', sources: [{ evidenceId: 'ev-g2', fileName: 'BP V4.docx', place: '正文里的表', locator: 'docx:table:1:r3c3', part: 'table', quote: '毛利率｜2024 年｜55.0%' }] },
-    ],
-  },
-}]
 const todayOf = (): FaTodayView => ({
   date: 'today',
   timezone: 'Asia/Shanghai',
-  single: [...pending.filter((item) => item.tier === 'single'), ...meetings.inboxItems(), ...mockMaterialsItems],
+  single: [...pending.filter((item) => item.tier === 'single'), ...meetings.inboxItems()],
   batch: pending.filter((item) => item.tier === 'batch'),
   meetings: meetings.todayMeetings(),
   dueTasks,
@@ -411,6 +397,16 @@ const client: FaWorkbenchClient = {
 // 和真实应用一样：侧栏点账号或“连接应用”时打开弹窗，弹窗由 FaDialogs 托管；收起按钮把名单收成窄栏。
 function Shell() {
   const [navMode, setNavMode] = useState<'full' | 'rail'>('full')
+  // 地址带 ?open=proj-xingxi&block=wiki：打开就把那个项目切到那一块，方便走查。
+  const { openProject } = useFaWorkbench()
+  const [entered] = useState(() => {
+    if (params.get('open')) {
+      openProject(params.get('open')!)
+      if (params.get('block')) requestFaBlock(params.get('open')!, params.get('block') as FaContentBlock)
+    }
+    return true
+  })
+  void entered
   const navigate = (page: string) => {
     if (page === 'settings') openFaDialog('settings')
     else if (page === 'sources') openFaDialog('connect')
@@ -461,18 +457,106 @@ const openDocument = (target: { roomId: string; documentId: string }): void => {
 }
 Object.assign(window, { __faMock: { opened, meetings, data } })
 
-window.nxcore = withSettingsMocks((window.nxcore ?? {}) as Record<string, unknown>, 'pro', true)
-// 资料整理：验证页给假数据，走和真实应用同一套组件。
+// ── wiki：本模块项目（星析）有一份 wiki，其余项目没有。页面正文用真实 markdown，走同一套渲染。 ──
+const WIKI_PAGES = [
+  { id: 'w-overview', title: '概览', type: 'page', path: 'wiki/overview.md', description: '项目一句话与关键结论' },
+  { id: 'w-purpose', title: '目的与范围', type: 'page', path: 'wiki/purpose.md' },
+  { id: 'w-concept-product', title: '产品与市场', type: 'page', path: 'wiki/concepts/product-market.md' },
+  { id: 'w-concept-competition', title: '竞争格局', type: 'page', path: 'wiki/concepts/competition.md' },
+  { id: 'w-concept-customers', title: '客户与案例', type: 'page', path: 'wiki/concepts/customers.md' },
+  { id: 'w-entity-company', title: '星析科技', type: 'page', path: 'wiki/entities/xingxi.md' },
+  { id: 'w-entity-founder', title: '周立', type: 'page', path: 'wiki/entities/zhouli.md' },
+  { id: 'w-source-dd1128', title: '2026-11-28 尽调', type: 'page', path: 'wiki/sources/2026-11-28-dd.md' },
+  { id: 'w-index', title: 'index', type: 'page', path: 'wiki/index.md' },
+]
+const WIKI_MARKDOWN: Record<string, string> = {
+  'wiki/overview.md': `---
+title: 概览
+updated: 2026-12-01
+---
+
+# 星析科技 · 项目概览
+
+星析科技做 AI 视觉质检，客户集中在 3C 制造和汽车零部件。团队 46 人，总部在苏州。目前接洽 B 轮，拟融资 2 亿元人民币。
+
+## 本轮要点
+
+- 收入：2025 年 8600 万元，2026 年预测 1.5 亿元。
+- 客户：累计 57 家，前五大客户占收入 41%。
+- 竞争：见 [[竞争格局]]。
+
+## 相关
+
+创始人背景见 [[周立]]；最近一场尽调见 [[2026-11-28 尽调]]。
+`,
+  'wiki/purpose.md': `# 目的与范围
+
+这份 wiki 回答三件事：星析做什么、拿什么证明、值多少。
+`,
+  'wiki/concepts/product-market.md': `# 产品与市场
+
+## 产品
+
+线扫相机 + 缺陷检测模型，装在产线末端。单线部署约 3 周。
+
+## 市场
+
+3C 制造视觉质检年规模约 60 亿元，年增速 18%。
+`,
+  'wiki/concepts/competition.md': `# 竞争格局
+
+- 基恩士：硬件强、价格高，主打外资工厂。
+- 国内两家同行：模型准确率落后约 5 个百分点。
+`,
+  'wiki/concepts/customers.md': `# 客户与案例
+
+## 标杆
+
+- 苏州某消费电子厂：部署 12 条线，漏检率从 3.1% 降到 0.4%。
+- 宁波某汽车零部件厂：试点 2 条线，2026 年 Q1 扩到 8 条。
+`,
+  'wiki/entities/xingxi.md': `# 星析科技
+
+成立于 2021 年，苏州。注册资本 2000 万元。
+`,
+  'wiki/entities/zhouli.md': `# 周立
+
+创始人兼 CEO。前华为海思视觉算法负责人，12 年工业视觉经验。
+`,
+  'wiki/sources/2026-11-28-dd.md': `# 2026-11-28 尽调
+
+## 结论
+
+产品已过验证期，本轮关注收入的可持续性。客户集中度偏高，需要看 2026 年新客户贡献。
+`,
+  'wiki/index.md': '# 索引\n\n自动生成的页面索引。\n',
+}
+const WIKI_GRAPH = {
+  nodes: WIKI_PAGES.map((page, index) => ({ id: page.path, title: page.title, path: page.path, inLinks: index === 0 ? 0 : 1 })),
+  edges: [
+    { source: 'wiki/overview.md', target: 'wiki/concepts/competition.md' },
+    { source: 'wiki/overview.md', target: 'wiki/entities/zhouli.md' },
+    { source: 'wiki/overview.md', target: 'wiki/sources/2026-11-28-dd.md' },
+    { source: 'wiki/concepts/product-market.md', target: 'wiki/concepts/customers.md' },
+    { source: 'wiki/concepts/competition.md', target: 'wiki/concepts/product-market.md' },
+    { source: 'wiki/sources/2026-11-28-dd.md', target: 'wiki/entities/xingxi.md' },
+  ],
+}
+const wikiRoomOf = (roomId: string): string => (roomId.startsWith('proj') && roomId !== XINGXI ? 'none' : 'ready')
 Object.assign(window.nxcore as unknown as Record<string, unknown>, {
-  faMaterials: {
-    summary: async (roomId: string) => (params.get('bare') === '1' ? { roomId, state: 'ready', lastRun: null, counts: { files: 0, evidences: 0, conflicts: 0, decisions: 0, gaps: 0, web: 0 } } : mockFaMaterials(roomId)),
-    run: async () => ({ runId: 'mrun-mock' }),
-    evidence: async () => { throw new Error('mock: 原文只在真实应用里打开') },
-    markGap: async () => ({ ok: true as const }),
-    confirm: async (itemId: string) => ({ id: itemId }),
+  knowledge: {
+    listWikiPages: async (roomId: string) => ({
+      status: wikiRoomOf(roomId),
+      items: roomId === XINGXI ? WIKI_PAGES : [],
+      pageCount: roomId === XINGXI ? WIKI_PAGES.length : 0,
+    }),
+    readWikiPage: async (roomId: string, ref: string) => ({ ref, markdown: WIKI_MARKDOWN[ref] ?? `# ${ref}\n\n（mock 没有这一页的正文）\n` }),
+    getWikiGraph: async () => WIKI_GRAPH,
+    retryWikiBuild: async () => undefined,
   },
 })
 
+window.nxcore = withSettingsMocks((window.nxcore ?? {}) as Record<string, unknown>, 'pro', true)
 createRoot(document.getElementById('mock-root')!).render(
   <LocaleProvider>
     <AccountProvider>

@@ -606,7 +606,9 @@ export class SaasClient {
       } catch (error) {
         if (refreshSubscription) throw error
       }
+      // 先读团队（顺带带回名字、邮箱），资料没齐再用本机存档补：续期只回编号，名字不跟会话一起漂。
       await this.loadTeam(refreshSubscription)
+      await this.fillAccountProfile(this.team).catch(() => undefined)
     }
     return this.currentStatus()
   }
@@ -634,8 +636,19 @@ export class SaasClient {
     try {
       const [org, me] = await Promise.all([
         this.request<{ tenantId: string; name: string; activeCount: number; seatLimit?: number | null; planName?: string | null; planEnd?: string | null }>('/fa/org'),
-        this.request<{ role?: string }>('/fa/me'),
+        this.request<{ role?: string; email?: string | null; profile?: { chineseName?: string | null; englishName?: string | null; phone?: string | null } }>('/fa/me'),
       ])
+      // 团队接口顺手带回登录人的真实资料：名字、邮箱以云端为准补进账号状态，
+      // 界面显示名字不依赖续期响应（续期只回编号）。
+      const name = me.profile?.chineseName?.trim() || me.profile?.englishName?.trim() || ''
+      if (this.account && (name || me.email || me.profile?.phone)) {
+        this.account.user = {
+          ...this.account.user,
+          ...(name ? { name } : {}),
+          ...(me.email ? { email: me.email } : {}),
+          ...(me.profile?.phone ? { phone: me.profile.phone } : {}),
+        }
+      }
       const role = me.role === 'admin' || me.role === 'super_admin' ? me.role : 'user'
       return {
         tenantId: org.tenantId,
@@ -725,6 +738,9 @@ export class SaasClient {
     })
     this.pendingAdmission = null
     await this.acceptSession(data)
+    // 团队接口顺带带回名字、邮箱：登录后马上显示真实姓名，不靠续期响应。
+    await this.loadTeam().catch(() => undefined)
+    await this.fillAccountProfile(this.team).catch(() => undefined)
     await this.loadSubscription()
     return this.currentStatus()
   }
@@ -1007,6 +1023,9 @@ export class SaasClient {
     }
     this.pendingAdmission = null
     await this.acceptSession(outcome)
+    // 团队接口顺带带回名字、邮箱：登录后马上显示真实姓名，不靠续期响应。
+    await this.loadTeam().catch(() => undefined)
+    await this.fillAccountProfile(this.team).catch(() => undefined)
     await this.loadSubscription()
     return this.currentStatus()
   }
@@ -1787,9 +1806,25 @@ export class SaasClient {
     }
     this.pendingAdmission = null
     this.authBlockedReason = null
-    /* 续租不经过 acceptSession：这里只换令牌，别把团队信息、初始密码标记清掉。 */
+    /* 续租不经过 acceptSession：续期接口只回账号编号和设备，不回名字、邮箱。这里只换令牌和
+       会话身份，资料沿用上一次的，不能拿续期响应整份覆盖——否则界面上的名字会在续期后变成空，
+       看起来像登出。 */
     this.accessToken = data.accessToken
-    this.account = data
+    const previous = this.account?.user
+    this.account = {
+      ...this.account,
+      ...data,
+      user: {
+        ...data.user,
+        ...(previous?.id === data.user.id
+          ? {
+            ...(previous.email ? { email: previous.email } : {}),
+            ...(previous.phone ? { phone: previous.phone } : {}),
+            ...(previous.name ? { name: previous.name } : {}),
+          }
+          : {}),
+      },
+    } as LoginResult
     await this.credentials.setSecureText(REFRESH_TOKEN_KEY, data.refreshToken)
   }
 
@@ -1822,8 +1857,12 @@ export class SaasClient {
       try {
         const profile = JSON.parse(storedProfile) as StoredAccountProfile
         if (profile.userId === data.user.id) {
-          const { userId: _, ...userProfile } = profile
-          data.user = { ...userProfile, ...data.user }
+          data.user = {
+            ...data.user,
+            ...(profile.email ? { email: profile.email } : {}),
+            ...(profile.phone ? { phone: profile.phone } : {}),
+            ...(profile.name ? { name: profile.name } : {}),
+          }
         }
       } catch {
         // Invalid local profile data is replaced below.
@@ -1846,6 +1885,73 @@ export class SaasClient {
       phone: data.user.phone,
       name: data.user.name,
     } satisfies StoredAccountProfile))
+    // 资料补齐（团队接口回中文名、邮箱）：要在登录路径之外补，续期和恢复会话都会用它。
+    await this.fillAccountProfile()
+  }
+
+  /**
+   * 用本机存档和团队接口补账号资料。续期接口只回编号，名字不能从续期响应里拿；
+   * 读得到新值才覆盖，读不到沿用上一次的。给了 team 参数表示调用方刚读过团队接口
+   * （团队接口自己会把名字、邮箱补进账号状态），这里只在本机存档里补缺的字段，不再发网络。
+   */
+  private async fillAccountProfile(team?: CloudAccountStatus['team'] | null): Promise<void> {
+    if (!this.account) return
+    const userId = this.account.user.id
+    let changed = false
+    const apply = (patch: { name?: string | null; email?: string | null; phone?: string | null }): void => {
+      if (!this.account) return
+      for (const key of ['name', 'email', 'phone'] as const) {
+        const value = patch[key]
+        if (typeof value !== 'string' || !value.trim() || this.account.user[key]) continue
+        this.account.user = { ...this.account.user, [key]: value }
+        changed = true
+      }
+    }
+    // 存档里没有资料（老版本、账号换过）：再用团队接口补；接口已读时不再发网络。
+    if (this.needsProfile()) {
+      const stored = await this.readStoredProfile(userId)
+      apply({
+        name: stored?.name ?? null,
+        email: stored?.email ?? null,
+        phone: stored?.phone ?? null,
+      })
+    }
+    if (team === undefined && this.needsProfile()) {
+      try {
+        const me = await this.request<{ email?: string | null; phone?: string | null; profile?: { chineseName?: string | null; englishName?: string | null; phone?: string | null } }>('/fa/me')
+        apply({
+          name: me.profile?.chineseName ?? me.profile?.englishName ?? null,
+          email: me.email ?? null,
+          phone: me.profile?.phone ?? me.phone ?? null,
+        })
+      } catch {
+        // 团队接口读不到：沿用存档里的名字，不把资料清空。
+      }
+    }
+    if (changed) {
+      await this.credentials.setPlainText(ACCOUNT_PROFILE_KEY, JSON.stringify({
+        userId,
+        email: this.account.user.email,
+        phone: this.account.user.phone,
+        name: this.account.user.name,
+      } satisfies StoredAccountProfile))
+    }
+  }
+
+  private async readStoredProfile(userId: string): Promise<StoredAccountProfile | null> {
+    const storedProfile = await this.credentials.getPlainText(ACCOUNT_PROFILE_KEY)
+    if (!storedProfile) return null
+    try {
+      const profile = JSON.parse(storedProfile) as StoredAccountProfile
+      return profile.userId === userId ? profile : null
+    } catch {
+      return null
+    }
+  }
+
+  /** 还缺显示用的资料（名字、邮箱、手机号都没读出来）。 */
+  private needsProfile(): boolean {
+    return !this.account?.user.name && !this.account?.user.email && !this.account?.user.phone
   }
 
   /** 团队信息每天最多读一次；登录或手动刷新时强制重读。读失败不清旧值，界面继续显示上一次的。 */

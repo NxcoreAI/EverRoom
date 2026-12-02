@@ -74,3 +74,8 @@
   outline: 2px solid var(--fa-ring);
   outline-offset: 2px;
 }
+/* 认领失败的原因：留在卡片里，不弹窗。 */
+.fa-ownership-error {
+  font: 400 12px/1.6 var(--fa-font);
+  color: var(--fa-alert-ink);
+}

@@ -10,6 +10,9 @@ import { DatabaseZap, LoaderCircle, Upload } from 'lucide-react'
 import { useLocale } from '@/i18n/LocaleContext'
 import type { FaDataApi, FaImportPreview, FaImportResult, FaImportSummary } from '../../../../shared/fa-data'
 
+/** 计数字段名到中文名。网关回单数（summary）、界面用复数，两种都认。 */
+const COUNT_LABEL_LABEL = (key: string): string => COUNT_LABEL[key] ?? COUNT_LABEL[`${key}s`] ?? COUNT_LABEL[`${key.replace(/ies$/, 'y')}`] ?? key
+
 const COUNT_LABEL: Record<string, string> = {
   projects: '项目', firms: '机构', contacts: '投资人', progress: '工作项进度', tracklog: '对接记录', todos: '待办',
   events: '会议', documents: '文件', watermarkLogs: '分发记录', summaries: '路演小结', callReports: '立项评估',
@@ -112,10 +115,22 @@ export function DataMigrationSettingsSection() {
             <small>
               {Object.entries(counts)
                 .filter(([key, value]) => key !== 'skipped' && typeof value === 'number' && value > 0)
-                .map(([key, value]) => `${COUNT_LABEL[key] ?? key} ${String(value)}`)
+                .map(([key, value]) => `${COUNT_LABEL_LABEL(key)} ${String(value)}`)
                 .join(' · ')}
             </small>
             {skipped.length ? <small>{t('surface:settings.dataMigrationSkipped', { n: skipped.length })}</small> : null}
+          </div>
+        </div>
+      ) : null}
+
+      {/* 跳过明细：网关给的是“资源名：原因”，原样列出来，让人知道哪几行没导进去。 */}
+      {skipped.length ? (
+        <div className="reality-setting-row">
+          <div>
+            <small>{t('surface:settings.dataMigrationSkippedDetail')}</small>
+            <ul className="settings-skip-list">
+              {skipped.map((line, index) => <li key={`${String(index)}-${line}`}>{line}</li>)}
+            </ul>
           </div>
         </div>
       ) : null}
