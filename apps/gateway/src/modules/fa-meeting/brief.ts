@@ -221,16 +221,16 @@ export function buildBrief(input: FaBriefInput): FaMeetingBrief {
     }
   }
 
-  /* 答应过什么、还欠什么。 */
+  /* 已承诺事项和待交付事项。 */
   const owedLines = new Lines();
-  if (tracklog && text(tracklog.owed)) owedLines.add(`还欠对方：${clip(text(tracklog.owed), 200)}`, tracklogSource);
+  if (tracklog && text(tracklog.owed)) owedLines.add(`待交付事项：${clip(text(tracklog.owed), 200)}`, tracklogSource);
   if (tracklog && text(tracklog.next_action)) owedLines.add(`答应过的下一步：${clip(text(tracklog.next_action), 200)}`, tracklogSource);
   const todos = selectAllWhere(db, resourceOf("deal_todos"), sql`deal_id = ${dealId} and completed = 0`)
     .sort((a, b) => new Date(String(a.deadline)).getTime() - new Date(String(b.deadline)).getTime());
   for (const todo of todos.slice(0, 10)) {
     owedLines.add(`还没做完的待办：${clip(text(todo.title), 80)}（${whenLabel(todo.deadline, timezone)}，${personNames(db, list(todo.assignees)) || "没有指定人"}）`, record("todo", todo), String(todo.deadline));
   }
-  if (owedLines.items.length === 0) owedLines.add("没有记下答应过什么、还欠什么。");
+  if (owedLines.items.length === 0) owedLines.add("没有记下已承诺事项和待交付事项。");
 
   const attendeeNames = personNames(db, list(event.attendees));
   return {

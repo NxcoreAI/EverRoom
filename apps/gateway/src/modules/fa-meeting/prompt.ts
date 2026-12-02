@@ -66,7 +66,7 @@ export function draftPrompt(context: FaMeetingContext, segments: readonly FaMeet
     `- 已经发过的材料：${context.sentTicks.length > 0 ? context.sentTicks.map((tick) => `${tick.label}${tick.date ? `（${tick.date}）` : ""}`).join("、") : "（没有）"}`,
     `- 最近一条反馈：${context.latestFeedback ? JSON.stringify(context.latestFeedback.slice(0, 300)) : "（没有）"}`,
     `- 上次记的下一步：${context.nextAction ? JSON.stringify(context.nextAction) : "（没有）"}`,
-    `- 上次记的还欠对方：${context.owed ? JSON.stringify(context.owed) : "（没有）"}`,
+    `- 上次记的待交付事项：${context.owed ? JSON.stringify(context.owed) : "（没有）"}`,
     "",
     "## 转写（每行一段）",
     ...lines,
@@ -111,7 +111,7 @@ export function briefPointsPrompt(input: {
     "",
     "写 3 到 6 条要点，给去开会的人看：",
     "1. 对方是谁、关注什么（看机构的偏好和以前提过的问题）。",
-    "2. 上次说到哪（看最近的反馈、下一步、还欠对方的东西）。",
+    "2. 上次说到哪（看最近的反馈、下一步、待交付事项）。",
     "3. 今天不宜承诺什么（看还没给的东西、没定的数字、对方以前的顾虑）。",
     "每条不超过 60 个字。每条至少引一个编号，编号必须原样出自上面的方括号。资料里没有依据的要点不要写。资料不够就少写几条。",
   ].join("\n");
@@ -157,7 +157,7 @@ export function briefReportPrompt(input: {
     "1. 只根据给的资料写。资料不够就少写，不要编。资料里没有依据的句子不要写；实在没有依据的，basis 给空数组。",
     "2. 每段、每条、每个问题都带 basis：上面方括号里出现过的编号，原样照抄，一条至少引一个。",
     "3. 要问的问题写 3~6 个。每个问题都要能帮这次会往前推一步，不要问资料里已经有答案的。",
-    "4. “分寸”里要按资料里的“还欠对方”“没定的数字”“对方以前的顾虑”逐条点出。",
+    "4. “分寸”里要按资料里的“待交付事项”“没定的数字”“对方以前的顾虑”逐条点出。",
     "5. 用简体中文。短句，一句一个事实。",
     "6. 只输出一个 JSON 对象。不要 Markdown 代码围栏，不要前言后语。",
   ].join("\n");

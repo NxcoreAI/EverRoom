@@ -14,6 +14,7 @@ import { useLocale } from '@/i18n/LocaleContext'
 import { faLinkTarget } from '../brief'
 import { FA_MATERIALS_CHANGED_EVENT } from '../rail/FaMaterialsList'
 import { FaMarkdown, FaMessage, FaThread } from '../thread'
+import { FaTrace } from './FaTrace'
 import { noteExcerpt, noteWords, withNotes, type FaChatNote } from './notes'
 import { friendlyRunError } from './runError'
 import {
@@ -161,7 +162,7 @@ export function FaChat({
 }) {
   const { t, locale } = useLocale()
   const {
-    messages, activeRunId, toolCallsByRun, pendingApprovals, resolvingApprovalIds,
+    messages, activeRunId, toolCallsByRun, activityByRun, reasoningByRun, pendingApprovals, resolvingApprovalIds,
     cancelledRunIds, interruptedRunIds, failedRunErrors, error, loading, resolveApproval, stop, sessions,
   } = session
   const busy = Boolean(activeRunId)
@@ -193,6 +194,26 @@ export function FaChat({
   useEffect(() => { if (lastRunId) lastRunIdRef.current = lastRunId }, [lastRunId])
 
   const tools = useMemo(() => Object.values(toolCallsByRun).flat(), [toolCallsByRun])
+  /**
+   * 这一轮想过的内容。调用工具以后运行时从零写下一段正文，会清掉正在流式的思考；
+   * 轨迹记的是发生过的事，清掉的那段也要留着。
+   */
+  const reasoningSeen = useRef<Record<string, string>>({})
+  for (const [runId, text] of Object.entries(reasoningByRun)) {
+    if (text.trim()) reasoningSeen.current[runId] = text
+  }
+  const reasoningFor = (runId: string) => reasoningByRun[runId] ?? reasoningSeen.current[runId]
+  // 助手这一轮做了哪些事：工具、工具前后说的话、想的过程。每一轮在对话里只有一条：
+  // 还没出字时占在末尾，出了字以后排在这一轮正文的下面。同一轮换位置时换一个 key，收起和展开的状态跟着重来，
+  // 这一轮结束时也换一次，跑完的轨迹从展开换成收起。
+  const traceAt = (runId: string, active: boolean, slot: 'end' | 'answer' | 'done') => (
+    <FaTrace
+      key={`trace:${runId}:${slot}`}
+      activity={activityByRun[runId]}
+      reasoning={reasoningFor(runId)}
+      active={active}
+    />
+  )
   /** 每一轮的最后一条消息，以及哪些轮有助手的话。被停下的那一轮可能只有用户的话。 */
   const runEnds = useMemo(() => {
     const last = new Map<string, string>()
@@ -304,14 +325,18 @@ export function FaChat({
   const pendingProjectRequest = busy || !onHandOff
     ? null
     : findPendingProjectRequest(tools, messages, dismissedSelections, projects)
-  // 这一轮还没有助手消息时才画“等回复”的占位行。消息开始以后那一条自己画“正在想”（字可能要等模型想完才来），
-  // 这里再画一行就成了两个回复。
-  const awaitingReply = busy && !messages.some((message) => (
-    message.runId === activeRunId && message.role === 'assistant'
-  ))
+  const answer = messages.filter((message) => message.role === 'assistant' && message.runId === activeRunId).at(-1)
+  // 这一轮还没有助手的正文时才画“等回复”的占位行。正文开始以后那一行自己画“正在想”（字可能要等模型想完才来），
+  // 这里再画一行就成了两个回复。执行轨迹单独一条，挂在末尾。
+  const awaitingReply = busy && !answer
   // 最后一条还不是助手的话（刚发出，或停在出字以前）：这一轮生成的东西跟着末尾走。
   const tailMessage = messages[messages.length - 1]
   const tailOutputs = tailMessage && tailMessage.role !== 'assistant' ? outputsFor(tailMessage.runId) : []
+  const tailRunId = tailMessage?.runId ?? null
+  const tailActive = tailRunId === activeRunId
+  const activeTrace = activeRunId ? traceAt(activeRunId, true, 'end') : null
+  // 正跑的同一轮，末尾已经有显示工具和占位的那一条：等回复那一行不再重复画这些。
+  const endHasTrace = awaitingReply && tailActive && Boolean(activeRunId)
 
   const onLink = (href: string) => {
     const target = faLinkTarget(href)
@@ -430,11 +455,16 @@ export function FaChat({
             }
             const live = message.runId === activeRunId
             const outputs = outputsFor(message.runId)
+            // 调过工具的一轮，助手在工具前后分几段说话（“我先查一下。”……“查到了。”），会话里的正文是几段连成一段的。
+            // 对话只画最后一段，也就是这一轮的回复；前面几段在轨迹里各自步骤的下面。
+            const activity = activityByRun[message.runId]
+            const hasSteps = Boolean(activity?.steps.length)
+            const reply = hasSteps ? activity!.finalAnswer || activity!.pendingAnswer : message.content
             return (
               <FaMessage key={key} avatar={avatar(live)} messageId={message.id}>
-                {message.content.trim()
-                  ? <FaMarkdown markdown={message.content} onLink={onLink} />
-                  : live ? <FaTyping /> : null}
+                {reply.trim()
+                  ? <FaMarkdown markdown={reply} onLink={onLink} />
+                  : live && !hasSteps ? <FaTyping /> : null}
                 {outputs.length ? <FaMarkdown markdown={outputsMarkdown(outputs, t)} onLink={onLink} /> : null}
                 {cancelledRunIds.has(message.runId) ? <p className="fa-chat-note">{t('faWorkbench:chat.stopped')}</p> : null}
                 {interruptedRunIds.has(message.runId) ? <p className="fa-chat-note">{t('faWorkbench:chat.interrupted')}</p> : null}
@@ -449,7 +479,13 @@ export function FaChat({
               <FaMarkdown markdown={outputsMarkdown(orphans, t)} onLink={onLink} />
             </FaMessage>
           ) : null}
-          {awaitingReply ? (
+          {awaitingReply && endHasTrace ? (
+            <FaMessage avatar={avatar(true)}>
+              {activeTrace}
+              <FaTyping />
+              {tailOutputs.length ? <FaMarkdown markdown={outputsMarkdown(tailOutputs, t)} onLink={onLink} /> : null}
+            </FaMessage>
+          ) : awaitingReply ? (
             <FaMessage avatar={avatar(true)}>
               <FaTyping />
               {tailOutputs.length ? <FaMarkdown markdown={outputsMarkdown(tailOutputs, t)} onLink={onLink} /> : null}
@@ -459,6 +495,15 @@ export function FaChat({
               <FaMarkdown markdown={outputsMarkdown(tailOutputs, t)} onLink={onLink} />
             </FaMessage>
           ) : null}
+          {answer && answer.runId === activeRunId ? traceAt(answer.runId, true, 'answer') : null}
+          {/* 跑完的那一轮：轨迹留在对话里（重新打开会话也一样），和回复下面的一样收起。 */}
+          {messages
+            .filter((message) => message.role === 'assistant' && message.runId !== activeRunId)
+            .map((message) => (
+              <Fragment key={`trace:${message.runId}`}>
+                {traceAt(message.runId, false, 'done')}
+              </Fragment>
+            ))}
           {pendingApprovals.map((approval) => (
             <div key={approval.approvalId} className="fa-approve" role="group" aria-label={t('faWorkbench:chat.approval')}>
               <div className="fa-approve-label">{t('faWorkbench:chat.approval')}</div>
@@ -468,7 +513,7 @@ export function FaChat({
                   type="button"
                   className="fa-btn fa-btn-ink"
                   disabled={resolvingApprovalIds.has(approval.approvalId)}
-                  onClick={() => { void resolveApproval(approval.approvalId, 'approved').catch(() => undefined) }}
+                  onClick={() => { void resolveApproval(approval.approvalId, 'approved_session').catch(() => undefined) }}
                 >
                   {t('faWorkbench:chat.allow')}
                 </button>

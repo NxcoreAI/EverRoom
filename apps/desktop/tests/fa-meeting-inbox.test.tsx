@@ -129,7 +129,7 @@ describe('会议的三种条目', () => {
     expect([DRAFT, LINK, EMPTY].map((id) => isOpen(renderer, id))).toEqual([true, false, false])
     // 标题行右边没有默认的那组确认和驳回：按钮都在展开的内容里，最右边是原文、确认、驳回。
     expect(buttonsOf(byClass(itemOf(renderer, DRAFT), 'fa-cx-acts')[0]!)).toEqual(['看原文', '确认', '驳回'])
-    expect(sectionLabels(renderer, DRAFT)).toEqual(['纪要', '态度', '下一步', '还欠对方', '待办建议', '新日程', '对接记录', '拿不准的'])
+    expect(sectionLabels(renderer, DRAFT)).toEqual(['纪要', '态度', '下一步', '待交付事项', '待办建议', '新日程', '对接记录', '拿不准的'])
     // 每一条后面有来源标记，写的是第一句原话在转写的第几秒。
     expect(byClass(itemOf(renderer, DRAFT), 'fa-mt-cite').map(textOf)).toEqual([
       '01:05', '02:10', '01:05 等 2 处', '03:20 等 2 处', '04:20', '05:20', '03:20', '02:10 等 2 处', '04:20', '03:20', '05:20', '05:20',
@@ -179,7 +179,7 @@ describe('会后整理的草稿', () => {
     const confirm = vi.spyOn(meetings.api, 'confirmInbox')
     const item = () => itemOf(renderer, DRAFT)
     // 对接记录列了五项，态度那一项改以后是“有兴趣”。
-    expect(byClass(item(), 'fa-mt-krow').map((row) => textOf(row.findByType('dt')))).toEqual(['跟进状态', '态度', '下一步', '还欠对方', '发过的材料'])
+    expect(byClass(item(), 'fa-mt-krow').map((row) => textOf(row.findByType('dt')))).toEqual(['跟进状态', '态度', '下一步', '待交付事项', '发过的材料'])
     expect(textOf(byClass(item(), 'fa-mt-krow')[1]!)).toBe('态度—→有兴趣')
 
     await toggle(item().findByProps({ 'aria-label': '保留待办：发数据包给澜峰资本' }), false)

@@ -154,7 +154,7 @@ export function applyDraft(deps: FaMeetingApplyDeps, record: FaMeetingApplyRecor
       throw blocked(error);
     }
 
-    // 2) 对接记录：追加一条反馈，改态度、下一步、还欠对方、跟进状态和勾。
+    // 2) 对接记录：追加一条反馈，改态度、下一步、待交付事项、跟进状态和勾。
     let tracklogId: string | null = null;
     let feedback: string | null = null;
     try {

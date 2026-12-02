@@ -191,7 +191,7 @@ describe("会议模块：会前简报", () => {
     expect(lines("history")).toEqual(["跟进状态：已路演", "11 月 20 日 反馈：想再看一下续约合同的期限分布。", "上次记的下一步：补一页续约口径说明"]);
     expect(lines("others")).toEqual(["别的项目里的往来：曜途科技 · 待推荐", "11 月 18 日 那边的反馈：那边先看路演材料。"]);
     expect(lines("project")).toEqual(["星析科技 · Leads", "负责人：我；团队：我", "项目文件：星析科技 BP v3.pdf（bp）"]);
-    expect(lines("owed")).toEqual(["还欠对方：续约口径说明", "答应过的下一步：补一页续约口径说明", "还没做完的待办：补一页续约口径说明（11 月 29 日 11:00，没有指定人）"]);
+    expect(lines("owed")).toEqual(["待交付事项：续约口径说明", "答应过的下一步：补一页续约口径说明", "还没做完的待办：补一页续约口径说明（11 月 29 日 11:00，没有指定人）"]);
     // 每一行带着它出自哪一条记录：反馈的编号是“对接记录编号:第几条”。
     const history = brief.sections[1]!.lines;
     expect(history[0]?.source).toBe(`tracklog:${tracklogRow().id}`);
@@ -221,7 +221,7 @@ describe("会议模块：会前简报", () => {
       ["这个项目对这家机构还没有对接记录。"],
       ["这家机构在别的项目里还没有往来。"],
       ["曜途科技 · Leads", "负责人：我；团队：我"],
-      ["没有记下答应过什么、还欠什么。"],
+      ["没有记下已承诺事项和待交付事项。"],
     ]);
     // 只有项目那两行带编号：要点引的就是它们。
     await service.tick();
@@ -284,7 +284,7 @@ describe("会议模块：会前简报", () => {
     test.service.update("deal_tracklog", String(tracklogRow().id), { owed: "续约口径说明" });
     const refreshed = await service.refreshBrief(soon);
     expect(pointPrompts()).toBe(3);
-    expect(refreshed.sections.find((section) => section.key === "owed")?.lines[0]?.text).toBe("还欠对方：续约口径说明");
+    expect(refreshed.sections.find((section) => section.key === "owed")?.lines[0]?.text).toBe("待交付事项：续约口径说明");
     const sourced = new Set(briefLinesOf(refreshed).map((line) => line.source));
     expect(refreshed.points.items[0]?.sources.length).toBeGreaterThan(0);
     expect(refreshed.points.items[0]?.sources.every((source) => sourced.has(source))).toBe(true);

@@ -151,6 +151,9 @@ interface ImportRow {
   candidates: string[]
 }
 
+/** 一次最多核对多少行。超过的部分不导入，但会告诉用户。 */
+const IMPORT_LIMIT = 30
+
 /** 批量导入：先粘贴，再核对。同名的直接对上，相似的给选项，已经在清单里或和上面重复的不勾。 */
 function ImportPanel({
   project, firms, contacts, onDone, onCancel,
@@ -167,9 +170,11 @@ function ImportPanel({
   const [parsed, setParsed] = useState<ImportRow[] | null>(null)
   const engaged = new Set(project.tracklog.map((row) => row.firm_id))
 
+  // 粘贴了多少行（去空行）；超过上限的部分不参与核对，要在页面上说清楚，不静默丢掉。
+  const pastedCount = text.split('\n').map((line) => line.trim()).filter(Boolean).length
   const guess = (input: string): ImportRow[] => {
     const seen = new Set<string>()
-    return input.split('\n').map((line) => line.trim()).filter(Boolean).slice(0, 30).map((line) => {
+    return input.split('\n').map((line) => line.trim()).filter(Boolean).slice(0, IMPORT_LIMIT).map((line) => {
       const [pasted = '', person = ''] = line.split(/[\s,，、]+/u).filter(Boolean)
       const exact = firms.find((firm) => firm.org_name === pasted)
       const candidates = exact
@@ -202,6 +207,9 @@ function ImportPanel({
     <div className="fa-sheet">
       <FaItem>
         <FaItemTop title={t('faWorkbench:inv.importTitle')} time={t('faWorkbench:inv.importRows', { n: parsed.length })} />
+        {pastedCount > parsed.length ? (
+          <p className="fa-error" role="alert">{t('faWorkbench:inv.importTooMany', { n: pastedCount, max: IMPORT_LIMIT })}</p>
+        ) : null}
         <div className="fa-cx-g fa-cx-head fa-cx-imp fa-cx-is-head" aria-hidden="true">
           <span /><span>{t('faWorkbench:inv.importPasted')}</span><span>{t('faWorkbench:inv.firm')}</span><span>{t('faWorkbench:inv.contact')}</span>
         </div>
