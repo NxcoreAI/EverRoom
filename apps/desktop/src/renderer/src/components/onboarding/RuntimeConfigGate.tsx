@@ -15,6 +15,8 @@ import { ProductBrand } from '@/components/ui/ProductBrand'
 import { StartupSplash } from '@/components/ui/StartupSplash'
 import { WindowControls } from '@/components/WindowControls'
 import { QrLoginPanel } from '@/components/account/QrLoginPanel'
+import { PasswordLoginPanel } from '@/components/account/PasswordLoginPanel'
+import { ChangePasswordPanel } from '@/components/settings/ChangePasswordPanel'
 import { useLocale } from '@/i18n/LocaleContext'
 import { useAccount } from '@/state/AccountContext'
 import {
@@ -38,7 +40,7 @@ import './RuntimeConfigGate.css'
  * 已登录用户撞上 SaaS 权威额度判定（402/403）不挡门：降级放行进应用，
  * AI 调用在应用内报已本地化的 402 提示，设置页可兑换。
  */
-type GateMode = 'checking' | 'app' | 'login' | 'manual' | 'validating' | 'unavailable' | 'authNetwork'
+type GateMode = 'checking' | 'app' | 'login' | 'manual' | 'validating' | 'unavailable' | 'authNetwork' | 'passwordChange'
 type ManualTab = 'llm' | 'embedding'
 
 /** 闪屏最短展示时长：决策再快也不闪现即逝。 */
@@ -112,6 +114,8 @@ export function RuntimeConfigGate({ children }: { children: ReactNode }) {
   }, [])
 
   const check = useCallback(async () => {
+    // 正在等用户改初始密码：重查会把改密面板盖回闪屏，原地不动。
+    if (modeRef.current === 'passwordChange') return
     setMode('checking')
     window.dispatchEvent(new CustomEvent('everroom-runtime-config-status', { detail: 'checking' }))
     setTestError(null)
@@ -313,13 +317,22 @@ export function RuntimeConfigGate({ children }: { children: ReactNode }) {
     }
   }
 
-  /** 登录成功后的共同放行：广播账号变化，拉取 SaaS runtime config 并连通测试。 */
   const completeGateLogin = async () => {
     // QR 扫码路径经 void 调用本函数：status 抛错不能让 rejection 被静默吞掉。
     const account = await window.nxcore!.account.status().catch(() => null)
     if (account) {
       window.dispatchEvent(new CustomEvent('everroom-account-status-changed', { detail: account }))
     }
+    // 管理员设的初始密码：先改密，再进应用。
+    if (account?.mustChangePassword === true) {
+      setMode('passwordChange')
+      return
+    }
+    await finishGateLogin()
+  }
+
+  /** 改完初始密码以后走同一条放行。 */
+  const finishGateLogin = async () => {
     // 登录钩子（main index）已启动中转保活；relayReady 触发一次续签并轮询
     // 快照直至主配置可用（中转激活重写槽位），轮询窗口内已覆盖首拉空
     // primary 的就绪竞态。失败（网络抖动等）退回网关当前快照——本地仍保留
@@ -496,6 +509,17 @@ export function RuntimeConfigGate({ children }: { children: ReactNode }) {
             </div>
           ) : null}
 
+          {mode === 'passwordChange' ? (
+            <div className="runtime-config-gate-panel runtime-config-gate-panel-form">
+              <h1 className="runtime-config-gate-login-heading">{t('surface:settings.mustChangePasswordTitle')}</h1>
+              <p>{t('surface:settings.mustChangePasswordDescription')}</p>
+              <ChangePasswordPanel
+                required
+                onChanged={() => { void finishGateLogin() }}
+              />
+            </div>
+          ) : null}
+
           {mode === 'login' && !admission ? (
             <div className="runtime-config-gate-panel">
               <h1 className="runtime-config-gate-login-heading">
@@ -542,6 +566,12 @@ export function RuntimeConfigGate({ children }: { children: ReactNode }) {
                   {testError ? <p className="runtime-config-gate-error" role="alert"><PlugZap aria-hidden="true" />{testError}</p> : null}
                 </div>
               ) : null}
+
+              <PasswordLoginPanel
+                onAccountChanged={() => undefined}
+                onLoginSucceeded={() => { void completeGateLogin() }}
+                entryDisabled={oidcPending !== null || qrActive}
+              />
 
               <QrLoginPanel
                 account={null}

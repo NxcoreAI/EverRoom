@@ -63,7 +63,7 @@ export function RemoteAgentNotificationView({ target, onClose }: { target: Agent
         ) : null}
         {relevantMessages.map((message) => (
           <article key={message.id} className="remote-agent-message" data-role={message.role} data-target-run={String(message.runId === target.runId)}>
-            <span>{message.role === 'assistant' ? 'EverRoom Agent' : message.role}</span>
+            <span>{message.role === 'assistant' ? '谦恒资本 Agent' : message.role}</span>
             <ReactMarkdown remarkPlugins={[remarkGfm]}>{message.content}</ReactMarkdown>
           </article>
         ))}

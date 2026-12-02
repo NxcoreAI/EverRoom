@@ -16,7 +16,7 @@ import { writeMemoryCoreGatewayConfig } from './memory-core-config'
  * 1. 外部模式:用户显式设置了 NXCORE_MEMORY_BASE_URL(非默认值)或
  *    NXCORE_MEMORY_MANAGED=false / NXCORE_MEMORY_ENABLED=false —— 不托管,gateway
  *    直接沿用桌面进程继承到的用户配置。
- * 2. 复用模式:默认端口 127.0.0.1:8420 已有健康实例(比如用户手动部署的
+ * 2. 复用模式:默认端口 127.0.0.1:8430 已有健康实例(比如用户手动部署的
  *    MemoryCore)—— 直接复用,不再拉起进程。
  * 3. 托管模式:从 git 依赖安装的 memory-core 包拉起 standalone gateway,
  *    配置全部走 TDAI_* 环境变量,LLM 复用桌面进程的 NXCORE_AI_*。
@@ -40,8 +40,11 @@ export interface MemoryCoreStartOptions {
 }
 
 const PACKAGE_NAME = '@tencentdb-agent-memory/memory-tencentdb-v2'
-const MEMORY_CORE_PORT = 8420
+// Perago（现名谦恒资本）和 EverRoom 用不同的端口。两个应用同时运行时，端口相同会让本应用
+// 走进"复用模式"，用到对方数据目录上的实例，记忆就写进了别人的数据。
+const MEMORY_CORE_PORT = 8430
 const DEFAULT_BASE_URL = `http://127.0.0.1:${MEMORY_CORE_PORT}`
+export const MEMORY_CORE_DEFAULT_BASE_URL = DEFAULT_BASE_URL
 // 全新数据目录 + 多服务并行冷启动（tsx 编译争抢 IO）时 30s 不够，实测可超一分钟。
 const STARTUP_TIMEOUT_MS = 120_000
 // SIGTERM 后留给孙进程优雅停机（OTel flush、worker/SQLite 池）的宽限；超时整组 SIGKILL。
@@ -150,7 +153,7 @@ export class MemoryCoreSupervisor {
     this.stopping = false
     this.lastAiEnvironment = options.aiEnvironment ?? null
     child.stdin.end()
-    // pid 登记：父进程被强杀后残留实例占住 8420，下次启动 probe 会误判「复用
+    // pid 登记：父进程被强杀后残留实例占住端口，下次启动 probe 会误判「复用
     // 外部实例」并带不匹配 apiKey 静默 401（issue #179）。
     registerProcessRecord(join(this.dataDirectory, 'runtime'), 'memory-core', child.pid, entryPath)
     child.stdout.setEncoding('utf8')
@@ -186,7 +189,7 @@ export class MemoryCoreSupervisor {
       console.info(`[memory-core] managed instance ready at ${DEFAULT_BASE_URL} (pid=${child.pid})`)
       return this.connection
     } catch (error) {
-      // 启动失败同样整组回收：只杀 wrapper 会留下孙进程占住 8420。
+      // 启动失败同样整组回收：只杀 wrapper 会留下孙进程占住端口。
       try {
         process.kill(-child.pid!, 'SIGTERM')
       } catch {

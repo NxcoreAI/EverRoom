@@ -1,0 +1,408 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>方案 A · 状态着色表</title>
+<link rel="stylesheet" href="shared.css">
+<style>
+  /* 矩阵表：一行一节点。状态列用底色直接着色，扫一眼就知道进行到哪。 */
+  .matrix-sec {
+    --gap: 10px;
+    --pad-x: 16px;
+  }
+
+  .mt-head {
+    display: grid;
+    grid-template-columns: 18px minmax(10em, 1fr) 96px 96px 96px 74px 112px;
+    gap: 0 var(--gap);
+    align-items: center;
+    padding: 10px var(--pad-x) 8px 12px;
+    border-bottom: 1px solid var(--line);
+    color: var(--ink-3);
+    font: 500 11.5px/1.4 var(--mono);
+    letter-spacing: .03em;
+  }
+  .mt-head .sortable { padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; text-align: left; white-space: nowrap; display: inline-flex; align-items: center; gap: 4px; }
+  .mt-head .sortable:hover { color: var(--ink); }
+  .mt-head .sortable .arr { font-size: 10px; opacity: .8; }
+
+  .mt-row {
+    display: grid;
+    grid-template-columns: 18px minmax(10em, 1fr) 96px 96px 96px 74px 112px;
+    gap: 0 var(--gap);
+    align-items: center;
+    min-height: 36px;
+    padding: 0 var(--pad-x) 0 12px;
+    border: 0;
+    background: none;
+    font: inherit;
+    color: inherit;
+    text-align: left;
+    width: 100%;
+    cursor: pointer;
+    position: relative;
+  }
+  .mt-row + .mt-row { box-shadow: inset 0 1px 0 var(--line); }
+  .mt-row:hover { background: var(--well); }
+  .mt-row.is-open { background: var(--well); box-shadow: inset 3px 0 0 var(--ink); }
+
+  .mt-name { min-width: 0; display: flex; align-items: baseline; gap: 6px; }
+  .mt-name .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13.5px; }
+  .mt-name .sub { color: var(--ink-3); font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+  .mt-date { color: var(--ink-2); font: 400 12px/1.5 var(--mono); white-space: nowrap; }
+  .mt-num { color: var(--ink-2); font: 400 12px/1.5 var(--mono); white-space: nowrap; text-align: right; }
+  .mt-num.is-over { color: var(--alert-ink); font-weight: 500; }
+
+  /* 状态着色块 */
+  .chip {
+    display: inline-flex; align-items: center; gap: 6px;
+    height: 22px; padding: 0 9px; border-radius: 6px;
+    font: 500 11.5px/1 var(--mono); white-space: nowrap;
+    border: 1px solid transparent; width: max-content;
+  }
+  .chip.is-d { background: rgba(10, 10, 11, .07); color: var(--ink); }
+  .chip.is-g { background: rgba(124, 108, 240, .12); color: var(--live-ink); border-color: rgba(124, 108, 240, .25); }
+  .chip.is-r { background: rgba(232, 137, 28, .12); color: var(--need-ink); border-color: rgba(232, 137, 28, .3); }
+  .chip.is-t { background: var(--paper); color: var(--ink-3); border-color: #d9d9de; }
+  .chip.is-n { background: transparent; color: var(--ink-3); border-color: transparent; }
+  .chip.is-n::before { content: '—'; }
+
+  .late-chip { display: inline-flex; align-items: center; height: 22px; padding: 0 8px; border-radius: 999px; background: rgba(229, 72, 77, .1); color: var(--alert-ink); font: 500 11px/1.5 var(--mono); white-space: nowrap; }
+
+  /* 分组标题行 */
+  .mt-group {
+    display: flex; align-items: center; gap: 8px;
+    min-height: 30px; padding: 0 var(--pad-x) 0 12px;
+    color: var(--ink-3); font: 500 11px/1.4 var(--mono); letter-spacing: .03em;
+    border-top: 1px solid var(--line); background: var(--well);
+  }
+  .mt-group .n { color: var(--ink-2); }
+
+  /* 签约前三项：收起一行 */
+  .mt-fold {
+    display: flex; align-items: center; gap: 8px;
+    min-height: 34px; padding: 0 var(--pad-x) 0 12px;
+    border: 0; background: none; font: inherit; color: var(--ink-2); cursor: pointer; width: 100%; text-align: left;
+    font-size: 12.5px;
+  }
+  .mt-fold:hover { background: var(--well); }
+  .mt-fold .chev { font-size: 10px; width: 14px; }
+  .mt-fold .tally { color: var(--ink-3); font: 400 11.5px/1.4 var(--mono); }
+
+  /* 展开的编辑面板：行下方一条，横跨整行 */
+  .mt-edit {
+    background: var(--well);
+    border-top: 1px solid var(--line);
+    padding: 12px var(--pad-x) 14px 40px;
+    display: flex; flex-direction: column; gap: 10px;
+  }
+  .mt-edit .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
+  .mt-edit .actions .btn { font-size: 12px; }
+  .mt-edit .actions .link { font-size: 12.5px; }
+  .mt-edit .plan-line { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; color: var(--ink-2); font-size: 12.5px; }
+  .mt-edit input[type="date"], .mt-edit input[type="text"] { height: 28px; padding: 0 8px; border: 1px solid var(--rule); border-radius: 7px; font: inherit; font-size: 12.5px; background: var(--paper); }
+  .mt-edit input[type="text"] { min-width: 260px; }
+  .mt-edit .why { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+
+  /* 按状态分组视图里的状态小标题 */
+  .mt-state-head {
+    display: flex; align-items: center; gap: 8px; min-height: 30px; padding: 0 var(--pad-x) 0 12px;
+    border-top: 1px solid var(--line); color: var(--ink-2); font-size: 12px;
+  }
+  .mt-state-head .dot { margin-right: 2px; }
+  .mt-state-head .n { color: var(--ink-3); font: 400 11.5px/1.4 var(--mono); }
+
+  .legend-line {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px;
+    padding: 10px 16px 12px; border-top: 1px solid var(--line);
+    color: var(--ink-2); font-size: 12px;
+  }
+  .legend-line .chip { height: 20px; font-size: 11px; padding: 0 7px; }
+
+  .seg-wrap { display: flex; align-items: center; gap: 10px; }
+
+  @media (max-width: 980px) {
+    .mt-head, .mt-row { grid-template-columns: 18px minmax(8em, 1fr) 84px 84px 84px 64px 0; }
+    .mt-head > :nth-child(7), .mt-row > :nth-child(7) { display: none; }
+  }
+</style>
+</head>
+<body>
+<div id="app"></div>
+
+<script src="shared.js"></script>
+<script>
+  let openPre = false;
+  let openName = null;
+  let mode = 'none';        // none | redo | na
+  let sortBy = 'flow';      // flow 流程顺序 | status 按状态分组
+
+  const SORT_RANK = { doing: 0, redo: 1, todo: 2, done: 3, na: 4 };
+  const STATE_ORDER = ['doing', 'redo', 'todo', 'done', 'na'];
+
+  /** “用时”一列：已完成算总天数，进行中算已进行天数，未开始算还剩几天，超期时给超期天数。 */
+  function useOf(item) {
+    const late = lateDays(item);
+    if (late > 0) return { text: `超期 ${String(late)} 天`, cls: 'is-over' };
+    if (item.state === 'done' && item.startKey && item.endKey) {
+      return { text: `${String(Math.max(1, daysBetween(item.startKey, item.endKey)))} 天`, cls: '' };
+    }
+    if (item.state === 'doing' || item.state === 'redo') {
+      return item.startKey ? { text: `已 ${String(Math.max(1, daysBetween(item.startKey, TODAY_KEY)))} 天`, cls: '' } : { text: '—', cls: '' };
+    }
+    if (item.state === 'todo' && item.planKey) {
+      const left = daysBetween(TODAY_KEY, item.planKey);
+      return left >= 0 ? { text: `还剩 ${String(left)} 天`, cls: '' } : { text: `逾期 ${String(-left)} 天`, cls: 'is-over' };
+    }
+    return { text: '—', cls: '' };
+  }
+
+  /** 流程视图的行：签约前三项收起一行，执行中的十六项按顺序。 */
+  function flowRows() {
+    const rows = [];
+    if (openPre) {
+      rows.push({ type: 'group', label: 'leads · pitch' });
+      PRE.forEach((item) => rows.push({ type: 'item', item }));
+      rows.push({ type: 'fold-close' });
+    } else {
+      rows.push({ type: 'pre' });
+    }
+    ITEMS.forEach((item) => rows.push({ type: 'item', item }));
+    return rows;
+  }
+
+  /** 按状态视图的行：按状态分组，每组内保持流程顺序。 */
+  function statusRows() {
+    const rows = [];
+    if (openPre) {
+      PRE.forEach((item) => rows.push({ type: 'item', item }));
+    } else {
+      rows.push({ type: 'pre' });
+    }
+    ITEMS.forEach((item) => rows.push({ type: 'item', item }));
+    const groups = new Map();
+    for (const row of rows) {
+      const key = row.type === 'pre' ? (PRE.every((entry) => entry.state === 'done') ? 'done' : 'doing') : row.item.state;
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(row);
+    }
+    const out = [];
+    for (const state of STATE_ORDER) {
+      const list = groups.get(state);
+      if (!list?.length) continue;
+      out.push({ type: 'state-head', state, count: list.length });
+      out.push(...list);
+    }
+    return out;
+  }
+
+  function chipHtml(state, late) {
+    const cls = `chip is-${STATES[state].mark}`;
+    if (late > 0) return `<span class="${cls}">${STATES[state].label}</span>`;
+    return `<span class="${cls}">${STATES[state].label}</span>`;
+  }
+
+  function rowHtml(row) {
+    if (row.type === 'group') {
+      return `<div class="mt-group">${esc(row.label)}</div>`;
+    }
+    if (row.type === 'state-head') {
+      const example = row.state;
+      return `<div class="mt-state-head"><span class="dot is-${STATES[example].mark}"></span>${STATES[example].label}<span class="n">${String(row.count)} 项</span></div>`;
+    }
+    if (row.type === 'fold-close') {
+      return `<button class="mt-fold" type="button" data-act="fold-close"><span class="chev">▾</span>收起签约前的工作</button>`;
+    }
+
+    const isPre = row.type === 'pre';
+    const item = isPre ? null : row.item;
+    const state = isPre ? (PRE.every((entry) => entry.state === 'done') ? 'done' : 'doing') : item.state;
+    const name = isPre ? '签约前的工作' : item.name;
+    const late = item ? lateDays(item) : 0;
+    const open = openName === name;
+
+    const sub = isPre
+      ? tally(PRE)
+      : (item.note ? `${item.note}` : '');
+    const startText = isPre ? `—` : (item.startKey ? shortDay(item.startKey) : '—');
+    const planText = isPre ? `—` : (item.planKey ? shortDay(item.planKey) : '—');
+    const endText = isPre ? `—` : (item.endKey ? shortDay(item.endKey) : (item.state === 'doing' || item.state === 'redo' ? '进行中' : '—'));
+    const sinceText = isPre ? '—' : useOf(item).text;
+    const sinceCls = isPre ? '' : useOf(item).cls;
+
+    return `
+      <button class="mt-row ${open ? 'is-open' : ''}" type="button" data-name="${esc(name)}" data-kind="${isPre ? 'pre' : 'item'}"
+              aria-expanded="${open}" ${isPre ? '' : `aria-label="${esc(name)}，${STATES[state].label}${late > 0 ? `，超期 ${String(late)} 天` : ''}"`}>
+        <span class="dot is-${STATES[state].mark}" aria-hidden="true"></span>
+        <span class="mt-name">
+          <span class="nm">${esc(name)}</span>
+          ${sub ? `<span class="sub">${esc(sub)}</span>` : ''}
+          ${isPre ? '<span class="sub">▸ 展开</span>' : ''}
+        </span>
+        <span class="mt-date">${startText}</span>
+        <span class="mt-date">${planText}</span>
+        <span class="mt-date">${endText}</span>
+        <span class="mt-date ${sinceCls}">${sinceText}</span>
+        <span>${late > 0 ? `<span class="late-chip">超期 ${String(late)} 天</span>` : chipHtml(state, late)}</span>
+      </button>
+      ${open && item ? editHtml(item) : ''}`;
+  }
+
+  function editHtml(item) {
+    const state = item.state;
+    const acts = [];
+    if (state === 'todo' || state === 'na') acts.push('<button class="btn btn-sm" data-act="start">记启动</button>');
+    if (state !== 'done' && state !== 'na') acts.push('<button class="btn btn-sm btn-primary" data-act="done">记完成</button>');
+    if (state === 'doing' || state === 'redo') acts.push('<button class="link" data-act="ask-redo">重做</button>');
+    if (state !== 'na') acts.push('<button class="link" data-act="ask-na">不适用</button>');
+    acts.push('<button class="link" data-act="undo">改回未开始</button>');
+
+    const why = mode === 'none' ? '' : `
+      <div class="why">
+        <span style="color:var(--ink-2)">${mode === 'redo' ? '为什么重做' : '为什么不适用'}</span>
+        <input type="text" class="why-input" placeholder="${mode === 'redo' ? '例如：估值口径调整' : '例如：双方约定不做宣传'}">
+        <button class="btn btn-sm btn-primary" data-act="save-why" disabled>保存</button>
+        <button class="link" data-act="cancel-mode">取消</button>
+      </div>`;
+
+    return `
+      <div class="mt-edit" data-edit="${esc(item.name)}">
+        <div class="actions">${acts.join('')}</div>
+        <div class="plan-line">
+          <span>计划完成日</span>
+          <input type="date" class="plan-input" value="${item.planKey ?? ''}">
+          <button class="btn btn-sm" data-act="save-plan">存</button>
+          ${item.startKey ? `<span>启动 ${shortDay(item.startKey)}</span>` : ''}
+        </div>
+        ${why}
+      </div>`;
+  }
+
+  function render() {
+    const rows = sortBy === 'flow' ? flowRows() : statusRows();
+    const all = [...PRE, ...ITEMS];
+    const total = `${String(all.length)} 项 · ${tally(all)}`;
+    const lateCount = all.filter((item) => lateDays(item) > 0).length;
+
+    mountDemo(`
+      <header class="demo-head">
+        <p class="demo-kicker">方案 A</p>
+        <h1>状态着色表</h1>
+        <p>一张矩阵表：一行一个工作节点，一列状态用五种颜色直接着色。启动、计划、结束、超期排在同一行，扫一眼就知道每项走到哪、哪项拖了。</p>
+        <ol>
+          <li>点“状态”按状态分组，同状态的节点排在一起。再点一次回到流程顺序。</li>
+          <li>点任意一行展开编辑：记启动、记完成、重做、不适用、改计划完成日。</li>
+          <li>点“签约前的工作”展开前三项，展开后可以收起。</li>
+        </ol>
+      </header>
+
+      <section class="sec matrix-sec">
+        <div class="sec-head">
+          <h2 class="sec-title">项目甘特图<span class="sec-count">${total}</span></h2>
+          <div class="sec-tools">
+            <span class="hint">${lateCount ? `<span class="late">${String(lateCount)} 项超期</span>` : '没有超期'}</span>
+            <div class="seg-wrap">
+              <span class="hint">排序</span>
+              <div class="seg" role="group" aria-label="排序">
+                <button type="button" data-sort="flow" aria-pressed="${sortBy === 'flow'}">流程顺序</button>
+                <button type="button" data-sort="status" aria-pressed="${sortBy === 'status'}">按状态</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="sheet">
+          <div class="mt-head" aria-hidden="true">
+            <span></span>
+            <span>工作项</span>
+            <span>启动</span>
+            <span>计划完成</span>
+            <span>结束</span>
+            <span>用时</span>
+            <span>状态</span>
+          </div>
+          ${rows.map(rowHtml).join('')}
+        </div>
+
+        <div class="legend-line">
+          <span class="chip is-d">已完成</span>
+          <span class="chip is-g">进行中</span>
+          <span class="chip is-r">重做中</span>
+          <span class="chip is-t">未开始</span>
+          <span class="chip is-n">不适用</span>
+        </div>
+      </section>
+
+      <p class="demo-note"><kbd>Tab</kbd> 逐行移动，<kbd>Enter</kbd> 展开编辑，<kbd>Esc</kbd> 关闭。状态改完立即更新表格。</p>
+    `);
+
+    bind();
+  }
+
+  /* ---------------- 交互 ---------------- */
+
+  function bind() {
+    for (const row of document.querySelectorAll('.mt-row, .mt-fold')) {
+      row.addEventListener('click', () => {
+        if (row.classList.contains('mt-fold')) { openPre = true; mode = 'none'; render(); return }
+        const kind = row.dataset.kind;
+        if (kind === 'pre') { openPre = true; mode = 'none'; render(); return }
+        const name = row.dataset.name;
+        openName = openName === name ? null : name;
+        mode = 'none';
+        render();
+      });
+      row.addEventListener('keydown', (event) => {
+        if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); row.click() }
+        if (event.key === 'Escape' && openName) { openName = null; render() }
+      });
+    }
+    document.querySelector('[data-act="fold-close"]')?.addEventListener('click', () => { openPre = false; render() });
+
+    for (const button of document.querySelectorAll('[data-sort]')) {
+      button.addEventListener('click', () => { sortBy = button.dataset.sort; render() });
+    }
+
+    const editor = document.querySelector('.mt-edit');
+    if (editor) {
+      const item = ALL_ITEMS.find((entry) => entry.name === openName);
+      editor.addEventListener('click', (event) => {
+        const button = event.target.closest('[data-act]');
+        if (!button) return;
+        const act = button.dataset.act;
+        if (act === 'start') { item.state = 'doing'; item.startKey = TODAY_KEY; item.planKey = item.planKey ?? shiftKey(TODAY_KEY, 7) }
+        else if (act === 'done') { item.state = 'done'; item.endKey = TODAY_KEY; if (!item.startKey) item.startKey = TODAY_KEY }
+        else if (act === 'undo') { item.state = 'todo'; item.startKey = null; item.endKey = null; item.planKey = null }
+        else if (act === 'ask-redo') { mode = 'redo'; render(); return }
+        else if (act === 'ask-na') { mode = 'na'; render(); return }
+        else if (act === 'cancel-mode') { mode = 'none'; render(); return }
+        else if (act === 'save-plan') { item.planKey = editor.querySelector('.plan-input').value || null }
+        else if (act === 'save-why') {
+          const reason = editor.querySelector('.why-input').value.trim();
+          if (!reason) return;
+          if (mode === 'redo') { item.state = 'redo'; item.startKey = item.startKey ?? TODAY_KEY; item.note = reason }
+          else { item.state = 'na'; item.note = reason }
+        }
+        openName = null;
+        mode = 'none';
+        render();
+      });
+      const whyInput = editor.querySelector('.why-input');
+      if (whyInput) {
+        const save = editor.querySelector('[data-act="save-why"]');
+        whyInput.addEventListener('input', () => { save.disabled = !whyInput.value.trim() });
+        whyInput.addEventListener('keydown', (event) => {
+          if (event.key === 'Enter' && whyInput.value.trim()) save.click();
+          event.stopPropagation();
+        });
+        whyInput.focus();
+      }
+    }
+  }
+
+  render();
+</script>
+</body>
+</html>

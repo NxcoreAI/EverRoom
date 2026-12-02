@@ -1,0 +1,83 @@
+/* 团队管理窗口：成员列表 + 邀请 / 离职表单。 */
+.fa-team { display: grid; gap: 0; }
+
+.fa-team-head {
+  display: flex; align-items: center; justify-content: space-between; gap: 16px;
+  padding: 20px 22px 14px;
+}
+.fa-team-head h2 { margin: 0; font-size: 17px; font-weight: 650; }
+.fa-team-count { color: var(--muted); font-size: 12px; }
+.fa-team-head-actions { display: flex; align-items: center; gap: 8px; }
+
+.fa-team-toolbar {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  padding: 0 22px 12px;
+}
+.fa-team-tabs { display: inline-flex; gap: 2px; padding: 2px; border-radius: 7px; background: var(--surface-alt); }
+.fa-team-tabs button {
+  padding: 5px 12px; border: 0; border-radius: 5px; background: transparent;
+  color: var(--muted); font: inherit; font-size: 12px; cursor: pointer;
+}
+.fa-team-tabs button[data-active='true'] { background: var(--surface); color: var(--text); font-weight: 600; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06); }
+
+.fa-team-search { display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px; border: 1px solid var(--border); border-radius: 7px; background: var(--surface); }
+.fa-team-search svg { width: 14px; height: 14px; color: var(--muted); }
+.fa-team-search input { width: 150px; border: 0; outline: 0; background: transparent; color: var(--text); font: inherit; font-size: 12px; }
+
+.fa-team-list { display: grid; gap: 0; margin: 0; padding: 0 12px 8px; list-style: none; overflow-y: auto; max-height: 52vh; }
+.fa-team-row {
+  display: grid; grid-template-columns: 32px minmax(0, 1fr) auto; align-items: center; gap: 12px;
+  padding: 9px 10px; border-radius: 7px;
+}
+.fa-team-row:hover { background: var(--surface-alt); }
+.fa-team-row[data-self='true'] .fa-team-identity strong::after { content: '（我）'; color: var(--muted); font-weight: 400; }
+
+.fa-team-avatar {
+  display: grid; width: 32px; height: 32px; place-items: center; border-radius: 50%;
+  background: var(--accent-soft); color: var(--accent); font-size: 13px; font-weight: 650;
+}
+.fa-team-identity { display: grid; min-width: 0; gap: 2px; }
+.fa-team-identity strong { overflow: hidden; font-size: 13px; text-overflow: ellipsis; white-space: nowrap; }
+.fa-team-identity span { overflow: hidden; color: var(--muted); font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
+
+.fa-team-controls { display: flex; align-items: center; gap: 8px; }
+.fa-team-controls select {
+  padding: 4px 8px; border: 1px solid var(--border); border-radius: 6px;
+  background: var(--surface); color: var(--text); font: inherit; font-size: 12px;
+}
+.fa-team-role { color: var(--muted); font-size: 12px; }
+.fa-team-meta { color: var(--muted); font-size: 11px; }
+.fa-team-badge {
+  padding: 2px 7px; border-radius: 999px; background: #fff3d6; color: #8a6100; font-size: 11px;
+}
+
+.fa-team-icon-button {
+  display: grid; width: 28px; height: 28px; place-items: center; padding: 0;
+  border: 1px solid var(--border); border-radius: 6px; background: var(--surface); color: var(--muted); cursor: pointer;
+}
+.fa-team-icon-button:hover:not(:disabled) { color: var(--text); }
+.fa-team-icon-button svg { width: 14px; height: 14px; }
+
+.fa-team-primary, .fa-team-secondary, .fa-team-danger {
+  display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px;
+  border-radius: 7px; border: 1px solid var(--border); background: var(--surface);
+  color: var(--text); font: inherit; font-size: 12px; font-weight: 600; cursor: pointer;
+}
+.fa-team-primary { border-color: transparent; background: var(--accent); color: #fff; }
+.fa-team-primary svg, .fa-team-secondary svg { width: 14px; height: 14px; }
+.fa-team-danger { border-color: color-mix(in srgb, #b3261e 35%, var(--border)); color: #b3261e; }
+.fa-team-primary:disabled, .fa-team-secondary:disabled, .fa-team-danger:disabled, .fa-team-icon-button:disabled { opacity: 0.5; cursor: default; }
+
+.fa-team-empty { display: flex; align-items: center; justify-content: center; gap: 8px; padding: 40px 20px; color: var(--muted); font-size: 12px; }
+.fa-team-error { margin: 0 22px 10px; color: #b3261e; font-size: 12px; }
+
+.fa-team-form { display: grid; gap: 12px; margin: 0 22px 16px; padding: 14px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface-alt); }
+.fa-team-form-title { margin: 0; font-size: 13px; font-weight: 650; }
+.fa-team-form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.fa-team-form-grid label { display: grid; gap: 4px; }
+.fa-team-form-grid span { color: var(--muted); font-size: 11px; }
+.fa-team-form-grid input, .fa-team-form-grid select {
+  padding: 6px 9px; border: 1px solid var(--border); border-radius: 6px;
+  background: var(--surface); color: var(--text); font: inherit; font-size: 12px;
+}
+.fa-team-form-actions { display: flex; justify-content: flex-end; gap: 8px; }

@@ -12,7 +12,7 @@ if (!i18n.isInitialized) {
       fallbackLng: false,
       fallbackNS: 'common',
       defaultNS: 'common',
-      ns: ['common', 'contextRoom', 'diaryReality', 'memory', 'search', 'surface'],
+      ns: ['common', 'contextRoom', 'diaryReality', 'memory', 'search', 'surface', 'faWorkbench'],
       interpolation: {
         escapeValue: false,
         prefix: '{',

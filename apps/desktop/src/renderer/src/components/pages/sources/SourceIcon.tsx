@@ -10,6 +10,7 @@ import openClawLogo from '@/assets/source-icons/openclaw.svg'
 import outlookLogo from '@/assets/source-icons/outlook.svg'
 import claudeLogo from '@/assets/source-icons/claude.svg'
 import codexLogo from '@/assets/source-icons/codex.svg'
+import tencentMeetingLogo from '@/assets/source-icons/tencent-meeting.svg'
 import obsidianLogo from '@/assets/obsidian.svg'
 
 export type SourceIconKind =
@@ -26,6 +27,7 @@ export type SourceIconKind =
   | 'claude'
   | 'codex'
   | 'feishu'
+  | 'tencent-meeting'
   | 'cherry'
   | 'hermes'
   | 'web-page'
@@ -45,10 +47,11 @@ const SOURCE_LOGOS: Record<BrandedSourceIconKind, string> = {
   claude: claudeLogo,
   codex: codexLogo,
   feishu: feishuLogo,
+  'tencent-meeting': tencentMeetingLogo,
 }
 
 /** 素材自带底板（白色圆/PNG 图）——可 100% 填满容器；其余是裸标,需留边防顶角。 */
-const TILE_ICON_KINDS = new Set<SourceIconKind>(['github', 'notion', 'feishu'])
+const TILE_ICON_KINDS = new Set<SourceIconKind>(['github', 'notion', 'feishu', 'tencent-meeting'])
 
 /** 线条 glyph 类 kind（非品牌 logo）——容器按 tone 上底色,logo 类按品牌素材呈现。 */
 export const GLYPH_KINDS = new Set<SourceIconKind>(['local-folder', 'folder-scan', 'web-page', 'ics-calendar', 'cherry', 'hermes'])

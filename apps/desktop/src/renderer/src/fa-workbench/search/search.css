@@ -1,0 +1,326 @@
+/*
+ * 搜索面板的样式。照工作台的样子：浅灰的圆角面板、白色的输入框、墨色选中的胶囊；
+ * 结果一行一条，平时没有底色，悬停是浅灰，选中的是一条白色的圆角块（和名单里选中的行一个意思）。
+ * 类名一律 fa-srch- 前缀，颜色取 --fa-* 令牌。面板挂在窗口上（不在工作台的节点里面）。
+ */
+
+.fa-srch-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 1200;
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  padding-top: 12vh;
+  background: rgba(10, 10, 11, 0.36);
+}
+
+.fa-srch {
+  display: flex;
+  width: min(680px, calc(100vw - 64px));
+  max-height: min(680px, calc(100vh - 160px));
+  flex-direction: column;
+  overflow: hidden;
+  border-radius: 28px;
+  background: var(--fa-well);
+  color: var(--fa-ink);
+  box-shadow: 0 24px 64px rgba(10, 10, 11, 0.24), 0 2px 8px rgba(10, 10, 11, 0.08);
+  font: 400 14px/1.5 var(--fa-font);
+  -webkit-font-smoothing: antialiased;
+}
+
+/* 面板不在工作台的节点里面，焦点环照工作台的画。 */
+.fa-srch :focus-visible {
+  outline: 2px solid var(--fa-live);
+  outline-offset: 2px;
+  border-radius: 10px;
+}
+
+/* 输入框的焦点环画在整块白色的输入区上（里面还有放大镜和清空按钮），不画在输入框自己身上。 */
+.fa-srch-input:focus-visible {
+  outline: none;
+}
+
+.fa-srch-field:focus-within {
+  outline: 2px solid var(--fa-live);
+  outline-offset: 2px;
+}
+
+/* ── 输入框 ── */
+
+.fa-srch-field {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 10px;
+  margin: 16px 16px 0;
+  padding: 0 12px 0 14px;
+  border-radius: 16px;
+  background: var(--fa-paper);
+  box-shadow: 0 0 0 1px var(--fa-line);
+}
+
+.fa-srch-glass {
+  flex: none;
+  color: var(--fa-ink-3);
+}
+
+.fa-srch-input {
+  width: 100%;
+  min-width: 0;
+  height: 48px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--fa-ink);
+  font: inherit;
+  font-size: 15.5px;
+  outline: none;
+}
+
+.fa-srch-input::placeholder {
+  color: var(--fa-ink-3);
+}
+
+.fa-srch-clear {
+  display: grid;
+  width: 24px;
+  height: 24px;
+  flex: none;
+  place-items: center;
+  border: 0;
+  border-radius: 50%;
+  background: var(--fa-well-2);
+  color: var(--fa-ink-2);
+  cursor: pointer;
+}
+
+.fa-srch-clear:hover {
+  background: var(--fa-rule);
+  color: var(--fa-ink);
+}
+
+/* ── 分类 ── */
+
+.fa-srch-tabs {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  gap: 2px;
+  padding: 10px 12px 6px;
+}
+
+.fa-srch-tab {
+  height: 28px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 999px;
+  background: none;
+  color: var(--fa-ink-2);
+  font: inherit;
+  font-size: 13px;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background var(--shell-motion-duration) var(--shell-motion-easing);
+}
+
+.fa-srch-tab:hover {
+  background: var(--fa-well-2);
+  color: var(--fa-ink);
+}
+
+.fa-srch-tab[aria-pressed='true'] {
+  background: var(--fa-ink);
+  color: #fff;
+  font-weight: 500;
+}
+
+.fa-srch-tab[aria-pressed='true']:hover {
+  background: #2b2b30;
+}
+
+/* 这一次输入在这一类里没有命中：标签变淡，还点得动。选中的那一个不变淡。 */
+.fa-srch-tab[data-empty='true'] {
+  opacity: 0.45;
+}
+
+/* ── 结果 ── */
+
+.fa-srch-results {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  /* 底下多留一段并渐隐：结果比面板长时，最后一行是被淡出去的，不是被硬切掉的；滚到底时淡出去的是这段留白。 */
+  padding: 2px 12px 40px;
+  -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 28px), transparent);
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 28px), transparent);
+}
+
+.fa-srch-group {
+  padding-top: 4px;
+}
+
+.fa-srch-ghead {
+  display: flex;
+  height: 28px;
+  align-items: center;
+  gap: 8px;
+  padding: 0 10px;
+}
+
+.fa-srch-gname {
+  color: var(--fa-ink-3);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+.fa-srch-gcount {
+  color: var(--fa-ink-3);
+  font: 400 11.5px/1.4 var(--fa-mono);
+}
+
+.fa-srch-more {
+  display: inline-flex;
+  height: 22px;
+  align-items: center;
+  margin-left: auto;
+  padding: 0 6px 0 8px;
+  border: 0;
+  border-radius: 999px;
+  background: none;
+  color: var(--fa-ink-3);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.fa-srch-more svg {
+  color: var(--fa-ink-3);
+}
+
+.fa-srch-more:hover {
+  background: var(--fa-well-2);
+  color: var(--fa-ink);
+}
+
+.fa-srch-row {
+  display: grid;
+  min-height: 48px;
+  grid-template-columns: 30px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 12px 8px 10px;
+  border-radius: 14px;
+  cursor: pointer;
+}
+
+.fa-srch-row:hover {
+  background: var(--fa-well-2);
+}
+
+.fa-srch-row[aria-selected='true'],
+.fa-srch-row[aria-selected='true']:hover {
+  background: var(--fa-paper);
+  box-shadow: 0 0 0 1px var(--fa-rule);
+}
+
+.fa-srch-text {
+  display: block;
+  min-width: 0;
+}
+
+.fa-srch-title,
+.fa-srch-sub {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.fa-srch-title {
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.fa-srch-sub {
+  color: var(--fa-ink-2);
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+
+.fa-srch-note {
+  color: var(--fa-ink-3);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.fa-srch-note[data-alert='true'],
+.fa-srch-ico[data-alert='true'] {
+  color: var(--fa-alert-ink);
+}
+
+.fa-srch-mark {
+  border-radius: 3px;
+  background: rgba(232, 137, 28, 0.2);
+  color: inherit;
+}
+
+.fa-srch-state {
+  margin: 0;
+  padding: 32px 16px;
+  color: var(--fa-ink-3);
+  font-size: 13.5px;
+  text-align: center;
+}
+
+.fa-srch-state .fa-srch-more {
+  margin-left: 4px;
+}
+
+/* 结果下面再跟一句说明（索引还在建）：贴着结果，不居中。 */
+.fa-srch-group ~ .fa-srch-state,
+.fa-srch-state + .fa-srch-state {
+  padding: 6px 12px 8px;
+  font-size: 12px;
+  text-align: left;
+}
+
+/* ── 从搜索跳过去以后落到的地方 ── */
+
+/* 整块的锚点：滚过去时上面留一点，不被顶边挡住。 */
+.fa-srch-at-eval,
+.fa-srch-at-closing,
+.fa-srch-at-weekly {
+  scroll-margin-top: 16px;
+}
+
+
+.fa-srch-flash {
+  animation: fa-srch-flash 2s ease-out;
+}
+
+@keyframes fa-srch-flash {
+  0%,
+  30% {
+    box-shadow: inset 0 0 0 999px color-mix(in srgb, var(--fa-live) 14%, transparent), inset 0 0 0 1.5px color-mix(in srgb, var(--fa-live) 55%, transparent);
+  }
+
+  100% {
+    box-shadow: inset 0 0 0 999px transparent, inset 0 0 0 1.5px transparent;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fa-srch *,
+  .fa-srch *::before,
+  .fa-srch *::after {
+    transition: none !important;
+  }
+
+  .fa-srch-flash {
+    animation: none;
+    box-shadow: inset 0 0 0 999px color-mix(in srgb, var(--fa-live) 14%, transparent), inset 0 0 0 1.5px color-mix(in srgb, var(--fa-live) 55%, transparent);
+  }
+}

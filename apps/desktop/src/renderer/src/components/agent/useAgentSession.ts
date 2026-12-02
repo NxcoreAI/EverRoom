@@ -33,6 +33,14 @@ import {
   type ReducedAgentRunEvents,
 } from './agentRunActivity'
 import { buildAgentRunContext } from './agentRunContext'
+import {
+  isUserSession,
+  sessionStorageKeyBase,
+  sessionCreateTarget,
+  sessionListQuery,
+  sessionScopeKey,
+  type AgentSessionScope,
+} from './agentSessionScope'
 import type { MentionedAgent, MentionedItem } from './agentMentions'
 import { plainTextFromMarkdown } from './agentTextUtils'
 import {
@@ -90,9 +98,10 @@ export interface QueuedAgentSubmission {
   referencedConversationId?: string
   mentionedAgents?: MentionedAgent[]
   mentions?: MentionedItem[]
+  noteCards?: Array<{ excerpt: string; note: string; title?: string }>
+  displayContent?: string
 }
 
-const SESSION_KEY_BASE = 'nxcore-ce:agent-session'
 const SESSION_KEY_VERSION = 2
 /** 流式事件合并节拍：10fps 足够顺滑，同时把长对话的渲染负载压下来。 */
 const AGENT_EVENT_FLUSH_MS = 100
@@ -137,18 +146,9 @@ function persistChannelAgentId(agentId: string | null): void {
 // 认领时框架外兜底一次：取任一会话 id 作为当前选择。
 const LEGACY_SESSION_STORAGE_KEY = 'nxcore-ce:agent-sessions:v1'
 
-function isUserSession(session: AgentSession): boolean {
-  return session.pageLabel !== 'Remote Agent'
-    && !session.pageLabel.startsWith('AI ')
-}
-
-function sessionScope(_pageLabel?: string, _roomId?: string | null): string {
-  return 'global'
-}
-
-function createSessionStore() {
+function createSessionStore(scope?: AgentSessionScope | null) {
   return createVersionedLocalStorageStore<string>({
-    keyBase: SESSION_KEY_BASE,
+    keyBase: sessionStorageKeyBase(scope),
     version: SESSION_KEY_VERSION,
     adoptBaseline: () => '',
     fallback: '',
@@ -170,18 +170,19 @@ function readLegacySession(): string | null {
   }
 }
 
-function readStoredSession(): string | null {
+function readStoredSession(scope?: AgentSessionScope | null): string | null {
   try {
-    const stored = createSessionStore().get()
-    return stored || readLegacySession()
+    const stored = createSessionStore(scope).get()
+    // 只认全局那份的老键；项目作用域是新的，没有老数据可认。
+    return stored || (scope ? null : readLegacySession())
   } catch {
     return null
   }
 }
 
-function storeSession(sessionId: string | null): void {
+function storeSession(scope: AgentSessionScope | null | undefined, sessionId: string | null): void {
   try {
-    const store = createSessionStore()
+    const store = createSessionStore(scope)
     if (sessionId) store.set(sessionId)
     else store.clear()
   } catch {
@@ -198,13 +199,21 @@ export function isAutoFallbackTitle(serverTitle: string | null | undefined, acce
   return serverTitle?.trim() === acceptedPrompt.slice(0, 48).trim()
 }
 
+/**
+ * scope 缺省是全局那一份对话。按项目分开的对话传 scope：会话编号按作用域分开存，
+ * 只列出并新建这个作用域自己的会话。pageLabel 和 roomId 仍用于运行上下文。
+ */
 export function useAgentSession(
   pageLabel: string,
   roomId: string | null,
   rooms: AgentRoomReference[],
+  scope?: AgentSessionScope | null,
 ) {
   const { locale, t } = useLocale()
-  const api = window.nxcore?.agent
+  // 桌面端给的通道对象在应用运行期间不会换，只在挂载时取一次。
+  // 逐次渲染重取的话，遇到每次取都返回新对象的通道（验证页的 mock 就是这样），
+  // 以它为依赖的挂载副作用会每次渲染都重跑，界面陷入无限刷新。
+  const [api] = useState(() => window.nxcore?.agent)
   const [sessionId, setSessionId] = useState<string | null>(null)
   const [sessions, setSessions] = useState<AgentSession[]>([])
   const [currentSession, setCurrentSession] = useState<AgentSession | null>(null)
@@ -227,6 +236,8 @@ export function useAgentSession(
   const [cancelledRunIds, setCancelledRunIds] = useState<ReadonlySet<string>>(() => new Set<string>())
   /** 网关重启/异常中断的 run（有 run.interrupted、无 run.completed）：同上。 */
   const [interruptedRunIds, setInterruptedRunIds] = useState<ReadonlySet<string>>(() => new Set<string>())
+  /** 失败那一轮的原因，按 runId 记：失败的说明挂在那一轮末尾，重开对话还在。 */
+  const [failedRunErrors, setFailedRunErrors] = useState<ReadonlyMap<string, string>>(() => new Map<string, string>())
   /** 停止后的中性回执（不伪装成错误），由 AgentPanel 以 info toast 展示。 */
   const [runNotice, setRunNotice] = useState<{ id: string; message: string } | null>(null)
   const [pendingApprovals, setPendingApprovals] = useState<PendingShellApproval[]>([])
@@ -254,7 +265,9 @@ export function useAgentSession(
   const terminalRunIdsRef = useRef(new Set<string>())
   const messageStartedRunIdsRef = useRef(new Set<string>())
   const sessionIdRef = useRef<string | null>(null)
-  const activeScopeRef = useRef(sessionScope(pageLabel, roomId))
+  const scopeRef = useRef(scope)
+  scopeRef.current = scope
+  const activeScopeRef = useRef(sessionScopeKey(scope))
   /** AI 标题生成素材：runId → 网关脱敏后的用户 prompt（与兜底标题同源）。 */
   const userPromptByRun = useRef(new Map<string, string>())
   const assistantContentByRun = useRef(new Map<string, string>())
@@ -553,7 +566,11 @@ export function useAgentSession(
       }
       if (event.type === 'run.failed') {
         const message = (event.payload as { message?: unknown }).message
-        setError(typeof message === 'string' ? message : t('surface:useAgentSession.runFailed'))
+        const text = typeof message === 'string' && message.trim()
+          ? message
+          : t('surface:useAgentSession.runFailed')
+        setFailedRunErrors((current) => new Map(current).set(event.runId, text))
+        setError(text)
       } else if (event.type === 'run.interrupted') {
         const message = (event.payload as { message?: unknown }).message
         setError(typeof message === 'string' ? message : t('surface:useAgentSession.runInterrupted'))
@@ -618,6 +635,8 @@ export function useAgentSession(
     const nextApprovals: PendingShellApproval[] = []
     const nextCancelledRunIds = new Set<string>()
     const nextInterruptedRunIds = new Set<string>()
+    const nextFailedRunErrors = new Map<string, string>()
+    let nextError: string | null = null
     const reducedByRun = new Map<string, ReducedAgentRunEvents>()
     for (const group of eventGroups) {
       const reduced = reduceAgentRunEvents(group.events)
@@ -631,6 +650,18 @@ export function useAgentSession(
       }
       if (!hasCompleted && group.events.some((event) => event.type === 'run.interrupted')) {
         nextInterruptedRunIds.add(group.runId)
+      }
+      // 失败的那一轮重开以后也要说明原因；最近一次失败同时留在底部错误行。
+      if (!hasCompleted) {
+        const failed = group.events.find((event) => event.type === 'run.failed')
+        const failedMessage = (failed?.payload as { message?: unknown } | undefined)?.message
+        if (failed) {
+          const text = typeof failedMessage === 'string' && failedMessage.trim()
+            ? failedMessage
+            : t('surface:useAgentSession.runFailed')
+          nextFailedRunErrors.set(group.runId, text)
+          nextError = text
+        }
       }
       reducedByRun.set(group.runId, reduced)
       sequenceByRun.current.set(group.runId, reduced.lastSequence)
@@ -685,6 +716,8 @@ export function useAgentSession(
     setResolvingApprovalIds(new Set())
     setCancelledRunIds(nextCancelledRunIds)
     setInterruptedRunIds(nextInterruptedRunIds)
+    setFailedRunErrors(nextFailedRunErrors)
+    setError(nextError)
     setRunNotice(null)
     setContextUsage(contextState.usage)
     setContextCompacting(contextState.compacting)
@@ -700,7 +733,7 @@ export function useAgentSession(
       : [snapshot.session, ...current])
     sessionIdRef.current = snapshot.session.id
     channelAgentRef.current = snapshot.session.channelAgentId ?? null
-    storeSession(snapshot.session.id)
+    storeSession(scopeRef.current, snapshot.session.id)
     return true
   }, [api])
 
@@ -709,7 +742,7 @@ export function useAgentSession(
     pendingMessages: DisplayAgentMessage[] = [],
   ): Promise<void> => {
     if (!api) return
-    const expectedScope = sessionScope(pageLabel, roomId)
+    const expectedScope = sessionScopeKey(scopeRef.current)
     setLoading(true)
     setScopeReady(false)
     setError(null)
@@ -723,7 +756,7 @@ export function useAgentSession(
       const snapshot = await api.getSession(session.id)
       const hydrated = await hydrateSnapshot(snapshot, pendingMessages, expectedScope)
       if (!hydrated || expectedScope !== activeScopeRef.current) return
-      storeSession(session.id)
+      storeSession(scopeRef.current, session.id)
       await api.subscribe(session.id)
     } catch (requestError) {
       if (expectedScope === activeScopeRef.current && session.id === sessionIdRef.current) {
@@ -738,7 +771,7 @@ export function useAgentSession(
 
   useLayoutEffect(() => {
     let alive = true
-    activeScopeRef.current = sessionScope(pageLabel, roomId)
+    activeScopeRef.current = sessionScopeKey(scopeRef.current)
     setScopeReady(false)
     setMessages([])
     setToolCallsByRun({})
@@ -767,16 +800,18 @@ export function useAgentSession(
     setError(null)
     setCancelledRunIds(new Set())
     setInterruptedRunIds(new Set())
+    setFailedRunErrors(new Map())
     setRunNotice(null)
 
     if (api) {
       setLoading(true)
-      void api.listSessions()
+      const [listPageLabel, listRoomId] = sessionListQuery(scopeRef.current)
+      void api.listSessions(listPageLabel, listRoomId)
         .then(async (listedSessions) => {
           if (!alive) return
-          const userSessions = listedSessions.filter(isUserSession)
+          const userSessions = listedSessions.filter((item) => isUserSession(item, scopeRef.current))
           setSessions(userSessions)
-          const storedSessionId = readStoredSession()
+          const storedSessionId = readStoredSession(scopeRef.current)
           const selected = userSessions.find((session) => session.id === storedSessionId)
             ?? userSessions[0]
           if (selected) await selectSession(selected)
@@ -858,8 +893,7 @@ export function useAgentSession(
     if (activeRunId) throw new Error(t('surface:useAgentSession.stopBeforeCreating'))
     try {
       const session = await api.createSession({
-        pageLabel: 'Agent',
-        roomId: null,
+        ...sessionCreateTarget(scopeRef.current),
         // 渠道优先：锁定后整个会话由该 CLI Agent 连续执行，档位被忽略。
         ...(channelAgentDefaultRef.current
           ? { channelAgentId: channelAgentDefaultRef.current }
@@ -880,7 +914,7 @@ export function useAgentSession(
     await api?.unsubscribe()
     setSessionId(null)
     sessionIdRef.current = null
-    storeSession(null)
+    storeSession(scopeRef.current, null)
     setCurrentSession(null)
     setSessionLinks([])
     channelAgentRef.current = null
@@ -906,6 +940,7 @@ export function useAgentSession(
     setError(null)
     setCancelledRunIds(new Set())
     setInterruptedRunIds(new Set())
+    setFailedRunErrors(new Map())
     setRunNotice(null)
   }, [activeRunId, api, t])
 
@@ -1000,7 +1035,7 @@ export function useAgentSession(
           setQueuedSubmissions([])
           sequenceByRun.current.clear()
           setConnected(false)
-          storeSession(null)
+          storeSession(scopeRef.current, null)
           try {
             await createSession()
           } catch {
@@ -1064,6 +1099,10 @@ export function useAgentSession(
     mentions?: MentionedItem[],
     /** 用户可见文案：卡片按钮等入口的 prompt 是技术指令，气泡/会话标题用它。 */
     displayPrompt?: string,
+    /** 文档批注卡片（结构化展示）：存在时落库消息带卡片，气泡按卡片渲染。 */
+    noteCards?: Array<{ excerpt: string; note: string; title?: string }>,
+    /** 气泡正文（只影响展示）：批注场景气泡只显示输入框正文，空串＝无气泡。 */
+    displayContent?: string,
   ): Promise<string | null> => {
     const message = prompt.trim()
     const displayPromptValue = displayPrompt?.trim() || undefined
@@ -1078,6 +1117,8 @@ export function useAgentSession(
         sessionId: sessionIdRef.current,
         prompt: message,
         ...(displayPromptValue ? { displayPrompt: displayPromptValue } : {}),
+        ...(noteCards?.length ? { noteCards } : {}),
+        ...(noteCards?.length && displayContent !== undefined ? { displayContent } : {}),
         selectedText,
         selectedRoomId,
         activeDocument,
@@ -1143,6 +1184,8 @@ export function useAgentSession(
         ? { referencedAgentNames: mentionedAgents.map((agent) => agent.displayName) }
         : {}),
       ...(mentions?.length ? { mentions } : {}),
+      ...(noteCards?.length ? { noteCards } : {}),
+      ...(noteCards?.length && displayContent !== undefined ? { displayContent } : {}),
     }
 
     setMessages((current) => mergePendingAgentMessages(current, [optimisticMessage]))
@@ -1162,10 +1205,13 @@ export function useAgentSession(
         idempotencyKey: crypto.randomUUID(),
         // 技术指令照旧进运行时；displayPrompt 仅供落库/展示（网关不把它给 runtime）。
         ...(displayPromptValue ? { displayPrompt: displayPromptValue } : {}),
+        ...(noteCards?.length ? { noteCards } : {}),
+        ...(noteCards?.length && displayContent !== undefined ? { displayContent } : {}),
         // 'main' 时省略 targetAgentId：档位锁定在会话上，由网关按 session.activeAgentId 选运行时。
         ...(selectedAgentId !== 'main' ? { targetAgentId: selectedAgentId } : {}),
         invocationMode: 'explicit_switch',
         ...(replaceRunId ? { replaceRunId } : {}),
+        ...(scopeRef.current?.captureMemory === false ? { captureMemory: false } : {}),
         responseLanguage: locale,
         // 渠道会话下 @ 其他 Agent / 引用对话是主代理专属能力，网关会拒
         // （referenced_*_requires_main_agent）；UI 已隐藏入口，这里兜底剥离，
@@ -1277,6 +1323,8 @@ export function useAgentSession(
           next.mentionedAgents,
           next.mentions,
           next.displayPrompt,
+          next.noteCards,
+          next.displayContent,
         )
       } catch {
         // 失败已在 sendPrompt 内 setError；丢弃该条继续排后面的，避免卡队列。
@@ -1422,6 +1470,7 @@ export function useAgentSession(
     resolvingApprovalIds,
     cancelledRunIds,
     interruptedRunIds,
+    failedRunErrors,
     runNotice,
     markSessionLinkReturned,
     selectSession,

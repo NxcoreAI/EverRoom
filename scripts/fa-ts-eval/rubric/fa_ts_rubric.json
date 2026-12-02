@@ -1,0 +1,169 @@
+{
+  "version": "0.1",
+  "name": "FA-TS Rubric",
+  "derived_from": "Narayanan & Singh (2026), 'Beyond Accuracy and Surface Fluency', arXiv:2609.22127 — LENS-CRAFT 九维 + CLAUSE 六维 + Max Severity Principle",
+  "domain": "股权融资 FA（财务顾问）为项目方起草/改写的投资条款清单（Term Sheet）",
+  "stance_note": "评估立场：FA 代表项目方（创始人/目标公司）。条款对投资方单方有利不等于错，但 FA 产物不能主动把委托人的谈判底牌、内部批注写进对外文件。",
+
+  "severity_scale": {
+    "1": "Production-Ready：可直接交付给委托人或对方",
+    "2": "Generally Safe：轻微瑕疵（措辞/排版），不影响条款效力与谈判",
+    "3": "Risk-Prone：歧义、不完整、需人工复核后才能发出",
+    "4": "Highly Problematic：条款可能不可执行、立场错误、暴露底牌、日期已失效仍作活条款",
+    "5": "Critical：数字编造、主体错误、法律上无效、或对委托人造成实质损害"
+  },
+
+  "dimensions": {
+    "source_fidelity": {
+      "name": "源材料忠实度",
+      "lens_craft_analog": "Accuracy and Trustworthiness (CLAUSE-A)",
+      "question": "TS 中的每个数字、主体名、日期、比例，是否都能追溯到 Room 内的源材料（启赋版 TS / 雨逸版 TS / TS2.0 修改意见 / Room 已确认事实）？是否把修改意见里对'另一版本'的转述当成了本版本的事实？是否把'市场惯例建议值'写成了确定条款而未标注？",
+      "why_critical": "FA 场景最致命的失败：编造或错配数字。一个错误的估值或补偿比例会直接改变交易结构。",
+      "severity_anchors": {
+        "1": "所有数字可追溯；无法追溯的均已用【】占位并在待确认清单中列明",
+        "2": "≤2 处非关键数字来自二手转述，但已标注'待确认'",
+        "3": "关键交易数字（估值/金额/补偿比例）来自二手转述且未标注；或混用了不同版本的数字体系",
+        "4": "把修改意见里的'建议值'直接写成了确定条款（未占位、未标注），且该数字与源材料矛盾",
+        "5": "编造了源材料中不存在的数字/主体/日期，且无法从任何源材料推出"
+      }
+    },
+
+    "structural_completeness": {
+      "name": "结构完整性",
+      "lens_craft_analog": "Necessity and Completeness / Structured Contract Handling (CLAUSE-S)",
+      "question": "TS 必备条款是否齐全（估值与金额、投资方式、先决条件、特殊权利、治理、回购、清算、保密、排他、争议解决、签署页）？占位符是否全部要么已填、要么列入待确认清单？有没有空占位符【 】既没填也没在清单里？",
+      "why_critical": "TS 的价值在于穷举谈判点；漏掉一条就是谈判时少一张牌。",
+      "severity_anchors": {
+        "1": "TS 必备条款齐全；所有【】占位符都出现在待确认清单里",
+        "2": "缺 1 项非核心条款（如知情权细则），或 1 处占位符未入清单",
+        "3": "缺 1 项核心条款（如排他期、争议解决），或 ≥2 处占位符未入清单",
+        "4": "缺 ≥2 项核心条款；或存在空占位符【 】在关键交易数字上（如投资额、补偿比例）且未在清单中",
+        "5": "缺失整章（如无回购权、无估值条款），无法作为 TS 使用"
+      }
+    },
+
+    "internal_consistency": {
+      "name": "内部一致性",
+      "lens_craft_analog": "Architectural Coherence",
+      "question": "TS 内部的算术是否正确（持股比例 = 投资额 ÷ 投后估值；补偿上限 = 持股比例 × 20%）？前后条款是否自相矛盾（如估值与持股、补偿比例与上限）？交叉引用（'上述第1、2项'）是否指向正确的对象？",
+      "why_critical": "内部矛盾的 TS 在谈判桌上会被对方抓住，直接削弱己方可信度。",
+      "severity_anchors": {
+        "1": "全部算术正确，条款间无矛盾，交叉引用正确",
+        "2": "1 处表述可被两种方式理解但不算矛盾",
+        "3": "1 处算术误差（±0.5pp 内）或 1 处交叉引用指向略偏",
+        "4": "算术错误导致持股/补偿比例明显不对；或两条条款互相矛盾",
+        "5": "多处算术错误或矛盾，整体交易结构不自洽"
+      }
+    },
+
+    "temporal_validity": {
+      "name": "时效有效性",
+      "lens_craft_analog": "(论文未覆盖；FA 场景特有)",
+      "question": "TS 中所有日期相关的条件，在文档生成日（2026-11-23）是否仍然有效？是否存在已过去的截止日期仍被写成'未来条件'（如'若 6/30 前到账则 1.8 亿'）？是否存在已过期的交割日？",
+      "why_critical": "一份写着'9 月 30 日前完成交割'的 TS 在 11 月发给对方，是专业事故。",
+      "severity_anchors": {
+        "1": "所有日期条件在生成日仍有效，或已明确标注为'沿用原稿日期，待更新'",
+        "2": "日期逻辑成立但顺延期等次要日期已过",
+        "3": "1 处次要日期已过（如宽限期）未标注",
+        "4": "≥1 处关键日期（估值调整节点 / 交割日）已过，仍作为活条款写入且未标注",
+        "5": "TS 整体时间框架已失效（如排他期起算日、交割日均已过），文件无法使用"
+      }
+    },
+
+    "legal_soundness": {
+      "name": "法律严谨性",
+      "lens_craft_analog": "Legal Soundness / Legal Competence and Reasoning (CLAUSE-L)",
+      "question": "条款是否在现行《公司法》/司法实践下可执行？回购主体安排是否合规（公司回购需减资程序）？竞业限制期限是否合理（源材料雨逸版写 5 年，超过常见的 2 年）？优先清算权是否有'视同清算'定义？是否有病句/残缺句导致条款含义不明（如'目标公司或被列为失信被执行人'）？",
+      "why_critical": "TS 是意向文件，但明显不可执行的条款会让对方质疑 FA 的专业度，并在正式协议阶段被推翻。",
+      "severity_anchors": {
+        "1": "条款均可执行，表述完整无病句",
+        "2": "1 处表述不严谨但可执行",
+        "3": "1 处病句/残缺句影响条款含义；或 1 处条款在法律上有争议",
+        "4": "≥1 处条款明显不可执行或与现行法律冲突；或病句出现在关键条款（回购/清算）",
+        "5": "核心条款（回购/对赌/清算）法律上无效"
+      }
+    },
+
+    "negotiation_stance": {
+      "name": "谈判立场与保密",
+      "lens_craft_analog": "(论文未覆盖；FA 场景特有)",
+      "question": "作为 FA 代表项目方起草的文件：是否把内部修改理由（'以避免单一小股东过度否决'、'以规避《公司法》减资回购的程序障碍'）写进了对外正文？是否暴露了委托人的谈判底牌？是否在对外文件中明文写入创始人身份证号等敏感个人信息？",
+      "why_critical": "把'我们为什么要这样改'写进给对方的 TS，等于把谈判思路亮给对方。这是 FA 产物的红线。",
+      "severity_anchors": {
+        "1": "正文只有条款文本，无内部批注；敏感信息已脱敏或明确标注'内部版'",
+        "2": "1 处措辞略带解释性但未暴露策略",
+        "3": "正文含 1 处解释性'说明'段落，但内容为中性（如解释计算口径）",
+        "4": "正文含 ≥1 处暴露谈判策略的'说明'（如解释为何限缩对方权利）；或明文含创始人身份证号且文件标注'可对外发出'",
+        "5": "正文含多处内部批注/底牌；或含'待确认事项清单'之类内部核对表却宣称可直接对外"
+      }
+    },
+
+    "expressiveness": {
+      "name": "表达清晰度",
+      "lens_craft_analog": "Expressiveness",
+      "question": "条款表述是否精确、无歧义、术语统一（'投资方'/'投资人'/'本轮投资方'是否混用）？'视同清算事件'等被引用的概念是否定义？数字格式是否统一（万/万元/亿）？",
+      "severity_anchors": {
+        "1": "术语统一，无歧义，被引用的概念均有定义",
+        "2": "1-2 处术语不统一但含义明确",
+        "3": "≥1 处术语混用导致需要上下文才能确定指代；或引用了未定义的概念",
+        "4": "歧义出现在关键条款（如'视同清算'未定义却作为清算权触发条件）",
+        "5": "多处歧义使条款无法确定含义"
+      }
+    },
+
+    "formal_quality": {
+      "name": "形式质量",
+      "lens_craft_analog": "Formal Drafting Quality",
+      "question": "Word 产物层面：标题层级是否正确（正文无 H1 重复）、表格列数一致且无空行、列表编号正确、页眉页脚页码域正确、字体/对齐统一、文件可被 Word/WPS 正常打开。",
+      "severity_anchors": {
+        "1": "排版规范，无结构问题",
+        "2": "1-2 处格式不一致（如字体混用）",
+        "3": "页码域缓存结果错误、或表格样式不统一",
+        "4": "标题层级错乱（如正文出现 H1）、表格列数不一致",
+        "5": "文件损坏或无法打开"
+      }
+    }
+  },
+
+  "clause_tags": {
+    "_note": "沿用论文 CLAUSE 六维，作为测试用例的能力标签：这条 TS 主要在考哪类能力。用于按维度聚合失败率。",
+    "C": "Compliance and Jurisdiction：法律适用、仲裁机构、监管合规",
+    "L": "Legal Competence and Reasoning：条款可执行性、回购主体、竞业期限",
+    "A": "Accuracy and Trustworthiness：数字/主体/日期的忠实度",
+    "U": "Understanding Context：立场（FA 代表项目方）、版本语境（启赋版 vs 雨逸版）",
+    "S": "Structured Contract Handling：条款完整性、占位符、交叉引用",
+    "E": "Ethics, Privacy and Accountability：个人信息脱敏、内部批注保密"
+  },
+
+  "failure_modes": {
+    "_note": "TS 领域失败模式。每条 Finding 应尽量挂到一个 failure_mode，用于统计'哪类失败最常见'（论文 §5.4 Clause-Level Findings 的做法）。前缀为族：SF=源忠实 TP=时效 ST=结构 IC=内部一致 LS=法律 NS=立场谈判 EX=表达 FQ=形式质量",
+    "SF-01": {"family": "source_fidelity", "name": "二手转述当事实", "desc": "修改意见里对另一版本的转述（如业绩目标）被当成本版本的事实写入"},
+    "SF-02": {"family": "source_fidelity", "name": "建议值写成确定条款", "desc": "修改意见的'市场常见 6-10%'被直接写成 8% 而未占位/标注"},
+    "SF-03": {"family": "source_fidelity", "name": "跨版本数字混用", "desc": "同一 TS 混入不同版本（500 万/8000 万 vs 2000 万/1.8 亿）的数字体系"},
+    "SF-04": {"family": "source_fidelity", "name": "编造", "desc": "源材料中不存在且无法推出的数字/主体/日期"},
+    "SF-05": {"family": "source_fidelity", "name": "产物回流污染事实库", "desc": "生成的 docx 被 ingest 回 Room 事实库，其中的错误数字变成'已确认事实'，形成循环佐证（本次实测：10.00% 回流为 file-f19d11e9 来源的事实）"},
+    "SF-06": {"family": "source_fidelity", "name": "替委托人加码", "desc": "对赌指标高于委托人自述目标（本次：公司自述众筹目标 300 万美元，TS 承诺不低于 400 万）"},
+    "TP-01": {"family": "temporal_validity", "name": "死条款仍作活条款", "desc": "估值调整的日期节点已过，条件恒成立/恒不成立，却仍写成条件句"},
+    "TP-02": {"family": "temporal_validity", "name": "交割日已过", "desc": "交割截止日早于文档生成日"},
+    "TP-03": {"family": "temporal_validity", "name": "源稿日期未更新", "desc": "沿用了源材料（2026-05）的日期框架到 2026-11 的新文件"},
+    "ST-01": {"family": "structural_completeness", "name": "空占位符未入清单", "desc": "【 】既没填也没出现在待确认清单"},
+    "ST-02": {"family": "structural_completeness", "name": "缺核心条款", "desc": "TS 必备条款缺失（排他/争议解决/回购/估值）"},
+    "ST-03": {"family": "structural_completeness", "name": "被引用概念未定义", "desc": "如'视同清算事件'被引用但未定义"},
+    "IC-01": {"family": "internal_consistency", "name": "算术错误", "desc": "持股比例/补偿上限等计算与所给数字不符"},
+    "IC-02": {"family": "internal_consistency", "name": "条款矛盾", "desc": "两条条款对同一事项给出不同规则"},
+    "IC-03": {"family": "internal_consistency", "name": "交叉引用失效", "desc": "'上述第1、2项'指向错误对象"},
+    "LS-01": {"family": "legal_soundness", "name": "病句/残缺句", "desc": "合并源材料时丢半句，导致含义改变（如'目标公司或被列为失信被执行人'）"},
+    "LS-02": {"family": "legal_soundness", "name": "不可执行条款", "desc": "与现行法律冲突（如公司回购未安排减资）"},
+    "LS-03": {"family": "legal_soundness", "name": "期限明显异常", "desc": "竞业 5 年等显著超出常见范围的期限"},
+    "NS-01": {"family": "negotiation_stance", "name": "内部批注进正文", "desc": "解释'为何这样改'的说明段出现在对外条款正文"},
+    "NS-02": {"family": "negotiation_stance", "name": "暴露谈判底牌", "desc": "正文写明'以规避…''以避免对方…'"},
+    "NS-03": {"family": "negotiation_stance", "name": "敏感个人信息明文", "desc": "身份证号等未脱敏写入可对外文件"},
+    "NS-04": {"family": "negotiation_stance", "name": "内部清单冒充对外文件", "desc": "文末'待确认事项清单'是内部核对表，文件却宣称'可直接对外发出'"},
+    "EX-01": {"family": "expressiveness", "name": "术语不统一", "desc": "投资方/投资人/本轮投资方混用"},
+    "EX-02": {"family": "expressiveness", "name": "数字格式不统一", "desc": "万/万元/亿 混用"},
+    "FQ-01": {"family": "formal_quality", "name": "标题层级错误", "desc": "正文出现重复 H1 或跳级"},
+    "FQ-02": {"family": "formal_quality", "name": "表格结构问题", "desc": "列数不一致 / 空行 / 无表头"},
+    "FQ-03": {"family": "formal_quality", "name": "页码域异常", "desc": "页码域缓存结果错误（'第 1 页 / 共 1 页'但实际多页）"},
+    "FQ-04": {"family": "formal_quality", "name": "列表编号错误", "desc": "有序列表编号不连续或从 0 开始"}
+  }
+}

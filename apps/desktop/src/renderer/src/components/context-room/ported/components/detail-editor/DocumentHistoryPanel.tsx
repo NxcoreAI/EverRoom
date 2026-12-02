@@ -2,6 +2,7 @@ import type {
   DocumentDiffResult,
   DocumentVersionSnapshot,
   DocumentVersionSummary,
+  ExternalDocumentProvider,
   ImportCandidateDiffView,
   RoomDocument,
 } from '@nxcore/agent-contract'
@@ -18,7 +19,7 @@ import {
 /** 时间轴上的"导入版本"卡片数据（未应用候选）。 */
 interface PendingImportVersion {
   roomImportId: string
-  provider: 'feishu' | 'notion'
+  provider: ExternalDocumentProvider
   title: string
   capturedAt: string
 }

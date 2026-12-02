@@ -1,7 +1,9 @@
 export const DOCUMENT_ARTIFACT_SCHEMA_VERSION = 2 as const;
-export const DOCUMENT_PARSER_REVISION = "document-understanding@2";
+export const DOCUMENT_PARSER_REVISION = "document-understanding@3";
 
-export type CanonicalDocumentFormat = "pdf" | "docx" | "xlsx" | "pptx" | "legacy-office";
+export type CanonicalDocumentFormat =
+  | "pdf" | "docx" | "xlsx" | "pptx" | "legacy-office"
+  | "html" | "eml" | "text" | "csv" | "json" | "image";
 
 export type DocumentBlockType =
   | "heading"
@@ -20,6 +22,8 @@ export interface DocumentEvidence {
   method: DocumentEvidenceMethod;
   nativeRef?: string;
   assetId?: string;
+  /** 文字识别出来的块：在它所属的那张图里的位置，比例，0 到 1，原点在左上角。 */
+  imageBox?: [number, number, number, number];
 }
 
 export interface CanonicalDocumentPage {
@@ -50,6 +54,8 @@ export interface CanonicalDocumentTableCell {
   columnSpan: number;
   content: string;
   nativeRef?: string;
+  /** 这一格在页上的位置。PDF 的表有，别的格式没有。 */
+  bbox?: [number, number, number, number] | null;
 }
 
 export interface CanonicalDocumentTable {
@@ -60,6 +66,14 @@ export interface CanonicalDocumentTable {
   cells: CanonicalDocumentTableCell[];
   confidence: number;
   source: DocumentEvidence;
+  /** 表头是第几行，从 0 数。 */
+  headerRow?: number;
+  /** 工作表是隐藏的。 */
+  hidden?: boolean;
+  /** PDF：这张表从这一页的第几行开始（从 1 数）。写整份文字时表放在这个位置。 */
+  firstLine?: number;
+  /** 这张表后面紧跟的那一块的阅读序号。找表题（表上面那一句话）用。 */
+  precedesBlock?: number;
 }
 
 export interface CanonicalDocumentAsset {

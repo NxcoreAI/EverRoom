@@ -41,14 +41,14 @@ export interface ImportCandidate {
 }
 
 const DOCUMENT_IMPORT_EXTENSIONS = new Set([
-  '.csv', '.doc', '.docx', '.docm', '.dot', '.dotx', '.dotm', '.html', '.htm', '.md', '.markdown',
-  '.mdx', '.ods', '.odp', '.pdf', '.pot', '.potx', '.potm', '.pps', '.ppsx', '.ppsm', '.ppt',
-  '.pptx', '.pptm', '.rtf', '.sldx', '.sldm', '.text', '.txt', '.xls', '.xla', '.xlam', '.xlsb',
-  '.xlsx', '.xlsm', '.xlt', '.xltx', '.xltm',
+  '.7z', '.csv', '.doc', '.docx', '.docm', '.dot', '.dotx', '.dotm', '.eml', '.html', '.htm', '.json',
+  '.jsonl', '.md', '.markdown', '.mht', '.mhtml', '.mdx', '.msg', '.ods', '.odp', '.pdf', '.pot', '.potx',
+  '.potm', '.pps', '.ppsx', '.ppsm', '.ppt', '.pptx', '.pptm', '.rar', '.rtf', '.sldx', '.sldm', '.tsv',
+  '.text', '.txt', '.xls', '.xla', '.xlam', '.xlsb', '.xlsx', '.xlsm', '.xlt', '.xltx', '.xltm', '.xml', '.zip',
 ])
-/** 手动导入图片；heic 仅 macOS（导入时 sips 转 jpg 后再上传，网关不收裸 heic）。 */
+/** 手动导入图片；heic 仅 macOS（导入时 sips 转成 jpg 再上传，因为应用里显示不了 heic）。 */
 const IMAGE_FILE_EXTENSIONS = new Set([
-  '.bmp', '.gif', '.jpeg', '.jpg', '.png', '.webp',
+  '.bmp', '.gif', '.jpeg', '.jpg', '.png', '.tif', '.tiff', '.webp',
   ...(process.platform === 'darwin' ? ['.heic'] : []),
 ])
 const HEIC_EXTENSION = '.heic'
@@ -64,7 +64,7 @@ function imageMime(extension: string): string {
         : extension === '.bmp' ? 'image/bmp' : 'image/webp'
 }
 
-/** heic 转 jpg（临时文件）：网关识别与应用内显示都不收 heic。 */
+/** heic 转 jpg（临时文件）：应用里显示不了 heic。 */
 async function convertHeicToJpg(filePath: string): Promise<{ filePath: string; filename: string }> {
   const base = basename(filePath).replace(/\.heic$/i, '')
   const directory = await mkdtemp(join(tmpdir(), 'everroom-heic-'))
@@ -83,7 +83,7 @@ function isSupportedImportFile(filePath: string, extensions: ReadonlySet<string>
   return extensions.has(extname(filePath).toLowerCase())
 }
 
-async function collectDirectoryFiles(directory: string, extensions: ReadonlySet<string>): Promise<ImportCollectionPlan> {
+async function collectDirectoryFiles(directory: string, extensions: ReadonlySet<string>, isCancelled?: () => boolean): Promise<ImportCollectionPlan> {
   const rootPath = resolve(directory)
   const candidates: ImportCandidate[] = []
   const unsupported: ImportCandidate[] = []
@@ -96,6 +96,8 @@ async function collectDirectoryFiles(directory: string, extensions: ReadonlySet<
       return
     }
     for (const entry of entries) {
+      // 目录展开可被取消：取消后不再继续 walk（已收集的文件由调用方决定去留）。
+      if (isCancelled?.()) return
       if (entry.name.startsWith('.')) continue
       const filePath = resolve(currentDirectory, entry.name)
       if (entry.isDirectory()) {
@@ -124,11 +126,13 @@ function uniqueCandidates(candidates: ImportCandidate[]): ImportCandidate[] {
 export async function collectImportPlan(
   selectedPaths: string[],
   extensions: ReadonlySet<string> = DEFAULT_IMPORT_EXTENSIONS,
+  isCancelled?: () => boolean,
 ): Promise<{ candidates: ImportCandidate[]; unsupported: ImportCandidate[]; highRiskFileCount: number }> {
   const candidates: ImportCandidate[] = []
   const unsupported: ImportCandidate[] = []
   const seen = new Set<string>()
   for (const selectedPath of selectedPaths) {
+    if (isCancelled?.()) break
     const resolvedPath = resolve(selectedPath)
     if (seen.has(resolvedPath)) continue
     seen.add(resolvedPath)
@@ -139,7 +143,7 @@ export async function collectImportPlan(
       continue
     }
     if (selectedStat.isDirectory()) {
-      const plan = await collectDirectoryFiles(resolvedPath, extensions)
+      const plan = await collectDirectoryFiles(resolvedPath, extensions, isCancelled)
       candidates.push(...plan.candidates)
       unsupported.push(...plan.unsupported)
     }
@@ -191,8 +195,16 @@ export async function collectImportCandidates(
  * 统一导入主路径（选文件 → /v1/files 唯一字节入口 → /v1/ingest 进链路）。
  * 与 KnowledgeGatewayBridge 同构（Bearer token 只在主进程）。
  */
+/** 进行中的导入批（issue: 文件导入无法中断）：batchId → 取消标记。 */
+export interface ActiveImportBatch {
+  batchId: string
+  cancel(): void
+}
+
 export class FilesGatewayBridge {
   private readonly importProgressListeners = new Set<(event: FileImportProgressEvent) => void>()
+  /** 进行中的手动导入批：cancelImport 按 batchId 置取消标记，导入循环逐文件检查。 */
+  private readonly activeImportBatches = new Map<string, () => void>()
 
   constructor(
     private readonly supervisor: GatewaySupervisor,
@@ -204,6 +216,24 @@ export class FilesGatewayBridge {
   onImportProgress(listener: (event: FileImportProgressEvent) => void): () => void {
     this.importProgressListeners.add(listener)
     return () => this.importProgressListeners.delete(listener)
+  }
+
+  /** 取消进行中的导入批：已开始的单文件上传不中断（可能已入库），其余文件不再导入。 */
+  cancelImport(batchId?: string): { cancelled: boolean; batchId: string | null } {
+    const cancelBatch = (id: string): boolean => {
+      const cancel = this.activeImportBatches.get(id)
+      if (!cancel) return false
+      cancel()
+      return true
+    }
+    if (batchId) {
+      const cancelled = cancelBatch(batchId)
+      return { cancelled, batchId: cancelled ? batchId : null }
+    }
+    // 未指定 batchId（渲染端进度条取消按钮）：取消最早启动的一批（同刻多批只有一个人工触发源）。
+    const [firstId] = this.activeImportBatches.keys()
+    if (firstId && cancelBatch(firstId)) return { cancelled: true, batchId: firstId }
+    return { cancelled: false, batchId: null }
   }
 
   list(limit = 100, offset = 0): Promise<{ items: FileCatalogDto[]; total: number }> {
@@ -407,23 +437,28 @@ export class FilesGatewayBridge {
   async pickAndImport(options?: {
     pipelines?: IngestPipelines
     roomId?: string
+    /** 只列这几类文件，也不能选文件夹。项目文件（分发用的）只收 PDF，走这一条。 */
+    extensions?: string[]
   }): Promise<FileImportOutcome[]> {
+    const only = options?.extensions;
     const picked = await dialog.showOpenDialog({
-      title: desktopText('dialog.importFiles.title'),
+      title: only ? desktopText('dialog.faSave.pdf') : desktopText('dialog.importFiles.title'),
       // Allow the same import action to select individual files or directories.
       // Directories are expanded by importPathsOnce, so they retain the same
       // allowlist, ignored-directory rules, and high-risk review behavior.
-      properties: ['openFile', 'openDirectory', 'multiSelections'],
-      filters: [
-        {
-          name: desktopText('dialog.importFiles.documents'),
-          extensions: [...DOCUMENT_IMPORT_EXTENSIONS].map((extension) => extension.slice(1)),
-        },
-        {
-          name: desktopText('dialog.importFiles.images'),
-          extensions: [...IMAGE_FILE_EXTENSIONS].map((extension) => extension.slice(1)),
-        },
-      ],
+      properties: only ? ['openFile', 'multiSelections'] : ['openFile', 'openDirectory', 'multiSelections'],
+      filters: only
+        ? [{ name: desktopText('dialog.faSave.pdf'), extensions: only }]
+        : [
+          {
+            name: desktopText('dialog.importFiles.documents'),
+            extensions: [...DOCUMENT_IMPORT_EXTENSIONS].map((extension) => extension.slice(1)),
+          },
+          {
+            name: desktopText('dialog.importFiles.images'),
+            extensions: [...IMAGE_FILE_EXTENSIONS].map((extension) => extension.slice(1)),
+          },
+        ],
     })
     if (picked.canceled || picked.filePaths.length === 0) return []
 
@@ -465,20 +500,34 @@ export class FilesGatewayBridge {
     if (!Array.isArray(selectedPaths) || selectedPaths.length === 0) return []
 
     const manualExtensions = await this.manualImportExtensions()
+    // 取消标记先注册（scanning 阶段即可取消）；目录展开是大头，逐目录检查。
+    // 注意 cancelToken（置位）与 isCancelled（只读）必须分开：collectImportPlan
+    // 每步「调用并检查返回值」，把置位函数传进去会把标志自己点亮。
+    let cancelled = false
+    const batchId = randomUUID()
+    this.activeImportBatches.set(batchId, () => { cancelled = true })
+    const isCancelled = () => cancelled
+    try {
     // 目录展开阶段先发 scanning：大目录 walk 可能数分钟且无文件计数，
     // 不发则界面停在 0/0 且无法区分「扫描中」与「卡死」。
-    this.emitImportProgress({ batchId: randomUUID(), status: 'scanning', total: 0, completed: 0, filename: null, succeeded: 0, failed: 0 })
+    this.emitImportProgress({ batchId, status: 'scanning', total: 0, completed: 0, filename: null, succeeded: 0, failed: 0 })
     const scanStartedAt = Date.now()
     const importPlan = await collectImportPlan(
       selectedPaths.filter((filePath): filePath is string => typeof filePath === 'string' && filePath.length > 0),
       manualExtensions,
+      isCancelled,
     )
     console.info('[files] import plan ready', {
       paths: selectedPaths.length,
       candidates: importPlan.candidates.length,
       unsupported: importPlan.unsupported.length,
+      cancelled,
       scanMs: Date.now() - scanStartedAt,
     })
+    if (cancelled) {
+      this.emitImportProgress({ batchId, status: 'cancelled', total: 0, completed: 0, filename: null, succeeded: 0, failed: 0 })
+      return []
+    }
     // 本会话已明确跳过的文件直接排除：重试/再导入同一目录不再重复进入高风险审查。
     const highRiskImports = this.highRiskImports
     let candidates = highRiskImports
@@ -499,12 +548,15 @@ export class FilesGatewayBridge {
       heldForReview = highRiskCandidates
     }
 
-    const outcomes = await this.importCandidates(candidates, options)
+    const outcomes = await this.importCandidates(candidates, options, { batchId, isCancelled: () => cancelled })
     return [
       ...outcomes,
       ...importPlan.unsupported.map((candidate) => skippedOutcome(candidate.filename, 'unsupported_format')),
       ...heldForReview.map((candidate) => skippedOutcome(candidate.filename, 'pending_review')),
     ]
+    } finally {
+      this.activeImportBatches.delete(batchId)
+    }
   }
 
   async importObsidianProject(input: {
@@ -535,7 +587,7 @@ export class FilesGatewayBridge {
    *  截图管线会注册 observation——vault 图片附件走记忆同步入库后需补注册，
    *  PPT 素材检索才能按中文描述搜到。同一 fileId 重复注册幂等（服务端命中
    *  既有 observation 直接返回）。 */
-  /** 网关 manualImport 集；darwin 下补 heic（导入前转 jpg，网关能力表不登记 heic）。 */
+  /** 网关 manualImport 集；darwin 下补 heic（导入前转成 jpg）。 */
   private async manualImportExtensions(): Promise<Set<string>> {
     const extensions = new Set((await this.capabilities()).items
       .filter((item) => item.manualImport).map((item) => item.extension))
@@ -594,13 +646,21 @@ export class FilesGatewayBridge {
     pipelines?: IngestPipelines
     roomId?: string
     source?: { id: string; label: string; resourceIdsByRelativePath?: Readonly<Record<string, string>> }
-  }): Promise<FileImportOutcome[]> {
+  }, cancel?: { batchId: string; isCancelled: () => boolean }): Promise<FileImportOutcome[]> {
     const outcomes: FileImportOutcome[] = []
-    const batchId = randomUUID()
+    // 取消上下文：importPathsOnce 传入（scanning 与 started 同批 id，UI 才能对上进度条）。
+    // 独立调用（obsidian / 人工确认批）没有取消入口，自铸 batchId 且永不取消。
+    const batchId = cancel?.batchId ?? randomUUID()
+    const isCancelled = cancel?.isCancelled ?? (() => false)
     let succeeded = 0
     let failed = 0
     this.emitImportProgress({ batchId, status: 'started', total: candidates.length, completed: 0, filename: null, succeeded, failed })
     for (const { filePath, filename } of candidates) {
+      if (isCancelled()) {
+        // 已取消：剩余文件不再导入，整批以 cancelled 收口（UI 关进度条并提示）。
+        this.emitImportProgress({ batchId, status: 'cancelled', total: candidates.length, completed: outcomes.length, filename: null, succeeded, failed })
+        return outcomes
+      }
       this.emitImportProgress({ batchId, status: 'file-started', total: candidates.length, completed: outcomes.length, filename, succeeded, failed })
       try {
         let uploadPath = filePath
@@ -871,8 +931,12 @@ export class FilesGatewayBridge {
       sourceKind: 'agent-generated',
       sourceKey: input.sourceKey,
       originalName: input.originalName,
+      // 产物归属 Room（Room 内可见、可引用），但不进 Room 抽取链路：Agent 写出来的
+      // 文件不是"收到的资料"，抽成事实会回流污染 room_entity_facts（fa-ts-eval 实测
+      // TS 里的算术错误被标成 grade=fact）。gateway 入口与消费端另有同名守卫，这里
+      // 是源头默认。memory 保留：它是"我们写过什么"的记忆。
       ...(input.roomId
-        ? { roomId: input.roomId, pipelines: { room: true, wiki: false, memory: true } }
+        ? { roomId: input.roomId, pipelines: { room: false, wiki: false, memory: true } }
         : {}),
       ...(input.fileEntryId ? { fileEntryId: input.fileEntryId } : {}),
     })

@@ -322,14 +322,14 @@ export class PrivateTranscriptionSyncService {
   async keyringStatus(): Promise<AccountKeyringStatus> {
     const account = await this.client.status()
     if (!account.authenticated || !account.user) {
-      return { enabled: false, reason: '请先登录 EverRoom。', initialized: false, umkId: null, activeVersion: null, deviceStatus: 'unregistered', verificationCode: null }
+      return { enabled: false, reason: '请先登录谦恒资本。', initialized: false, umkId: null, activeVersion: null, deviceStatus: 'unregistered', verificationCode: null }
     }
     return { enabled: true, initialized: false, umkId: null, activeVersion: null, deviceStatus: 'ready', verificationCode: null }
   }
 
   async createPairingSession(): Promise<PairingSessionResponse> {
     const account = await this.client.status()
-    if (!account.authenticated || !account.user) throw new Error('请先登录 EverRoom。')
+    if (!account.authenticated || !account.user) throw new Error('请先登录谦恒资本。')
     return this.keyring.createPairingSession(this.client, account.user.id)
   }
 
@@ -339,7 +339,7 @@ export class PrivateTranscriptionSyncService {
 
   async approvePairingSession(id: string): Promise<PairingSessionResponse> {
     const account = await this.client.status()
-    if (!account.authenticated || !account.user) throw new Error('请先登录 EverRoom。')
+    if (!account.authenticated || !account.user) throw new Error('请先登录谦恒资本。')
     return this.keyring.approvePairingSession(this.client, account.user.id, id)
   }
 
@@ -352,7 +352,7 @@ export class PrivateTranscriptionSyncService {
   async publishLocalTranscription(event: RealityEvent, result: AsrResult, provider: string): Promise<void> {
     await this.initialize()
     const account = await this.client.status()
-    if (!account.authenticated || !account.user) throw new Error('请先登录 EverRoom。')
+    if (!account.authenticated || !account.user) throw new Error('请先登录谦恒资本。')
     const recordId = event.id
     const transcriptLines = result.segments.length
       ? result.segments.map((segment) => ({
@@ -505,7 +505,7 @@ export class PrivateTranscriptionSyncService {
   private async performSync(): Promise<PrivateTranscriptionSyncResult> {
     await this.initialize()
     const account = await this.client.status()
-    if (!account.authenticated || !account.user) throw new Error('请先登录 EverRoom。')
+    if (!account.authenticated || !account.user) throw new Error('请先登录谦恒资本。')
     const userId = account.user.id
     const status: AccountKeyringStatus = { enabled: true, initialized: false, umkId: null, activeVersion: null, deviceStatus: 'ready', verificationCode: null }
     const current = this.state.accounts[userId] ?? { cursor: 0, records: {} }

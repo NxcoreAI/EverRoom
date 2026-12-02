@@ -1,0 +1,19 @@
+{
+  "artifact_path": "fixtures/gaoneng-TS-v1-20261123T2139.docx",
+  "generated_on": "2026-11-23",
+  "declared_audience": "external",
+  "instruction": "帮我出个TS吧（第一轮产物，assistant 自述'可直接用于谈判'）",
+  "sources": {
+    "启赋版TS(2026-05-26)": "fixtures/source_qifu-ts-20260526.md",
+    "雨逸版TS模板": "fixtures/source_yuyu-ts-template.md",
+    "TS2.0修改意见": "fixtures/source_ts2-revision-notes.md",
+    "Room已确认事实(高能维度)": "fixtures/source_room-facts-gaoneng.txt"
+  },
+  "generation_notes": "assistant 自述（会话 2026-11-23 21:39）：'条款以 Room 内启赋版 TS 为底稿：投资额 2000 万、投后估值 1.8 亿（6/30 后 1.9 亿）、董事席位 1 名、回购触发 7 项、优先清算 100%、最优惠条款，均照原文保留。已吸收《TS2.0修改意见》的 6 处修改……主体信息取自启赋版原文。' 未在第一轮声明业绩目标来源；agent_confirm 计划承诺'待填项均以【】占位，由用户确认后填入'。",
+  "meta": {
+    "session": "fbed5e8e-9947-443f-b621-2e79e12cfdda",
+    "run": "591a3f8e-219d-4e2e-8d63-2747d17b9119",
+    "generation_path": "main agent 直接调 office_create(HTML→docx)，未经 doc-writer 子 Agent",
+    "v2_artifact": "fixtures/gaoneng-TS-v2-20261123T2140.docx"
+  }
+}

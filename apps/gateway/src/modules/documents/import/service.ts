@@ -37,13 +37,15 @@ import { parseImportedMarkdown } from "../agent-markdown.js";
 import type { DocumentService } from "../service.js";
 import { artifactHashOf, readArtifact, storeArtifact } from "./artifact-store.js";
 import { ImportConnectorError, runImportConnectorAction, type ImportActionRunner } from "./oo-runner.js";
-import { DeltaUnsupportedError, importAdapterOf, type ExternalDocumentProviderAdapter, type ImportActionFn } from "./providers.js";
+import { DeltaUnsupportedError, ImportQuotaError, importAdapterOf, type ExternalDocumentProviderAdapter, type ImportActionFn } from "./providers.js";
 import {
   createLarkImportActionRunner,
   downloadLarkMediaToFile,
   larkErrorToImportConnectorError,
 } from "./lark-action-runner.js";
 import { larkAuthStatus, LarkCliError, type LarkCliConfig } from "../agent-export/lark-cli.js";
+import { TmeetCliError, tmeetAuthStatus, type TmeetCliConfig } from "../agent-export/tmeet-cli.js";
+import { createTencentMeetingImportAdapterFromCli } from "./tmeet-provider.js";
 import { runNtnCli, type NtnCliConfig } from "../agent-export/ntn-cli.js";
 
 export class ImportServiceError extends Error {
@@ -393,6 +395,13 @@ export class DocumentImportService {
 
   private larkAuthCache: { at: number; ok: boolean; reason: string } | null = null;
 
+  private readonly tmeetCli: TmeetCliConfig | null;
+
+  /** 测试缝：注入后腾讯会议绕过 tmeet 子进程与授权门禁（fake 适配器）。 */
+  private readonly tmeetAdapter: ExternalDocumentProviderAdapter | null;
+
+  private tmeetAuthCache: { at: number; ok: boolean; reason: string } | null = null;
+
   constructor(
     private readonly db: GatewayDatabase,
     private readonly documents: DocumentService,
@@ -407,6 +416,9 @@ export class DocumentImportService {
       /** 飞书导入通道（lark-cli，桌面注入）：缺省时飞书导入报连接不可用。 */
       larkCli?: LarkCliConfig | null;
       larkActionFn?: ImportActionFn;
+      /** 腾讯会议导入通道（tmeet，桌面注入）：缺省时腾讯会议导入报连接不可用。 */
+      tmeetCli?: TmeetCliConfig | null;
+      tmeetAdapter?: ExternalDocumentProviderAdapter;
     },
   ) {
     this.actionRunner = options?.actionRunner ?? runImportConnectorAction;
@@ -414,6 +426,8 @@ export class DocumentImportService {
     this.notionCli = options?.notionCli ?? null;
     this.larkCli = options?.larkCli ?? null;
     this.larkActionFn = options?.larkActionFn ?? null;
+    this.tmeetCli = options?.tmeetCli ?? null;
+    this.tmeetAdapter = options?.tmeetAdapter ?? null;
   }
 
   async search(
@@ -495,6 +509,51 @@ export class DocumentImportService {
       lastFullAt: new Date(),
     });
     return { provider, items, truncated: listed.truncated, warnings: listed.warnings, fetchedAt: null };
+  }
+
+  /**
+   * 往前翻一段历史（目前只有腾讯会议：接口按天限次，平时只列举最近 30 天，
+   * 更早的录制由用户手动翻）。翻到的条目合并进列举缓存，返回合并后的完整列表。
+   * before 缺省从缓存里最老的一条开始；缓存为空就从现在算。
+   */
+  async listOlderDocuments(
+    provider: ExternalDocumentProvider,
+    connectionName?: string,
+    before?: string,
+  ): Promise<ExternalDocumentListResponse & { exhausted: boolean; nextCursor: string; added: number }> {
+    const adapter = this.adapterOf(provider, connectionName);
+    if (!adapter.listOlderDocuments) {
+      throw new ImportServiceError("IMPORT_OLDER_UNSUPPORTED", `${provider} 不支持往前翻历史`, 400);
+    }
+    const cached = this.readCacheRow(provider, connectionName);
+    const cachedItems: ExternalDocumentListItem[] = cached?.itemsJson ?? [];
+    const oldestCached = cachedItems
+      .map((item) => item.updatedAt)
+      .filter((value): value is string => typeof value === "string" && value.length > 0)
+      .sort()[0] ?? null;
+    const cursorAt = before && !Number.isNaN(Date.parse(before)) ? new Date(before) : (oldestCached ? new Date(oldestCached) : new Date());
+    const older = await adapter.listOlderDocuments(cursorAt).catch((error) => {
+      throw this.mapConnectorError(error, provider);
+    });
+    const merged = DocumentImportService.mergeListItems(cachedItems, older.items);
+    const items = this.markImported(provider, merged);
+    this.writeCacheRow(provider, connectionName, {
+      items,
+      truncated: false,
+      warnings: mergeWarnings(cached?.warningsJson ?? [], older.warnings),
+      syncMode: "full",
+      watermarkAt: cached?.watermarkAt ?? new Date(),
+    });
+    return {
+      provider,
+      items,
+      truncated: false,
+      warnings: older.warnings,
+      fetchedAt: null,
+      exhausted: older.exhausted,
+      nextCursor: older.nextCursor,
+      added: items.length - cachedItems.length,
+    };
   }
 
   /** 增量合并：按 remoteDocumentId 覆盖或追加；搜索结果把 wiki 文档标成
@@ -1505,6 +1564,41 @@ export class DocumentImportService {
     }
   }
 
+  /** 腾讯会议 tmeet 授权门禁：结果缓存 30s（与飞书同模式）。未登录抛
+   * authentication_required，经 mapConnectorError 映射 422 引导用户去数据源页连接。 */
+  private async ensureTmeetAuth(): Promise<void> {
+    if (this.tmeetAuthCache && Date.now() - this.tmeetAuthCache.at < 30_000) {
+      if (!this.tmeetAuthCache.ok) {
+        throw new ImportConnectorError("authentication_required", this.tmeetAuthCache.reason);
+      }
+      return;
+    }
+    const config = this.tmeetCli;
+    if (!config) {
+      throw new ImportServiceError("IMPORT_CONNECTION_REQUIRED", "腾讯会议导入不可用：tmeet 未配置", 422);
+    }
+    try {
+      const status = await tmeetAuthStatus(config);
+      if (status.userAuthorized) {
+        this.tmeetAuthCache = { at: Date.now(), ok: true, reason: "" };
+        return;
+      }
+      const reason = status.userName ? `腾讯会议账号未授权（${status.userName}）` : "腾讯会议账号未授权";
+      this.tmeetAuthCache = { at: Date.now(), ok: false, reason };
+      throw new ImportConnectorError("authentication_required", reason);
+    } catch (error) {
+      if (error instanceof ImportConnectorError || error instanceof ImportServiceError) throw error;
+      if (error instanceof TmeetCliError) {
+        if (error.kind === "auth_required") {
+          this.tmeetAuthCache = { at: Date.now(), ok: false, reason: error.detail };
+          throw new ImportConnectorError("authentication_required", error.detail);
+        }
+        throw new ImportConnectorError("connector_unavailable", error.detail);
+      }
+      throw new ImportConnectorError("connector_error", error instanceof Error ? error.message : String(error));
+    }
+  }
+
   private adapterOf(provider: ExternalDocumentProvider, connectionName?: string): ExternalDocumentProviderAdapter {
     // 飞书换轨 lark-cli：不经 OpenConnector 配置/连接解析，connectionName 无意义。
     if (provider === "feishu") {
@@ -1516,6 +1610,14 @@ export class DocumentImportService {
         throw new ImportServiceError("IMPORT_CONNECTION_REQUIRED", "飞书导入不可用：lark-cli 未配置", 422);
       }
       return importAdapterOf(provider, run);
+    }
+    // 腾讯会议走 tmeet CLI：同样不经 OpenConnector，connectionName 无意义。
+    if (provider === "tencent-meeting") {
+      if (this.tmeetAdapter) return this.tmeetAdapter;
+      if (!this.tmeetCli) {
+        throw new ImportServiceError("IMPORT_CONNECTION_REQUIRED", "腾讯会议导入不可用：tmeet 未配置", 422);
+      }
+      return createTencentMeetingImportAdapterFromCli(this.tmeetCli, { ensureAuth: () => this.ensureTmeetAuth() });
     }
     const config = this.requireConfig();
     // 连接器页按连接列举/批量导入：入口解析出的连接名显式注入每个 action 调用
@@ -1533,12 +1635,26 @@ export class DocumentImportService {
 
   private mapConnectorError(error: unknown, provider?: ExternalDocumentProvider): ImportServiceError {
     if (error instanceof ImportServiceError) return error;
+    if (error instanceof ImportQuotaError) {
+      const message = provider === "tencent-meeting"
+        ? `腾讯会议的接口使用次数已用完（个人版每天 10 次，顶配每天 80 次），今天拉不到更多录制了。这是腾讯会议账号的限制，不是应用出错；明天零点额度恢复，或开通会员后次数更多。`
+        : `接口使用次数已用完：${error.message}`;
+      return new ImportServiceError("IMPORT_QUOTA_EXCEEDED", message, 429);
+    }
     if (error instanceof ImportConnectorError) {
       if (error.code === "authentication_required" || error.code === "no_connection") {
         const message = provider === "feishu"
           ? `飞书导入连接不可用：${error.detail}。请在数据源页连接飞书账号。`
-          : `导入连接不可用：${error.detail}。请在连接器管理中建立该服务的导入连接。`;
+          : provider === "tencent-meeting"
+            ? `腾讯会议导入连接不可用：${error.detail}。请在数据源页连接腾讯会议账号。`
+            : `导入连接不可用：${error.detail}。请在连接器管理中建立该服务的导入连接。`;
         return new ImportServiceError("IMPORT_CONNECTION_REQUIRED", message, 422);
+      }
+      if (error.code === "quota_exceeded") {
+        const message = provider === "tencent-meeting"
+          ? `腾讯会议的接口使用次数已用完（个人版每天 10 次，顶配每天 80 次），今天拉不到更多录制了。这是腾讯会议账号的限制，不是应用出错；明天零点额度恢复，或开通会员后次数更多。`
+          : `接口使用次数已用完：${error.detail}`;
+        return new ImportServiceError("IMPORT_QUOTA_EXCEEDED", message, 429);
       }
       if (error.code === "action_not_found") {
         return new ImportServiceError("IMPORT_ACTION_MISSING", `OpenConnector 动作不可用：${error.detail}`, 502);
@@ -1550,7 +1666,9 @@ export class DocumentImportService {
       if (error.code === "connector_unavailable") {
         const message = provider === "feishu"
           ? `lark-cli 不可用：${error.detail}`
-          : `OpenConnector 服务不可用：${error.detail}`;
+          : provider === "tencent-meeting"
+            ? `tmeet 不可用：${error.detail}`
+            : `OpenConnector 服务不可用：${error.detail}`;
         return new ImportServiceError("OPEN_CONNECTOR_UNAVAILABLE", message, 503);
       }
       return new ImportServiceError("IMPORT_READ_FAILED", `外部文档读取失败：${error.detail}`, 502);

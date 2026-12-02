@@ -27,7 +27,7 @@ export function ConnectorModeSection() {
     if (!state || state.mode === mode || pending) return
     if (mode === 'saas' && !account?.authenticated) {
       setNotice(t('surface:settings.connectorModeSaasLoginRequired', {
-        defaultValue: '使用云端连接层需要先登录 EverRoom 账号（设置 → EverRoom 账号）。',
+        defaultValue: '使用云端连接层需要先登录谦恒资本账号（设置 → 谦恒资本账号）。',
       }))
       return
     }

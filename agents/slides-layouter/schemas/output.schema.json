@@ -20,8 +20,7 @@
     "designIntent": {
       "type": "string",
       "minLength": 1,
-      "maxLength": 1000,
-      "description": "按目标／依据／取舍说明焦点、阅读路径、关系线索与空间分配。首轮写预期效果；自审对照 previousDesignIntent 区分图片已确认、未达成与修改后待确认的效果。依据须为可指认的视觉事实，取舍如实说明限制。"
+      "maxLength": 1000
     },
     "bindings": {
       "type": "array",

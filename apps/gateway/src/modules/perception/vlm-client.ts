@@ -250,7 +250,11 @@ export class OpenAiCompatibleVlmClient
   implements VisualInferenceClient, DocumentOcrClient, ClipImageAnalysisClient, VlmPromptAnalyzer {
   readonly model: string;
 
-  constructor(private readonly config: { baseUrl: string; apiKey: string; model: string }) {
+  constructor(
+    private readonly config: { baseUrl: string; apiKey: string; model: string },
+    /** 413 重试的 JPEG 转换器；缺省用系统 sips（仅 darwin）。测试注入点。 */
+    private readonly jpegConverter: (image: { buffer: Buffer; mime: string }) => Promise<Buffer | null> = convertToJpeg,
+  ) {
     this.model = config.model;
   }
 
@@ -288,10 +292,41 @@ export class OpenAiCompatibleVlmClient
     prompt: string,
     signal?: AbortSignal,
   ): Promise<unknown> {
-    const scaled = await downscaleForVlm(image);
+    let scaled = await downscaleForVlm(image);
     const timeout = AbortSignal.timeout(60_000);
     const combined = signal ? AbortSignal.any([signal, timeout]) : timeout;
-    const response = await proxyFetch(`${this.config.baseUrl.replace(/\/$/, "")}/chat/completions`, {
+    let response = await this.postChat(scaled, prompt, combined);
+    if (!response.ok) {
+      // 带上响应体片段（截断）：413/429/模型下架等上游差异只看状态码无法定位。
+      const detail = (await response.text().catch(() => "")).slice(0, 200);
+      // 请求体超限且当前图不是 JPEG 时，换 JPEG 强压缩重试一次（首请求的
+      // 缩边 pass 可能没降体积——长边已 ≤1280 的 PNG 截图 sips 原样返回）。
+      if (response.status === 413 && scaled.mime !== "image/jpeg" && image.buffer.byteLength > 512 * 1024) {
+        const compacted = await this.jpegConverter(image);
+        if (compacted && compacted.byteLength < scaled.buffer.byteLength) {
+          scaled = { buffer: compacted, mime: "image/jpeg" };
+          response = await this.postChat(scaled, prompt, combined);
+          if (!response.ok) {
+            const retryDetail = (await response.text().catch(() => "")).slice(0, 200);
+            throw new Error(`VLM request failed with HTTP ${String(response.status)}${retryDetail ? `: ${retryDetail}` : ""}`);
+          }
+        } else {
+          throw new Error(`VLM request failed with HTTP ${String(response.status)}${detail ? `: ${detail}` : ""}`);
+        }
+      } else {
+        throw new Error(`VLM request failed with HTTP ${String(response.status)}${detail ? `: ${detail}` : ""}`);
+      }
+    }
+    return this.parseChatJson(response);
+  }
+
+  /** 发送一次多模态 chat/completions 请求（图已就位）。 */
+  private postChat(
+    scaled: { buffer: Buffer; mime: string },
+    prompt: string,
+    signal: AbortSignal,
+  ): Promise<Response> {
+    return proxyFetch(`${this.config.baseUrl.replace(/\/$/, "")}/chat/completions`, {
       method: "POST",
       headers: {
         authorization: `Bearer ${this.config.apiKey}`,
@@ -313,9 +348,12 @@ export class OpenAiCompatibleVlmClient
           ],
         }],
       }),
-      signal: combined,
+      signal,
     });
-    if (!response.ok) throw new Error(`VLM request failed with HTTP ${String(response.status)}`);
+  }
+
+  /** 解析 OpenAI 兼容响应：choices[0].message.content → JSON（剥 ``` 围栏）。 */
+  private async parseChatJson(response: Response): Promise<unknown> {
     const body = await response.json() as Record<string, unknown>;
     const choices = body.choices;
     const content = Array.isArray(choices)
@@ -326,21 +364,59 @@ export class OpenAiCompatibleVlmClient
   }
 }
 
-/** 大图压到 VLM 友好尺寸（描述任务不需要原始分辨率）：中转站对请求体有
- *  上限，4.2MB 原图 base64 后 ~5.6MB 直接 HTTP 413。仓库无图像库，用 macOS
- *  系统 sips 压长边到 1280px（本应用桌面端仅 darwin）；sips 不可用或压缩
- *  失败时原样发送，由上游报错兜底。 */
+/** VLM 请求体预算：请求体 base64 放大 4/3 后须低于上游中转站的限制。
+ *  仓库实测记录：4.2MB 原图 base64 后 ~5.6MB 直接 HTTP 413，边界取保守值
+ *  3MiB 原始字节（base64 ~4MiB）。超限时 downscale 阶段即换 JPEG；仍超限
+ *  或上游单独收紧时由 requestJson 的 413 重试兜底。 */
+const VLM_BODY_BUDGET_RAW_BYTES = 3 * 1024 * 1024;
+
+/** PNG→JPEG 硬压缩（体积超预算或上游 413 时的兜底编码）。sips 失败返回 null。 */
+async function convertToJpeg(image: { buffer: Buffer; mime: string }): Promise<Buffer | null> {
+  if (process.platform !== "darwin") return null;
+  const directory = mkdtempSync(join(tmpdir(), "vlm-jpeg-"));
+  try {
+    const isPng = image.mime.includes("png");
+    const source = join(directory, `in.${isPng ? "png" : "jpg"}`);
+    const target = join(directory, "out.jpg");
+    writeFileSync(source, image.buffer);
+    execFileSync("/usr/bin/sips", ["-s", "format", "jpeg", "-s", "formatOptions", "80", source, "--out", target], { stdio: "ignore" });
+    return readFileSync(target);
+  } catch {
+    return null;
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+}
+
+/** 大图压到 VLM 友好尺寸/体积（描述任务不需要原始分辨率）。仓库无图像库，
+ *  用 macOS 系统 sips（本应用桌面端仅 darwin）：
+ *  1. 长边 >1280px 时缩边；
+ *  2. 压缩后体积仍超请求体预算时转 JPEG（长边已 ≤1280 的 PNG 截图原样
+ *     压不动——`sips -Z` 输出逐字节不变——体积超标只能换编码）。
+ *  全链路失败时原样返回，由上游/网关的报错兜底。 */
 async function downscaleForVlm(image: { buffer: Buffer; mime: string }): Promise<{ buffer: Buffer; mime: string }> {
   if (process.platform !== "darwin" || image.buffer.byteLength <= 512 * 1024) return image;
   const directory = mkdtempSync(join(tmpdir(), "vlm-downscale-"));
   try {
-    const extension = image.mime.includes("png") ? "png" : "jpg";
-    const source = join(directory, `in.${extension}`);
-    const target = join(directory, `out.${extension}`);
+    const isPng = image.mime.includes("png");
+    const source = join(directory, `in.${isPng ? "png" : "jpg"}`);
     writeFileSync(source, image.buffer);
-    execFileSync("/usr/bin/sips", ["-Z", "1280", source, "--out", target], { stdio: "ignore" });
-    const buffer = readFileSync(target);
-    return buffer.byteLength < image.buffer.byteLength ? { buffer, mime: image.mime } : image;
+    const firstPass = join(directory, `scaled.${isPng ? "png" : "jpg"}`);
+    execFileSync("/usr/bin/sips", ["-Z", "1280", source, "--out", firstPass], { stdio: "ignore" });
+    let current: { buffer: Buffer; mime: string } = {
+      buffer: readFileSync(firstPass),
+      mime: isPng ? "image/png" : "image/jpeg",
+    };
+    if (current.buffer.byteLength > VLM_BODY_BUDGET_RAW_BYTES && isPng) {
+      const secondPass = join(directory, "converted.jpg");
+      execFileSync("/usr/bin/sips", ["-s", "format", "jpeg", "-s", "formatOptions", "80", firstPass, "--out", secondPass], { stdio: "ignore" });
+      const jpeg = readFileSync(secondPass);
+      // JPEG 明显更小才切换，避免异常场景下无损转换反而变大。
+      if (jpeg.byteLength < current.buffer.byteLength) {
+        current = { buffer: jpeg, mime: "image/jpeg" };
+      }
+    }
+    return current;
   } catch {
     return image;
   } finally {

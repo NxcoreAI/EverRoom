@@ -8,14 +8,17 @@ import { listPackage } from '@electron/asar'
 
 const desktopRoot = resolve(import.meta.dirname, '..')
 const releaseRoot = resolve(process.env.EVERROOM_RELEASE_DIR ?? join(desktopRoot, '..', '..', 'release'))
-const packageVersion = JSON.parse(readFileSync(join(desktopRoot, 'package.json'), 'utf8')).version
+const desktopPackage = JSON.parse(readFileSync(join(desktopRoot, 'package.json'), 'utf8'))
+const packageVersion = desktopPackage.version
+// 可执行文件和安装包的文件名跟着应用名走（electron-builder 用 productName）。
+const productName = desktopPackage.productName ?? desktopPackage.build?.productName
 // CI 里 artifactName 用 tag 完整版本号（nightly 带 nightly.日期.序号 后缀），
 // 由 workflow 注入；本地打包无此变量时回退 package.json 版本。
 const version = process.env.EVERROOM_FULL_VERSION ?? packageVersion
 const unpackedRoot = join(releaseRoot, 'win-unpacked')
-const appRoot = join(unpackedRoot, 'EverRoom.exe')
+const appRoot = join(unpackedRoot, `${String(productName)}.exe`)
 const resourcesRoot = join(unpackedRoot, 'resources')
-const installerPath = join(releaseRoot, `EverRoom-${version}-windows-x64.exe`)
+const installerPath = join(releaseRoot, `${String(productName)}-${version}-windows-x64.exe`)
 
 const failures = []
 const checked = []
@@ -49,7 +52,7 @@ if (existsSync(installerPath)) {
   const header = readFileSync(installerPath).subarray(0, 2).toString('latin1')
   if (header !== 'MZ') fail(`Installer is not a PE executable: ${relative(releaseRoot, installerPath)}`)
 }
-expectFile(appRoot, 'win-unpacked EverRoom.exe')
+expectFile(appRoot, `win-unpacked ${String(productName)}.exe`)
 expectFile(join(resourcesRoot, 'packaged-env.json'), 'packaged-env.json')
 expectFile(join(resourcesRoot, 'app.asar'), 'app.asar')
 

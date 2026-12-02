@@ -68,13 +68,13 @@ export function ScreenRecordingPermissionCard({ permission }: { permission: Perm
           <img
             className="screen-permission-drag-icon"
             src={appIconUrl}
-            alt={appInfo?.appName ?? 'EverRoom'}
+            alt={appInfo?.appName ?? '谦恒资本'}
             draggable
             onDragStart={startDrag}
           />
           <div className="screen-permission-card-text">
             <strong>{t('surface:screenPermission.missingTitle')}</strong>
-            <span className="settings-value-text">{t('surface:screenPermission.dragHint', { name: appInfo?.appName ?? 'EverRoom' })}</span>
+            <span className="settings-value-text">{t('surface:screenPermission.dragHint', { name: appInfo?.appName ?? '谦恒资本' })}</span>
           </div>
         </div>
         <button type="button" className="primary-button" onClick={() => void window.nxcore?.screenCapture.openPermissionSettings()}>

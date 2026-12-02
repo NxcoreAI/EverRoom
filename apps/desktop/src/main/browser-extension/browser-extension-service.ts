@@ -369,11 +369,11 @@ export class BrowserExtensionService {
       }
       if (request.method === 'GET' && url.pathname === '/v1/browser/pair/connect') {
         const locale = getDesktopLocale()
-        const heading = locale === 'zh-CN' ? '正在连接 EverRoom' : 'Connecting to EverRoom'
+        const heading = locale === 'zh-CN' ? '正在连接谦恒资本' : 'Connecting to 谦恒资本'
         const message = locale === 'zh-CN'
-          ? '请确保已安装并启用 EverRoom 浏览器扩展。'
-          : 'Make sure the EverRoom browser extension is installed and enabled.'
-        const body = `<!doctype html><html lang="${locale}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>EverRoom</title><style>body{font:16px/1.5 system-ui,sans-serif;display:grid;place-items:center;min-height:100vh;margin:0;color:#1d2528;background:#f4f6f5}main{text-align:center;padding:32px}h1{font-size:22px;margin:0 0 8px}p{margin:0;color:#647074}</style></head><body><main><h1>${heading}</h1><p id="everroom-pairing-status">${message}</p></main></body></html>`
+          ? '请确保已安装并启用谦恒资本浏览器扩展。'
+          : 'Make sure the 谦恒资本 browser extension is installed and enabled.'
+        const body = `<!doctype html><html lang="${locale}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>谦恒资本</title><style>body{font:16px/1.5 system-ui,sans-serif;display:grid;place-items:center;min-height:100vh;margin:0;color:#1d2528;background:#f4f6f5}main{text-align:center;padding:32px}h1{font-size:22px;margin:0 0 8px}p{margin:0;color:#647074}</style></head><body><main><h1>${heading}</h1><p id="everroom-pairing-status">${message}</p></main></body></html>`
         response.statusCode = 200
         response.setHeader('Content-Type', 'text/html; charset=utf-8')
         response.setHeader('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'")

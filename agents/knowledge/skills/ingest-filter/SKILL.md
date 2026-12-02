@@ -1,6 +1,6 @@
 ---
 name: ingest-filter
-description: Judge whether ingested materials contain information worth retaining in EverRoom.
+description: Judge whether ingested materials contain information worth retaining in 谦恒资本.
 ---
 
 # Ingest Filter

@@ -456,7 +456,20 @@ describe('Agent Room selection', () => {
         { id: 'room-other', title: '其他 Room' },
       ],
     })
-    expect(session.roomId).toBeNull()
+    // 会话记着自己的 Room 只是为了归类；运行用哪一个 Room 仍由这一轮的选择决定。
+    expect(session.roomId).toBe('room-current')
+    sqlite.close()
+  })
+
+  it('lists a project conversation only under its own Room', async () => {
+    const { service, sqlite } = await createHarness()
+    const projectA = service.createSession({ pageLabel: 'FA 项目', roomId: 'room-a' })
+    service.createSession({ pageLabel: 'FA 项目', roomId: 'room-b' })
+    const global = service.createSession({ pageLabel: 'Agent', roomId: null })
+
+    expect(service.listSessions('FA 项目', 'room-a').map((session) => session.id)).toEqual([projectA.id])
+    expect(service.listSessions('FA 项目', 'room-b')).toHaveLength(1)
+    expect(service.listSessions(undefined, null).map((session) => session.id)).toEqual([global.id])
     sqlite.close()
   })
 

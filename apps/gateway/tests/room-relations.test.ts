@@ -115,7 +115,7 @@ describe('RoomRelationRegistry', () => {
     addRooms(db, 2)
     addIngest(db, { id: 'doc-a', sourceKind: 'file' })
     registry.replaceSource({ sourceKind: 'file', sourceId: 'doc-a', sourceVersion: 1, sourceTitle: 'Design brief', roomIds: ['room-0', 'room-1'], mentions: [] })
-    expect(registry.graph().edges[0]).toMatchObject({ score: 1.1, sharedSourceCount: 1, type: 'shared_evidence' })
+    expect(registry.graph(undefined, { includeAuto: true }).edges[0]).toMatchObject({ score: 1.1, sharedSourceCount: 1, type: 'shared_evidence' })
 
     registry.removeSource('file', 'doc-a')
     addMail(db, 'mail-a', 'thread-a')
@@ -124,7 +124,7 @@ describe('RoomRelationRegistry', () => {
     addIngest(db, { id: 'mail-b', sourceKind: 'mail' })
     registry.replaceSource({ sourceKind: 'mail', sourceId: 'mail-a', sourceVersion: 1, roomIds: ['room-0', 'room-1'], mentions: [] })
     registry.replaceSource({ sourceKind: 'mail', sourceId: 'mail-b', sourceVersion: 1, roomIds: ['room-0', 'room-1'], mentions: [] })
-    expect(registry.graph().edges).toEqual([])
+    expect(registry.graph(undefined, { includeAuto: true }).edges).toEqual([])
 
     addMail(db, 'mail-spam', 'thread-spam', ['SPAM'])
     addIngest(db, { id: 'mail-spam', sourceKind: 'mail' })
@@ -136,7 +136,7 @@ describe('RoomRelationRegistry', () => {
       filterVerdict: { informative: false, reason: 'filter unavailable', category: 'other', confidence: 0 },
     })
     registry.replaceSource({ sourceKind: 'cloud-doc', sourceId: 'uncertain', sourceVersion: 1, roomIds: ['room-0', 'room-1'], mentions: [] })
-    expect(registry.graph().edges).toEqual([])
+    expect(registry.graph(undefined, { includeAuto: true }).edges).toEqual([])
     sqlite.close()
   })
 
@@ -151,18 +151,62 @@ describe('RoomRelationRegistry', () => {
     addIngest(db, { id: 'right', sourceKind: 'file' })
     registry.replaceSource({ sourceKind: 'file', sourceId: 'left', sourceVersion: 1, roomIds: ['room-0'], mentions: [{ entityId: 'entity-third-party', salience: 0.9 }] })
     registry.replaceSource({ sourceKind: 'file', sourceId: 'right', sourceVersion: 1, roomIds: ['room-1'], mentions: [{ entityId: 'entity-third-party', salience: 0.9 }] })
-    expect(registry.graph().edges).toEqual([])
+    expect(registry.graph(undefined, { includeAuto: true }).edges).toEqual([])
 
     addIngest(db, { id: 'right-2', sourceKind: 'file' })
     addIngest(db, { id: 'left-2', sourceKind: 'file' })
     registry.replaceSource({ sourceKind: 'file', sourceId: 'right-2', sourceVersion: 1, roomIds: ['room-1'], mentions: [{ entityId: 'entity-third-party', salience: 0.9 }] })
     registry.replaceSource({ sourceKind: 'file', sourceId: 'left-2', sourceVersion: 1, roomIds: ['room-0'], mentions: [{ entityId: 'entity-room-1', salience: 0.8, evidence: 'Room 1 owns the rollout' }] })
-    expect(registry.graph().edges[0]).toMatchObject({
+    expect(registry.graph(undefined, { includeAuto: true }).edges[0]).toMatchObject({
       score: 2.25,
       sharedEntityCount: 1,
       directMentionCount: 1,
       type: 'shared_entity',
     })
+    sqlite.close()
+  })
+
+  it('FA 降噪：程序性实体（协议/仲裁）不作共现桥', async () => {
+    const { db, registry, sqlite } = await harness()
+    addRooms(db, 2)
+    db.insert(entities).values({ id: 'entity-nda', name: '保密协议', kind: '主题' }).run()
+    db.insert(entities).values({ id: 'entity-arb', name: '中国国际经济贸易仲裁委员会', kind: '机构' }).run()
+    addIngest(db, { id: 'l1', sourceKind: 'file' })
+    addIngest(db, { id: 'l2', sourceKind: 'file' })
+    addIngest(db, { id: 'r1', sourceKind: 'file' })
+    addIngest(db, { id: 'r2', sourceKind: 'file' })
+    // 两份不同资料里两个 Room 都提到程序性实体——若无黑名单会连出 shared_entity 边
+    registry.replaceSource({ sourceKind: 'file', sourceId: 'l1', sourceVersion: 1, roomIds: ['room-0'], mentions: [{ entityId: 'entity-nda', salience: 0.9 }, { entityId: 'entity-arb', salience: 0.9 }] })
+    registry.replaceSource({ sourceKind: 'file', sourceId: 'l2', sourceVersion: 1, roomIds: ['room-0'], mentions: [{ entityId: 'entity-nda', salience: 0.9 }, { entityId: 'entity-arb', salience: 0.9 }] })
+    registry.replaceSource({ sourceKind: 'file', sourceId: 'r1', sourceVersion: 1, roomIds: ['room-1'], mentions: [{ entityId: 'entity-nda', salience: 0.9 }, { entityId: 'entity-arb', salience: 0.9 }] })
+    registry.replaceSource({ sourceKind: 'file', sourceId: 'r2', sourceVersion: 1, roomIds: ['room-1'], mentions: [{ entityId: 'entity-nda', salience: 0.9 }, { entityId: 'entity-arb', salience: 0.9 }] })
+    expect(registry.graph(undefined, { includeAuto: true }).edges).toEqual([])
+    sqlite.close()
+  })
+
+  it('FA 语义优先：纯共现边不上屏，语义边（manualType）不受限', async () => {
+    const { db, registry, sqlite } = await harness()
+    addRooms(db, 3)
+    db.update(rooms).set({ kind: '人物' }).where(eq(rooms.id, 'room-1')).run()
+    db.update(rooms).set({ kind: '人物' }).where(eq(rooms.id, 'room-2')).run()
+    db.insert(entities).values({ id: 'entity-bridge', name: '共同联系人', kind: '人物' }).run()
+    // 高分共现桥：每个 Room 各三份资料提到同一人 → 每对边 3 分（超旧阈值 1）
+    for (const room of ['room-0', 'room-1', 'room-2']) {
+      for (const source of ['a', 'b', 'c']) {
+        const id = `${room}-${source}`
+        addIngest(db, { id, sourceKind: 'file' })
+        registry.replaceSource({ sourceKind: 'file', sourceId: id, sourceVersion: 1, roomIds: [room], mentions: [{ entityId: 'entity-bridge', salience: 0.9 }] })
+      }
+    }
+    // 默认视图：0 条（纯共现不上屏）
+    expect(registry.graph().edges).toEqual([])
+    // 诊断视图：共现边可见
+    expect(registry.graph(undefined, { includeAuto: true }).edges.length).toBeGreaterThan(0)
+    // 建语义边后：默认视图出现该边
+    registry.createManual({ fromRoomId: 'room-1', toRoomId: 'room-0', type: 'founder_of', directed: true })
+    const semantic = registry.graph().edges
+    expect(semantic).toHaveLength(1)
+    expect(semantic[0]).toMatchObject({ type: 'founder_of', origin: 'hybrid' })
     sqlite.close()
   })
 
@@ -179,7 +223,7 @@ describe('RoomRelationRegistry', () => {
     addIngest(db, { id: 'doc-x', sourceKind: 'file' })
     registry.replaceSource({ sourceKind: 'file', sourceId: 'doc-x', sourceVersion: 1, sourceTitle: 'Nango notes', roomIds: ['room-other'], mentions: [{ entityId: 'entity-nango', salience: 0.8, evidence: 'Nango proxy setup' }] })
     // 户口未恢复：direct_mention 不生效，图上无边。
-    expect(registry.graph().edges).toEqual([])
+    expect(registry.graph(undefined, { includeAuto: true }).edges).toEqual([])
 
     expect(entityRegistry.backfillRoomHomeEntities()).toBe(2)
     expect(db.select({ entityId: rooms.entityId }).from(rooms).where(eq(rooms.id, 'room-auto')).get()?.entityId).toBe('entity-nango')
@@ -188,7 +232,7 @@ describe('RoomRelationRegistry', () => {
 
     // 认领让既有 mention 立即成为 direct_mention 依据（+1.25 过可见阈值）。
     registry.recomputeAll()
-    expect(registry.graph().edges[0]).toMatchObject({
+    expect(registry.graph(undefined, { includeAuto: true }).edges[0]).toMatchObject({
       sourceRoomId: 'room-auto',
       targetRoomId: 'room-other',
       score: 1.25,
@@ -208,13 +252,13 @@ describe('RoomRelationRegistry', () => {
       registry.replaceSource({ sourceKind: 'file', sourceId, sourceVersion: 2, roomIds: ['room-0', `room-${index}`], mentions: [] })
       expect(registry.replaceSource({ sourceKind: 'file', sourceId, sourceVersion: 1, roomIds: ['room-1'], mentions: [] })).toBe(false)
     }
-    const detail = registry.relationsOfRoom('room-0')!
+    const detail = registry.relationsOfRoom('room-0', 'active', { includeAuto: true })!
     expect(detail.edges).toHaveLength(22)
     expect(detail.nodes).toHaveLength(23)
     expect(detail.edges.every((edge) => edge.sourceRoomId === 'room-0' || edge.targetRoomId === 'room-0')).toBe(true)
 
     registry.removeSource('file', 'shared-1')
-    expect(registry.relationsOfRoom('room-0')!.edges).toHaveLength(21)
+    expect(registry.relationsOfRoom('room-0', 'active', { includeAuto: true })!.edges).toHaveLength(21)
     sqlite.close()
   })
 
@@ -224,14 +268,14 @@ describe('RoomRelationRegistry', () => {
     const manual = registry.createManual({ fromRoomId: 'room-1', toRoomId: 'room-0', type: 'blocks', directed: true, note: 'Waiting on approval' })!
     expect(manual).toMatchObject({ sourceRoomId: 'room-1', targetRoomId: 'room-0', directed: true, origin: 'manual', pinned: true })
     expect(registry.updateManual(manual.id, { hidden: true })!.hidden).toBe(true)
-    expect(registry.graph().edges).toEqual([])
+    expect(registry.graph(undefined, { includeAuto: true }).edges).toEqual([])
     expect(registry.graph('hidden').edges).toHaveLength(1)
     expect(registry.updateManual(manual.id, { hidden: false })!.hidden).toBe(false)
     expect(registry.removeManual(manual.id)).toBeNull()
 
     addIngest(db, { id: 'auto-manual', sourceKind: 'file' })
     registry.replaceSource({ sourceKind: 'file', sourceId: 'auto-manual', sourceVersion: 1, roomIds: ['room-0', 'room-1'], mentions: [] })
-    const automatic = registry.graph().edges[0]!
+    const automatic = registry.graph(undefined, { includeAuto: true }).edges[0]!
     registry.updateManual(automatic.id, { type: 'supports', pinned: true })
     expect(registry.removeManual(automatic.id)).toMatchObject({ origin: 'auto', type: 'shared_evidence', score: 1.1 })
     sqlite.close()
@@ -333,20 +377,20 @@ describe('RoomRelationRegistry', () => {
 
     addIngest(db, { id: 'doc-x', sourceKind: 'file' })
     registry.replaceSource({ sourceKind: 'file', sourceId: 'doc-x', sourceVersion: 1, sourceTitle: 'Rollout notes', roomIds: ['room-1'], mentions: [{ entityId: 'entity-room-0', salience: 0.8, evidence: 'Room 0 owns the rollout' }] })
-    expect(registry.graph().edges[0]).toMatchObject({ directMentionCount: 1 })
+    expect(registry.graph(undefined, { includeAuto: true }).edges[0]).toMatchObject({ directMentionCount: 1 })
 
     // 来源已更新（版本 2）而 relation-index 尚未跑完：启动回填不得清掉旧版本
     // 提及——否则依赖它的边跌破阈值被清，直到重索引完成后才回来。
     db.update(roomSourceMemberships).set({ sourceVersion: 2, entityIndexed: false }).where(eq(roomSourceMemberships.sourceId, 'doc-x')).run()
     registry.rebuildFromFacts()
     expect(db.select().from(roomEntityMentions).all()).toHaveLength(1)
-    expect(registry.graph().edges[0]).toMatchObject({ directMentionCount: 1 })
+    expect(registry.graph(undefined, { includeAuto: true }).edges[0]).toMatchObject({ directMentionCount: 1 })
 
     // membership 整体消失（来源与 Room 解绑）才回收孤儿提及。
     db.delete(roomSourceMemberships).where(eq(roomSourceMemberships.sourceId, 'doc-x')).run()
     registry.rebuildFromFacts()
     expect(db.select().from(roomEntityMentions).all()).toHaveLength(0)
-    expect(registry.graph().edges).toEqual([])
+    expect(registry.graph(undefined, { includeAuto: true }).edges).toEqual([])
     sqlite.close()
   })
 
@@ -355,12 +399,12 @@ describe('RoomRelationRegistry', () => {
     addRooms(db, 4)
     addIngest(db, { id: 'doc-shared', sourceKind: 'file' })
     registry.replaceSource({ sourceKind: 'file', sourceId: 'doc-shared', sourceVersion: 1, sourceTitle: 'Shared brief', roomIds: ['room-2', 'room-3'], mentions: [] })
-    const edge = registry.graph().edges[0]!
+    const edge = registry.graph(undefined, { includeAuto: true }).edges[0]!
     expect(edge).toMatchObject({ score: 1.1, type: 'shared_evidence' })
 
     // 来源被移除：边在图上消失，但行保留置零（瞬时低谷不物化成删除）。
     registry.removeSource('file', 'doc-shared')
-    expect(registry.graph().edges).toEqual([])
+    expect(registry.graph(undefined, { includeAuto: true }).edges).toEqual([])
     const zeroed = db.select().from(roomRelations).all()
     expect(zeroed).toHaveLength(1)
     expect(zeroed[0]).toMatchObject({ id: edge.id, autoScore: 0 })
@@ -368,7 +412,7 @@ describe('RoomRelationRegistry', () => {
     // 数据回来：同一确定性 id 的行原地复活。
     addIngest(db, { id: 'doc-shared-2', sourceKind: 'file' })
     registry.replaceSource({ sourceKind: 'file', sourceId: 'doc-shared-2', sourceVersion: 1, sourceTitle: 'Shared brief', roomIds: ['room-2', 'room-3'], mentions: [] })
-    expect(registry.graph().edges[0]).toMatchObject({ id: edge.id, score: 1.1 })
+    expect(registry.graph(undefined, { includeAuto: true }).edges[0]).toMatchObject({ id: edge.id, score: 1.1 })
     expect(db.select().from(roomRelations).all()).toHaveLength(1)
 
     // 端点 Room 行彻底不存在后才真正清行。

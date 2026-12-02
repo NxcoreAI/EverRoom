@@ -266,6 +266,12 @@ export class DocumentService {
    */
   onDocumentMoved: ((moved: MovedRoomDocument) => void) | null = null;
 
+  /**
+   * 文档恢复后的知识侧撤销钩子（create-server 装配注入）：trash 期间知识清理
+   * 已排队时，恢复要把还没执行的清掉，否则会删掉刚重建的投影。
+   */
+  restoreDocumentKnowledge: ((document: RoomDocument) => void) | null = null;
+
   constructor(
     private readonly db: GatewayDatabase,
     readonly broker: DocumentEventBroker,
@@ -297,6 +303,7 @@ export class DocumentService {
         "document.changed",
         { document },
       ),
+      restoreKnowledge: (document) => this.restoreDocumentKnowledge?.(document),
       deleted: (document) => this.publish(
         document.roomId,
         document.id,

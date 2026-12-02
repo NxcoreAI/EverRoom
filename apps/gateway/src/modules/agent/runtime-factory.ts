@@ -361,6 +361,67 @@ export function registerDiaryAgent(
     ?? new UnconfiguredAgentRuntime(BUILTIN_AGENT_IDS.diary));
 }
 
+/**
+ * 会议前后自动化用的隔离内部 runtime（后台把一场会的转写整理成草稿、给会前简报写要点）：
+ * 无工具、单次调用、机器对机器，人设从自己的 bundle 读。档位用后台模型。
+ */
+export function createFaMeetingRuntime(config: GatewayConfig): AgentRuntime | null {
+  if (config.agentRuntime === "fake") return null;
+  if (!isPiRuntimeConfigured(config.backgroundPi)) return null;
+  const bundle = builtin(BUILTIN_AGENT_IDS.faMeeting);
+  const { mcp: _mcp, ...pi } = config.backgroundPi!;
+  return new PiAgentRuntime({
+    ...withAgentDirectories(config, BUILTIN_AGENT_IDS.faMeeting, pi),
+    includeBashTool: false,
+    builtinTools: [],
+    maxToolCallsPerRun: 1,
+    runtimeRole: "internal",
+    // 输出是给程序 JSON.parse 的：不继承 primary 的 reasoning，免得把输出预算花在思考上。
+    reasoning: "off",
+    skillsEnabled: false,
+    systemPrompt: bundle.systemPrompt,
+  });
+}
+
+/**
+ * 项目概览总结用的隔离内部 runtime：无工具、单次调用、机器对机器，人设从自己的 bundle 读。
+ * 档位用后台模型。和会议自动化同一个做法。
+ */
+export function createFaSummaryRuntime(config: GatewayConfig): AgentRuntime | null {
+  if (config.agentRuntime === "fake") return null;
+  if (!isPiRuntimeConfigured(config.backgroundPi)) return null;
+  const bundle = builtin(BUILTIN_AGENT_IDS.faSummary);
+  const { mcp: _mcp, ...pi } = config.backgroundPi!;
+  return new PiAgentRuntime({
+    ...withAgentDirectories(config, BUILTIN_AGENT_IDS.faSummary, pi),
+    includeBashTool: false,
+    builtinTools: [],
+    maxToolCallsPerRun: 1,
+    runtimeRole: "internal",
+    reasoning: "off",
+    skillsEnabled: false,
+    systemPrompt: bundle.systemPrompt,
+  });
+}
+
+export function registerFaSummaryAgent(resolver: AgentResolver, config: GatewayConfig): void {
+  const bundle = builtin(BUILTIN_AGENT_IDS.faSummary);
+  resolver.register(definition(config, {
+    id: BUILTIN_AGENT_IDS.faSummary,
+    name: bundle.name,
+    description: bundle.description,
+  }), () => createFaSummaryRuntime(config) ?? new UnconfiguredAgentRuntime(BUILTIN_AGENT_IDS.faSummary));
+}
+
+export function registerFaMeetingAgent(resolver: AgentResolver, config: GatewayConfig): void {
+  const bundle = builtin(BUILTIN_AGENT_IDS.faMeeting);
+  resolver.register(definition(config, {
+    id: BUILTIN_AGENT_IDS.faMeeting,
+    name: bundle.name,
+    description: bundle.description,
+  }), () => createFaMeetingRuntime(config) ?? new UnconfiguredAgentRuntime(BUILTIN_AGENT_IDS.faMeeting));
+}
+
 export function createCursorCompletionRuntime(config: GatewayConfig): AgentRuntime {
   const bundle = builtin(BUILTIN_AGENT_IDS.cursorCompletion);
   if (config.agentRuntime === "fake") return new FakeAgentRuntime();

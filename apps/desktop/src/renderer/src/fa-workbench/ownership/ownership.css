@@ -1,0 +1,76 @@
+/* 内容区锁屏：本机数据被账号归属规则锁住时整区显示的说明和入口。 */
+.fa-ownership-gate {
+  background: var(--fa-paper);
+}
+
+.fa-ownership-main {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.fa-ownership-card {
+  width: 100%;
+  max-width: 460px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 28px 28px 24px;
+  border: 1px solid var(--fa-line);
+  border-radius: 16px;
+  background: var(--fa-surface);
+}
+
+.fa-ownership-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  background: var(--fa-paper);
+  color: var(--fa-ink-soft);
+}
+
+.fa-ownership-card h1 {
+  margin: 0;
+  font: 600 18px/1.4 var(--fa-font);
+  color: var(--fa-ink);
+}
+
+.fa-ownership-card p {
+  margin: 0;
+  font: 400 14px/1.7 var(--fa-font);
+  color: var(--fa-ink-soft);
+}
+
+.fa-ownership-actions {
+  display: flex;
+  gap: 10px;
+  margin-top: 6px;
+}
+
+.fa-ownership-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 16px;
+  border-radius: 10px;
+  border: 1px solid transparent;
+  background: var(--fa-ink);
+  color: var(--fa-paper);
+  font: 500 14px/1 var(--fa-font);
+  cursor: pointer;
+}
+
+.fa-ownership-button-quiet {
+  background: transparent;
+  border-color: var(--fa-line);
+  color: var(--fa-ink);
+}
+
+.fa-ownership-button:focus-visible {
+  outline: 2px solid var(--fa-ring);
+  outline-offset: 2px;
+}

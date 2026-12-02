@@ -11,6 +11,13 @@ import type { App } from 'electron'
 import WebSocket from 'ws'
 
 import { OIDC_LOGIN_CANCELLED_MESSAGE } from '../../shared/sources'
+import type {
+  FaTeamInviteInput,
+  FaTeamMember,
+  FaTeamOffboardInput,
+  FaTeamProfilePatch,
+  FaTeamRole,
+} from '../../shared/fa-team'
 
 import type {
   AiGatewayStatus,
@@ -34,7 +41,7 @@ import type {
 } from '../../shared/notifications'
 import type { CredentialStore } from '../security/credential-store'
 import { createLoggedHttpClient } from '../network/http-client'
-import everroomFullLogo from '../../renderer/src/assets/everroom-full.png'
+import hkcapFullLogo from './assets/hkcap-full.png'
 
 const REFRESH_TOKEN_KEY = 'everroom:saas:refresh-token'
 const DEVICE_KEY_KEY = 'everroom:saas:device-key'
@@ -68,6 +75,8 @@ const REQUEST_TIMEOUT_MS = 15_000
 const UPLOAD_TIMEOUT_MS = 5 * 60_000
 const OIDC_LOGIN_TIMEOUT_MS = 3 * 60_000
 const SUBSCRIPTION_CACHE_TTL_MS = 60_000
+/** 团队信息变得慢（改名、席位、套餐），一天读一次就够；登录和手动刷新时强制重读。 */
+const TEAM_CACHE_TTL_MS = 24 * 60 * 60_000
 const SUBSCRIPTION_RETRY_DELAY_MS = 30_000
 const http = createLoggedHttpClient('saas', { timeout: REQUEST_TIMEOUT_MS })
 
@@ -100,6 +109,19 @@ interface LoginResult {
   device: { id: string; name?: string; platform?: string }
   session?: { id: string; leaseExpiresAt?: string }
   registration?: { accountCreated: boolean; invitationApplied: boolean; invitationRejected?: 'pro_plan_active' }
+  /** 管理员设的初始密码还没改过。 */
+  mustChangePassword?: boolean
+}
+
+/** `/fa/org` 与 `/fa/me` 里团队信息用的字段。 */
+interface FaTeamInfo {
+  tenantId: string
+  name: string
+  role: string
+  activeCount: number
+  seatLimit: number | null
+  planName: string | null
+  planEnd: string | null
 }
 
 /** 设备额度已满时服务端返回的准入挑战：桌面需展示设备列表并让用户选择替换。 */
@@ -379,7 +401,7 @@ function loopbackCallbackPage(request: IncomingMessage, response: ServerResponse
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>EverRoom · ${failed ? 'Sign-in incomplete' : 'Signed in'}</title>
+  <title>谦恒资本 · ${failed ? 'Sign-in incomplete' : 'Signed in'}</title>
   <style>
     :root { color-scheme: light; font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
     * { box-sizing: border-box; }
@@ -396,14 +418,14 @@ function loopbackCallbackPage(request: IncomingMessage, response: ServerResponse
 <body>
   <main>
     <div class="brand">
-      <img src="${everroomFullLogo}" alt="EverRoom">
+      <img src="${hkcapFullLogo}" alt="谦恒资本">
     </div>
     <div class="status" aria-hidden="true">${failed ? '!' : '&#10003;'}</div>
     <h1>${failed ? 'Sign-in incomplete' : 'You are signed in'}</h1>
-    <p>${failed ? 'Return to EverRoom and try signing in again.' : 'Your account is connected. You can continue in EverRoom.'}</p>
+    <p>${failed ? 'Return to 谦恒资本 and try signing in again.' : 'Your account is connected. You can continue in 谦恒资本.'}</p>
     ${failed
-      ? '<div class="hint">Return to EverRoom to try again</div>'
-      : '<div class="hint">Redirecting to the EverRoom website in <span id="redirect-countdown">5</span> seconds</div>'}
+      ? '<div class="hint">Return to 谦恒资本 to try again</div>'
+      : '<div class="hint">Redirecting to the website in <span id="redirect-countdown">5</span> seconds</div>'}
   </main>
   ${failed ? '' : `<script>
     (() => {
@@ -473,7 +495,11 @@ function saasErrorDetail(response: AxiosResponse): { message: string; errorCode?
   const friendly = errorCode === 'ASR_QUOTA_INSUFFICIENT' ? '本期转写额度已用完，可升级套餐或等待额度重置。'
     : errorCode === 'ASR_DEVICE_MISMATCH' ? '当前登录的设备与会话不一致，请退出登录后重新登录。'
       : errorCode === 'ASR_PENDING_UPLOAD_LIMIT' ? '待上传的转写任务过多，请先处理或取消。'
-        : undefined
+        : /Current password is incorrect/i.test(body?.detail ?? '') || /Current password is incorrect/i.test(body?.message ?? '')
+          ? '当前密码不对。'
+          : /New password must be different/i.test(body?.detail ?? '') || /New password must be different/i.test(body?.message ?? '')
+            ? '新密码和当前密码一样，请换一个。'
+            : undefined
   return { message: friendly ?? body?.detail ?? body?.message ?? `SaaS 请求失败（${response.status}）`, errorCode }
 }
 
@@ -521,6 +547,11 @@ export class SaasClient {
   private subscriptionLoadedAt = 0
   private subscriptionRetryAfter = 0
   private subscriptionPromise: Promise<void> | null = null
+  private team: CloudAccountStatus['team'] | null = null
+  private teamLoadedAt = 0
+  private teamPromise: Promise<void> | null = null
+  /** 管理员设的初始密码还没改过。登录响应带来；改密成功后清掉。 */
+  private mustChangePassword = false
   private initializePromise: Promise<void> | null = null
   /** 未登录态日志去重：轮询每 5s 重跑 restoreSession，无 token 时只打一次。 */
   private noSessionLogged = false
@@ -575,8 +606,15 @@ export class SaasClient {
       } catch (error) {
         if (refreshSubscription) throw error
       }
+      await this.loadTeam(refreshSubscription)
     }
     return this.currentStatus()
+  }
+
+  /** FA 云同步用：当前的登录态（接口地址、访问令牌、账号编号）。没登录返回 null。令牌只在内存里，主进程不写盘。 */
+  cloudSession(): { baseUrl: string; accessToken: string; userId: string } | null {
+    if (!this.account || !this.accessToken) return null
+    return { baseUrl: this.baseUrl, accessToken: this.accessToken, userId: this.account.user.id }
   }
 
   async listDevices(): Promise<CloudDevice[]> {
@@ -588,6 +626,86 @@ export class SaasClient {
   /** 当前待处理的设备准入挑战（额度已满时登录/刷新返回）。 */
   get admissionChallenge(): AdmissionRequired | null {
     return this.pendingAdmission
+  }
+
+  /** 团队信息：团队名、角色、在职人数、席位、套餐。读 `/fa/org` 和 `/fa/me`；读不到返回 null，界面不显示这一组。 */
+  async teamInfo(): Promise<CloudAccountStatus['team'] | null> {
+    if (!this.account) return null
+    try {
+      const [org, me] = await Promise.all([
+        this.request<{ tenantId: string; name: string; activeCount: number; seatLimit?: number | null; planName?: string | null; planEnd?: string | null }>('/fa/org'),
+        this.request<{ role?: string }>('/fa/me'),
+      ])
+      const role = me.role === 'admin' || me.role === 'super_admin' ? me.role : 'user'
+      return {
+        tenantId: org.tenantId,
+        name: org.name,
+        role,
+        activeCount: org.activeCount,
+        seatLimit: org.seatLimit ?? null,
+        planName: org.planName ?? null,
+        planEnd: org.planEnd ?? null,
+      }
+    } catch {
+      return null
+    }
+  }
+
+  /** 改自己的密码。成功后其他设备会话注销，本机继续用；初始密码标记清掉。 */
+  async changePassword(currentPassword: string, newPassword: string): Promise<void> {
+    await this.request<{ success: boolean }>('/fa/auth/change-password', {
+      method: 'POST',
+      data: { currentPassword, newPassword },
+    })
+    this.mustChangePassword = false
+  }
+
+  /* ---------- 团队：管理员在本机管理本团队 ---------- */
+
+  private teamMember(raw: Record<string, unknown>): FaTeamMember {
+    const text = (value: unknown): string => (typeof value === 'string' ? value : '')
+    const role = raw.role === 'admin' || raw.role === 'super_admin' || raw.role === 'user' ? raw.role : null
+    return {
+      userId: text(raw.userId),
+      email: typeof raw.email === 'string' ? raw.email : null,
+      chineseName: text(raw.chineseName),
+      englishName: text(raw.englishName),
+      phone: text(raw.phone),
+      title: text(raw.title),
+      joinedAt: text(raw.joinedAt),
+      offboardedAt: typeof raw.offboardedAt === 'string' ? raw.offboardedAt : null,
+      offboardReason: text(raw.offboardReason),
+      rehireEligibility: text(raw.rehireEligibility),
+      canViewContacts: raw.canViewContacts === true,
+      role,
+      mustChangePassword: raw.mustChangePassword === true,
+    }
+  }
+
+  async listTeamMembers(): Promise<FaTeamMember[]> {
+    const rows = await this.request<Array<Record<string, unknown>>>('/fa/team')
+    return rows.map((row) => this.teamMember(row))
+  }
+
+  async inviteTeamMember(input: FaTeamInviteInput): Promise<FaTeamMember> {
+    const created = await this.request<{ userId: string }>('/fa/team/invite', { method: 'POST', data: input })
+    return this.teamMember(await this.request<Record<string, unknown>>(`/fa/team/${encodeURIComponent(created.userId)}`))
+  }
+
+  async updateTeamProfile(userId: string, patch: FaTeamProfilePatch): Promise<FaTeamMember> {
+    return this.teamMember(await this.request<Record<string, unknown>>(`/fa/team/${encodeURIComponent(userId)}`, { method: 'PATCH', data: patch }))
+  }
+
+  async changeTeamRole(userId: string, role: FaTeamRole): Promise<FaTeamMember> {
+    return this.teamMember(await this.request<Record<string, unknown>>(`/fa/team/${encodeURIComponent(userId)}/role`, { method: 'PATCH', data: { role } }))
+  }
+
+  async offboardTeamMember(userId: string, input: FaTeamOffboardInput): Promise<FaTeamMember> {
+    return this.teamMember(await this.request<Record<string, unknown>>(`/fa/team/${encodeURIComponent(userId)}/offboard`, { method: 'POST', data: input }))
+  }
+
+  async reactivateTeamMember(userId: string): Promise<FaTeamMember> {
+    return this.teamMember(await this.request<Record<string, unknown>>(`/fa/team/${encodeURIComponent(userId)}/reactivate`, { method: 'POST', data: {} }))
   }
 
   /** 放弃当前准入挑战（用户取消设备选择）。 */
@@ -867,11 +985,13 @@ export class SaasClient {
 
   async login(identifier: string, password: string): Promise<CloudAccountStatus> {
     await this.initialize()
-    if (!identifier.trim() || !password) throw new Error('请输入账号和密码。')
-    const data = await this.publicRequest<LoginOutcome>('/app/auth/password-login', {
+    const email = identifier.trim()
+    if (!email || !password) throw new Error('请输入账号和密码。')
+    /* 服务端的密码登录只收邮箱（字段名 email），旧的 identifier 字段不再发送。 */
+    const data = await this.publicRequest<LoginOutcome>('/app/auth/password', {
       method: 'POST',
       data: {
-        identifier: identifier.trim(),
+        email,
         password,
         ...(await this.deviceDetails()),
       },
@@ -1625,6 +1745,8 @@ export class SaasClient {
       ...(this.subscription ? { subscription: this.subscription } : {}),
       ...(this.account?.registration ? { registration: this.account.registration } : {}),
       ...(this.pendingAdmission ? { admission: { ...this.pendingAdmission } } : {}),
+      ...(this.team ? { team: this.team } : {}),
+      ...(this.mustChangePassword ? { mustChangePassword: true } : {}),
     }
   }
 
@@ -1665,7 +1787,10 @@ export class SaasClient {
     }
     this.pendingAdmission = null
     this.authBlockedReason = null
-    await this.acceptSession(data)
+    /* 续租不经过 acceptSession：这里只换令牌，别把团队信息、初始密码标记清掉。 */
+    this.accessToken = data.accessToken
+    this.account = data
+    await this.credentials.setSecureText(REFRESH_TOKEN_KEY, data.refreshToken)
   }
 
   /** 清空本地会话（不通知服务端——会话在服务端已经无效，登出接口同样会拒绝）。 */
@@ -1676,6 +1801,10 @@ export class SaasClient {
     this.subscriptionLoadedAt = 0
     this.subscriptionRetryAfter = 0
     this.subscriptionPromise = null
+    this.team = null
+    this.teamLoadedAt = 0
+    this.teamPromise = null
+    this.mustChangePassword = false
     await this.credentials.delete(REFRESH_TOKEN_KEY)
   }
 
@@ -1706,6 +1835,10 @@ export class SaasClient {
     this.subscriptionLoadedAt = 0
     this.subscriptionRetryAfter = 0
     this.subscriptionPromise = null
+    this.team = null
+    this.teamLoadedAt = 0
+    this.teamPromise = null
+    this.mustChangePassword = data.mustChangePassword === true
     await this.credentials.setSecureText(REFRESH_TOKEN_KEY, data.refreshToken)
     await this.credentials.setPlainText(ACCOUNT_PROFILE_KEY, JSON.stringify({
       userId: data.user.id,
@@ -1713,6 +1846,20 @@ export class SaasClient {
       phone: data.user.phone,
       name: data.user.name,
     } satisfies StoredAccountProfile))
+  }
+
+  /** 团队信息每天最多读一次；登录或手动刷新时强制重读。读失败不清旧值，界面继续显示上一次的。 */
+  private async loadTeam(force = false): Promise<void> {
+    if (!force && this.team && Date.now() - this.teamLoadedAt < TEAM_CACHE_TTL_MS) return
+    if (this.teamPromise) return this.teamPromise
+    this.teamPromise = (async () => {
+      const next = await this.teamInfo()
+      if (next) {
+        this.team = next
+        this.teamLoadedAt = Date.now()
+      }
+    })().catch(() => undefined).finally(() => { this.teamPromise = null })
+    return this.teamPromise
   }
 
   private async loadSubscription(force = false): Promise<void> {
@@ -1839,7 +1986,7 @@ export class SaasClient {
 
   private requireLogin(): void {
     if (!this.accessToken || !this.account) {
-      throw new Error('请先登录 EverRoom，或切换为本地自有配置。')
+      throw new Error('请先登录谦恒资本，或切换为本地自有配置。')
     }
   }
 

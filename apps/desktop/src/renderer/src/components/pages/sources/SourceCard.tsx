@@ -14,7 +14,7 @@ import {
   SOURCE_STATUS_TONES,
   type StateTone,
 } from './sourceKinds'
-import { useLocale } from '@/i18n/LocaleContext'
+import { useLocale, type Translate } from '@/i18n/LocaleContext'
 
 type CardProps = { busy: boolean; onOpen: () => void }
 
@@ -281,18 +281,29 @@ export function CloudSourceCard({
   )
 }
 
-/** 飞书 lark-cli 授权卡（已连接态）：账号名 + 文档统计 + 更换账号/断开；点开抽屉导入。 */
-export function FeishuAuthCard({
+/**
+ * CLI 本地授权卡（已连接态）：飞书 lark-cli / 腾讯会议 tmeet 共用。
+ * 账号名 + 导入统计 + 更换账号/断开；点开抽屉导入。
+ */
+export function CliAuthCard({
+  icon,
+  name,
   userName,
-  docs,
+  unnamedLabel,
+  stats,
+  disconnectLabel,
   busy,
   onOpen,
   onReplaceAccount,
   onDisconnect,
 }: {
+  icon: SourceIconKind
+  name: string
   userName: string | null
-  /** 导入侧汇总（列举缓存）：documents=可见文档数，imported=已落 Room；缺省不渲染统计。 */
-  docs?: { documents: number; imported: number; listed: boolean }
+  unnamedLabel: string
+  /** 导入侧汇总（列举缓存）；缺省不渲染统计。 */
+  stats?: Array<{ value: string; label: string }>
+  disconnectLabel: string
   busy: boolean
   onOpen: () => void
   onReplaceAccount: () => void
@@ -313,28 +324,109 @@ export function FeishuAuthCard({
       }}
     >
       <header className="src-card-head">
-        <span className="src-card-logo"><SourceIcon kind="feishu" /></span>
+        <span className="src-card-logo"><SourceIcon kind={icon} /></span>
         <div className="src-card-title">
-          <h3>{t('surface:agentAuthCard.feishu')}</h3>
-          <small>{userName ?? t('surface:sources.feishuUnnamedAccount')}</small>
+          <h3>{name}</h3>
+          <small>{userName ?? unnamedLabel}</small>
         </div>
         <StatePill tone="ok" label={t('surface:connector.active')} />
       </header>
-      {docs ? (
-        <Stats items={docs.listed
-          ? [
-            { value: docs.documents.toLocaleString(), label: t('surface:sourceCard.documentsStat') },
-            { value: docs.imported.toLocaleString(), label: t('surface:sourceCard.importedStat') },
-          ]
-          : [
-            { value: '—', label: t('surface:sourceCard.documentsStat') },
-            { value: '0', label: t('surface:sourceCard.importedStat') },
-          ]} />
-      ) : null}
+      {stats ? <Stats items={stats} /> : null}
       <span className="src-card-actions" onClick={(event) => event.stopPropagation()}>
         <button type="button" className="src-mini-btn" aria-label={t('surface:sources.replaceAccount')} title={t('surface:sources.replaceAccount')} disabled={busy} onClick={onReplaceAccount}><ArrowLeftRight aria-hidden="true" strokeWidth={1.8} /></button>
-        <button type="button" className="src-mini-btn danger" aria-label={t('surface:sources.feishuDisconnect')} title={t('surface:sources.feishuDisconnect')} disabled={busy} onClick={onDisconnect}><LogOut aria-hidden="true" strokeWidth={1.8} /></button>
+        <button type="button" className="src-mini-btn danger" aria-label={disconnectLabel} title={disconnectLabel} disabled={busy} onClick={onDisconnect}><LogOut aria-hidden="true" strokeWidth={1.8} /></button>
       </span>
     </article>
+  )
+}
+
+function docsStats(docs: { documents: number; imported: number; listed: boolean } | undefined, t: Translate): Array<{ value: string; label: string }> | undefined {
+  if (!docs) return undefined
+  return docs.listed
+    ? [
+        { value: docs.documents.toLocaleString(), label: t('surface:sourceCard.documentsStat') },
+        { value: docs.imported.toLocaleString(), label: t('surface:sourceCard.importedStat') },
+      ]
+    : [
+        { value: '—', label: t('surface:sourceCard.documentsStat') },
+        { value: '0', label: t('surface:sourceCard.importedStat') },
+      ]
+}
+
+/** 飞书 lark-cli 授权卡（已连接态）。 */
+export function FeishuAuthCard({
+  userName,
+  docs,
+  busy,
+  onOpen,
+  onReplaceAccount,
+  onDisconnect,
+}: {
+  userName: string | null
+  /** 导入侧汇总（列举缓存）：documents=可见文档数，imported=已落 Room；缺省不渲染统计。 */
+  docs?: { documents: number; imported: number; listed: boolean }
+  busy: boolean
+  onOpen: () => void
+  onReplaceAccount: () => void
+  onDisconnect: () => void
+}) {
+  const { t } = useLocale()
+  return (
+    <CliAuthCard
+      icon="feishu"
+      name={t('surface:agentAuthCard.feishu')}
+      userName={userName}
+      unnamedLabel={t('surface:sources.feishuUnnamedAccount')}
+      stats={docsStats(docs, t)}
+      disconnectLabel={t('surface:sources.feishuDisconnect')}
+      busy={busy}
+      onOpen={onOpen}
+      onReplaceAccount={onReplaceAccount}
+      onDisconnect={onDisconnect}
+    />
+  )
+}
+
+/** 腾讯会议 tmeet 授权卡（已连接态）：统计为可导入录制数 / 已导入数。 */
+export function TencentMeetingAuthCard({
+  userName,
+  docs,
+  busy,
+  onOpen,
+  onReplaceAccount,
+  onDisconnect,
+}: {
+  userName: string | null
+  /** 导入侧汇总（列举缓存）：documents=可见录制数，imported=已落 Room；缺省不渲染统计。 */
+  docs?: { documents: number; imported: number; listed: boolean }
+  busy: boolean
+  onOpen: () => void
+  onReplaceAccount: () => void
+  onDisconnect: () => void
+}) {
+  const { t } = useLocale()
+  return (
+    <CliAuthCard
+      icon="tencent-meeting"
+      name={t('surface:agentAuthCard.tencentMeeting')}
+      userName={userName}
+      unnamedLabel={t('surface:sources.tencentMeetingUnnamedAccount')}
+      stats={docs
+        ? (docs.listed
+            ? [
+                { value: docs.documents.toLocaleString(), label: t('surface:sourceCard.meetingsStat') },
+                { value: docs.imported.toLocaleString(), label: t('surface:sourceCard.importedStat') },
+              ]
+            : [
+                { value: '—', label: t('surface:sourceCard.meetingsStat') },
+                { value: '0', label: t('surface:sourceCard.importedStat') },
+              ])
+        : undefined}
+      disconnectLabel={t('surface:sources.tencentMeetingDisconnect')}
+      busy={busy}
+      onOpen={onOpen}
+      onReplaceAccount={onReplaceAccount}
+      onDisconnect={onDisconnect}
+    />
   )
 }

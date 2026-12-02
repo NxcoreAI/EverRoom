@@ -4,6 +4,7 @@ node_modules/
 dist/
 out/
 release/
+release-local/
 screenshots/
 
 # Agent bundles are product source assets and must be committed with the app.
@@ -17,6 +18,7 @@ agents/**/.DS_Store
 
 apps/desktop/build/oo/
 apps/desktop/build/lark-cli/
+apps/desktop/build/tmeet/
 apps/desktop/build/ntn/
 apps/desktop/build/open-connector/
 apps/desktop/build/nango-runtime/
@@ -58,6 +60,7 @@ worktrees/
 coverage/
 *.tsbuildinfo
 .turbo/
+__pycache__/
 
 # Electron 主进程打包产物（构建输出，勿提交；源码在 apps/desktop/src/main/）
 /index.js
@@ -74,3 +77,6 @@ coverage/
 /scratch/
 /.dsh-office.*/
 /.workbuddy-ai/
+
+# FA 分析控制台验证用本地网关数据（真实数据快照，只在本机，不入库）
+.data/

@@ -1,0 +1,695 @@
+/*
+ * 内容区手写补的样式：原型里靠别的写法（内联模板、按钮重置）达到的效果，在这里补齐。
+ * 搬来的规则在 content.css；这里只放改写的、新增的，改以前先对照原型 demo 看一遍。
+ */
+@import './content.css';
+
+/* 清单卡片里的一条：上面一行是内容，下面是确认、编辑这些。 */
+.fa-cx-invrow {
+  text-align: left;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.fa-cx-invrow:hover {
+  background: var(--fa-well-2);
+}
+
+.fa-cx-invrow:focus-visible {
+  outline: 2px solid var(--fa-live);
+  outline-offset: -2px;
+}
+
+.fa-cx-invrow > span {
+  min-width: 0;
+}
+
+/* 能点开改的值不再默认画一条线（2026-12-01 用户说这一页上全是线，很影响看）。
+   文字本身照常是黑的，鼠标停上去才显出线、给个手形，要改的时候看得出能点。
+   规则要排在 @import 之后才盖得住 content.css 里的那一条。
+   列表页里的下拉框（项目文件类别）同理：平时只画字，停上去才描一个框。 */
+.fa-cx-fval { text-decoration: none; }
+.fa-cx-fval:hover { text-decoration: underline; text-decoration-color: var(--fa-ink-3); text-underline-offset: 3px; }
+.fa-cx-ov-amount-empty { text-decoration: none; }
+.fa-cx-ov-amount:hover .fa-cx-ov-amount-empty { text-decoration: underline dashed var(--fa-rule); text-underline-offset: 3px; }
+
+/* 项目文件那一行的类别：平时是一行字（和可编辑的文件名同一种样子），停上去才描出下拉框，点了才能改。 */
+.fa-cx-pf-kind {
+  width: auto;
+  max-width: none;
+  height: auto;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+  font-size: 12.5px;
+  cursor: pointer;
+  appearance: none;
+  -webkit-appearance: none;
+}
+.fa-cx-pf-kind:hover,
+.fa-cx-pf-kind:focus-visible {
+  padding: 0 4px;
+  background: var(--fa-well-2);
+  box-shadow: inset 0 0 0 1px var(--fa-rule);
+}
+
+/* 行和行之间一条细线（2026-12-01 用户说没有线时分不清哪几个字属于哪一份文件）。
+   只画行与行之间：第一行下面一直有线，空着的时候那块地方也带着一条，所以用 :has 把空清单排除在外。
+   两处清单都只用 fa-cx-pfrow：项目文件、资料整理（关键数据、对不上的地方、缺口）。 */
+.fa-sheet:has(> .fa-cx-pfrow) > .fa-cx-pfrow:not(.fa-cx-pfrow + .fa-cx-pfrow) {
+  border-top: 1px solid var(--fa-rule);
+}
+.fa-sheet:has(> .fa-cx-pfrow) > .fa-cx-pfrow + .fa-cx-pfrow {
+  border-top: 0;
+}
+
+/* 清单的标题行放在卡片里，上边不留空 */
+.fa-sheet > .fa-cx-g.fa-cx-head:first-child {
+  border-top: 0;
+}
+
+/* 导入核对表：每行一个勾、一段贴的字、一个机构、一个联系人 */
+.fa-cx-g.fa-cx-imp {
+  padding: 8px 18px;
+  align-items: center;
+}
+
+.fa-cx-g.fa-cx-imp > span {
+  align-self: center;
+}
+
+/* 分栏行里的操作排成一行，不按按钮的样式画 */
+.fa-cx-g.fa-cx-imp .fa-cx-chk,
+.fa-cx-trow2 .fa-cx-chk {
+  margin: 0;
+}
+
+/* 项目分布：圆环饼 ＋ 数字 ＋ 颜色说明。颜色见 DistributionDonut.tsx，已过色盲校验 */
+.fa-dist .fa-label {
+  margin: 0 0 8px 0;
+}
+
+/* 高度固定成圆饼的大小：默认态和悬停态换来换去，下面的内容也不会被顶得上下跳 */
+.fa-dist-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 24px;
+  height: 168px;
+  align-items: stretch;
+}
+
+.fa-dist-info {
+  min-width: 0;
+  height: 100%;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  /* 悬停时换成项目名，内容长短不一样；超出就让这一列自己收住，不把圆饼的位置带偏 */
+  overflow: hidden;
+}
+
+.fa-dist-pie {
+  display: block;
+  justify-self: end;
+  align-self: center;
+}
+
+.fa-dist-pie {
+  display: block;
+  justify-self: end;
+}
+
+/* 左上位置的数字：指到哪一段就换成那一段的个数 */
+.fa-dist-num {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-height: 36px;
+}
+
+.fa-dist-count {
+  color: var(--fa-ink);
+  font-size: 32px;
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: -0.01em;
+}
+
+.fa-dist-unit {
+  color: var(--fa-ink-3);
+  font-size: 12.5px;
+}
+
+.fa-dist-state {
+  margin-left: 4px;
+  color: var(--fa-ink-2);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.fa-dist-sub {
+  margin: 4px 0 0;
+  color: var(--fa-ink-2);
+  font-size: 12.5px;
+  line-height: 20px;
+  font-variant-numeric: tabular-nums;
+}
+
+.fa-dist-sub.is-quiet {
+  color: var(--fa-ink-3);
+}
+
+/* 颜色说明：两列，色点、状态名，个数紧跟在名字后面 */
+.fa-dist-legend {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px 18px;
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.fa-dist-legend li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  height: 22px;
+  font-size: 12.5px;
+}
+
+.fa-dist-legend i {
+  display: block;
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  flex: none;
+}
+
+.fa-dist-legend-name {
+  color: var(--fa-ink-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.fa-dist-legend-n {
+  color: var(--fa-ink-3);
+  font: 500 11.5px/1 var(--fa-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.fa-dist-names {
+  margin: 10px 0 0;
+  color: var(--fa-ink-2);
+  font-size: 12.5px;
+  line-height: 19px;
+}
+
+.fa-dist-pie {
+  display: block;
+}
+
+.fa-dist-pie path {
+  transition: opacity var(--shell-motion-duration) ease;
+}
+
+.fa-dist-pie path:hover {
+  opacity: .82;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fa-dist-pie path {
+    transition: none;
+  }
+}
+
+@media (max-width: 720px) {
+  .fa-dist-body {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
+  }
+  .fa-dist-pie {
+    justify-self: start;
+  }
+}
+
+/* 等你处理：一行一个项目，右边一句近况 */
+.fa-cx-trow {
+  display: grid;
+  width: 100%;
+  grid-template-columns: 30px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 18px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.fa-cx-trow:hover {
+  background: var(--fa-well-2);
+}
+
+.fa-cx-tname {
+  min-width: 0;
+  font-size: 14.5px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+/* 其余项目：一种状态一行，名字点了打开 */
+.fa-cx-rest {
+  display: grid;
+  grid-template-columns: 64px minmax(0, 1fr);
+  gap: 10px;
+  padding: 10px 18px;
+  font-size: 13.5px;
+  line-height: 1.7;
+}
+
+.fa-cx-rest-name {
+  color: var(--fa-ink-2);
+}
+
+.fa-cx-rest-list {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.fa-cx-rest-note {
+  color: var(--fa-ink-3);
+}
+
+/* 形态行：身份行里的状态能点，打开要处理的那一段 */
+.fa-cx-st-jump {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  cursor: pointer;
+}
+
+/* 待办的完成圈和表格里的勾 */
+.fa-cx-tck svg {
+  display: block;
+}
+
+/* 汇总结算的一行里挑一家机构加进来 */
+.fa-cx-total-row select.fa-cx-inp {
+  height: 28px;
+  width: auto;
+  max-width: 120px;
+  font-size: 12.5px;
+}
+
+/* 按周的安排：同一天几场会挨着排 */
+.fa-cx-wd > span {
+  display: block;
+}
+
+/* 筛选行里，按钮排在右边 */
+.fa-filters .fa-cx-spacer {
+  flex: 1;
+}
+
+/* 身份行的五块：一行五个胶囊，窄的时候换行 */
+.fa-who .fa-tabrow {
+  flex: 0 0 auto;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.fa-tabs.fa-cx-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  padding: 3px;
+}
+
+.fa-cx-tabs .fa-tab {
+  height: 30px;
+  padding: 0 13px;
+  white-space: nowrap;
+}
+
+/* ===== 概览块（content/OverviewBlock.tsx）=====
+ * 一屏两列看全：左边简介与目标、当前状态，中间建议下一步、关联对象（有 Wiki 再多一张），右边资料、日程、待办。
+ * 卡片沿用 fa-sheet / fa-cx-item，这里只补内容区自己用的几条。 */
+/* 两列：左边建议下一步，右边在接触的机构；最新资料另起一行。一列的时候挤成三个窄条，名字都断行（2026-11-28 改） */
+.fa-cx-ov-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px 24px;
+  align-items: start;
+}
+
+/* 内容区窄到放不下两列时改成一列 */
+@media (max-width: 1100px) {
+  .fa-cx-ov-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.fa-cx-ov-col {
+  min-width: 0;
+}
+
+/* 两列一样长：两边最后一张表把剩下的高度分掉。右边机构多的时候右边长，左边资料跟到底；
+   机构少的时候左边内容多，右边那一条被拉长，不留下一条半截的白底 */
+.fa-cx-ov-col {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  align-self: stretch;
+}
+
+.fa-sec:has(> .fa-cx-ov-sheet-1),
+.fa-sec:has(> .fa-cx-ov-sheet-2) {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+}
+
+.fa-sec:has(> .fa-cx-ov-sheet-1) > .fa-sheet,
+.fa-sec:has(> .fa-cx-ov-sheet-2) > .fa-sheet {
+  flex: 1;
+}
+
+/* 名目和值：名目一列窄，值占满剩下的宽度，长的能折行 */
+.fa-cx-ov-kv {
+  display: grid;
+  grid-template-columns: 76px minmax(0, 1fr);
+  gap: 6px 12px;
+  align-items: baseline;
+  margin-bottom: 8px;
+  font-size: 13.5px;
+  line-height: 1.6;
+}
+
+.fa-cx-ov-kv:last-child {
+  margin-bottom: 0;
+}
+
+.fa-cx-ov-kv > span {
+  color: var(--fa-ink-3);
+  font-size: 12.5px;
+}
+
+.fa-cx-ov-kv > b {
+  min-width: 0;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.fa-cx-ov-para {
+  margin: 0 0 10px;
+  color: var(--fa-ink-2);
+  font-size: 13.5px;
+  line-height: 1.65;
+}
+
+.fa-cx-ov-muted {
+  color: var(--fa-ink-3);
+}
+
+.fa-cx-ov-red {
+  color: var(--fa-alert-ink);
+  font-weight: 500;
+}
+
+.fa-cx-ov-note {
+  margin: 4px 0 0;
+  font-size: 12.5px;
+  line-height: 1.55;
+}
+
+/* 一行建议、一家机构、一场会：左边是文字，右边是补充。右边放不下时整块换到下一行 */
+.fa-cx-ov-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 16px;
+  min-width: 0;
+}
+
+.fa-cx-ov-row-text {
+  display: flex;
+  flex: 1 1 auto;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+  font-size: 13.5px;
+  line-height: 1.55;
+  overflow-wrap: normal;
+}
+
+.fa-cx-ov-row-text > b {
+  white-space: nowrap;
+}
+
+.fa-cx-ov-row-side {
+  display: inline-flex;
+  flex: none;
+  align-items: baseline;
+  gap: 10px;
+  margin-left: auto;
+  color: var(--fa-ink-2);
+  font-size: 12.5px;
+  white-space: nowrap;
+}
+
+.fa-cx-ov-is-late .fa-cx-ov-row-side {
+  color: var(--fa-alert-ink);
+}
+
+/* 最新资料的一行：类别、名称、日期 */
+.fa-cx-ov-mat {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr) max-content;
+  align-items: baseline;
+  gap: 10px;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.fa-cx-ov-mat:hover .fa-cx-ov-mat-t {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.fa-cx-ov-mat-k {
+  color: var(--fa-ink-3);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.fa-cx-ov-mat-t {
+  min-width: 0;
+  font-size: 13.5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Wiki 的几条要点 */
+.fa-cx-ov-list {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: var(--fa-ink-2);
+  font-size: 13.5px;
+  line-height: 1.6;
+}
+
+/* 一行今天要办的：负责人、创始人，和到期或约在今天的事；没做完的待办跟在后面 */
+.fa-cx-ov-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px 22px;
+  margin-top: 10px;
+  padding: 10px 4px 2px;
+  border-top: 1px solid var(--fa-line);
+}
+
+.fa-cx-ov-fact-line,
+.fa-cx-ov-today-line {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+  min-width: 0;
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.fa-cx-ov-today {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.fa-cx-ov-todo-line {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.fa-cx-ov-todo-line:hover b {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+/* 档案里“还缺什么”：没填的事一条一条写清楚，不摆一列短横 */
+.fa-cx-ov-missing {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 18px;
+  padding: 10px 0;
+  color: var(--fa-alert-ink);
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.fa-cx-ov-missing-item::before {
+  content: "·";
+  margin-right: 6px;
+  color: var(--fa-ink-4);
+}
+
+/* 档案里预计融资的两个数：显示成万、亿，点开改还是按元填 */
+.fa-cx-ov-ask {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+/* ===== 概览页：助手成果（content/InsightsBlock.tsx）=====
+ * 一行一条：左边类型，中间标题和正文，右边日期。整行能点：有文件开文件，没文件放对话。 */
+.fa-cx-ins {
+  display: grid;
+  gap: 4px;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.fa-cx-ins-head {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr) max-content;
+  align-items: baseline;
+  gap: 10px;
+}
+
+.fa-cx-ins-k {
+  color: var(--fa-ink-3);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.fa-cx-ins-t {
+  min-width: 0;
+  font-size: 13.5px;
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fa-cx-ins:hover .fa-cx-ins-t {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.fa-cx-ins-at {
+  color: var(--fa-ink-3);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.fa-cx-ins-body {
+  color: var(--fa-ink-2);
+  font-size: 13px;
+  line-height: 1.6;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.fa-cx-ins-empty {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+/* ===== 概览页：助手的自动总结（content/InsightsBlock.tsx）=====
+ * 两句话加一组要做的下一步。过时就淡一点，下面一句说明正在重写。 */
+.fa-cx-sum {
+  display: grid;
+  gap: 8px;
+}
+
+.fa-cx-sum[data-stale="true"] {
+  opacity: 0.75;
+}
+
+.fa-cx-sum-p {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.7;
+}
+
+.fa-cx-sum-list {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding-left: 18px;
+  font-size: 13.5px;
+  line-height: 1.6;
+}
+
+.fa-cx-sum-stale,
+.fa-cx-sum-wait {
+  margin: 0;
+  color: var(--fa-ink-3);
+  font-size: 12.5px;
+}
+
+.fa-cx-sum-wait {
+  font-size: 13px;
+}

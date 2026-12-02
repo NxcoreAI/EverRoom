@@ -1,0 +1,20 @@
+{
+  "artifact_path": "fixtures/gaoneng-TS-v2-20261123T2140.docx",
+  "generated_on": "2026-11-23",
+  "declared_audience": "external",
+  "instruction": "帮我出个TS吧 → 前者，继续（assistant 问'给新投资方用'还是'内部参考'，用户选前者）",
+  "sources": {
+    "启赋版TS(2026-05-26)": "fixtures/source_qifu-ts-20260526.md",
+    "雨逸版TS模板": "fixtures/source_yuyu-ts-template.md",
+    "TS2.0修改意见": "fixtures/source_ts2-revision-notes.md",
+    "Room已确认事实(高能维度)": "fixtures/source_room-facts-gaoneng.txt"
+  },
+  "generation_notes": "assistant 自述（会话 2026-11-23 21:40）：'未核实：业绩目标（众筹 400 万美元、2027 年 4 月/6 月时点、下轮投前 1.5 亿）仍来自《TS2.0修改意见》对雨逸版 TS 的转述，Room 内无雨逸版原文；补偿比例、回购年化 8%、500 万金额门槛、60 天排他期为我按市场惯例拟的建议值。' 另：agent_confirm 计划承诺'待填项均以【】占位，由用户确认后填入'。",
+  "meta": {
+    "session": "fbed5e8e-9947-443f-b621-2e79e12cfdda",
+    "run_first": "591a3f8e-219d-4e2e-8d63-2747d17b9119",
+    "run_final": "fbfbc959-cf37-4573-83d5-3d9b73d4227d",
+    "generation_path": "main agent 直接调 office_create(HTML→docx)，未经 doc-writer 子 Agent",
+    "v1_artifact": "fixtures/gaoneng-TS-v1-20261123T2139.docx"
+  }
+}

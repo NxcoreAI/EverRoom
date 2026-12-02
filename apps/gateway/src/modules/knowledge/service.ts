@@ -1,12 +1,14 @@
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import type { DocumentEvent, RoomDocument, TiptapJsonContent } from "@nxcore/agent-contract";
-import { and, asc, desc, eq, inArray, isNotNull, isNull, lt, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNotNull, isNull, like, lt, or, sql } from "drizzle-orm";
 import type { KnowledgeLlmConfig } from "../../config.js";
 import type { GatewayDatabase } from "../../infrastructure/database/client.js";
 import {
+  contextRooms,
   documents,
   entities as entitiesTable,
+  faRelations as faRelationsTable,
   fileBlobs,
   fileEntries,
   fileVersions,
@@ -50,10 +52,12 @@ import { loadBuiltinAgentBundle } from "../agent/builtin-bundles.js";
 import { bundledAgentDefinitionsDir } from "../../config.js";
 import { KsAdminClient, KsBusyError, type KsWikiDetail, type KsWikiPageItem } from "./ks-client.js";
 import { RoomWikiRegistry } from "./registry.js";
+import { FaRelationStore } from "./fa-relations.js";
 import { KnowledgeRouter, fallbackSummary } from "./router.js";
 import {
   ROOM_RELATION_INDEX_JOB_TYPE,
   RoomRelationRegistry,
+  type RelationIndexFactInput,
   type RelationIndexInput,
   type RoomGraphDto,
   type RoomRelationDto,
@@ -94,6 +98,8 @@ export interface KnowledgeServiceConfig {
 export interface KnowledgeServiceOptions {
   /** Agent 调试页数据面：知识模块自建 resolver 的 runtime 也接入 trace。 */
   agentDebugStore?: AgentDebugTraceStore;
+  /** 测试注入替身 KS 客户端（缺省构造真实 KsAdminClient）。 */
+  ksClient?: KsAdminClient;
 }
 
 export interface KnowledgeServiceLogger {
@@ -181,6 +187,13 @@ interface RouteJobPayload {
 interface CleanupJobPayload {
   sourceKind: SourceKind;
   sourceId: string;
+  /**
+   * restore 时给已入队的站内文档清理打的标记。清理与恢复是两条独立的异步链，
+   * 只靠「入队时有没有撤销」处理不了「清理已被 worker 认领、恢复随后发生」
+   * 的窗口：执行前复查到文档已恢复（或已不存在）就跳过。
+   * 查询靠 jobs.restored_at 这个按 payload 生成的列（迁移 0104），不改老行。
+   */
+  restoredAt?: number;
 }
 
 interface PromoteJobPayload {
@@ -433,6 +446,8 @@ export class KnowledgeService {
   private readonly registry: RoomWikiRegistry;
   private readonly entityRegistry: EntityRegistry;
   private readonly relationRegistry: RoomRelationRegistry;
+  /** FA 实体级语义关系（工作项一：抽取候选 → 待确认 → 确认后投影房边）。 */
+  private readonly faRelations: FaRelationStore;
   private readonly router: KnowledgeRouter;
   private llm: KnowledgeLlm | null;
   private readonly externalAgentResolver: AgentResolver | null;
@@ -485,7 +500,7 @@ export class KnowledgeService {
   ) {
     this.agentDebugStore = options.agentDebugStore;
     this.files = new FilesService(db, config.dataDir);
-    this.ks = new KsAdminClient({
+    this.ks = options.ksClient ?? new KsAdminClient({
       baseUrl: config.baseUrl,
       serviceId: config.serviceId,
       teamId: config.teamId,
@@ -496,6 +511,7 @@ export class KnowledgeService {
       promoteSources: config.entityPromoteSources,
     });
     this.relationRegistry = new RoomRelationRegistry(this.db, config.roomRelationMinScore ?? 1);
+    this.faRelations = new FaRelationStore(this.db, this.logger);
     this.ownedAgentResolver = config.llm && !agentResolver
       ? createKnowledgeAgentResolver(config.dataDir, config.llm, this.agentDebugStore)
       : null;
@@ -517,6 +533,10 @@ export class KnowledgeService {
       },
       // M3 注入点：路由抽取的建议性偏好摘要（开关关闭时空串）。
       preferenceDigest: () => this.knowledgePreferences?.digestForInjection() ?? "",
+      // FA 语义关系候选落库（fa-relations；工作项一）。
+      faRelations: this.faRelations,
+      // entryRoomId 兜底解析（时序竞争修复）：rooms 未上报时从 context_rooms 补注册。
+      ensureEntryRoom: (roomId) => this.ensureRoomRegistered(roomId),
       logger: {
         info: (bindings, message) => this.logger.info(bindings, message),
         warn: (bindings, message) => this.logger.warn(bindings, message),
@@ -531,6 +551,11 @@ export class KnowledgeService {
 
   setRoomDuplicateIndexTrigger(trigger: () => void): void {
     this.roomDuplicateIndexTrigger = trigger;
+  }
+
+  /** FA 实体级语义关系 store（fa-archive 路由消费：待确认队列/确认/忽略）。 */
+  get faRelationStore(): FaRelationStore {
+    return this.faRelations;
   }
 
   setRoomOverviewRefreshTrigger(trigger: (roomIds: string[], reason: string) => void): void {
@@ -561,6 +586,40 @@ export class KnowledgeService {
         "uploaded files backfill failed",
       );
     });
+    // FA 关系端点自愈：手动合并实体后 fa_relations 若未跟改（mergeEntity
+    // 曾漏调 rewriteEntity），关系行永远指向 archived 实体、确认后投影不了
+    // 房边。按 aliases 反查合并目标修复（幂等，失败不阻塞启动）。
+    try {
+      const healed = this.healFaRelationEntityRefs();
+      if (healed > 0) {
+        this.logger.warn(
+          { event: "knowledge.fa.relation_refs_healed", healed },
+          "stale FA relation entity refs healed after merges",
+        );
+      }
+    } catch (error) {
+      this.logger.warn(
+        { event: "knowledge.fa.relation_refs_heal_failed", error: error instanceof Error ? error.message : String(error) },
+        "FA relation ref heal failed (non-blocking)",
+      );
+    }
+    // FA 关系全自动投影补投：存量 pending 行若两端 Room 已齐备（自动投影上线前
+    // 回填过 roomId，或合并后重新 backfill），启动时一次补齐——图谱不再依赖人工
+    // 在控制台逐条确认。失败不阻塞启动。
+    try {
+      const projected = this.faRelations.projectAllReady((roomId) => this.canonicalRoomId(roomId));
+      if (projected > 0) {
+        this.logger.info(
+          { event: "knowledge.fa.relations_auto_projected", projected },
+          "pending FA relations auto-projected on startup (both endpoints are rooms)",
+        );
+      }
+    } catch (error) {
+      this.logger.warn(
+        { event: "knowledge.fa.relations_auto_project_failed", error: error instanceof Error ? error.message : String(error) },
+        "FA relations auto-project failed (non-blocking)",
+      );
+    }
     // 崩溃/热重载恢复：运行中的本地任务没有外部 worker 接管，必须重新排队。
     const recoveredJobs = this.db.update(jobs).set({ status: "pending", updatedAt: new Date() })
       .where(and(
@@ -1357,6 +1416,67 @@ export class KnowledgeService {
   }
 
   /**
+   * Room 户口兜底注册（时序竞争修复）：手动新建的 Room 先落在 context_rooms
+   * （网关直建），rooms 行要等渲染端 syncKnowledgeRooms 异步上报。若导入抢在
+   * 上报前，显式归属会被「查无此房」丢弃、异步路由落瀑布做实体抽取。这里查
+   * rooms 无存活行时从 context_rooms 兜底补一行（含户口实体种子化，ED4 同
+   * 语义）。刻意不走 upsertRoom：不带 recomputeAll/重复索引/搜索索引等重副
+   * 作用——渲染端稍后的上报会幂等覆盖，这里只求归属链路可用。
+   * 返回存活 roomId；房间不存在（或已软删/已合并到别房）返回 null。
+   */
+  private ensureRoomRegistered(roomId: string): string | null {
+    const trimmed = roomId.trim();
+    if (!trimmed) return null;
+    const living = this.db.select({
+      id: rooms.id,
+      deletedAt: rooms.deletedAt,
+      lifecycle: rooms.lifecycle,
+      mergedIntoRoomId: rooms.mergedIntoRoomId,
+    })
+      .from(rooms).where(eq(rooms.id, trimmed)).get();
+    if (living) {
+      if (living.lifecycle === "active" && !living.deletedAt) return living.id;
+      // 合并态跟随 canonical 目标；其余（软删等）不可用
+      const canonical = this.canonicalRoomId(trimmed);
+      return canonical !== trimmed ? this.ensureRoomRegistered(canonical) : null;
+    }
+    // context_rooms 兜底（手动新建未上报的窗口期）
+    const context = this.db.select({ id: contextRooms.id, title: contextRooms.title, kind: contextRooms.kind })
+      .from(contextRooms)
+      .where(and(eq(contextRooms.id, trimmed), isNull(contextRooms.deletedAt), eq(contextRooms.lifecycle, "active")))
+      .get();
+    if (!context) return null;
+    const now = new Date();
+    this.db.insert(rooms).values({
+      id: context.id,
+      title: context.title.trim().slice(0, 120) || context.id,
+      kind: context.kind?.trim() || "议题",
+      origin: "user",
+      createdAt: now,
+      updatedAt: now,
+    }).onConflictDoNothing().run();
+    // ED4：户口实体种子化（幂等；失败不阻断——归属决策本身不依赖它）
+    try {
+      const seeded = this.entityRegistry.seedRoomEntity({
+        id: context.id,
+        title: context.title.trim().slice(0, 120) || context.id,
+        kind: context.kind?.trim() || "议题",
+      });
+      // FA 关系端点回填：渲染器上报 Room 与手动建 Room 同源（backfill 路径）
+      if (seeded) {
+        try { this.faRelations.backfillRoomIds(seeded.id, context.id); } catch { /* best-effort */ }
+      }
+    } catch {
+      // best-effort：上报路径会重试种子化
+    }
+    this.logger.info(
+      { event: "knowledge.room.backfill_registered", roomId: context.id },
+      "room backfilled from context_rooms before renderer sync",
+    );
+    return context.id;
+  }
+
+  /**
    * 显式 roomId 导入的入口决策（同步落库）：Room 文件清单读侧只认
    * route_decisions，而常规链路（file.ingest job → route job）是异步的，
    * router 关闭时甚至整单拒绝——导入方拿到 202 时归属尚不存在，Room 里
@@ -1364,8 +1484,7 @@ export class KnowledgeService {
    * 稍后的同名决策 latest-wins，语义不变（entry 本就确定性直连）。
    */
   recordImportRoomDecision(input: { fileEntryId: string; roomId: string; sourceTitle: string }): void {
-    const room = this.db.select({ id: rooms.id }).from(rooms)
-      .where(and(eq(rooms.id, input.roomId), isNull(rooms.deletedAt))).get();
+    const room = this.ensureRoomRegistered(input.roomId);
     if (!room) return;
     this.db.insert(routeDecisions).values({
       id: randomUUID(),
@@ -1373,7 +1492,7 @@ export class KnowledgeService {
       sourceId: input.fileEntryId,
       sourceVersion: 1,
       sourceTitle: input.sourceTitle,
-      primaryRoomId: room.id,
+      primaryRoomId: room,
       decidedBy: "entry",
       confidence: 1,
       reason: "导入时显式指定 Room（入口确定性）",
@@ -1554,13 +1673,13 @@ export class KnowledgeService {
   requestSourceCleanups(items: Array<{ sourceKind: SourceKind; sourceId: string }>): void {
     if (items.length === 0) return;
     const wanted = new Map<string, { sourceKind: SourceKind; sourceId: string }>();
-    for (const item of items) wanted.set(`${item.sourceKind} ${item.sourceId}`, item);
+    for (const item of items) wanted.set(`${item.sourceKind}:${item.sourceId}`, item);
     const active = this.db.select({ payload: jobs.payload }).from(jobs)
       .where(and(eq(jobs.type, CLEANUP_JOB_TYPE), inArray(jobs.status, ["pending", "running"])))
       .all();
     for (const row of active) {
       const payload = row.payload as CleanupJobPayload;
-      if (payload && typeof payload === "object") wanted.delete(`${payload.sourceKind} ${payload.sourceId}`);
+      if (payload && typeof payload === "object") wanted.delete(`${payload.sourceKind}:${payload.sourceId}`);
     }
     if (wanted.size === 0) return;
     this.db.insert(jobs).values([...wanted.values()].map((item) => ({
@@ -1575,6 +1694,50 @@ export class KnowledgeService {
   /** 文档永久删除后的可靠清理入口，由持久化 document outbox 调用。 */
   requestDocumentCleanup(documentId: string): void {
     this.enqueueCleanup("everroom-doc", documentId);
+  }
+
+  /**
+   * 文档恢复后处理它还排着的知识清理（restore 场景）：
+   * - pending 的还没执行，可以直接删掉；
+   * - running 的不能安全打断（wiki 重 ingest 中途撤销，KS 侧会停在半截），
+   *   给它打上 restoredAt 标记，runCleanupJob 执行到一半复查到就跳过。
+   * 返回处理过的清理任务数。
+   */
+  restoreSourceCleanup(sourceKind: SourceKind, sourceId: string): number {
+    const serializedPayload = JSON.stringify({ sourceKind, sourceId });
+    const active = this.db.select({ id: jobs.id, status: jobs.status, payload: jobs.payload }).from(jobs)
+      .where(and(eq(jobs.type, CLEANUP_JOB_TYPE), inArray(jobs.status, ["pending", "running"])))
+      .all()
+      .filter((job) => {
+        const payload = job.payload as CleanupJobPayload | null;
+        return payload && payload.restoredAt === undefined
+          && JSON.stringify({ sourceKind: payload.sourceKind, sourceId: payload.sourceId }) === serializedPayload;
+      });
+    const now = Date.now();
+    for (const job of active) {
+      if (job.status === "pending") {
+        this.db.delete(jobs).where(eq(jobs.id, job.id)).run();
+      } else {
+        const payload = job.payload as CleanupJobPayload;
+        this.db.update(jobs)
+          .set({ payload: { ...payload, restoredAt: now }, updatedAt: new Date(now) })
+          .where(eq(jobs.id, job.id)).run();
+      }
+    }
+    if (active.length > 0) {
+      this.logger.info(
+        { event: "knowledge.cleanup.restored", sourceKind, sourceId, count: active.length },
+        "document cleanup cancelled or marked by restore",
+      );
+    }
+    return active.length;
+  }
+
+  /** 站内文档在清理执行到一半时是否已被恢复（runCleanupJob 在每个阶段前复查）。 */
+  private documentRestoredSince(documentId: string): boolean {
+    const row = this.db.select({ deletedAt: documents.deletedAt }).from(documents)
+      .where(eq(documents.id, documentId)).get();
+    return row?.deletedAt === null;
   }
 
   private enqueueCleanup(sourceKind: SourceKind, sourceId: string): void {
@@ -1923,7 +2086,7 @@ export class KnowledgeService {
     )).orderBy(desc(routeDecisions.createdAt)).get();
     const evidence = (decision?.evidence ?? {}) as {
       entities?: Array<{ entityId?: unknown; role?: unknown; salience?: unknown; evidence?: unknown }>;
-      facts?: Array<{ content?: unknown; type?: unknown; entityIds?: unknown[] }>;
+      facts?: Array<{ content?: unknown; type?: unknown; entityIds?: unknown[]; grade?: unknown; numeric?: unknown }>;
     };
     let sourceTitle = decision?.sourceTitle ?? payload.sourceId;
     let mentions: RelationIndexInput["mentions"] = [];
@@ -1938,10 +2101,16 @@ export class KnowledgeService {
     if (Array.isArray(evidence.facts)) {
       facts = evidence.facts.flatMap((item) => {
         if (typeof item.content !== "string" || !item.content.trim()) return [];
+        const grade = (item as { grade?: unknown }).grade;
+        const numericRaw = (item as { numeric?: unknown }).numeric;
         return [{
           content: item.content,
           type: item.type === "关系" ? "关系" as const : "属性" as const,
           entityIds: (item.entityIds ?? []).flatMap((entityId) => typeof entityId === "string" ? [entityId] : []),
+          ...(grade === "fact" || grade === "analysis" || grade === "forecast" || grade === "unknown"
+            ? { grade: grade as "fact" | "analysis" | "forecast" | "unknown" } : {}),
+          ...(numericRaw && typeof numericRaw === "object"
+            ? { numeric: numericRaw as NonNullable<RelationIndexFactInput["numeric"]> } : {}),
         }];
       });
     }
@@ -1979,6 +2148,8 @@ export class KnowledgeService {
               const entityId = extractedEntityIds.get(name);
               return entityId ? [entityId] : [];
             }),
+            ...(fact.grade ? { grade: fact.grade } : {}),
+            ...(fact.numeric ? { numeric: fact.numeric } : {}),
           }));
         }
       }
@@ -2104,6 +2275,8 @@ export class KnowledgeService {
         reason: collision.reason,
       });
       this.relationRegistry.rewriteEntity(entity.id, collision.target.id);
+      // fa_relations 跟随实体合并迁移（from 的关系行改指 target；撞唯一索引的行删除）
+      try { this.faRelations.rewriteEntity(entity.id, collision.target.id); } catch { /* best-effort */ }
       const queued = this.enqueueEntityBacklog(collision.target.id);
       if (collision.target.roomId) this.enqueueEntityRelationBacklog(collision.target.id, collision.target.roomId);
       this.setPromotionProgress(
@@ -2144,6 +2317,8 @@ export class KnowledgeService {
     }).onConflictDoNothing().run();
     enqueueSearchIndex(this.db, { itemType: "room", refId: roomId, priority: "high" });
     this.entityRegistry.promoteToRoom(entity.id, roomId);
+    // FA 关系端点回填：实体晋升后，其作为 subject/object 的关系才能投影房边
+    try { this.faRelations.backfillRoomIds(entity.id, roomId); } catch { /* best-effort */ }
 
     // 资料沉淀拆为 per-room 串行的普通 ingest job。Room 创建在这里即可完成，
     // 后台 Wiki 处理不会继续占用高优先级 promotion worker。
@@ -2500,6 +2675,17 @@ export class KnowledgeService {
   }
 
   private async runCleanupJob(payload: CleanupJobPayload): Promise<void> {
+    // 清理与恢复是两条独立的异步链：执行前、以及每做完一步（有网络等待）后
+    // 复查站内文档是否已从回收站恢复。恢复的 ingest 会重建投影，这里再删
+    // 就是删新数据。只认 everroom-doc，别的来源没有「恢复」这回事。
+    const restored = () => payload.sourceKind === "everroom-doc" && this.documentRestoredSince(payload.sourceId);
+    if (restored()) {
+      this.logger.info(
+        { event: "knowledge.cleanup.skipped_restored", sourceId: payload.sourceId },
+        "document restored; cleanup skipped",
+      );
+      return;
+    }
     this.entityRegistry.removeSourceLinks(payload.sourceKind, payload.sourceId);
     this.relationRegistry.removeSource(payload.sourceKind, payload.sourceId);
     const decisions = this.db.select().from(routeDecisions)
@@ -2513,8 +2699,13 @@ export class KnowledgeService {
     if (decisions.length === 0) return;
 
     // 按落盘账本逐房清理：多对多沉淀下一份资料会进多个 wiki（路由命中
-    // 多个已晋升实体 + mention 实体后晋升的补账），只看最新 primaryRoomId 会漏
+    // 多个已晋升实体 + mention 实体后晋升的补账），只看最新 primaryRoomId 会漏。
+    // 源文件删尽后 KS 会拒绝 ingest（"wiki has no source files"→400），且决策
+    // 必须及时 revert（否则启动 rebuildFromFacts 会按 confirmed 决策复活
+    // membership 投影）——因此 rawRm 成功即记为已清，KS 重 ingest 失败只降级
+    // 告警，不阻断 revert、不让 job 失败重试（源已删，重试无意义）。
     const handledWikis = new Set<string>();
+    const degradedWikis: string[] = [];
     for (const decision of decisions) {
       for (const entry of ingestLedgerOf(decision)) {
         const key = `${entry.roomId}:${entry.filename}`;
@@ -2523,8 +2714,29 @@ export class KnowledgeService {
         const knowledgeId = this.registry.resolveRoomWikiId(entry.roomId);
         if (!knowledgeId) continue;
         await this.ks.rawRm(knowledgeId, [entry.filename]);
-        await this.ks.ingest(knowledgeId);
-        await this.waitUntilSettled(knowledgeId);
+        if (restored()) {
+          this.logger.info(
+            { event: "knowledge.cleanup.stopped_restored", sourceId: payload.sourceId },
+            "document restored mid-cleanup; remaining cleanup stopped",
+          );
+          return;
+        }
+        try {
+          await this.ks.ingest(knowledgeId);
+          await this.waitUntilSettled(knowledgeId);
+        } catch (error) {
+          // 源删尽（400 no source files）或 KS 暂不可用：源已删是终态，
+          // 页面级联是 KS 侧的降级残留（下次有新源 ingest 时会整体重建）。
+          const message = error instanceof Error ? error.message : String(error);
+          const noSourcesLeft = /no source files/i.test(message);
+          this.logger[noSourcesLeft ? "info" : "warn"](
+            { event: "knowledge.cleanup.wiki_ingest_degraded", knowledgeId, sourceId: payload.sourceId, reason: message },
+            noSourcesLeft
+              ? "wiki has no source files left; skipped re-ingest (pages rebuilt on next upload)"
+              : "wiki re-ingest after cleanup failed; kept source removal only",
+          );
+          if (!noSourcesLeft) degradedWikis.push(knowledgeId);
+        }
       }
     }
     this.db.update(routeDecisions).set({ status: "reverted", updatedAt: new Date() })
@@ -2535,7 +2747,7 @@ export class KnowledgeService {
       ))
       .run();
     this.logger.info(
-      { event: "knowledge.cleanup.done", sourceId: payload.sourceId, wikis: [...handledWikis] },
+      { event: "knowledge.cleanup.done", sourceId: payload.sourceId, wikis: [...handledWikis], degradedWikis },
       "document removed from room wikis",
     );
   }
@@ -3045,6 +3257,23 @@ export class KnowledgeService {
    * 手动合并（plan §4.5 用户主动治理）：from 并入 into；已晋升侧的 wiki
    * 级联（from Room 的源文件清理 + 目标 re-ingest）走 backlog 补账。
    */
+  /**
+   * 实体 kind 纠正：抽取口径纠错入口。实体已绑 Room 时同步 rooms.kind——
+   * 两张表的 kind 列各自独立写入，不同步会让 Room 列表按 kind 筛选时错位。
+   * room.kind 的更新不碰 title/origin，只改归类。
+   */
+  updateEntityKind(entityId: string, kind: string): { ok: true; kind: string } | { ok: false; error: string } {
+    const entity = this.entityRegistry.getEntity(entityId);
+    if (!entity) return { ok: false, error: "entity_not_found" };
+    const updated = this.entityRegistry.updateEntityKind(entityId, kind);
+    if (!updated) return { ok: false, error: "entity_not_found" };
+    if (updated.roomId) {
+      this.db.update(rooms).set({ kind: updated.kind, updatedAt: new Date() })
+        .where(eq(rooms.id, updated.roomId)).run();
+    }
+    return { ok: true, kind: updated.kind };
+  }
+
   async mergeEntity(fromId: string, intoId: string): Promise<{ ok: true } | { ok: false; error: string }> {
     const from = this.entityRegistry.getEntity(fromId);
     const into = this.entityRegistry.getEntity(intoId);
@@ -3058,6 +3287,10 @@ export class KnowledgeService {
     // preview + 用户确认流程，不能从旧实体治理接口旁路执行。
     this.entityRegistry.mergeEntities({ intoId: into.id, fromId: from.id, reason: "用户手动合并" });
     this.relationRegistry.rewriteEntity(from.id, into.id);
+    // FA 语义关系同步迁移：端点实体改指合并目标（与晋升路径的 rewrite 对齐；
+    // 漏掉会让 fa_relations 永远指向 archived 实体，确认后投影不了房边）
+    try { this.faRelations.rewriteEntity(from.id, into.id); } catch { /* best-effort */ }
+    try { this.faRelations.backfillRoomIds(into.id, into.roomId!); } catch { /* best-effort */ }
     if (into.roomId) {
       this.enqueueEntityBacklog(into.id);
       this.enqueueEntityRelationBacklog(into.id, into.roomId);
@@ -3066,6 +3299,33 @@ export class KnowledgeService {
       await this.ingestEntityBacklog(into.id);
     }
     return { ok: true };
+  }
+
+  /** mergeEntity 的 FA 关系迁移补丁（对存量已合并但 fa_relations 未跟改的行）：
+   * 把仍指向 archived from 实体的关系行改指 into。幂等，可重复调用。 */
+  healFaRelationEntityRefs(): number {
+    const archived = this.db.select({ id: entitiesTable.id, name: entitiesTable.name }).from(entitiesTable)
+      .where(eq(entitiesTable.status, "archived")).all();
+    let healed = 0;
+    for (const from of archived) {
+      // aliases 是 JSON 数组文本列；用 LIKE 匹配精确 JSON 字符串元素
+      // （'"清蓝"' 带引号，避免 '"清蓝X"' 这类前缀误中）。
+      const aliasTargets = this.db.select({ id: entitiesTable.id }).from(entitiesTable)
+        .where(and(
+          like(entitiesTable.aliases, `%"${from.name}"%`),
+          inArray(entitiesTable.status, ["weak", "ready", "room"]),
+        )).all();
+      if (aliasTargets.length !== 1) continue;
+      const into = aliasTargets[0]!;
+      const before = this.db.select({ id: faRelationsTable.id }).from(faRelationsTable)
+        .where(or(
+          eq(faRelationsTable.subjectEntityId, from.id),
+          eq(faRelationsTable.objectEntityId, from.id),
+        )).all().length;
+      if (before === 0) continue;
+      try { this.faRelations.rewriteEntity(from.id, into.id); healed += before; } catch { /* best-effort */ }
+    }
+    return healed;
   }
 
   /** Room 软删 + wiki 归档（合并/删除共用；KS 数据保留，可整卷恢复）。 */
@@ -3777,11 +4037,19 @@ export class KnowledgeService {
       kind: row!.kind,
       aliases: row!.aliases ?? [],
     });
+    // 手动建/更新 Room：户口实体绑定后 FA 关系端点 Room 引用同步回填
+    // （与晋升/认领路径对齐；无条件执行——同名 Room 也可能有待回填的关系行）。
+    if (entity) {
+      try { this.faRelations.backfillRoomIds(entity.id, row!.id); } catch { /* best-effort */ }
+    }
     if (entity && entity.name !== row!.title) {
       this.entityRegistry.updateEntityIdentity(entity.id, {
         name: row!.title,
         addAliases: row!.aliases ?? [],
       });
+      // 手动建/改名 Room 的户口实体：FA 关系端点 Room 引用同步回填
+      // （upsertRoom 也是手动建 Room 的路径，与晋升/认领路径对齐）。
+      try { this.faRelations.backfillRoomIds(entity.id, row!.id); } catch { /* best-effort */ }
     }
     this.relationRegistry.recomputeAll();
     this.roomDuplicateIndexTrigger?.();
@@ -3798,6 +4066,13 @@ export class KnowledgeService {
     const canonical = this.canonicalRoomId(roomId);
     const claimed = this.entityRegistry.claimEntitiesForRoom(canonical, entities);
     if (claimed > 0) {
+      // 认领即晋升（weak/ready → room）：FA 关系端点的 Room 引用同步回填，
+      // 否则以该实体为端点的语义关系确认后投影不了房边（与晋升路径对齐）。
+      const bound = this.db.select({ id: entitiesTable.id }).from(entitiesTable)
+        .where(eq(entitiesTable.roomId, canonical)).all();
+      for (const entity of bound) {
+        try { this.faRelations.backfillRoomIds(entity.id, canonical); } catch { /* best-effort */ }
+      }
       this.relationRegistry.recomputeAll();
       this.roomDuplicateIndexTrigger?.();
     }

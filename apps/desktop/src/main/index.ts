@@ -1,8 +1,9 @@
 import { createReadStream, readFileSync } from 'node:fs'
-import { mkdir, rm, writeFile } from 'node:fs/promises'
+import { copyFile, mkdir, rm, writeFile } from 'node:fs/promises'
 import { basename, dirname, extname, join, parse, resolve } from 'node:path'
+import { createRequire } from 'node:module'
 import { pathToFileURL } from 'node:url'
-import { existsSync, accessSync, constants as fsConstants } from 'node:fs'
+import { existsSync, accessSync, constants as fsConstants, statSync } from 'node:fs'
 import { access } from 'node:fs/promises'
 import { createHash, randomUUID } from 'node:crypto'
 import { pipeline } from 'node:stream/promises'
@@ -13,6 +14,7 @@ import { convertOfficeFileToPdf } from './office/legacy-convert'
 import type {
   ImportRoomDocumentInput,
   DocumentOperationCommandInput,
+  ExternalDocumentProvider,
   LocalAgentInvocationTarget,
   LocalAcpAdapterSpawn,
   SaveRoomDocumentInput,
@@ -20,13 +22,14 @@ import type {
   StartDocumentOperationInput,
 } from '@nxcore/agent-contract'
 
-import type { CloudAccountStatus, DefaultLocalFolder, DefaultLocalFolderConnectionResult } from '../shared/sources'
+import type { CloudAccountStatus, DefaultLocalFolder, DefaultLocalFolderConnectionResult, FaDataOwnership } from '../shared/sources'
 import type { SearchItemType, SearchRequestDto } from '../shared/search'
 import type { PrivateTranscriptionSyncCompletedEvent, RuntimeConfigSnapshot } from '../shared/sources'
 import { officePreviewKindForFileName, type OfficePreviewKind } from '../shared/sources'
 import { CURSOR_COMPLETION_AGENT_ERROR_KEY } from '../shared/cursor-completion'
 import type { OpenConnectorExecutionInput } from '../shared/open-connector'
 import { ConnectorRegistry } from './connectors/connector-registry'
+import { wipePreservingLogin } from './clear-user-data'
 import { LocalFolderConnector } from './connectors/local-folder-connector'
 import { GitHubConnector, type GitHubConfig } from './connectors/github-connector'
 import { GoogleDocsConnector, type GoogleDocsConfig } from './connectors/google-docs-connector'
@@ -50,7 +53,7 @@ import { MemoryGatewayBridge } from './gateway/memory-gateway-bridge'
 import { SearchGatewayBridge } from './gateway/search-gateway-bridge'
 import { KnowledgeServiceSupervisor } from './knowledge/knowledge-supervisor'
 import { knowledgeServiceLlmEnv } from './knowledge/llm-env'
-import { MemoryCoreSupervisor } from './memory/memory-core-supervisor'
+import { MEMORY_CORE_DEFAULT_BASE_URL, MemoryCoreSupervisor } from './memory/memory-core-supervisor'
 import { embeddingFieldsFromConfig, isRelaySlotUrl, memoryCoreEmbeddingEnv, memoryCoreEnvironment, relayEmbeddingDimensions, withStableRelayKey } from './memory/embedding-env'
 import type { KnowledgeAttachInput } from '../shared/knowledge'
 import type { McpServersMutation } from '../shared/mcp'
@@ -77,6 +80,20 @@ import { PerceptionGatewayBridge } from './gateway/perception-gateway-bridge'
 import { DiaryGatewayBridge } from './gateway/diary-gateway-bridge'
 import { WritingStyleGatewayBridge } from './gateway/writing-style-gateway-bridge'
 import { AgentSchedulerGatewayBridge } from './gateway/agent-scheduler-gateway-bridge'
+import { FaWorkbenchGatewayBridge, isFaWorkbenchRoomId } from './gateway/fa-workbench-gateway-bridge'
+import { FaMaterialsGatewayBridge, isFaMaterialsId, isFaMaterialsRoomId } from './gateway/fa-materials-gateway-bridge'
+import type { FaDataFailure, FaFields, FaListQuery, FaResourceName, FaSaveRequest, FaSaveResult } from '../shared/fa-data'
+import { FaDataGatewayBridge, FaDataRequestError, isFaDataFields, isFaDataQuery, isFaDataRecordId, isFaDataResource } from './gateway/fa-data-gateway-bridge'
+import { FaSyncGatewayBridge } from './gateway/fa-sync-gateway-bridge'
+import { FaLogoDownloader } from './gateway/fa-logo-downloader'
+import {
+  FaMeetingGatewayBridge,
+  FaMeetingRequestError,
+  isFaMeetingId,
+  isFaMeetingImportText,
+  meetingConfirmBodyOf,
+} from './gateway/fa-meeting-gateway-bridge'
+import type { FaMeetingFailure } from '../shared/fa-meeting'
 import { ConnectorGatewayBridge } from './gateway/connector-gateway-bridge'
 import { providerOfService, SaasConnectorBridge } from './gateway/saas-connector-bridge'
 import { createConnectorTombstoneStore } from './core/connector-tombstone-store'
@@ -88,8 +105,15 @@ import { SessionLeaseKeeper } from './cloud/session-lease-keeper'
 import { AiRelayKeeper, type AiRelayKeeperEvent } from './cloud/ai-relay-keeper'
 import { RemoteAgentCommandClient } from './cloud/remote-agent-command-client'
 import { AgentNotificationBridgeServer } from './cloud/agent-notification-bridge'
-import { OfficeBridgeServer } from './gateway/office-bridge'
-import type { OfficeAgentFileEvent } from '../shared/office'
+import {
+  OfficeBridgeServer,
+  type OfficeAgentToolsRequest,
+  type OfficeExportPdfRequest,
+  type OfficeExportPdfResult,
+  type OfficeOpenRequest,
+} from './gateway/office-bridge'
+import { exportDocxToPdf } from './office/docx-pdf-export'
+import type { OfficeAgentFileEvent, OfficeAskAnchor, OfficeAskQueueActionEvent } from '../shared/office'
 import type { AgentAskForwardEvent } from './office/office-generation'
 import { createEverroomMaterialResolver } from './office/office-material-resolver'
 import { MacosPushNotificationService } from './cloud/macos-push-notifications'
@@ -119,7 +143,7 @@ import {
   type ScreenMemoryController,
   type ScreenMemoryIntervalPersistence,
 } from './screen-memory/screen-memory-controller'
-import { VisionOcrClient } from './vision-ocr/vision-ocr-client'
+import { VisionOcrClient, resolveVisionOcrExecutable } from './vision-ocr/vision-ocr-client'
 import { ScreenMemoryGatewayBridge } from './screen-memory/screen-memory-gateway-bridge'
 import { getScreenCapturePermission } from './screen-memory/capture-current-screen'
 import { getScreenMemoryDirectory } from './screen-memory/screen-memory-settings'
@@ -144,6 +168,7 @@ import { AgentAuthController } from './agent-auth/controller'
 import { ExternalDocumentsGatewayBridge } from './gateway/external-documents-gateway-bridge'
 import { startDocumentAssetBridge, type DocumentAssetBridge } from './document-asset-bridge'
 import { NtnAuthRunner } from './agent-auth/ntn-auth-runner'
+import { TmeetAuthRunner } from './agent-auth/tmeet-auth-runner'
 import { createAgentAuthPersistence } from './agent-auth/persistence'
 import type {
   AgentAuthEnvironmentStatus,
@@ -162,10 +187,14 @@ import { LocalAgentWorkspaceBindingStore } from './local-agents/workspace-bindin
 import type { LocalAgentInstallation, LocalAgentWorkspaceBinding } from '../shared/local-agents'
 import { MigrationsGatewayBridge } from './gateway/migrations-gateway-bridge'
 import { MigrationCoordinator } from './migrations/coordinator'
-import { OfficePreviewRegistry } from './office/office-preview-registry'
+import { OfficePreviewRegistry, type AgentArtifactFailureReason } from './office/office-preview-registry'
 import { notifyPreviewRequested, previewRequestFromOpenResult } from './office/preview-request'
 
-const APP_NAME = 'EverRoom'
+// 应用名（悬停图标、窗口标题、安装包）的单一来源是 package.json 的 productName。
+const APP_NAME = (createRequire(join(app.getAppPath(), 'package.json'))('./package.json') as { productName?: string })
+  .productName || 'EverRoom'
+// 数据目录名不跟显示名走：改名时沿用 Perago，已有的账号、对话和本地数据原地仍在。
+const DATA_DIRECTORY_NAME = 'Perago'
 
 function loadPackagedEnvironment(): void {
   if (!app.isPackaged) return
@@ -196,7 +225,7 @@ async function rateLimitAware<T>(operation: () => Promise<T>): Promise<T | IpcRa
 }
 
 const appDataDirectory = app.getPath('appData')
-const defaultDataDirectory = join(appDataDirectory, APP_NAME)
+const defaultDataDirectory = join(appDataDirectory, DATA_DIRECTORY_NAME)
 const envFilePath = process.env.NXCORE_ENV_FILE?.trim() || join(defaultDataDirectory, '.env')
 if (existsSync(envFilePath)) loadEnvFile(envFilePath)
 const dataDirectory = process.env.NXCORE_DATA_DIR?.trim() || defaultDataDirectory
@@ -335,6 +364,7 @@ const AGENT_AUTH_CHANNELS = {
 const EXTERNAL_DOCUMENT_CHANNELS = {
   importSearch: 'external-documents:import-search',
   importList: 'external-documents:import-list',
+  importListOlder: 'external-documents:import-list-older',
   importExistingInRoom: 'external-documents:import-existing-in-room',
   importBatch: 'external-documents:import-batch',
   importBatchStatus: 'external-documents:import-batch-status',
@@ -506,6 +536,7 @@ const ACCOUNT_CHANNELS = {
   status: 'account:status',
   devices: 'account:devices',
   login: 'account:login',
+  changePassword: 'account:change-password',
   oidcLogin: 'account:oidc-login',
   invitationCodeValidate: 'account:invitation-code-validate',
   invitationCodeRedeem: 'account:invitation-code-redeem',
@@ -653,6 +684,7 @@ const FILES_CHANNELS = {
   pickAndImport: 'files:pick-and-import',
   pickPaths: 'files:pick-paths',
   importPathsOnce: 'files:import-paths-once',
+  cancelImport: 'files:cancel-import',
   importArtifacts: 'files:import-artifacts',
   importAgentAttachments: 'files:import-agent-attachments',
   importProgress: 'files:import-progress',
@@ -666,6 +698,7 @@ const INGEST_CHANNELS = {
   getFilterRules: 'ingest:filter-rules:get',
   updateFilterPreference: 'ingest:filter-rules:update-preference',
   reinstateEvent: 'ingest:events:reinstate',
+  deleteEvent: 'ingest:events:delete',
   getEventContent: 'ingest:events:content',
   getPause: 'ingest:pause:get',
   setPause: 'ingest:pause:set',
@@ -714,6 +747,79 @@ const DIARY_CHANNELS = {
   activeRun: 'diary:active-run',
   days: 'diary:days',
   day: 'diary:day',
+} as const
+
+/** FA 工作台只读数据：名单、今日、项目详情与时间线、机构档案。 */
+/** 资料整理：读结果、发起整理、读一处原文、标缺口、确认一条。 */
+const FA_MATERIALS_CHANNELS = {
+  summary: 'fa-materials:summary',
+  run: 'fa-materials:run',
+  evidence: 'fa-materials:evidence',
+  markGap: 'fa-materials:mark-gap',
+  confirm: 'fa-materials:confirm',
+} as const
+
+const FA_WORKBENCH_CHANNELS = {
+  sidebar: 'fa-workbench:sidebar',
+  today: 'fa-workbench:today',
+  project: 'fa-workbench:project',
+  timeline: 'fa-workbench:timeline',
+  materials: 'fa-workbench:materials',
+  institution: 'fa-workbench:institution',
+  summary: 'fa-workbench:summary',
+} as const
+
+/** FA 内容区的数据通道：项目、工作项、对接记录等每张表一套列出、取一条、新增、修改、删除。 */
+const FA_DATA_CHANNELS = {
+  list: 'fa-data:list',
+  get: 'fa-data:get',
+  create: 'fa-data:create',
+  update: 'fa-data:update',
+  remove: 'fa-data:remove',
+  save: 'fa-data:save',
+  confirm: 'fa-data:confirm',
+  confirmWithEdits: 'fa-data:confirm-with-edits',
+  registerRoom: 'fa-data:register-room',
+  importPreview: 'fa-data:import-preview',
+  importRun: 'fa-data:import-run',
+  importLast: 'fa-data:import-last',
+} as const
+
+/** FA 云端同步：设置页看状态、立即同步；打不开的项目文件从云端取原件。 */
+const FA_SYNC_CHANNELS = {
+  status: 'fa-sync:status',
+  ownership: 'fa-sync:ownership',
+  ownershipAfterSync: 'fa-sync:ownership-after-sync',
+  ownershipChanged: 'fa-sync:ownership-changed',
+  run: 'fa-sync:run',
+  materializeDocument: 'fa-sync:materialize-document',
+  materializeLogo: 'fa-sync:materialize-logo',
+  replaceDealLogo: 'fa-sync:replace-deal-logo',
+  importLogos: 'fa-sync:import-logos',
+} as const
+
+/** FA 团队：管理员在本机管理本团队的在职成员。 */
+const FA_TEAM_CHANNELS = {
+  members: 'fa-team:members',
+  invite: 'fa-team:invite',
+  updateProfile: 'fa-team:update-profile',
+  changeRole: 'fa-team:change-role',
+  offboard: 'fa-team:offboard',
+  reactivate: 'fa-team:reactivate',
+} as const
+
+/** FA 会议：会前简报、会议条目的确认和驳回、按链接导入、项目里的会议。 */
+const FA_MEETING_CHANNELS = {
+  brief: 'fa-meeting:brief',
+  refreshBrief: 'fa-meeting:brief-refresh',
+  refreshBriefReport: 'fa-meeting:brief-report-refresh',
+  exportBrief: 'fa-meeting:brief-export',
+  inboxItem: 'fa-meeting:inbox-item',
+  confirm: 'fa-meeting:confirm',
+  reject: 'fa-meeting:reject',
+  importMeeting: 'fa-meeting:import',
+  projectMeetings: 'fa-meeting:project-meetings',
+  status: 'fa-meeting:status',
 } as const
 
 /** slides 配图过目卡：后台逐张生成期间的会话快照轮询。 */
@@ -827,6 +933,12 @@ function installIpcRouters(): void {
     BROWSER_EXTENSION_CHANNELS,
     PERCEPTION_CHANNELS,
     DIARY_CHANNELS,
+    FA_WORKBENCH_CHANNELS,
+    FA_MATERIALS_CHANNELS,
+    FA_DATA_CHANNELS,
+    FA_SYNC_CHANNELS,
+    FA_TEAM_CHANNELS,
+    FA_MEETING_CHANNELS,
     AGENT_SCHEDULER_CHANNELS,
     AGENT_ACCESS_CHANNELS,
     WRITING_STYLE_CHANNELS,
@@ -912,6 +1024,20 @@ let documentGatewayBridge: DocumentGatewayBridge | null = null
 let realityGatewayBridge: RealityGatewayBridge | null = null
 let perceptionGatewayBridge: PerceptionGatewayBridge | null = null
 let diaryGatewayBridge: DiaryGatewayBridge | null = null
+let faWorkbenchGatewayBridge: FaWorkbenchGatewayBridge | null = null
+let faMaterialsGatewayBridge: FaMaterialsGatewayBridge | null = null
+let faDataGatewayBridge: FaDataGatewayBridge | null = null
+let faSyncGatewayBridge: FaSyncGatewayBridge | null = null
+/** 本机 FA 数据归属：上次交给网关的账号、交账号那一轮还没跑完、最近一次结果。 */
+let lastPushedAccountId: string | null = null
+let ownershipSyncInFlight: Promise<FaDataOwnership | null> | null = null
+/** 在途那次交的是哪个账号。 */
+let ownershipPushedId: string | null = null
+let lastFaOwnership: FaDataOwnership | null = null
+/** FA 云同步的后台同步器：登录后每 5 分钟一次，登出停。 */
+let faSyncScheduler: ReturnType<typeof setInterval> | null = null
+let faLogoDownloader: FaLogoDownloader | null = null
+let faMeetingGatewayBridge: FaMeetingGatewayBridge | null = null
 let writingStyleGatewayBridge: WritingStyleGatewayBridge | null = null
 let agentSchedulerGatewayBridge: AgentSchedulerGatewayBridge | null = null
 let agentAccessGatewayBridge: AgentAccessGatewayBridge | null = null
@@ -957,6 +1083,67 @@ function broadcastAgentAskEvent(event: AgentAskForwardEvent): void {
   for (const window of BrowserWindow.getAllWindows()) {
     if (!window.isDestroyed()) window.webContents.send('office:agent-ask', event)
   }
+}
+
+/** office:ask-queue-action 扇出：编辑器内批注锚点的动作（全部发送 / 移除 / 改写）→ 渲染层队列事实。 */
+function broadcastAskQueueActionEvent(event: OfficeAskQueueActionEvent): void {
+  for (const window of BrowserWindow.getAllWindows()) {
+    if (!window.isDestroyed()) window.webContents.send('office:ask-queue-action', event)
+  }
+}
+
+/** 数值锚点字段：有限数字才收（渲染层可能传 NaN/字符串）。 */
+function askAnchorNumber(value: unknown): number | undefined {
+  return Number.isFinite(Number(value)) ? Number(value) : undefined
+}
+
+/** 文本锚点字段：截断长度上限，避免渲染层把长文本塞进编辑器 IPC。 */
+function askAnchorText(value: unknown, max: number): string | undefined {
+  if (typeof value !== 'string') return undefined
+  const text = value.trim()
+  return text ? text.slice(0, max) : undefined
+}
+
+/**
+ * office:ask-queue-sync 的单条归一化：只保留四种编辑器契约里的锚点字段。
+ * 队列事实在渲染层，主进程只做透传，不理解的字段一律丢弃。
+ */
+function normalizeAskQueueAnchor(raw: unknown): OfficeAskAnchor | undefined {
+  if (!raw || typeof raw !== 'object') return undefined
+  const value = raw as Record<string, unknown>
+  const anchor: OfficeAskAnchor = {}
+  const fromBlockIndex = askAnchorNumber(value.fromBlockIndex)
+  const toBlockIndex = askAnchorNumber(value.toBlockIndex)
+  if (fromBlockIndex !== undefined) anchor.fromBlockIndex = Math.max(0, Math.trunc(fromBlockIndex))
+  if (toBlockIndex !== undefined) anchor.toBlockIndex = Math.max(0, Math.trunc(toBlockIndex))
+  const kind = askAnchorText(value.kind, 24)
+  if (kind) anchor.kind = kind
+  const sheetId = askAnchorText(value.sheetId, 120)
+  if (sheetId) anchor.sheetId = sheetId
+  const sheetName = askAnchorText(value.sheetName, 120)
+  if (sheetName) anchor.sheetName = sheetName
+  const range = askAnchorText(value.range, 64)
+  if (range) anchor.range = range
+  const slideIndex = askAnchorNumber(value.slideIndex)
+  if (slideIndex !== undefined) anchor.slideIndex = Math.max(0, Math.trunc(slideIndex))
+  if (Array.isArray(value.elementIds)) {
+    const elementIds = value.elementIds
+      .filter((id): id is string => typeof id === 'string' && id.length > 0)
+      .slice(0, 20)
+      .map((id) => id.slice(0, 120))
+    if (elementIds.length > 0) anchor.elementIds = elementIds
+  }
+  const pageIndex = askAnchorNumber(value.pageIndex)
+  if (pageIndex !== undefined) anchor.pageIndex = Math.max(0, Math.trunc(pageIndex))
+  if (Array.isArray(value.quads)) {
+    const quads = value.quads
+      .filter((quad): quad is unknown[] => Array.isArray(quad))
+      .slice(0, 200)
+      .map((quad) => quad.slice(0, 8).map((entry) => Number(entry)))
+      .filter((quad) => quad.length >= 4 && quad.every((entry) => Number.isFinite(entry)))
+    if (quads.length > 0) anchor.quads = quads
+  }
+  return Object.keys(anchor).length > 0 ? anchor : undefined
 }
 
 const queuedProtocolUrls: string[] = []
@@ -1070,14 +1257,14 @@ ipcMain.on('app:diagnostic-log', (_event, input: unknown) => logRendererDiagnost
 
 ipcMain.handle('office:instance:set-active', (event, id: unknown) => {
   const window = BrowserWindow.fromWebContents(event.sender)
-  if (!window || window.isDestroyed()) throw new Error('EverRoom 主窗口不可用。')
+  if (!window || window.isDestroyed()) throw new Error('谦恒资本主窗口不可用。')
   if (id !== null && typeof id !== 'string') return false
   return officePreviewRegistry.setActive(id === null ? null : id)
 })
 
 ipcMain.handle('office:instance:close', async (event, id: unknown) => {
   const window = BrowserWindow.fromWebContents(event.sender)
-  if (!window || window.isDestroyed()) throw new Error('EverRoom 主窗口不可用。')
+  if (!window || window.isDestroyed()) throw new Error('谦恒资本主窗口不可用。')
   if (typeof id !== 'string') return false
   // false = 可编辑实例在脏关闭守卫里被取消：渲染层保留标签不卸载。
   return officePreviewRegistry.close(id)
@@ -1112,7 +1299,7 @@ function handleProtocolUrl(url: string): void {
 function notifyLoginCallbackDropped(): void {
   const options = {
     type: 'warning' as const,
-    title: 'EverRoom 登录',
+    title: `${APP_NAME} 登录`,
     message: '浏览器授权已完成，但应用内没有正在进行的登录。',
     detail: '登录等待可能已超时或应用重启过，请回到登录页重新点击登录。',
     buttons: ['好'],
@@ -1593,7 +1780,7 @@ async function syncMemoryCoreEnvironment(snapshot: RuntimeConfigSnapshot): Promi
       const externalMemory = process.env.NXCORE_MEMORY_ENABLED?.trim() !== 'false'
         && (process.env.NXCORE_MEMORY_MANAGED?.trim() === 'false'
           || Boolean(process.env.NXCORE_MEMORY_BASE_URL?.trim()
-            && process.env.NXCORE_MEMORY_BASE_URL.trim() !== 'http://127.0.0.1:8420'))
+            && process.env.NXCORE_MEMORY_BASE_URL.trim() !== MEMORY_CORE_DEFAULT_BASE_URL))
       if (!externalMemory) await bridge?.disableMemory().catch(() => undefined)
       return
     }
@@ -1625,9 +1812,9 @@ async function syncMemoryCoreEnvironment(snapshot: RuntimeConfigSnapshot): Promi
     if (applyAiEnvironment && initialConnection.managed && nextJson !== memoryCoreAiEnvApplied) {
       const restarted = await supervisor.restart(nextEnv)
       if (!restarted?.managed) {
-        // 复用模式（外部实例或残留进程占着 8420）：env 没真正应用，不标记
+        // 复用模式（外部实例或残留进程占着端口）：env 没真正应用，不标记
         // applied——下次 sync 还会重试；提示用户有残留实例。
-        console.warn('[memory-core] instance at 8420 is not managed by this app; ai env NOT applied (stray process?)')
+        console.warn(`[memory-core] instance at ${MEMORY_CORE_DEFAULT_BASE_URL} is not managed by this app; ai env NOT applied (stray process?)`)
       } else {
         memoryCoreAiEnvApplied = nextJson
         console.info(`[memory-core] ai env ${nextEnv ? 'applied' : 'cleared'} (instance restarted)`)
@@ -1759,9 +1946,9 @@ async function syncKnowledgeServiceEnvironment(snapshot: RuntimeConfigSnapshot):
         knowledgeServiceAiEnvApplied = nextJson
         console.info(`[knowledge] ai env ${nextEnv ? 'applied' : 'cleared'} (instance restarted)`)
       } else {
-        // 复用模式（外部实例/残留进程占 8421）：env 未真正应用，不标记
+        // 复用模式（外部实例/残留进程占着端口）：env 未真正应用，不标记
         // applied，下次 sync 重试。
-        console.warn('[knowledge] instance at 8421 is not managed by this app; ai env NOT applied (stray process?)')
+        console.warn('[knowledge] instance is not managed by this app; ai env NOT applied (stray process?)')
       }
     }
   } catch (error) {
@@ -1829,6 +2016,15 @@ function resolveLarkCliExecutable(): string {
   return packagedCandidates.find((candidate) => existsSync(candidate)) ?? 'lark-cli'
 }
 
+/** tmeet npm 包内的平台产物名（与 scripts/prepare-tmeet.mjs 的 PLATFORM_BINARY 同源）。 */
+const TMEET_PLATFORM_BINARY: Record<string, string> = {
+  'darwin-x64': 'tmeet-macOS-Intel',
+  'darwin-arm64': 'tmeet-macOS-AppleSilicon',
+  'linux-x64': 'tmeet-Linux-x86_64',
+  'linux-arm64': 'tmeet-Linux-ARM64',
+  'win32-x64': 'tmeet-Windows-x86_64.exe',
+}
+
 /** ntn（Notion 官方 CLI）随包分发，当前仅 macOS 支持 Notion 导出；其余平台返回 null。 */
 function resolveNtnCliExecutable(): string | null {
   const configured = process.env.NXCORE_NTN_CLI_PATH?.trim()
@@ -1837,6 +2033,19 @@ function resolveNtnCliExecutable(): string | null {
   const packagedCandidates = [
     join(process.resourcesPath, 'ntn', `${process.platform}-${process.arch}`, 'ntn'),
     join(app.getAppPath(), 'build', 'ntn', `${process.platform}-${process.arch}`, 'ntn'),
+  ]
+  return packagedCandidates.find((candidate) => existsSync(candidate)) ?? null
+}
+
+/** tmeet（腾讯会议 CLI）随包分发：npm 包内五平台二进制，prepare-tmeet.mjs 拷到 build/tmeet/。 */
+function resolveTmeetCliExecutable(): string | null {
+  const configured = process.env.NXCORE_TMEET_CLI_PATH?.trim()
+  if (configured) return configured
+  const binaryName = TMEET_PLATFORM_BINARY[`${process.platform}-${process.arch}`]
+  if (!binaryName) return null
+  const packagedCandidates = [
+    join(process.resourcesPath, 'tmeet', `${process.platform}-${process.arch}`, binaryName),
+    join(app.getAppPath(), 'build', 'tmeet', `${process.platform}-${process.arch}`, binaryName),
   ]
   return packagedCandidates.find((candidate) => existsSync(candidate)) ?? null
 }
@@ -1971,7 +2180,10 @@ async function reconcileSaasConnectorConnections(attempt = 1): Promise<void> {
         continue
       }
       if (await connectorTombstones.has(userId, provider)) continue
-      await bridge.registerConnection({ provider, service, connectionName }).catch((error: unknown) => {
+      // 云端凭证后台对账注册：登记但不启用（registerPaused）——授权不是用户
+      // 在本设备主动发起的，静默开同步会在无意识时导入大量杂乱数据。
+      // 用户在数据源页看到连接卡（显示「已停用」），点「启用连接」才开始同步。
+      await bridge.registerConnection({ provider, service, connectionName, registerPaused: true }).catch((error: unknown) => {
         console.warn('[connector-mode] connector reconcile register failed:', error instanceof Error ? error.message : error)
       })
     }
@@ -2077,7 +2289,7 @@ function registerOpenConnectorHandlers(): void {
         gatewayState: 'unreachable' as const,
         gatewayMessage: connectorOoLoginSeen
           ? '云端连接层暂不可用，请稍后重试。'
-          : '登录 EverRoom 后将自动连接云端连接层。',
+          : '登录谦恒资本后将自动连接云端连接层。',
         runtimeTokenConfigured: false,
         cliState: 'checking' as const,
         cliVersion: null,
@@ -2164,15 +2376,17 @@ function registerOpenConnectorHandlers(): void {
 function registerAgentAuthHandlers(): void {
   handle(AGENT_AUTH_CHANNELS.status, () => {
     if (!agentAuthController) {
+      const missing = (cliPath: string, message: string) => ({
+        cliState: 'missing' as const,
+        cliPath,
+        appConfigured: null,
+        userAuthorized: null,
+        userName: null,
+        message,
+      })
       return {
-        feishu: {
-          cliState: 'missing' as const,
-          cliPath: resolveLarkCliExecutable(),
-          appConfigured: null,
-          userAuthorized: null,
-          userName: null,
-          message: '授权控制器尚未就绪。',
-        },
+        feishu: missing(resolveLarkCliExecutable(), '授权控制器尚未就绪。'),
+        tencentMeeting: missing(resolveTmeetCliExecutable() ?? 'tmeet', '授权控制器尚未就绪。'),
         activeChallenge: null,
       }
     }
@@ -2182,7 +2396,9 @@ function registerAgentAuthHandlers(): void {
     if (!agentAuthController) throw new Error('授权控制器尚未就绪。')
     const value = input as AgentAuthStartInput
     if (!value || typeof value !== 'object') throw new Error('无效的授权请求。')
-    if (value.provider !== 'feishu' && value.provider !== 'notion') throw new Error('provider 只支持 feishu 或 notion。')
+    if (value.provider !== 'feishu' && value.provider !== 'tencent-meeting' && value.provider !== 'notion') {
+      throw new Error('provider 只支持 feishu、tencent-meeting 或 notion。')
+    }
     if (value.phase !== undefined && value.phase !== 'app_setup' && value.phase !== 'user_auth') throw new Error('phase 只支持 app_setup 或 user_auth。')
     return agentAuthController.start({
       provider: value.provider,
@@ -2194,8 +2410,8 @@ function registerAgentAuthHandlers(): void {
   })
   handle(AGENT_AUTH_CHANNELS.disconnect, (_event, provider: unknown) => {
     if (!agentAuthController) throw new Error('授权控制器尚未就绪。')
-    if (provider !== 'feishu') throw new Error('断开目前仅支持飞书。')
-    return agentAuthController.disconnect('feishu') as Promise<AgentAuthEnvironmentStatus>
+    if (provider !== 'feishu' && provider !== 'tencent-meeting') throw new Error('断开仅支持飞书或腾讯会议。')
+    return agentAuthController.disconnect(provider) as Promise<AgentAuthEnvironmentStatus>
   })
   handle(AGENT_AUTH_CHANNELS.resume, (_event, challengeId: unknown) => {
     if (!agentAuthController) throw new Error('授权控制器尚未就绪。')
@@ -2209,21 +2425,35 @@ function registerAgentAuthHandlers(): void {
   })
 }
 
+const EXTERNAL_DOCUMENT_PROVIDERS: readonly ExternalDocumentProvider[] = ['feishu', 'notion', 'tencent-meeting']
+
+/** 渲染层传来的 provider 字符串 → 契约类型（白名单校验，拒绝未知来源）。 */
+function externalDocumentProviderOf(value: string): ExternalDocumentProvider {
+  if ((EXTERNAL_DOCUMENT_PROVIDERS as readonly string[]).includes(value)) return value as ExternalDocumentProvider
+  throw new Error(`无效的文档来源：${value}`)
+}
+
 function registerExternalDocumentHandlers(bridge: ExternalDocumentsGatewayBridge): void {
   handle(EXTERNAL_DOCUMENT_CHANNELS.importSearch, (_event, provider: unknown, query: unknown) => {
     if (typeof provider !== 'string' || typeof query !== 'string') throw new Error('无效的导入搜索请求。')
-    return bridge.importSearch(provider as 'feishu' | 'notion', query)
+    return bridge.importSearch(externalDocumentProviderOf(provider), query)
   })
   handle(EXTERNAL_DOCUMENT_CHANNELS.importList, (_event, provider: unknown, connectionName: unknown, cachedOnly: unknown, mode: unknown) => {
     if (typeof provider !== 'string') throw new Error('无效的文档列举请求。')
     if (connectionName !== undefined && typeof connectionName !== 'string') throw new Error('无效的连接名。')
     if (cachedOnly !== undefined && typeof cachedOnly !== 'boolean') throw new Error('无效的缓存参数。')
     if (mode !== undefined && mode !== 'full' && mode !== 'delta') throw new Error('无效的列举模式。')
-    return bridge.importList(provider as 'feishu' | 'notion', connectionName, cachedOnly, mode as 'full' | 'delta' | undefined)
+    return bridge.importList(externalDocumentProviderOf(provider), connectionName, cachedOnly, mode as 'full' | 'delta' | undefined)
+  })
+  handle(EXTERNAL_DOCUMENT_CHANNELS.importListOlder, (_event, provider: unknown, connectionName: unknown, before: unknown) => {
+    if (typeof provider !== 'string') throw new Error('无效的文档列举请求。')
+    if (connectionName !== undefined && typeof connectionName !== 'string') throw new Error('无效的连接名。')
+    if (before !== undefined && typeof before !== 'string') throw new Error('无效的时间点。')
+    return bridge.importListOlder(externalDocumentProviderOf(provider), connectionName, before)
   })
   handle(EXTERNAL_DOCUMENT_CHANNELS.importExistingInRoom, (_event, provider: unknown, roomId: unknown, ids: unknown) => {
     if (typeof provider !== 'string' || typeof roomId !== 'string' || !Array.isArray(ids)) throw new Error('无效的已导入检查请求。')
-    return bridge.importExistingInRoom(provider as 'feishu' | 'notion', roomId, ids as string[])
+    return bridge.importExistingInRoom(externalDocumentProviderOf(provider), roomId, ids as string[])
   })
   handle(EXTERNAL_DOCUMENT_CHANNELS.importBatch, (_event, input: unknown) => bridge.importBatch(input as never))
   handle(EXTERNAL_DOCUMENT_CHANNELS.importBatchStatus, (_event, batchId: unknown) => {
@@ -2233,7 +2463,7 @@ function registerExternalDocumentHandlers(bridge: ExternalDocumentsGatewayBridge
   handle(EXTERNAL_DOCUMENT_CHANNELS.activeImportBatch, (_event, provider: unknown, connectionName: unknown) => {
     if (typeof provider !== 'string') throw new Error('无效的文档来源。')
     if (connectionName !== undefined && typeof connectionName !== 'string') throw new Error('无效的连接名。')
-    return bridge.activeImportBatch(provider as 'feishu' | 'notion', connectionName)
+    return bridge.activeImportBatch(externalDocumentProviderOf(provider), connectionName)
   })
   handle(EXTERNAL_DOCUMENT_CHANNELS.cancelImportBatch, (_event, batchId: unknown) => {
     if (typeof batchId !== 'string') throw new Error('无效的批量导入标识。')
@@ -2241,7 +2471,7 @@ function registerExternalDocumentHandlers(bridge: ExternalDocumentsGatewayBridge
   })
   handle(EXTERNAL_DOCUMENT_CHANNELS.importPreview, (_event, provider: unknown, remoteDocumentId: unknown) => {
     if (typeof provider !== 'string' || typeof remoteDocumentId !== 'string') throw new Error('无效的导入预览请求。')
-    return bridge.importPreview(provider as 'feishu' | 'notion', remoteDocumentId)
+    return bridge.importPreview(externalDocumentProviderOf(provider), remoteDocumentId)
   })
   handle(EXTERNAL_DOCUMENT_CHANNELS.importCommit, (_event, input: unknown) => bridge.importCommit(input as never))
   handle(EXTERNAL_DOCUMENT_CHANNELS.importRun, (_event, runId: unknown) => {
@@ -3023,7 +3253,7 @@ function registerThesisFormatHandlers(
     const outcome = await convertOfficeFileToPdf(
       storagePath,
       entry.originalName,
-      join(app.getPath('downloads'), 'EverRoom'),
+      join(app.getPath('downloads'), APP_NAME),
     )
     if ('unavailable' in outcome) return { unavailable: true as const }
     shell.showItemInFolder(outcome.pdfPath)
@@ -3043,6 +3273,24 @@ function registerThesisFormatHandlers(
  * 不依赖具体 IPC 事件（面板的宿主钩子拿不到 event）——目标窗口取第一个存活的
  * 主窗口；同一 fileId 复用预览实例，内容变化原地重建。
  */
+/** 同一 Room 内同名的 agent 生成 PDF：导出复用该条目走版本链，不新增重复文件。 */
+async function findReusableAgentPdf(
+  files: FilesGatewayBridge | null,
+  name: string,
+  roomId: string | null | undefined,
+): Promise<string | null> {
+  if (!files || !name || !roomId) return null
+  try {
+    const catalog = await files.list(200, 0)
+    const hits = (catalog?.items ?? []).filter(
+      (item) => item.originalName === name && item.sourceKind === 'agent-generated',
+    )
+    return hits.length === 1 ? hits[0]!.id : null
+  } catch {
+    return null
+  }
+}
+
 async function openFileInAppPreview(
   bridge: FilesGatewayBridge,
   fileId: string,
@@ -3057,7 +3305,7 @@ async function openFileInAppPreview(
   }
 
   const window = BrowserWindow.getAllWindows().find((candidate) => !candidate.isDestroyed()) ?? null
-  if (!window) throw new Error('EverRoom 主窗口不可用。')
+  if (!window) throw new Error('谦恒资本主窗口不可用。')
   if (options?.focusWindow) {
     if (window.isMinimized()) window.restore()
     window.show()
@@ -3142,7 +3390,7 @@ function registerFilesHandlers(
   })
   handle(
     FILES_CHANNELS.pickAndImport,
-    (_event, options?: { pipelines?: IngestPipelines; roomId?: string }) => bridge.pickAndImport(options),
+    (_event, options?: { pipelines?: IngestPipelines; roomId?: string; extensions?: string[] }) => bridge.pickAndImport(options),
   )
   handle(FILES_CHANNELS.pickPaths, () => bridge.pickImportPaths())
   handle(
@@ -3150,6 +3398,7 @@ function registerFilesHandlers(
     (_event, paths: string[], options?: { pipelines?: IngestPipelines; roomId?: string }) =>
       bridge.importPathsOnce(paths, options),
   )
+  handle(FILES_CHANNELS.cancelImport, (_event, batchId?: string) => bridge.cancelImport(batchId))
   handle(
     FILES_CHANNELS.importArtifacts,
     (_event, paths: string[], roomId: string) => {
@@ -3191,6 +3440,7 @@ function registerIngestHandlers(bridge: IngestGatewayBridge): void {
   )
   // 误杀恢复（导入记录页「恢复」按钮）
   handle(INGEST_CHANNELS.reinstateEvent, (_event, eventId: string) => bridge.reinstateEvent(eventId))
+  handle(INGEST_CHANNELS.deleteEvent, (_event, eventId: string) => bridge.deleteEvent(eventId))
   // 事件详情：归一化产物全文
   handle(INGEST_CHANNELS.getEventContent, (_event, eventId: string) => bridge.getEventContent(eventId))
   // 记忆引擎暂停闸（记忆页顶部「继续/暂停」按钮）
@@ -3445,6 +3695,19 @@ function registerAccountHandlers(
     return account
   }))
   handle(ACCOUNT_CHANNELS.devices, () => rateLimitAware(() => client.listDevices()))
+  handle(ACCOUNT_CHANNELS.changePassword, (_event, input: unknown) => {
+    if (!input || typeof input !== 'object') throw new Error('无效的密码。')
+    const value = input as { currentPassword?: unknown; newPassword?: unknown }
+    if (typeof value.currentPassword !== 'string' || typeof value.newPassword !== 'string') {
+      throw new Error('请输入当前密码和新密码。')
+    }
+    return rateLimitAware(async () => {
+      await client.changePassword(value.currentPassword as string, value.newPassword as string)
+      const account = await syncAccountMonitoring(client.status())
+      onAccountChanged?.(account)
+      return account
+    })
+  })
   handle(ACCOUNT_CHANNELS.login, (_event, input: unknown) => {
     if (!input || typeof input !== 'object') throw new Error('无效的登录信息。')
     const value = input as { identifier?: unknown; password?: unknown }
@@ -3586,7 +3849,7 @@ let screenPermissionCardWindow: BrowserWindow | null = null
 
 // 拖拽授权悬浮卡：系统设置打开时置顶悬浮在屏幕下半部，用户从卡上把应用
 // 图标拖进「屏幕录制」列表；权限到手后自动收卡。
-// 卡片必须不可聚焦且用 showInactive：show/focus 会激活 EverRoom 应用，
+// 卡片必须不可聚焦且用 showInactive：show/focus 会激活谦恒资本应用，
 // macOS 会连带把主窗口顶到系统设置之上，遮住设置页。
 function showScreenPermissionCard(): void {
   if (screenPermissionCardWindow && !screenPermissionCardWindow.isDestroyed()) {
@@ -3611,7 +3874,7 @@ function showScreenPermissionCard(): void {
     show: false,
     alwaysOnTop: true,
     focusable: false,
-    title: 'EverRoom',
+    title: APP_NAME,
     webPreferences: {
       preload: join(__dirname, '../preload/index.cjs'),
       contextIsolation: true,
@@ -3897,6 +4160,470 @@ function registerWritingStyleHandlers(): void {
   })
 }
 
+function registerFaMaterialsHandlers(): void {
+  const bridge = (): FaMaterialsGatewayBridge => {
+    if (!faMaterialsGatewayBridge) throw new Error('资料整理服务尚未就绪。')
+    return faMaterialsGatewayBridge
+  }
+  handleGroup(FA_MATERIALS_CHANNELS, {
+    summary: (_event, roomId: unknown) => {
+      if (!isFaMaterialsRoomId(roomId)) throw new Error('资料整理项目编号参数无效。')
+      return bridge().summary(roomId)
+    },
+    run: (_event, roomId: unknown, trigger: unknown) => {
+      if (!isFaMaterialsRoomId(roomId)) throw new Error('资料整理项目编号参数无效。')
+      return bridge().run(roomId, trigger === 'agent' ? 'agent' : 'manual')
+    },
+    evidence: (_event, roomId: unknown, evidenceId: unknown) => {
+      if (!isFaMaterialsRoomId(roomId) || !isFaMaterialsId(evidenceId)) throw new Error('资料整理出处编号参数无效。')
+      return bridge().evidence(roomId, evidenceId)
+    },
+    markGap: (_event, roomId: unknown, key: unknown, note: unknown) => {
+      if (!isFaMaterialsRoomId(roomId) || !isFaMaterialsId(key)) throw new Error('资料整理缺口编号参数无效。')
+      return bridge().markGap(roomId, key, typeof note === 'string' ? note : '')
+    },
+    confirm: (_event, itemId: unknown, edits: unknown) => {
+      if (!isFaMaterialsId(itemId)) throw new Error('待确认条目编号参数无效。')
+      return bridge().confirm(itemId, edits && typeof edits === 'object' && !Array.isArray(edits) ? edits as Record<string, unknown> : {})
+    },
+  })
+}
+
+function registerFaWorkbenchHandlers(): void {
+  const bridge = (): FaWorkbenchGatewayBridge => {
+    if (!faWorkbenchGatewayBridge) throw new Error('FA 工作台服务尚未就绪。')
+    return faWorkbenchGatewayBridge
+  }
+  const timezoneOf = (timezone: unknown): string | undefined =>
+    typeof timezone === 'string' && timezone ? timezone : undefined
+  handleGroup(FA_WORKBENCH_CHANNELS, {
+    sidebar: (_event, timezone: unknown) => bridge().sidebar(timezoneOf(timezone)),
+    today: (_event, timezone: unknown) => bridge().today(timezoneOf(timezone)),
+    project: (_event, roomId: unknown, timezone: unknown) => {
+      if (!isFaWorkbenchRoomId(roomId)) throw new Error('FA 工作台项目编号参数无效。')
+      return bridge().project(roomId, timezoneOf(timezone))
+    },
+    timeline: (_event, roomId: unknown, timezone: unknown) => {
+      if (!isFaWorkbenchRoomId(roomId)) throw new Error('FA 工作台项目编号参数无效。')
+      return bridge().timeline(roomId, timezoneOf(timezone))
+    },
+    summary: (_event, roomId: unknown) => {
+      if (!isFaWorkbenchRoomId(roomId)) throw new Error('FA 工作台项目编号参数无效。')
+      return bridge().summary(roomId)
+    },
+    materials: (_event, roomId: unknown) => {
+      if (!isFaWorkbenchRoomId(roomId)) throw new Error('FA 工作台项目编号参数无效。')
+      return bridge().materials(roomId)
+    },
+    institution: (_event, roomId: unknown, timezone: unknown) => {
+      if (!isFaWorkbenchRoomId(roomId)) throw new Error('FA 工作台机构编号参数无效。')
+      return bridge().institution(roomId, timezoneOf(timezone))
+    },
+  })
+}
+
+/** 一次最多存几份文件。分发打水印一次通常只有几家。 */
+const FA_SAVE_MAX = 50
+
+/** 文件名里的路径分隔符和特殊字符换成短横线，太长的截短。不能用就返回 null。 */
+function faSafeFileName(value: unknown): string | null {
+  if (typeof value !== 'string') return null
+  const name = [...value].filter((char) => char.charCodeAt(0) > 31).join('')
+    .replace(/[\\/:*?"<>|]/g, '-').replace(/\s+/g, ' ').trim().slice(0, 180)
+  return name && name !== '.' && name !== '..' ? name : null
+}
+
+function faSaveRequests(input: unknown): FaSaveRequest[] {
+  if (!Array.isArray(input) || input.length === 0 || input.length > FA_SAVE_MAX) throw new Error('FA 数据接口的保存参数无效。')
+  return input.map((item) => {
+    const request = item as { path?: unknown; body?: unknown; name?: unknown } | null
+    const name = faSafeFileName(request?.name)
+    if (!request || typeof request.path !== 'string' || !request.path.startsWith('/v1/fa/') || !name) {
+      throw new Error('FA 数据接口的保存参数无效。')
+    }
+    return { path: request.path, body: request.body, name }
+  })
+}
+
+/** 同一个文件夹里已经有同名的文件，就在名字后面加序号，不覆盖别人的文件。 */
+function faUnusedName(folder: string, name: string): string {
+  const dot = name.lastIndexOf('.')
+  const stem = dot > 0 ? name.slice(0, dot) : name
+  const extension = dot > 0 ? name.slice(dot) : ''
+  let candidate = name
+  for (let n = 2; existsSync(join(folder, candidate)); n += 1) candidate = `${stem} ${String(n)}${extension}`
+  return candidate
+}
+
+/** 把网关生成的文件存到用户电脑上：一份弹保存框；多份先选一个文件夹，都存进去，再在访达里定位。用户取消时 saved 是空的。 */
+async function saveFaFiles(event: Electron.IpcMainInvokeEvent, input: unknown): Promise<FaSaveResult | FaDataFailure> {
+  const requests = faSaveRequests(input)
+  if (!faDataGatewayBridge) throw new Error('FA 数据服务尚未就绪。')
+  const files: Array<{ name: string; bytes: Uint8Array }> = []
+  for (const request of requests) {
+    try {
+      files.push({ name: request.name, bytes: await faDataGatewayBridge.file(request.path, { body: request.body }) })
+    } catch (error) {
+      if (error instanceof FaDataRequestError) return { __faDataError: { code: error.code, field: error.field, message: error.message } }
+      throw error
+    }
+  }
+  const owner = BrowserWindow.fromWebContents(event.sender)
+  if (!owner || owner.isDestroyed()) return { saved: [] }
+  const downloads = app.getPath('downloads')
+  if (files.length === 1) {
+    const file = files[0]!
+    const extension = file.name.toLowerCase().match(/\.(xlsx|pdf)$/u)?.[1]
+    const selection = await dialog.showSaveDialog(owner, {
+      title: desktopText('dialog.faSave.title'),
+      defaultPath: join(downloads, file.name),
+      buttonLabel: desktopText('dialog.faSave.button'),
+      ...(extension ? { filters: [{ name: desktopText(extension === 'xlsx' ? 'dialog.faSave.xlsx' : 'dialog.faSave.pdf'), extensions: [extension] }] } : {}),
+      properties: ['showOverwriteConfirmation', 'createDirectory'],
+    })
+    if (selection.canceled || !selection.filePath) return { saved: [] }
+    await writeFile(selection.filePath, file.bytes)
+    return { saved: [{ name: file.name, path: selection.filePath }] }
+  }
+  const folder = await dialog.showOpenDialog(owner, {
+    title: desktopText('dialog.faSave.folderTitle'),
+    defaultPath: downloads,
+    properties: ['openDirectory', 'createDirectory'],
+  })
+  if (folder.canceled || !folder.filePaths[0]) return { saved: [] }
+  const saved: FaSaveResult['saved'] = []
+  for (const file of files) {
+    const target = join(folder.filePaths[0], faUnusedName(folder.filePaths[0], file.name))
+    await writeFile(target, file.bytes)
+    saved.push({ name: file.name, path: target })
+  }
+  shell.showItemInFolder(saved[0]!.path)
+  return { saved }
+}
+
+/** 数据迁移选过的那一份，导入时只认这一条路径。 */
+let faImportPicked: string | null = null
+
+/** 备份文件的大小上限：线上库整份导出在几 MB 到几十 MB，超过 500 MB 的不当备份处理。 */
+const FA_IMPORT_MAX_BYTES = 500 * 1024 * 1024
+
+async function importFaBackup(event: Electron.IpcMainInvokeEvent | null, path: unknown, mode: 'preview' | 'run'): Promise<unknown> {
+  if (!faDataGatewayBridge) throw new Error('FA 数据服务尚未就绪。')
+  if (mode === 'preview') {
+    const owner = event ? BrowserWindow.fromWebContents(event.sender) : null
+    const options: Electron.OpenDialogOptions = {
+      title: desktopText('dialog.faImport.title'),
+      properties: ['openFile'],
+      filters: [{ name: desktopText('dialog.faImport.filter'), extensions: ['sql', 'backup', 'dump', 'txt'] }],
+    }
+    const picked = owner && !owner.isDestroyed() ? await dialog.showOpenDialog(owner, options) : await dialog.showOpenDialog(options)
+    if (picked.canceled || !picked.filePaths[0]) return null
+    const file = picked.filePaths[0]
+    const size = statSync(file).size
+    if (size > FA_IMPORT_MAX_BYTES) throw new Error(desktopText('dialog.faImport.tooLarge'))
+    faImportPicked = file
+    const preview = await faDataGatewayBridge.importPreview(file) as { tables: unknown; problem?: string }
+    return { ...preview, path: file, fileName: basename(file) }
+  }
+  if (typeof path !== 'string' || !faImportPicked || path !== faImportPicked) throw new Error('要先用“选择备份文件”选一份备份。')
+  const result = await faDataGatewayBridge.importRun(path) as Record<string, unknown>
+  return { path, counts: result, skipped: Array.isArray(result.skipped) ? result.skipped : [] }
+}
+
+/** FA 内容区的数据通道。网关拦下的读写带着代码和出错的列交回去，由界面在出事的地方显示。 */
+function registerFaDataHandlers(): void {
+  const call = async <T>(step: (bridge: FaDataGatewayBridge) => Promise<T>): Promise<T | FaDataFailure> => {
+    try {
+      if (!faDataGatewayBridge) throw new Error('FA 数据服务尚未就绪。')
+      return await step(faDataGatewayBridge)
+    } catch (error) {
+      if (error instanceof FaDataRequestError) return { __faDataError: { code: error.code, field: error.field, message: error.message } }
+      throw error
+    }
+  }
+  const resource = (value: unknown): FaResourceName => {
+    if (!isFaDataResource(value)) throw new Error('FA 数据接口的资源名参数无效。')
+    return value
+  }
+  const recordId = (value: unknown): string => {
+    if (!isFaDataRecordId(value)) throw new Error('FA 数据接口的记录编号参数无效。')
+    return value
+  }
+  const fields = <K extends FaResourceName>(value: unknown): FaFields<K> => {
+    if (!isFaDataFields(value)) throw new Error('FA 数据接口的字段参数无效。')
+    return value as FaFields<K>
+  }
+  const query = (value: unknown): FaListQuery => {
+    if (!isFaDataQuery(value)) throw new Error('FA 数据接口的查询参数无效。')
+    return value ?? {}
+  }
+  handleGroup(FA_DATA_CHANNELS, {
+    list: (_event, name: unknown, conditions: unknown) => call((bridge) => bridge.list(resource(name), query(conditions))),
+    get: (_event, name: unknown, id: unknown) => call((bridge) => bridge.get(resource(name), recordId(id))),
+    create: (_event, name: unknown, input: unknown, evidence: unknown) => call((bridge) => bridge.create(resource(name), fields(input), evidence)),
+    update: (_event, name: unknown, id: unknown, input: unknown, evidence: unknown) =>
+      call((bridge) => bridge.update(resource(name), recordId(id), fields(input), evidence)),
+    remove: (_event, name: unknown, id: unknown) => call((bridge) => bridge.remove(resource(name), recordId(id))),
+    save: (event, input: unknown) => saveFaFiles(event, input),
+    confirm: (_event, id: unknown, reject: unknown) => call((bridge) => bridge.confirmInbox(recordId(id), reject === true)),
+    confirmWithEdits: (_event, id: unknown, edits: unknown) => call((bridge) => bridge.confirmWithEdits(recordId(id), edits && typeof edits === 'object' && !Array.isArray(edits) ? edits as Record<string, unknown> : {})),
+    registerRoom: (_event, input: unknown) => {
+      const value = input as { id?: unknown; title?: unknown } | null
+      if (!value || typeof value.id !== 'string' || !value.id || typeof value.title !== 'string' || !value.title) {
+        throw new Error('FA 数据接口的登记参数无效。')
+      }
+      const id = String(value.id)
+      const title = String(value.title)
+      return call((bridge) => bridge.registerRoom({ id, title }))
+    },
+    importPreview: (event, path: unknown) => importFaBackup(event, path, 'preview'),
+    importRun: (_event, path: unknown) => importFaBackup(null, path, 'run'),
+    importLast: () => call((bridge) => bridge.importLast()),
+  })
+}
+
+/** 归属有变化时推给所有窗口：内容区据此切「可用 / 要登录 / 别的账号」。 */
+function publishFaOwnership(ownership: FaDataOwnership | null): void {
+  if (!ownership) return
+  const changed = JSON.stringify(ownership) !== JSON.stringify(lastFaOwnership)
+  lastFaOwnership = ownership
+  if (!changed) return
+  for (const target of BrowserWindow.getAllWindows()) {
+    if (!target.isDestroyed() && !target.webContents.isDestroyed()) {
+      target.webContents.send(FA_SYNC_CHANNELS.ownershipChanged, ownership)
+    }
+  }
+}
+
+/**
+ * 把“现在登录的是谁”交给网关。数据只属于一个账号：登录后网关按这个判能不能用本机数据。
+ * 并发时共用同一次请求，交完推送变化。没连上网关时抛错，由调用方决定要不要重试。
+ */
+function syncFaOwnership(userId: string | null): Promise<FaDataOwnership | null> {
+  if (!faSyncGatewayBridge) return Promise.resolve(null)
+  // 在途的那次交的不是同一个账号：等它结束再交一次，别把旧账号的结果当成新的。
+  const current = ownershipSyncInFlight
+  const previous = ownershipPushedId
+  if (current && previous !== userId) return current.then(() => syncFaOwnership(userId))
+  ownershipPushedId = userId
+  ownershipSyncInFlight ??= faSyncGatewayBridge.setAccount(userId)
+    .then((ownership) => {
+      lastPushedAccountId = userId
+      publishFaOwnership(ownership)
+      return ownership
+    })
+    .catch(() => null)
+    .finally(() => { ownershipSyncInFlight = null; ownershipPushedId = null })
+  return ownershipSyncInFlight
+}
+
+/** 网关重启或刚起来：把当前账号再交一次（网关只在内存里记，重启就丢）。 */
+async function resyncFaOwnership(): Promise<void> {
+  const currentId = saasClient?.cloudSession()?.userId ?? null
+  await syncFaOwnership(currentId)
+}
+
+/** FA 云端同步的后台循环：登录后推送登录态，之后每 5 分钟一轮。云端为准，冲突在动态里留痕。 */
+function startFaSyncLoop(): void {
+  const tick = async (): Promise<void> => {
+    const bridge = faSyncGatewayBridge
+    const session = saasClient?.cloudSession()
+    if (!bridge || !session) return
+    try {
+      // 账号变了或者网关重启丢了记录：先把账号交给网关，再同步。
+      if (lastPushedAccountId !== session.userId) await syncFaOwnership(session.userId)
+      await bridge.setSession(cloudSessionWithLogos(session))
+      await bridge.run()
+    } catch (error) {
+      // 网关重启时登录态会丢一次，下一轮补；网络错误同样下一轮重试。
+      console.warn('FA cloud sync failed; it retries on the next tick.', error)
+    }
+  }
+  void tick()
+  faSyncScheduler ??= (() => {
+    const timer = setInterval(() => void tick(), 5 * 60_000)
+    timer.unref()
+    return timer
+  })()
+}
+
+function stopFaSyncLoop(): void {
+  if (faSyncScheduler) clearInterval(faSyncScheduler)
+  faSyncScheduler = null
+  void faSyncGatewayBridge?.clearSession().catch(() => undefined)
+  // 登出后本机数据锁住：网关不再有当前账号。
+  void syncFaOwnership(null)
+}
+
+/** FA 云同步的通道：设置页看状态、立即同步。 */
+function registerFaSyncHandlers(): void {
+  handle(FA_SYNC_CHANNELS.status, async () => {
+    if (!faSyncGatewayBridge) throw new Error('FA 同步服务尚未就绪。')
+    return faSyncGatewayBridge.status()
+  })
+  handle(FA_SYNC_CHANNELS.ownership, async () => {
+    if (!faSyncGatewayBridge) throw new Error('FA 同步服务尚未就绪。')
+    return faSyncGatewayBridge.ownership()
+  })
+  // 进内容区以前：先把当前账号交给网关（登录后可能还没交），再读归属。
+  handle(FA_SYNC_CHANNELS.ownershipAfterSync, async () => {
+    if (!faSyncGatewayBridge) throw new Error('FA 同步服务尚未就绪。')
+    const currentId = saasClient?.cloudSession()?.userId ?? null
+    if (lastPushedAccountId !== currentId || ownershipSyncInFlight) {
+      await syncFaOwnership(currentId).catch(() => undefined)
+    }
+    return faSyncGatewayBridge.ownership()
+  })
+  handle(FA_SYNC_CHANNELS.run, async () => {
+    if (!faSyncGatewayBridge) throw new Error('FA 同步服务尚未就绪。')
+    const session = saasClient?.cloudSession()
+    if (!session) throw new Error('还没有登录云端账号。')
+    await faSyncGatewayBridge.setSession(cloudSessionWithLogos(session))
+    return faSyncGatewayBridge.run()
+  })
+  handle(FA_SYNC_CHANNELS.materializeDocument, async (_event, documentId: unknown, roomId: unknown) => {
+    if (!faSyncGatewayBridge) throw new Error('FA 同步服务尚未就绪。')
+    if (typeof documentId !== 'string' || !documentId) throw new Error('缺少项目文件编号。')
+    const session = saasClient?.cloudSession()
+    if (!session) throw new Error('还没有登录云端账号，取不了原件。')
+    await faSyncGatewayBridge.setSession(cloudSessionWithLogos(session))
+    return faSyncGatewayBridge.materializeDocument(documentId, typeof roomId === 'string' && roomId ? roomId : undefined)
+  })
+  /* 项目头像按云端对象路径取：经网关取回并缓存到本地文件库。拿不到就画缩写，不报错。 */
+  handle(FA_SYNC_CHANNELS.materializeLogo, async (_event, objectKey: unknown) => {
+    if (!faSyncGatewayBridge || typeof objectKey !== 'string' || !objectKey) return null
+    const session = saasClient?.cloudSession()
+    if (!session) return null
+    try {
+      await faSyncGatewayBridge.setSession(cloudSessionWithLogos(session))
+      return await faSyncGatewayBridge.materializeLogo(objectKey)
+    } catch {
+      return null
+    }
+  })
+  handle(FA_SYNC_CHANNELS.replaceDealLogo, async (_event, dealId: unknown, localFileId: unknown) => {
+    if (!faSyncGatewayBridge) throw new Error('FA 同步服务尚未就绪。')
+    if (typeof dealId !== 'string' || !dealId) throw new Error('缺少项目编号。')
+    if (typeof localFileId !== 'string' || !localFileId) throw new Error('缺少图片文件编号。')
+    const session = saasClient?.cloudSession()
+    if (!session) throw new Error('还没有登录云端账号，改不了头像。')
+    await faSyncGatewayBridge.setSession(cloudSessionWithLogos(session))
+    return faSyncGatewayBridge.replaceDealLogo(dealId, localFileId)
+  })
+  handle(FA_SYNC_CHANNELS.importLogos, async () => {
+    if (!faSyncGatewayBridge) throw new Error('FA 同步服务尚未就绪。')
+    const session = saasClient?.cloudSession()
+    if (!session) throw new Error('还没有登录云端账号。')
+    await faSyncGatewayBridge.setSession(cloudSessionWithLogos(session))
+    return faSyncGatewayBridge.importLogos()
+  })
+}
+
+/** 交登录态时带上旧头像下载程序：网关补头像时按桶里的路径来这里取。 */
+function cloudSessionWithLogos(session: { baseUrl: string; accessToken: string; userId: string }): {
+  baseUrl: string
+  accessToken: string
+  userId: string
+  logoBaseUrl?: string
+  logoToken?: string
+} {
+  const logo = faLogoDownloader?.connection
+  return logo ? { ...session, logoBaseUrl: logo.baseUrl, logoToken: logo.token } : session
+}
+
+/** FA 团队的通道：管理员在本机管理本团队成员。桌面端令牌直连 SaaS 的 /fa/team。 */
+function registerFaTeamHandlers(): void {
+  const client = () => {
+    if (!saasClient) throw new Error('账号服务尚未就绪。')
+    return saasClient
+  }
+  const text = (value: unknown): string | undefined => (typeof value === 'string' && value ? value : undefined)
+  handle(FA_TEAM_CHANNELS.members, () => rateLimitAware(() => client().listTeamMembers()))
+  handle(FA_TEAM_CHANNELS.invite, (_event, input: unknown) => {
+    const value = input as Record<string, unknown> | null
+    const email = text(value?.email)
+    const password = text(value?.password)
+    if (!email || !password) throw new Error('请填写邮箱和初始密码。')
+    return rateLimitAware(() => client().inviteTeamMember({
+      email, password,
+      chineseName: text(value?.chineseName),
+      englishName: text(value?.englishName),
+      phone: text(value?.phone),
+      title: text(value?.title),
+      role: value?.role === 'admin' || value?.role === 'super_admin' ? value.role : 'user',
+    }))
+  })
+  handle(FA_TEAM_CHANNELS.updateProfile, (_event, userId: unknown, patch: unknown) => {
+    if (typeof userId !== 'string') throw new Error('缺少成员编号。')
+    const value = (patch ?? {}) as Record<string, unknown>
+    return rateLimitAware(() => client().updateTeamProfile(userId, {
+      chineseName: typeof value.chineseName === 'string' ? value.chineseName : undefined,
+      englishName: typeof value.englishName === 'string' ? value.englishName : undefined,
+      phone: typeof value.phone === 'string' ? value.phone : undefined,
+      title: typeof value.title === 'string' ? value.title : undefined,
+      canViewContacts: typeof value.canViewContacts === 'boolean' ? value.canViewContacts : undefined,
+    }))
+  })
+  handle(FA_TEAM_CHANNELS.changeRole, (_event, userId: unknown, role: unknown) => {
+    if (typeof userId !== 'string') throw new Error('缺少成员编号。')
+    if (role !== 'admin' && role !== 'user') throw new Error('只能设成管理员或普通成员。')
+    return rateLimitAware(() => client().changeTeamRole(userId, role))
+  })
+  handle(FA_TEAM_CHANNELS.offboard, (_event, userId: unknown, input: unknown) => {
+    if (typeof userId !== 'string') throw new Error('缺少成员编号。')
+    const value = (input ?? {}) as Record<string, unknown>
+    return rateLimitAware(() => client().offboardTeamMember(userId, {
+      reason: typeof value.reason === 'string' ? value.reason : undefined,
+      rehireEligibility: typeof value.rehireEligibility === 'string' ? value.rehireEligibility : undefined,
+    }))
+  })
+  handle(FA_TEAM_CHANNELS.reactivate, (_event, userId: unknown) => {
+    if (typeof userId !== 'string') throw new Error('缺少成员编号。')
+    return rateLimitAware(() => client().reactivateTeamMember(userId))
+  })
+}
+
+/** FA 会议的通道。网关没办成的事带着代码和说明交回去，不靠抛错过通道。 */
+function registerFaMeetingHandlers(): void {
+  const call = async <T>(step: (bridge: FaMeetingGatewayBridge) => Promise<T>): Promise<T | FaMeetingFailure> => {
+    if (!faMeetingGatewayBridge) throw new Error('FA 会议服务尚未就绪。')
+    try {
+      return await step(faMeetingGatewayBridge)
+    } catch (error) {
+      if (error instanceof FaMeetingRequestError) return { __faMeetingError: { code: error.code, message: error.message } }
+      throw error
+    }
+  }
+  const id = (value: unknown): string => {
+    if (!isFaMeetingId(value)) throw new Error('FA 会议接口的编号参数无效。')
+    return value
+  }
+  handleGroup(FA_MEETING_CHANNELS, {
+    brief: (_event, eventId: unknown) => call((bridge) => bridge.brief(id(eventId))),
+    refreshBrief: (_event, eventId: unknown) => call((bridge) => bridge.refreshBrief(id(eventId))),
+    refreshBriefReport: (_event, eventId: unknown) => call((bridge) => bridge.refreshBriefReport(id(eventId))),
+    exportBrief: (_event, eventId: unknown, input: unknown) => {
+      const value = input as { pdf?: unknown } | null
+      if (value !== null && value !== undefined && (typeof value !== 'object' || Array.isArray(value))) throw new Error('FA 会议接口的导出参数无效。')
+      if (value && value.pdf !== undefined && typeof value.pdf !== 'boolean') throw new Error('FA 会议接口的导出参数无效。')
+      return call((bridge) => bridge.exportBrief(id(eventId), { pdf: value?.pdf === true }))
+    },
+    inboxItem: (_event, itemId: unknown) => call((bridge) => bridge.inboxItem(id(itemId))),
+    confirm: (_event, itemId: unknown, input: unknown) => call((bridge) => bridge.confirmInbox(id(itemId), meetingConfirmBodyOf(input))),
+    reject: (_event, itemId: unknown) => call((bridge) => bridge.rejectInbox(id(itemId))),
+    importMeeting: (_event, input: unknown) => {
+      const value = input as { text?: unknown; dealId?: unknown } | null
+      if (!value || !isFaMeetingImportText(value.text)) throw new Error('FA 会议接口的导入内容无效。')
+      const text = value.text
+      const dealId = value.dealId
+      if (dealId !== undefined && dealId !== null && !isFaMeetingId(dealId)) throw new Error('FA 会议接口的项目编号参数无效。')
+      return call((bridge) => bridge.importMeeting({ text, dealId: dealId ?? null }))
+    },
+    projectMeetings: (_event, dealId: unknown) => call((bridge) => bridge.projectMeetings(id(dealId))),
+    status: () => call((bridge) => bridge.status()),
+  })
+}
+
 function registerPerceptionAndDiaryHandlers(): void {
   handle(PERCEPTION_CHANNELS.settings, () => {
     if (!perceptionGatewayBridge) throw new Error('现实感知服务尚未就绪。')
@@ -4089,10 +4816,10 @@ function createWindow(): BrowserWindow {
     minWidth: 1080,
     minHeight: 700,
     show: false,
-    title: 'Everroom',
+    title: APP_NAME,
     backgroundColor: '#f5f5f5',
     // macOS 走 hiddenInset + 系统红绿灯；Windows 隐藏整条系统标题栏，
-    // 由渲染端 TopBar/引导页头部绘制 EverRoom 风格的自绘窗口按钮。
+    // 由渲染端 TopBar/引导页头部绘制谦恒资本风格的自绘窗口按钮。
     ...(process.platform === 'darwin'
       ? { titleBarStyle: 'hiddenInset' as const, trafficLightPosition: { x: 14, y: 16 } }
       : { titleBarStyle: 'hidden' as const }),
@@ -4340,6 +5067,9 @@ if (hasSingleInstanceLock) app.whenReady().then(async () => {
       persist: createAgentAuthPersistence(join(dataDirectory, 'agent-auth', 'challenge.bin')),
     },
     resolveNtnCliExecutable() ? new NtnAuthRunner(resolveNtnCliExecutable()!) : null,
+    resolveTmeetCliExecutable()
+      ? new TmeetAuthRunner(resolveTmeetCliExecutable()!, join(dataDirectory, 'tmeet'))
+      : null,
   )
   registerAgentAuthHandlers()
   // 中转额度视图：窗口即将创建而 SaaS 客户端要到启动链后段才构造，设置页
@@ -4462,6 +5192,163 @@ if (hasSingleInstanceLock) app.whenReady().then(async () => {
       () => (fileId, req) => officePreviewRegistry.editSlidesArtifact(fileId, req),
       // 视觉复检：已打开 slides 产物的一页 → 1x PNG（渲染层离屏栅格化）。
       () => (fileId, slideIndex) => officePreviewRegistry.renderSlidesPagePng(fileId, slideIndex),
+      // Agent 改写当前打开的 Word/Excel：字节 → 工作副本 → 版本链（含访达写回）→ 重开视图。
+      () => (fileId, bytes, expectedContentHash) =>
+        officePreviewRegistry.applyAgentFileBytes(fileId, bytes, expectedContentHash),
+      // 活 Word/Excel/PDF 宿主执行器：read = describe（上下文+词汇表+指南）；
+      // apply = 渲染层执行 docs/sheets AI 工具调用 + 静默保存（fileSaved → 版本链回填）。
+      () => async (req: OfficeAgentToolsRequest): Promise<
+        | { ok: true; data: Record<string, unknown> }
+        | {
+          ok: false
+          reason: AgentArtifactFailureReason
+          message?: string
+          open?: unknown[]
+        }
+      > => {
+        const hints = { roomId: req.roomId ?? null }
+        if (req.mode === 'read') {
+          const outcome = req.kind === 'docx'
+            ? await officePreviewRegistry.describeDocArtifact(req.fileId, hints)
+            : req.kind === 'pdf'
+              ? await officePreviewRegistry.describePdfArtifact(req.fileId, hints)
+              : await officePreviewRegistry.describeSpreadsheetArtifact(req.fileId, hints)
+          return outcome.ok
+            ? { ok: true, data: { describe: outcome.describe } as unknown as Record<string, unknown> }
+            : outcome
+        }
+        const calls = (req.calls ?? []).map((call) => ({
+          id: call.id,
+          name: call.name,
+          input: call.input ?? {},
+        }))
+        const outcome = req.kind === 'docx'
+          ? await officePreviewRegistry.applyDocAgentTools(req.fileId, calls, hints)
+          : req.kind === 'pdf'
+            ? await officePreviewRegistry.applyPdfAgentTools(req.fileId, calls, hints)
+            : await officePreviewRegistry.applySpreadsheetAgentTools(req.fileId, calls, hints)
+        return outcome.ok
+          ? {
+            ok: true,
+            data: {
+              results: outcome.results,
+              ...(outcome.error ? { error: outcome.error } : {}),
+              ...(outcome.version ? { version: outcome.version } : {}),
+            } as unknown as Record<string, unknown>,
+          }
+          : outcome
+      },
+      // Word → PDF 导出并入库（word_export_pdf）：优先 genoffice 进程内渲染
+      // （无外部依赖），老运行时/渲染失败回退 LibreOffice；转换 catalog 里的
+      // docx 后把 PDF 作为新文件导入文件库（不覆盖原 Word）。未注入则不暴露。
+      () => async (req: OfficeExportPdfRequest): Promise<
+        OfficeExportPdfResult | { ok: false; message: string }
+      > => {
+        const files = officeFilesBridge
+        if (!files) return { ok: false, message: '文件网关不可用，暂时无法导出 PDF。' }
+        try {
+          const catalogEntry = await files.catalogEntry(req.fileId).catch(() => null)
+          const legacyEntry = catalogEntry ? null : await files.get(req.fileId).catch(() => null)
+          const originalName = catalogEntry?.originalName ?? legacyEntry?.originalName ?? ''
+          if (!originalName) return { ok: false, message: `文件 ${req.fileId} 不在文件库中（可能已删除）。` }
+          if (!/\.docx$/i.test(originalName)) {
+            return { ok: false, message: `《${originalName}》不是 Word 文档，无法导出 PDF。` }
+          }
+          const storagePath = await files.storagePath(req.fileId)
+          const exportDirectory = join(app.getPath('userData'), 'office-exports')
+          const converted = await exportDocxToPdf({
+            registry: officePreviewRegistry,
+            fileId: req.fileId,
+            storagePath,
+            originalName,
+            targetDir: exportDirectory,
+            ...(req.roomId ? { hints: { roomId: req.roomId } } : {}),
+          })
+          if (!converted.ok) {
+            return { ok: false, message: converted.message }
+          }
+          const rawName = (req.fileName ?? '').trim()
+            || `${basename(originalName, extname(originalName))}.pdf`
+          const safeName = (rawName.replace(/[\\/:*?"<>|]+/g, '-').slice(0, 120) || 'document.pdf')
+          const pdfName = /\.pdf$/i.test(safeName) ? safeName : `${safeName}.pdf`
+          // 同一 Room 已有同名（agent 生成的）PDF：这次导出按「更新那份文件」走版本链，
+          // 不再新增重复条目——用户要的是「改完还是那份文件」。
+          const reuseEntryId = await findReusableAgentPdf(files, pdfName, req.roomId)
+          try {
+            const imported = await files.importAgentGeneratedFile({
+              filePath: converted.pdfPath,
+              originalName: pdfName,
+              sourceKey: reuseEntryId
+                ? `agent:word:pdf:update:${reuseEntryId}`
+                : `agent:word:pdf:${req.fileId}:${Date.now()}`,
+              ...(reuseEntryId ? { fileEntryId: reuseEntryId } : {}),
+              ...(req.roomId ? { roomId: req.roomId } : {}),
+            })
+            // 导出完成即「打开」：按与对话文件卡同一条预览管线建实例，再补一条
+            // 预览请求让工作台在归属 Room 的产物区里显示它。打开失败不改变导出
+            // 成功的语义（文件已入库，文件卡仍是可靠入口）。
+            const opened = await openFileInAppPreview(files, imported.fileEntryId, pdfName, {
+              ...(req.roomId ? { roomId: req.roomId } : {}),
+              // 从对话/文档面板发起：把主窗口提到前台，否则右侧开了也看不见。
+              focusWindow: true,
+            }).catch((error: unknown) => {
+              console.warn('[office] 导出 PDF 后自动打开失败：', error instanceof Error ? error.message : String(error))
+              return null
+            })
+            return {
+              ok: true,
+              fileId: imported.fileEntryId,
+              originalName,
+              ...(imported.contentHash ? { contentHash: imported.contentHash } : {}),
+            }
+          } finally {
+            await rm(converted.pdfPath, { force: true }).catch(() => undefined)
+          }
+        } catch (error) {
+          return {
+            ok: false,
+            message: `导出 PDF 失败：${error instanceof Error ? error.message : String(error)}`,
+          }
+        }
+      },
+      // Agent 在界面打开文件（gateway file_open 工具 → /v1/office-open）：
+      // 与资料库「打开」同一条 openFileInAppPreview 链路，并补 office:preview-request
+      // 通知让工作台开标签接管实例（否则实例建好了也不可见）。
+      () => async (req: OfficeOpenRequest): Promise<
+        | { ok: true; openedWith: 'office' | 'external'; fileId: string; originalName: string; kind?: string }
+        | { ok: false; code: 'not_found' | 'error'; message: string }
+      > => {
+        const bridge = officeFilesBridge
+        if (!bridge) return { ok: false, code: 'error', message: '文件网关不可用，暂时无法打开文件。' }
+        try {
+          const entry = await bridge.catalogEntry(req.fileId).catch(() => null)
+          const originalName = entry?.originalName?.trim() || ''
+          if (!originalName) {
+            return { ok: false, code: 'not_found', message: `文件 ${req.fileId} 不在文件库中（可能已删除）。` }
+          }
+          const opened = await openFileInAppPreview(bridge, req.fileId, originalName, {
+            ...(req.editable ? { editable: true } : {}),
+            ...(req.roomId ? { roomId: req.roomId } : {}),
+            // Agent 打开是用户明确要看的动作：把交互窗口提到前台，页签才可见。
+            focusWindow: true,
+          })
+          const previewRequest = previewRequestFromOpenResult(opened)
+          if (previewRequest) notifyPreviewRequested(previewRequest)
+          return {
+            ok: true,
+            openedWith: opened.openedWith,
+            fileId: req.fileId,
+            originalName,
+            ...(opened.kind ? { kind: opened.kind } : {}),
+          }
+        } catch (error) {
+          return {
+            ok: false,
+            code: 'error',
+            message: `打开失败：${error instanceof Error ? error.message : String(error)}`,
+          }
+        }
+      },
     )
     const officeBridge = await officeBridgeServer.start().catch((error) => {
       console.warn('Office bridge unavailable; office generation tool stays disabled.', error)
@@ -4469,6 +5356,7 @@ if (hasSingleInstanceLock) app.whenReady().then(async () => {
       return null
     })
     agentAccessSettingsStore = new AgentAccessSettingsStore(dataDirectory)
+    const visionOcrExecutable = resolveVisionOcrExecutable()
     gatewaySupervisor = new GatewaySupervisor(
       dataDirectory,
       () => ({
@@ -4513,6 +5401,8 @@ if (hasSingleInstanceLock) app.whenReady().then(async () => {
             NXCORE_KNOWLEDGE_ROOM_WIKIS_ENABLED: 'true',
           }
           : {}),
+        // 本机文字识别：把可执行文件的路径给网关。扫描件、图片、文档里的图在网关里读字。
+        ...(visionOcrExecutable ? { NXCORE_VISION_OCR_PATH: visionOcrExecutable } : {}),
       }),
       {
         // 外部 Agent 访问（PRD 第 7 章）固定端口：连接页可设置；设置后安装到
@@ -4524,6 +5414,14 @@ if (hasSingleInstanceLock) app.whenReady().then(async () => {
           void runtimeConfigBridge?.get()
             .then(snapshot => (snapshot ? syncManagedChildProcesses(snapshot) : undefined))
             .catch(() => undefined)
+          // 网关重启后登录态只在内存里，丢了：重新把云端登录态推给它，不然同步和取原件都报未连接。
+          void resyncFaOwnership()
+          const session = saasClient?.cloudSession()
+          if (session) {
+            void faSyncGatewayBridge?.setSession(session)
+              .then(() => faSyncGatewayBridge?.run())
+              .catch(() => undefined)
+          }
         },
       },
     )
@@ -4551,6 +5449,23 @@ if (hasSingleInstanceLock) app.whenReady().then(async () => {
     writingStyleGatewayBridge = new WritingStyleGatewayBridge(gatewaySupervisor)
     registerWritingStyleHandlers()
     agentSchedulerGatewayBridge = new AgentSchedulerGatewayBridge(gatewaySupervisor)
+    faWorkbenchGatewayBridge = new FaWorkbenchGatewayBridge(gatewaySupervisor)
+    registerFaWorkbenchHandlers()
+    faMaterialsGatewayBridge = new FaMaterialsGatewayBridge(gatewaySupervisor)
+    registerFaMaterialsHandlers()
+    faDataGatewayBridge = new FaDataGatewayBridge(gatewaySupervisor)
+    registerFaDataHandlers()
+    faSyncGatewayBridge = new FaSyncGatewayBridge(gatewaySupervisor)
+    faLogoDownloader = new FaLogoDownloader(join(dataDirectory, 'fa-logo-downloader.json'))
+    registerFaSyncHandlers()
+    await faLogoDownloader?.start().catch((error: unknown) => {
+      // 没配旧桶的密钥就不起：补头像时会报出要补多少，不在这里拦启动。
+      console.warn('旧头像下载程序没起来；补项目头像时只会报出要补多少。', error)
+      faLogoDownloader = null
+    })
+    registerFaTeamHandlers()
+    faMeetingGatewayBridge = new FaMeetingGatewayBridge(gatewaySupervisor)
+    registerFaMeetingHandlers()
     registerPerceptionAndDiaryHandlers()
     const perceptionSettings = await perceptionGatewayBridge.getSettings().catch(() => null)
     if (perceptionSettings?.captureEnabled) {
@@ -4636,6 +5551,37 @@ if (hasSingleInstanceLock) app.whenReady().then(async () => {
     void migrationCoordinator.restoreCherrySync()
     clipperAssetBridge = filesGatewayBridge
     officeFilesBridge = filesGatewayBridge
+    // 后台 Office 会话的文件解析入口（word_agent_* / sheets_agent_* / pdf_agent_*）：
+    // catalog 直查（拿当前版本指纹），legacy 条目回退 get；解析失败返回 null。
+    officePreviewRegistry.setAgentFileResolver(async (fileId) => {
+      try {
+        let originalName = ''
+        let contentHash = ''
+        try {
+          const entry = await filesGatewayBridge.catalogEntry(fileId)
+          if (entry) {
+            originalName = entry.originalName
+            contentHash = entry.contentHash
+          }
+        } catch {
+          /* fall through to legacy get */
+        }
+        if (!originalName) {
+          const legacy = await filesGatewayBridge.get(fileId)
+          originalName = legacy.originalName
+        }
+        if (!originalName) return null
+        const storagePath = await filesGatewayBridge.storagePath(fileId)
+        if (!contentHash) contentHash = await hashFileBytes(storagePath)
+        return { fileId, originalName, storagePath, contentHash, roomId: null }
+      } catch (error) {
+        console.warn('office: 后台 Office 会话解析文件失败', {
+          fileId,
+          error: error instanceof Error ? error.message : String(error),
+        })
+        return null
+      }
+    })
     // Room 产物 docx 人手编辑：保存 → 去抖重导入（fileEntryId 钉条目走版本链）→ 广播刷新。
     officePreviewRegistry.setEditSync({
       importAgentFile: (input) => {
@@ -4646,6 +5592,30 @@ if (hasSingleInstanceLock) app.whenReady().then(async () => {
     })
     // slides「AI 修改」弹层 → 反查 Room → 渲染层注入对话框（hook 在运行时首用时懒装）。
     officePreviewRegistry.setAgentAskForward(broadcastAgentAskEvent)
+    officePreviewRegistry.setAskQueueActionForward(broadcastAskQueueActionEvent)
+
+    // 批注队列快照（渲染层→主进程→对应文件的编辑器视图）：文档内锚点据此渲染。
+    // 空数组同样下发，用来清掉已发送/已移除的锚点。锚点字段按实例格式透传。
+    ipcMain.on('office:ask-queue-sync', (_event, payload?: unknown) => {
+      const value = (payload ?? {}) as { fileId?: unknown; items?: unknown }
+      if (typeof value.fileId !== 'string' || !value.fileId || !Array.isArray(value.items)) return
+      const items = value.items
+        .filter((item): item is Record<string, unknown> => Boolean(item) && typeof item === 'object')
+        .slice(0, 20)
+        .map((item) => {
+          const anchor = normalizeAskQueueAnchor(item.anchor)
+          return {
+            id: String(item.id ?? '').slice(0, 80),
+            instruction: String(item.instruction ?? '').slice(0, 2000),
+            ...(typeof item.excerpt === 'string' && item.excerpt
+              ? { excerpt: item.excerpt.slice(0, 400) }
+              : {}),
+            ...(anchor ? { anchor } : {}),
+          }
+        })
+        .filter((item) => item.id && item.instruction)
+      officePreviewRegistry.pushAskQueue(value.fileId, items)
+    })
     browserExtensionService?.setCaptureHandlers({
       create: (capture) => filesGatewayBridge.createClipCapture(capture),
       uploadAsset: (captureId, assetId, data) => filesGatewayBridge.uploadClipAsset(captureId, assetId, data),
@@ -4727,7 +5697,11 @@ if (hasSingleInstanceLock) app.whenReady().then(async () => {
     macosPushNotifications.install()
     registerNotificationHandlers(saasClient)
     agentStatusReporter = new AgentStatusReporter(saasClient)
-    agentGatewayBridge = new AgentGatewayBridge(gatewaySupervisor, agentStatusReporter)
+    agentGatewayBridge = new AgentGatewayBridge(gatewaySupervisor, agentStatusReporter, {
+      // 当前浏览的 Office 文件页签：registry 的焦点实例 → run context.activeFile，
+      // 打开的全部页签 → context.openFiles（Agent 感知“这份文档”指谁）。
+      openFiles: () => officePreviewRegistry.openOfficeFiles(),
+    })
     agentStatusReporter.setSessionsProvider(async () => (await agentGatewayBridge!.listAllSessionSnapshots()).map((snapshot) => ({
       ...snapshot.session,
       activeRun: snapshot.activeRun,
@@ -4851,6 +5825,11 @@ if (hasSingleInstanceLock) app.whenReady().then(async () => {
           .catch(() => undefined)
       }
       privateSyncScheduler?.setAuthenticated(account.authenticated)
+      if (account.authenticated) {
+        // 先把账号交给网关，再拉数据：顺序反了会有一小段时间网关不知道是谁。
+        void syncFaOwnership(account.user?.id ?? null).then(() => startFaSyncLoop())
+      }
+      else stopFaSyncLoop()
       if (!account.authenticated) {
         remoteAgentCommandClient?.stop()
         agentStatusReporter?.reset()
@@ -4963,6 +5942,7 @@ if (hasSingleInstanceLock) app.whenReady().then(async () => {
 })
 
 app.on('before-quit', (event) => {
+  faLogoDownloader?.stop()
   if (shutdownStarted) return
   event.preventDefault()
   shutdownStarted = true
@@ -5010,6 +5990,10 @@ app.on('before-quit', (event) => {
   realityGatewayBridge = null
   perceptionGatewayBridge = null
   diaryGatewayBridge = null
+  faWorkbenchGatewayBridge = null
+  faMaterialsGatewayBridge = null
+  faDataGatewayBridge = null
+  faMeetingGatewayBridge = null
   agentSchedulerGatewayBridge = null
   connectorGatewayBridge = null
   clipperAssetBridge = null
@@ -5040,7 +6024,7 @@ app.on('before-quit', (event) => {
   cursorCompletionBridge?.dispose()
   documentBridge?.dispose()
   realityBridge?.dispose()
-  cloud?.cancelOidcLogin('EverRoom 正在退出。')
+  cloud?.cancelOidcLogin('谦恒资本正在退出。')
   void Promise.allSettled([
     service?.shutdown(),
     vaults?.shutdown(),
@@ -5054,15 +6038,24 @@ app.on('before-quit', (event) => {
     knowledgeService?.shutdown(),
   ]).then(async () => {
     await flushDesktopLogs()
-    if (clearUserDataOnQuit) {
-      try {
-        await rm(resolvedDataDirectory, { recursive: true, force: true })
-      } catch (error) {
-        console.error('Failed to clear EverRoom user data', error)
-        clearUserDataOnQuit = false
-      }
-    }
-    if (clearUserDataOnQuit) app.relaunch()
   }).finally(() => app.quit())
+})
+
+// 数据清理放在 will-quit（所有窗口已销毁、Chromium 释放自身缓存句柄后）执行：
+// 在 before-quit 里直接删，Windows 上会因句柄未释放而整目录删除失败。
+// 重试/登录态备份还原的完整语义见 clear-user-data.ts。
+app.on('will-quit', (event) => {
+  if (!clearUserDataOnQuit) return
+  event.preventDefault()
+  void wipePreservingLogin({ dataDirectory: resolvedDataDirectory, pid: process.pid, removeAccountData: true })
+    .catch((error) => {
+      console.error('EverRoom data wipe failed unexpectedly', error)
+      return { wiped: false, preservedFiles: [] as string[] }
+    })
+    .then((result) => {
+      if (result.wiped) app.relaunch()
+      // 直接 exit：绕过再一次的 will-quit，避免清理流程重入。
+      app.exit(0)
+    })
 })
 app.on('window-all-closed', () => app.quit())

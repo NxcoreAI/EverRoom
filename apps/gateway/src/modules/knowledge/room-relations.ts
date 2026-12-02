@@ -29,7 +29,19 @@ export const ROOM_RELATION_SCORING_VERSION = 1;
 export const ROOM_RELATION_INDEX_JOB_TYPE = "knowledge.relation-index";
 
 export type RoomRelationVisibility = "active" | "hidden" | "all";
-export type RoomRelationManualType = "related" | "depends_on" | "part_of" | "supports" | "blocks" | "owns" | "custom";
+/** 手动关系类型：通用 + FA 语义（fa-industry-iteration 工作项一）。 */
+export type RoomRelationManualType =
+  | "related" | "depends_on" | "part_of" | "supports" | "blocks" | "owns" | "custom"
+  // FA：人物任职于机构（manualNote 记角色与时间）
+  | "employed_by"
+  // FA：机构/基金投资了项目
+  | "invested_in"
+  // FA：人物是项目创始人
+  | "founder_of"
+  // FA：经某人介绍（manualNote 记介绍人）
+  | "introduced_by"
+  // FA：财务顾问受聘服务项目（FA 团队自己的业务线：签了 FA 协议）
+  | "fa_engaged";
 export type RoomRelationStrength = "weak" | "medium" | "strong";
 
 export interface RelationIndexMentionInput {
@@ -43,6 +55,21 @@ export interface RelationIndexFactInput {
   content: string;
   type: "属性" | "关系";
   entityIds: string[];
+  /**
+   * FA 可信度分级（fa-industry-iteration 工作项二）：fact 有来源可核验的事实；
+   * analysis 基于事实的分析；forecast 管理层预测；opinion 主观判断；
+   * unknown 未知。缺省 opinion——未标注不冒充事实。
+   */
+  grade?: "fact" | "analysis" | "forecast" | "opinion" | "unknown";
+  /** 数字元数据：content 含关键数字时由抽取侧尽量填写。 */
+  numeric?: {
+    value?: number;
+    unit?: string;
+    period?: string;
+    currency?: string;
+    audited?: boolean;
+    verifiedBy?: string;
+  };
 }
 
 export interface RelationIndexInput {
@@ -129,6 +156,20 @@ function relationId(left: string, right: string): string {
 
 function strengthOf(score: number): RoomRelationStrength {
   return score >= 4 ? "strong" : score >= 2 ? "medium" : "weak";
+}
+
+/**
+ * FA 场景的程序性实体黑名单（kind × 名称匹配）：法律文书的结构性产物
+ * （仲裁机构、协议主题）会把所有当事方连成完全图——它们是"文件里都有"，
+ * 不是"业务上相关"。作为 shared_entity 桥接时降为 0 贡献。
+ */
+const PROCEDURAL_ENTITY_PATTERN = /(仲裁|协议|合同|保密|模版|模板|条款|委托|纪要|清单)$/u;
+
+/** 程序性实体判定：主题/议题/事件类且名称命中法律文书模式，或明确仲裁机构。 */
+function isProceduralBridge(kind: string | undefined, name: string): boolean {
+  if (kind && (kind === "机构") && /仲裁委员会|调解中心/u.test(name)) return true;
+  if ((!kind || kind === "主题" || kind === "议题" || kind === "事件") && PROCEDURAL_ENTITY_PATTERN.test(name)) return true;
+  return false;
 }
 
 interface RelationEvidenceSnapshot {
@@ -261,6 +302,8 @@ export class RoomRelationRegistry {
             factId: factFingerprint(content),
             content,
             type: fact.type === "关系" ? "关系" : "属性",
+            grade: fact.grade ?? "opinion",
+            numeric: fact.numeric ?? null,
             entityIds,
             sourceKind: input.sourceKind,
             sourceId: input.sourceId,
@@ -538,6 +581,8 @@ export class RoomRelationRegistry {
       factId: factFingerprint(content),
       content,
       type: (input.fact.type === "关系" ? "关系" : "属性") as "属性" | "关系",
+      grade: input.fact.grade ?? "opinion",
+      numeric: input.fact.numeric ?? null,
       entityIds: [...new Set(input.fact.entityIds)].slice(0, 8),
       sourceVersion: input.sourceVersion,
       evidenceGroupKey: membership.evidenceGroupKey,
@@ -628,6 +673,14 @@ export class RoomRelationRegistry {
       mentionsByEntity.set(mention.entityId, group);
     }
     for (const [entityId, mentionRows] of mentionsByEntity) {
+      const entityRow = this.db.select({ name: entities.name, kind: entities.kind, roomId: entities.roomId }).from(entities).where(eq(entities.id, entityId)).get();
+      // FA 降噪：程序性实体（仲裁机构/协议主题）不作为共现桥——法律文书
+      // 让所有当事方"同现"，那是文件结构不是业务关系。
+      if (entityRow && isProceduralBridge(entityRow.kind, entityRow.name)) continue;
+      // FA 降噪：实体已有自己的 Room（户口齐备）时，它与其他 Room 的关联
+      // 由 direct_mention 与语义关系（投资/任职/创始）表达；继续做共现桥
+      // 只会把完全图噪音叠在语义边上。贡献衰减到 0.3 权重（保留弱信号）。
+      const bridgeFactor = entityRow?.roomId ? 0.3 : 1;
       const byRoom = new Map<string, Map<string, number>>();
       for (const mention of mentionRows) {
         const groups = byRoom.get(mention.roomId) ?? new Map<string, number>();
@@ -647,13 +700,12 @@ export class RoomRelationRegistry {
           supports.push(0.5 * Math.min(relevanceA, relevanceB));
         }
         if (!supports.length) continue;
-        const contribution = roundScore(Math.min(1, supports.sort((a, b) => b - a).slice(0, 2).reduce((sum, value) => sum + value, 0)));
+        const contribution = roundScore(Math.min(1, supports.sort((a, b) => b - a).slice(0, 2).reduce((sum, value) => sum + value, 0)) * bridgeFactor);
         if (contribution <= 0) continue;
         const relation = accumulator(roomAId, roomBId);
         relation.score += contribution;
         relation.sharedEntityIds.add(entityId);
-        const entity = this.db.select({ name: entities.name }).from(entities).where(eq(entities.id, entityId)).get();
-        relation.reasons.push({ kind: "shared_entity", contribution, key: entityId, label: entity?.name ?? entityId, entityId });
+        relation.reasons.push({ kind: "shared_entity", contribution, key: entityId, label: entityRow?.name ?? entityId, entityId });
       }
     }
 
@@ -725,7 +777,7 @@ export class RoomRelationRegistry {
     this.setMetadata("room-relations:index-status", status);
   }
 
-  graph(visibility: RoomRelationVisibility = "active"): RoomGraphDto {
+  graph(visibility: RoomRelationVisibility = "active", options: { includeAuto?: boolean } = {}): RoomGraphDto {
     const roomRows = this.db.select().from(rooms)
       .where(and(isNull(rooms.deletedAt), eq(rooms.lifecycle, "active"))).all();
     const roomIds = new Set(roomRows.map((room) => room.id));
@@ -742,13 +794,22 @@ export class RoomRelationRegistry {
       edges: this.db.select().from(roomRelations).all()
         .filter((relation) => roomIds.has(relation.roomAId) && roomIds.has(relation.roomBId))
         .filter((relation) => visibility === "all" || (visibility === "hidden" ? relation.hidden : !relation.hidden))
-        .filter((relation) => relation.autoScore >= this.minScore || manualPresent(relation))
+        // FA 场景展示策略（语义优先）：默认图谱只显示有业务含义的边——FA 语义
+        // 关系（投资/任职/创始/介绍/FA 聘用，由 FaRelationStore 在两端 Room 齐
+        // 备时**自动**投影到 manual 槽位，无需人工确认）与用户手动边。纯共现
+        // 推导（shared_entity/shared_evidence/mixed 的 auto 部分）在 FA 业务里是
+        // 噪音（同一份协议的所有参与者互相"共同提及"），保留在库中作为语义关系
+        // 候选信号（fa_relations 队列与证据面板仍可见），不再上屏。
+        // includeAuto=true 时恢复旧行为（诊断视图/测试用）。
+        .filter((relation) => options.includeAuto === true
+          ? relation.autoScore >= this.minScore || manualPresent(relation)
+          : manualPresent(relation))
         .map((relation) => this.toDto(relation)),
     };
   }
 
-  relationsOfRoom(roomId: string, visibility: RoomRelationVisibility = "active"): RoomGraphDto | null {
-    const graph = this.graph(visibility);
+  relationsOfRoom(roomId: string, visibility: RoomRelationVisibility = "active", options: { includeAuto?: boolean } = {}): RoomGraphDto | null {
+    const graph = this.graph(visibility, options);
     const center = graph.nodes.find((room) => room.id === roomId);
     if (!center) return null;
     const edges = graph.edges.filter((edge) => edge.sourceRoomId === roomId || edge.targetRoomId === roomId);

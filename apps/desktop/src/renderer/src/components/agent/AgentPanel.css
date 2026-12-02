@@ -138,7 +138,7 @@
 
 .agent-session-trigger small {
   color: var(--subtle);
-  font-size: 9px;
+  font-size: var(--fs-xs);
   font-weight: 600;
   line-height: 12px;
 }
@@ -252,7 +252,7 @@
   display: block;
   padding: 18px 10px;
   color: var(--subtle);
-  font-size: 10px;
+  font-size: var(--fs-xs);
   text-align: center;
 }
 
@@ -305,7 +305,7 @@
 
 .agent-session-select small {
   color: var(--subtle);
-  font-size: 10px;
+  font-size: var(--fs-xs);
   line-height: 14px;
 }
 
@@ -369,7 +369,7 @@
 .agent-detail-heading {
   margin-bottom: 9px;
   color: var(--subtle);
-  font-size: 10px;
+  font-size: var(--fs-xs);
   font-weight: 700;
   text-transform: uppercase;
 }
@@ -726,12 +726,33 @@
   padding: 6px;
   box-shadow: 0 2px 8px rgb(15 23 42 / 0.08);
 }
-.agent-auth-challenge-qr-hint { color: var(--muted, #6a737d); font-size: 10.5px; }
+.agent-auth-challenge-qr-hint { color: var(--muted, #6a737d); font-size: var(--fs-xs); }
 .agent-auth-challenge-actions {
   flex: 1;
   display: flex;
+  flex-wrap: wrap;
+  align-items: center;
   justify-content: flex-end;
   gap: 8px;
+}
+/* 授权进行中的说明 + 行内"取消"：告诉用户 ESC 为何无效、怎么取消。 */
+.agent-auth-challenge-pending-hint {
+  flex-basis: 100%;
+  color: var(--muted, #6a737d);
+  font-size: var(--fs-xs, 11px);
+  line-height: 1.5;
+  text-align: right;
+}
+.agent-auth-challenge-pending-cancel {
+  border: 0;
+  padding: 0 0 0 2px;
+  background: transparent;
+  color: var(--accent, #3d6ff6);
+  font: inherit;
+  font-size: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
 }
 .agent-auth-challenge-footer[data-with-qr='true'] .agent-auth-challenge-actions {
   flex: none;

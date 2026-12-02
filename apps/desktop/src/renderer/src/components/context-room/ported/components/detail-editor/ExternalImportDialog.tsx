@@ -156,6 +156,7 @@ export function ExternalImportDialog({
       drive: 'contextRoom:externalImportDialog.originDrive',
       wiki: 'contextRoom:externalImportDialog.originWiki',
       page: 'contextRoom:externalImportDialog.originPage',
+      record: 'contextRoom:externalImportDialog.originRecord',
     }[item.origin]),
     item.wikiSpaceName,
     item.updatedAt

@@ -582,6 +582,133 @@
       "when": 1792771200000,
       "tag": "0083_slides_generation_checkpoints",
       "breakpoints": true
+    },
+    {
+      "idx": 86,
+      "version": "6",
+      "when": 1794030000000,
+      "tag": "0084_agent_message_note_cards",
+      "breakpoints": true
+    },
+    {
+      "idx": 87,
+      "version": "6",
+      "when": 1794030001000,
+      "tag": "0085_agent_message_display_content",
+      "breakpoints": true
+    },
+    {
+      "idx": 88,
+      "version": "6",
+      "when": 1794030002000,
+      "tag": "0086_fa_institution_archives",
+      "breakpoints": true
+    },
+    {
+      "idx": 89,
+      "version": "6",
+      "when": 1794030003000,
+      "tag": "0087_fa_relations",
+      "breakpoints": true
+    },
+    {
+      "idx": 90,
+      "when": 1794030004000,
+      "tag": "0088_fa_workbench",
+      "breakpoints": true
+    },
+    {
+      "idx": 91,
+      "when": 1794030005000,
+      "tag": "0089_fa_content_area",
+      "breakpoints": true
+    },
+    {
+      "idx": 92,
+      "when": 1794030006000,
+      "tag": "0090_fa_tracklog_ext_fields",
+      "breakpoints": true
+    },
+    {
+      "idx": 93,
+      "when": 1794030007000,
+      "tag": "0091_fa_drop_unassigned_role",
+      "breakpoints": true
+    },
+    {
+      "idx": 94,
+      "when": 1794030008000,
+      "tag": "0092_fa_source_import",
+      "breakpoints": true
+    },
+    {
+      "idx": 95,
+      "when": 1794030009000,
+      "tag": "0093_fa_investment_events",
+      "breakpoints": true
+    },
+    {
+      "idx": 96,
+      "when": 1794030010000,
+      "tag": "0094_fa_meetings",
+      "breakpoints": true
+    },
+    {
+      "idx": 97,
+      "version": "7",
+      "when": 1794030100000,
+      "tag": "0096_fa_cloud_sync",
+      "breakpoints": true
+    },
+    {
+      "idx": 98,
+      "version": "7",
+      "when": 1794030101000,
+      "tag": "0097_fa_materials",
+      "breakpoints": true
+    },
+    {
+      "idx": 99,
+      "version": "7",
+      "when": 1794030102000,
+      "tag": "0098_fa_call_report_not_unique",
+      "breakpoints": true
+    },
+    {
+      "idx": 100,
+      "version": "7",
+      "when": 1794030103000,
+      "tag": "0099_fa_profile_in_directory",
+      "breakpoints": true
+    },
+    {
+      "idx": 101,
+      "version": "7",
+      "when": 1794030104000,
+
+      "tag": "0100_fa_deal_document_local_file",
+      "breakpoints": true
+    },
+    {
+      "idx": 102,
+      "version": "7",
+      "when": 1794030105000,
+      "tag": "0101_fa_cloud_objects",
+      "breakpoints": true
+    },
+    {
+      "idx": 103,
+      "version": "7",
+      "when": 1794030106000,
+      "tag": "0102_fa_meeting_brief_report",
+      "breakpoints": true
+    },
+    {
+      "idx": 104,
+      "version": "7",
+      "when": 1794030107000,
+      "tag": "0100_fa_deal_insights",
+      "breakpoints": true
     }
   ]
 }

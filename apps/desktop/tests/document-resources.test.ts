@@ -54,7 +54,7 @@ describe('Context Room document resource mapping', () => {
     const library = createContextRoomResourceLibrary(localizedRoom, [], [], 'en-US')
     const resource = library.resources.find((candidate) => candidate.kind === 'office-file')
 
-    expect(item.summary).toBe('From the Everroom PC file system: /Users/test/plan.xlsx')
+    expect(item.summary).toBe('From the HKirin Capital PC file system: /Users/test/plan.xlsx')
     expect(item.source).toBe('File system /Users/test/plan.xlsx')
     expect(resource).toMatchObject({
       kind: 'office-file',

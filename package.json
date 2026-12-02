@@ -11,6 +11,14 @@
     "test:ci": "node scripts/render-layout-skills.mjs --check && pnpm --filter @nxcore/gateway exec vitest run tests/config.test.ts tests/server.test.ts && pnpm --filter @nxcore/desktop exec vitest run tests/gateway-supervisor.test.ts tests/memory-onboarding.test.ts tests/saas-client.test.ts",
     "package:mac": "pnpm --filter @nxcore/gateway build && pnpm --filter @nxcore/desktop package:mac",
     "package:win": "pnpm --filter @nxcore/gateway build && pnpm --filter @nxcore/desktop package:win",
-    "debug:agents": "pnpm --filter @nxcore/desktop exec vite --config vite.agent-debug.config.mts"
+    "debug:agents": "pnpm --filter @nxcore/desktop exec vite --config vite.agent-debug.config.mts",
+    "lint": "eslint apps/desktop/src apps/gateway/src packages"
+  },
+  "devDependencies": {
+    "eslint": "^10.0.0",
+    "typescript-eslint": "^8.0.0",
+    "@eslint/js": "^10.0.0",
+    "globals": "^16.0.0",
+    "eslint-plugin-react-hooks": "^6.1.0"
   }
 }

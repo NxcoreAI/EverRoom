@@ -5,10 +5,9 @@ import type { MemoryAtomicItemDto } from '../../shared/memory'
 import { type OfficePreviewTab } from '../../shared/sources'
 
 import { AgentPanel } from '@/components/AgentPanel'
-import { SearchPalette } from '@/components/search/SearchPalette'
-import { slugifyAgentToken } from '@/components/agent/agentMentions'
+import { SearchPalette } from '@/fa-workbench/search/FaSearchPalette'
+import { useFaOwnership } from '@/fa-workbench/ownership/FaOwnershipContext'
 import type { SearchHitDto } from '../../shared/search'
-import type { LocalAgentInstallation } from '@nxcore/agent-contract'
 import {
   isAgentPageId,
   resolveAgentSessionLinkRoute,
@@ -20,7 +19,12 @@ import { AppToast } from '@/components/AppToast'
 import { RemoteAgentNotificationView } from '@/components/RemoteAgentNotificationView'
 import { HighRiskImportReview } from '@/components/HighRiskImportReview'
 import { PageCanvas } from '@/components/PageCanvas'
-import { Sidebar } from '@/components/Sidebar'
+import { FaSidebar } from '@/fa-workbench/FaSidebar'
+import { FaDialogs, openFaDialog } from '@/fa-workbench/dialogs/FaDialogs'
+import { FaWorkbenchProvider } from '@/fa-workbench/FaWorkbenchContext'
+import { takeOverOfficeOpen } from '@/fa-workbench/preview/officeOpen'
+import { takeOverOfficeAsk } from '@/fa-workbench/preview/officeAsk'
+import { askQueueFilesLeft, askQueueSyncPlan } from '@/components/agent/askQueueSync'
 import { TopBar } from '@/components/TopBar'
 import { MemoryOnboardingGate } from '@/components/onboarding/MemoryOnboardingGate'
 import { RoomOnboardingGate } from '@/components/onboarding/RoomOnboardingGate'
@@ -31,9 +35,6 @@ import { AgentMigrationOnboarding } from '@/components/onboarding/AgentMigration
 import { OnboardingFlowChrome, type OnboardingFlowStage } from '@/components/onboarding/OnboardingFlowChrome'
 import { RuntimeConfigGate } from '@/components/onboarding/RuntimeConfigGate'
 import {
-  hasExistingOnboardingData,
-  nextOnboardingProbeAction,
-  onboardingProbeRetryDelayMs,
   readFullOnboardingCompleted,
   writeFullOnboardingCompleted,
 } from '@/components/onboarding/fullOnboardingState'
@@ -60,6 +61,35 @@ import type { AgentNotificationTarget } from '../../shared/notifications'
 const THEME_STORAGE_KEY = 'nxcore-ce:appearance:v1'
 const TAB_SWIPE_THRESHOLD = 72
 const themeIds = new Set<ThemeId>(['soft', 'mono', 'crimson', 'nxcore'])
+
+/** 本地文件库的条目编号是 file- 开头；旧系统迁来的文件地址是存储路径，不是编号。 */
+const LOCAL_FILE_ID = /^file-[0-9a-f-]{12,}$/u
+
+/**
+ * 打开文件前先把原件准备好：本地文件库里没有这条编号、又知道是哪个项目文件记录时，
+ * 先让网关按记录去云端取回原件（存进本地文件库），再打开本地这一份。
+ * 取不回来时如实报错，让用户知道原件在云端没补，而不是打开一个空的预览。
+ */
+async function withCloudOriginal(request: { fileId: string; originalName: string; documentId?: string }): Promise<{ fileId: string; originalName: string }> {
+  if (LOCAL_FILE_ID.test(request.fileId) || !request.documentId) return { fileId: request.fileId, originalName: request.originalName }
+  const files = window.nxcore?.files
+  if (files) {
+    const entry = await files.get(request.fileId).catch(() => null)
+    if (entry) return { fileId: request.fileId, originalName: request.originalName }
+  }
+  const sync = window.nxcore?.faSync
+  if (!sync?.materializeDocument) return { fileId: request.fileId, originalName: request.originalName }
+  try {
+    const local = await sync.materializeDocument(request.documentId)
+    return { fileId: local.fileId, originalName: request.originalName }
+  } catch (error) {
+    showToast({
+      title: '打不开这份文件',
+      message: error instanceof Error ? error.message : String(error),
+    })
+    throw error
+  }
+}
 
 function logOnboarding(event: string, details: Record<string, unknown> = {}) {
   console.info(`[onboarding] ${event}`, details)
@@ -122,6 +152,9 @@ export function App() {
   const { state: contextRoomState, backendReady: contextRoomBackendReady } = useContextRoomState()
   const isMacDesktop = detectMacDesktop()
   const [activePage, setActivePage] = useState<PageId>(readInitialPage)
+  // 页面事件的处理函数里要读当前页面，又不想让监听随页面切换反复重挂。
+  const activePageRef = useRef(activePage)
+  activePageRef.current = activePage
   const [contextRoomTabs, setContextRoomTabs] = useState<ContextRoomWorkspaceTab[]>([])
   const [activeContextRoomId, setActiveContextRoomId] = useState<string | null>(null)
   const [officeTabs, setOfficeTabs] = useState<OfficePreviewTab[]>([])
@@ -133,7 +166,39 @@ export function App() {
   const [agentNavigationRequest, setAgentNavigationRequest] = useState<AgentNavigationRequest | null>(null)
   const [agentSessionRouteRequest, setAgentSessionRouteRequest] = useState<AgentSessionRouteRequest | null>(null)
   // displayMessage：给用户看的人话；message 仍是交给 Agent 的完整指令（不渲染成用户气泡）。
-  const [agentAskRequest, setAgentAskRequest] = useState<{ key: string; roomId: string; message: string; displayMessage?: string } | null>(null)
+  const [agentAskRequest, setAgentAskRequest] = useState<{
+    key: string
+    roomId: string
+    message: string
+    displayMessage?: string
+    /** 批注消息的结构化卡片（气泡渲染用；普通转发消息无）。 */
+    noteCards?: Array<{ excerpt: string; note: string; title?: string }>
+  } | null>(null)
+  /** Office「AI 修改」待发送批注队列（选区浮层攒批）：NoteQueueChip 展示/编辑/移除。 */
+  const [agentNoteDrafts, setAgentNoteDrafts] = useState<Array<{
+    id: string
+    roomId: string
+    fileId?: string
+    title?: string
+    instruction?: string
+    excerpt?: string
+    anchor?: Record<string, unknown>
+    message: string
+    displayMessage?: string
+  }>>([])
+  const agentAskDraftsNonceRef = useRef(0)
+  const [agentAskDraftsNonce, setAgentAskDraftsNonce] = useState(0)
+  const requestAgentAskDraftsSend = useCallback(() => {
+    agentAskDraftsNonceRef.current += 1
+    setAgentAskDraftsNonce(agentAskDraftsNonceRef.current)
+  }, [])
+  const removeAgentNoteDraft = useCallback((id: string) => {
+    setAgentNoteDrafts((drafts) => drafts.filter((draft) => draft.id !== id))
+  }, [])
+  const updateAgentNoteDraft = useCallback((id: string, instruction: string) => {
+    setAgentNoteDrafts((drafts) => drafts.map((draft) => (draft.id === id ? { ...draft, instruction } : draft)))
+  }, [])
+
   const [searchOpen, setSearchOpen] = useState(false)
   const [agentPrefillRequest, setAgentPrefillRequest] = useState<{
     key: string
@@ -180,15 +245,27 @@ export function App() {
   const activeWorkspaceRoomId = activePage === 'rooms' ? activeContextRoomId : null
   const activeWorkspaceOfficeId = activePage === 'office-document' ? activeOfficeInstanceId : null
   const effectiveNavCollapsed = isContextRoomFocused ? !contextRoomNavRevealed : navCollapsed
+  // 名单一栏：用户收起时留一条窄栏；文稿聚焦阅读时整栏让开。
+  const faNavMode = isContextRoomFocused && !contextRoomNavRevealed ? 'hidden' : navCollapsed ? 'rail' : 'full'
   const availableContextRooms = useMemo(() => (
     contextRoomState.rooms.map(({ id, title, kind }) => ({ id, title, kind }))
   ), [contextRoomState.rooms])
 
-  // Office 预览实例激活仲裁：顶栏标签页 / Room 内嵌宿主
+  // Office 预览实例激活仲裁：顶栏标签页 / Room 内嵌宿主 / 工作台内容区的原位预览
   // 同一时刻只激活一个实例，离开对应页面时全部隐藏（标签与实例本体保留）。
   const focusedOfficeInstanceId = activePage === 'office-document' ? activeOfficeInstanceId
-    : activePage === 'rooms' ? embeddedOffice?.instanceId ?? null
+    : activePage === 'rooms' || activePage === 'home' ? embeddedOffice?.instanceId ?? null
     : null
+
+  // 工作台页面：mac 桌面端且没有打开 Office 文档时不出顶栏，侧栏的品牌行负责拖动窗口。
+  // 全局 Agent 面板只在工作台之外出现，工作台用自己的对话区。
+  const isWorkbench = activePage === 'home'
+  // 本机数据被锁住（没登录或换了账号）：内容区只显示工作台（锁屏说明），不显示文档库、文件库这些
+  // 数据页面，也不出全局操作入口（新建项目、搜索新项目、换文件）。
+  const { ownership: faOwnership } = useFaOwnership()
+  const faLocked = faOwnership !== null && !faOwnership.canUse
+  const topbarHidden = isMacDesktop && isWorkbench && officeTabs.length === 0
+  const agentVisible = agentOpen && !isWorkbench && !faLocked
 
   useEffect(() => {
     const office = window.nxcore?.office
@@ -344,6 +421,17 @@ export function App() {
       setContextRoomHomeRequest((request) => request + 1)
     }
     if (page === 'rooms') setActiveContextRoomId(null)
+    if (page === 'settings' || page === 'sources') {
+      // 设置和数据源是弹窗。开关放在 FaDialogs 自己那里，这里不改状态，界面其余部分不重画。
+      openFaDialog(page === 'settings' ? 'settings' : 'connect')
+      return
+    }
+    // 数据被账号锁住：只有工作台（锁屏说明）和 Office 文档（本机的独立文件）能进，
+    // 文档库、文件库这些数据页面一步也不离开工作台。
+    if (faLocked && page !== 'home' && page !== 'office-document') {
+      setActivePage('home')
+      return
+    }
     setActivePage(page)
   }
 
@@ -397,104 +485,8 @@ export function App() {
     }
   }, [activePage])
 
-  useEffect(() => {
-    const onAccountChanged = (event: Event) => {
-      const authenticated = (event as CustomEvent<{ authenticated?: unknown }>).detail?.authenticated === true
-      logOnboarding('account-status', { authenticated })
-      if (!authenticated) {
-        fullOnboardingCompletedRef.current = readFullOnboardingCompleted()
-        fullOnboardingStageRef.current = 'idle'
-        setFullOnboardingStage('idle')
-        setFolderOnboardingOpen(false)
-        setMemoryReady(false)
-        setSuppressRoomOnboarding(false)
-        manualMemoryOnboardingRef.current = false
-        return
-      }
-    }
-    const checkAutomaticOnboarding = async () => {
-      const requestId = ++onboardingCheckRequestRef.current
-      logOnboarding('post-login-check', { completed: fullOnboardingCompletedRef.current })
-      setSuppressAutomaticOnboarding(true)
-      setSuppressRoomOnboarding(true)
-      if (fullOnboardingCompletedRef.current) return
-
-      const memoryApi = window.nxcore?.memory
-      const roomApi = window.nxcore?.contextRooms
-      const sourcesApi = window.nxcore?.sources
-      const apisAvailable = Boolean(memoryApi?.overview && roomApi?.list && sourcesApi?.list)
-      // Saving the runtime config restarts MemoryCore to pick up the AI env
-      // (a few-second window, same as the login restart in MemoryOnboardingGate).
-      // A failed probe here is usually transient: retry, and only after the
-      // retries are exhausted fall back to the operable main UI — never leave
-      // the first-run user on a hidden shell that only a restart would fix.
-      let attempt = 0
-      const probe = async (): Promise<void> => {
-        attempt += 1
-        const [memoryResult, roomsResult, sourcesResult] = await Promise.allSettled([
-          memoryApi?.overview() ?? Promise.resolve(null),
-          roomApi?.list() ?? Promise.resolve(null),
-          sourcesApi?.list() ?? Promise.resolve(null),
-        ])
-        if (requestId !== onboardingCheckRequestRef.current) return
-
-        const failed = [memoryResult, roomsResult, sourcesResult].some((result) => result?.status === 'rejected')
-        const memoryOverview = memoryResult?.status === 'fulfilled' ? memoryResult.value : null
-        const roomSnapshot = roomsResult?.status === 'fulfilled' ? roomsResult.value : null
-        const sources = sourcesResult?.status === 'fulfilled' ? sourcesResult.value : null
-        const hasData = hasExistingOnboardingData({
-          memoryOverview,
-          roomCount: roomSnapshot?.rooms.length ?? 0,
-          deletedRoomCount: roomSnapshot?.deletedRooms.length ?? 0,
-          sourceCount: Array.isArray(sources) ? sources.length : 0,
-        })
-        const action = nextOnboardingProbeAction({ failed, apisAvailable, hasData, attempt })
-        logOnboarding('data-check-complete', { failed, hasData, action, attempt })
-        if (action === 'complete-existing') {
-          completeAutomaticOnboarding()
-          return
-        }
-        if (action === 'retry') {
-          window.setTimeout(() => { void probe() }, onboardingProbeRetryDelayMs(attempt))
-          return
-        }
-        // 'stand-down' (services stay unreachable) and 'wait' (no preload
-        // APIs): stop probing without advancing or persisting completion.
-        // The stage stays where it is and any panel opened by an earlier
-        // check stays open, so the user lands on either the guide or the
-        // operable main UI — never a hidden shell — and later checks
-        // (runtime-config ready, next login) can still run the guide.
-        if (action === 'stand-down' || action === 'wait') return
-        // 探测重试（撞 MemoryCore 重启窗口）期间用户可能已手动走完引导：
-        // 晚到的 advance 不得把人拽回引导页。
-        if (fullOnboardingCompletedRef.current) return
-
-        setCompletedOnboardingStages(new Set())
-        fullOnboardingStageRef.current = 'folder'
-        setFullOnboardingStage('folder')
-        setFolderOnboardingOpen(true)
-        setMemoryReady(false)
-        setSuppressAutomaticOnboarding(false)
-        setSuppressRoomOnboarding(false)
-        setActivePage('settings')
-      }
-      await probe()
-    }
-    const onPostLogin = () => { void checkAutomaticOnboarding() }
-    const onRuntimeConfigStatus = (event: Event) => {
-      if ((event as CustomEvent<string>).detail === 'ready') void checkAutomaticOnboarding()
-    }
-    window.addEventListener('everroom-account-status-changed', onAccountChanged)
-    window.addEventListener('everroom-post-login-onboarding-check', onPostLogin)
-    window.addEventListener('everroom-runtime-config-status', onRuntimeConfigStatus)
-    void checkAutomaticOnboarding()
-    return () => {
-      onboardingCheckRequestRef.current += 1
-      window.removeEventListener('everroom-account-status-changed', onAccountChanged)
-      window.removeEventListener('everroom-post-login-onboarding-check', onPostLogin)
-      window.removeEventListener('everroom-runtime-config-status', onRuntimeConfigStatus)
-    }
-  }, [completeAutomaticOnboarding])
+  // FA 版只保留"配置模型"一道闸门：不再探测数据并自动启动首次引导。
+  // 下面的引导状态和面板保留在代码里，入口都已关闭（设置页不再提供重新引导）。
 
   useEffect(() => {
     if (fullOnboardingStage !== 'room') return
@@ -644,10 +636,14 @@ export function App() {
   // 内嵌预览 → 顶栏新标签；其余格式由主进程直接用系统默认应用打开。
   useEffect(() => {
     const open = (event: Event) => {
-      const detail = (event as CustomEvent<{ fileId: string; originalName: string }>).detail
+      const detail = (event as CustomEvent<{ fileId: string; originalName: string; documentId?: string }>).detail
       const files = window.nxcore?.files
       if (!detail?.fileId || !files) return
-      void files.openOriginal(detail.fileId, detail.originalName)
+      // 工作台页面：项目的内容区原位预览；没有内容区接手时（首页、机构页）照旧开顶栏标签。
+      if (takeOverOfficeOpen(activePageRef.current, detail)) return
+      /* 旧系统迁来的项目文件记着云端的存储路径，不是本地文件编号：先从云端取回原件再打开。 */
+      void withCloudOriginal(detail)
+        .then((original) => files.openOriginal(original.fileId, original.originalName))
         .then((result) => {
           if (result?.openedWith === 'office') {
             openOfficeTab({ id: result.instanceId, title: result.title, kind: result.kind })
@@ -731,15 +727,22 @@ export function App() {
       // Room 资料页/产物库清单监听此 DOM 事件刷新（见 useRoomKnowledgeFiles）。
       window.dispatchEvent(new CustomEvent('everroom:knowledge-changed'))
       if (payload.fileId && payload.originalName && payload.roomId) {
-        const room = availableContextRooms.find((item) => item.id === payload.roomId)
-        if (room) openContextRoomTab(room)
-        else activateContextRoomTab(payload.roomId)
-        requestRoomOfficeFocus({
-          roomId: payload.roomId,
-          fileId: payload.fileId,
-          originalName: payload.originalName,
-          requestId: ++roomOfficeFocusRequestIdRef.current,
-        })
+        // 工作台页面留在原地：文件交给“打开文件”的统一入口，由项目的内容区原位预览。
+        if (activePageRef.current === 'home') {
+          window.dispatchEvent(new CustomEvent('nxcore:office:open', {
+            detail: { fileId: payload.fileId, originalName: payload.originalName },
+          }))
+        } else {
+          const room = availableContextRooms.find((item) => item.id === payload.roomId)
+          if (room) openContextRoomTab(room)
+          else activateContextRoomTab(payload.roomId)
+          requestRoomOfficeFocus({
+            roomId: payload.roomId,
+            fileId: payload.fileId,
+            originalName: payload.originalName,
+            requestId: ++roomOfficeFocusRequestIdRef.current,
+          })
+        }
       }
     })
   }, [activateContextRoomTab, availableContextRooms, openContextRoomTab, openOfficeTab, t])
@@ -750,10 +753,35 @@ export function App() {
     const office = window.nxcore?.office
     if (!office?.onAgentAsk) return
     return office.onAgentAsk((payload) => {
-      const room = availableContextRooms.find((item) => item.id === payload.roomId)
-      if (room) openContextRoomTab(room)
-      else activateContextRoomTab(payload.roomId)
-      setAgentOpen(true)
+      // 工作台页面上，这件事交给文件所属项目的对话区：留在项目里，不切到旧房间页，也不开全局对话栏。
+      // 攒着以后一起发的批注，对话区接手后只是把自己放出来，批注还是记在这里的待发送清单里。
+      const kept = takeOverOfficeAsk(activePageRef.current, payload)
+      if (!kept) {
+        const room = availableContextRooms.find((item) => item.id === payload.roomId)
+        if (room) openContextRoomTab(room)
+        else activateContextRoomTab(payload.roomId)
+        setAgentOpen(true)
+      }
+      // 'queue' = 攒成批注（选区浮层提交）：先收进待发送清单（NoteQueueChip
+      // 展示），用户一次全发；缺省 = 立即发送。
+      if (payload.mode === 'queue') {
+        setAgentNoteDrafts((drafts) => [
+          ...drafts,
+          {
+            id: `ask-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+            roomId: payload.roomId,
+            fileId: payload.fileId ?? undefined,
+            title: payload.title ?? undefined,
+            instruction: payload.instruction ?? undefined,
+            excerpt: payload.excerpt ?? undefined,
+            anchor: payload.anchor as Record<string, unknown> | undefined,
+            message: payload.message,
+            displayMessage: payload.displayMessage ?? undefined,
+          },
+        ])
+        return
+      }
+      if (kept) return
       setAgentAskRequest({
         key: `agent-ask-${Date.now()}`,
         roomId: payload.roomId,
@@ -762,6 +790,37 @@ export function App() {
       })
     })
   }, [activateContextRoomTab, availableContextRooms, openContextRoomTab])
+
+  // 批注队列事实只有渲染层：把当前队列按 fileId 分组下发给主进程，转发进
+  // 对应文件的编辑器视图（文档内锚点/面板据此渲染；空数组 = 清空锚点）。
+  /** 上一次下发时还有批注的文件。批注发完或移光以后给它们补发一次空清单，文档里的下划线才会去掉。 */
+  const askQueueFilesRef = useRef<ReadonlySet<string>>(new Set())
+  useEffect(() => {
+    const office = window.nxcore?.office
+    if (!office?.syncAskQueue) return
+    const plan = askQueueSyncPlan(agentNoteDrafts, askQueueFilesRef.current)
+    askQueueFilesRef.current = askQueueFilesLeft(plan)
+    for (const [fileId, items] of plan) office.syncAskQueue({ fileId, items })
+  }, [agentNoteDrafts])
+
+  // 编辑器内批注面板动作（全部发送 / 移除 / 改写）→ 更新渲染层队列事实。
+  useEffect(() => {
+    const office = window.nxcore?.office
+    if (!office?.onAskQueueAction) return
+    return office.onAskQueueAction((event) => {
+      if (event.action.kind === 'send-all') {
+        requestAgentAskDraftsSend()
+        return
+      }
+      if (event.action.kind === 'remove') {
+        removeAgentNoteDraft(event.action.draftId)
+        return
+      }
+      if (event.action.kind === 'update') {
+        updateAgentNoteDraft(event.action.draftId, event.action.instruction)
+      }
+    })
+  }, [removeAgentNoteDraft, updateAgentNoteDraft, requestAgentAskDraftsSend])
 
   // 产物库「新建 Office」：经 Room 会话派发生成请求（自动展开对应 Room 会话）。
   useEffect(() => {
@@ -890,9 +949,7 @@ export function App() {
     navigate('files')
   }
 
-  // ---- 统一搜索面板动作 ----
-  const searchRooms = availableContextRooms.map((room) => ({ id: room.id, title: room.title }))
-
+  // ---- 搜索面板动作 ----
   const openSearchRoom = (roomId: string, title: string) => {
     window.dispatchEvent(new CustomEvent('nxcore:room:open', { detail: { id: roomId, title } }))
   }
@@ -909,26 +966,6 @@ export function App() {
       pageId: page,
       roomId: hit.roomIds[0] ?? null,
       sessionId: hit.sessionId ?? hit.refId,
-    })
-  }
-
-  const attachSearchHit = (hit: SearchHitDto) => {
-    setAgentOpen(true)
-    setAgentPrefillRequest({
-      key: `search-attach-${Date.now()}`,
-      text: `请参考《${hit.title}》处理。`,
-      attachment: hit.itemType === 'file' ? { fileId: hit.refId, fileName: hit.title } : null,
-    })
-  }
-
-  const dispatchSearchHit = (hit: SearchHitDto, agent: LocalAgentInstallation | null, instruction: string) => {
-    setAgentOpen(true)
-    const lead = agent ? `@${slugifyAgentToken(agent.displayName)} ` : ''
-    const extra = instruction.trim() ? `\n${instruction.trim()}` : ''
-    setAgentPrefillRequest({
-      key: `search-dispatch-${Date.now()}`,
-      text: `${lead}请处理这份材料：《${hit.title}》${extra}`,
-      attachment: hit.itemType === 'file' ? { fileId: hit.refId, fileName: hit.title } : null,
     })
   }
 
@@ -1071,16 +1108,22 @@ export function App() {
         openRoomOnboardingRef.current = openRoomOnboarding
         return (
       <>
+      <FaWorkbenchProvider>
       <div
       className="app-shell"
-      data-agent-open={String(agentOpen)}
+      data-shell="fa"
+      data-fa-bare={String(topbarHidden)}
+      data-agent-open={String(agentVisible)}
       data-agent-resizing={String(agentResizing)}
       data-context-room-focused={String(isContextRoomFocused)}
       data-mac-desktop={String(isMacDesktop)}
       data-nav-collapsed={String(effectiveNavCollapsed)}
+      data-fa-nav={faNavMode}
       style={{ '--agent-width': `${String(agentWidth)}px` } as CSSProperties}
     >
+      {topbarHidden ? null : (
       <TopBar
+        showAgentToggle={!isWorkbench}
         contextRoomTabs={contextRoomTabs}
         activeContextRoomId={activeWorkspaceRoomId}
         officeTabs={officeTabs}
@@ -1098,7 +1141,14 @@ export function App() {
         onToggleAgent={() => setAgentOpen((open) => !open)}
         onOpenSearch={() => setSearchOpen(true)}
       />
-      <Sidebar activePage={activePage} onNavigate={navigate} />
+      )}
+      <FaSidebar
+        activePage={activePage}
+        onNavigate={navigate}
+        navMode={faNavMode}
+        onToggleNav={() => setNavCollapsed((value) => !value)}
+        onOpenSearch={() => setSearchOpen(true)}
+      />
       <main ref={workspaceMainRef} className="workspace-main">
         <PageCanvas
           page={activePage}
@@ -1116,33 +1166,11 @@ export function App() {
           onOpenDocument={openDocumentTarget}
           onOpenRoom={openContextRoomById}
           onOpenOfficePreview={openOfficeTab}
-          onStartFullOnboarding={() => {
-            logOnboarding('manual-full-onboarding-start', { destination: 'folder' })
-            if (agentNavigationTimerRef.current !== null) {
-              window.clearTimeout(agentNavigationTimerRef.current)
-              agentNavigationTimerRef.current = null
-            }
-            manualMemoryOnboardingRef.current = true
-            fullOnboardingCompletedRef.current = false
-            setCompletedOnboardingStages(new Set())
-            setSuppressAutomaticOnboarding(false)
-            setMemoryReady(false)
-            fullOnboardingStageRef.current = 'folder'
-            // Memory onboarding temporarily unmounts the nested Room gate.
-            // Do not call the opener captured from that old instance later.
-            openRoomOnboardingRef.current = null
-            setFullOnboardingStage('folder')
-            setSuppressRoomOnboarding(false)
-            setActiveContextRoomId(null)
-            setAgentNavigationRequest(null)
-            setAgentSessionRouteRequest(null)
-            setAgentDocumentFocus(null)
-            setActivePage('settings')
-            setFolderOnboardingOpen(true)
-          }}
+          noteDrafts={agentNoteDrafts}
+          onRemoveNoteDraft={removeAgentNoteDraft}
         />
       </main>
-      {agentOpen ? (
+      {agentVisible ? (
         <div
           role="separator"
           tabIndex={0}
@@ -1155,7 +1183,7 @@ export function App() {
           onBlur={() => setAgentResizing(false)}
         />
       ) : null}
-      {agentOpen ? (
+      {agentVisible ? (
         <AgentPanel
           pageId={activePage}
           pageLabel={t(pageLabels[activePage])}
@@ -1165,6 +1193,10 @@ export function App() {
           navigationRequest={agentNavigationRequest}
           sessionRouteRequest={agentSessionRouteRequest}
           askRequest={agentAskRequest}
+          noteDrafts={agentNoteDrafts}
+          onRemoveNoteDraft={removeAgentNoteDraft}
+          onUpdateNoteDraft={updateAgentNoteDraft}
+          noteDraftsSendNonce={agentAskDraftsNonce}
           prefillRequest={agentPrefillRequest}
           onPrefillConsumed={() => setAgentPrefillRequest(null)}
           onAskConsumed={(key) => setAgentAskRequest((current) => current?.key === key ? null : current)}
@@ -1188,15 +1220,14 @@ export function App() {
           }}
         />
       ) : null}
+      <FaDialogs />
       <SearchPalette
-        open={searchOpen}
+        open={searchOpen && !faLocked}
         onClose={() => setSearchOpen(false)}
-        rooms={searchRooms}
-        onOpenFile={(fileId) => { openAgentMentionFile(fileId) }}
-        onOpenRoom={openSearchRoom}
+        onNavigate={navigate}
+        onOpenDocument={openDocumentTarget}
         onOpenSession={openSearchSession}
-        onAttach={attachSearchHit}
-        onDispatch={dispatchSearchHit}
+        onOpenFile={openAgentMentionFile}
       />
       <HighRiskImportReview />
       <AppToast />
@@ -1230,6 +1261,7 @@ export function App() {
         </section>
       ) : null}
       </div>
+      </FaWorkbenchProvider>
       <FolderSettingsOnboarding
         open={folderOnboardingOpen}
         memoryReady={memoryReady}

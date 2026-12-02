@@ -1,7 +1,8 @@
 import { existsSync } from "node:fs";
-import { randomUUID } from "node:crypto";
+import { readFile as readFileFromDisk, stat as statOnDisk } from "node:fs/promises";
+import { createHash, randomUUID } from "node:crypto";
 import { Readable } from "node:stream";
-import { dirname, join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import Fastify, { LogController } from "fastify";
 import type { FastifyError } from "fastify";
@@ -56,6 +57,8 @@ import { documentOverviewRoutes } from "../modules/documents/overview-routes.js"
 import { documentSectionPreviewRoutes } from "../modules/documents/section-preview-routes.js";
 import { createSelectionRewriteContentResolver } from "../modules/documents/capabilities/selection-rewrite-content.js";
 import { createBuiltinDocumentCapabilityRegistry } from "../modules/documents/capabilities/builtins.js";
+import type { DocumentIllustrationPorts } from "../modules/documents/capabilities/office-plugin.js";
+import { createFileReadPiTool, createFileSearchPiTool } from "../modules/files/pi-tools.js";
 import { SlidesVisualReviewer } from "../modules/slides-visual-review/review.js";
 import { OfficeBridgeClient } from "../modules/documents/capabilities/office-bridge-client.js";
 import { DocumentReadAuthority } from "../modules/documents/capabilities/read-authority.js";
@@ -81,6 +84,8 @@ import {
   createWritingStyleRuntime,
   isPiRuntimeConfigured,
   registerDiaryAgent,
+  registerFaMeetingAgent,
+  registerFaSummaryAgent,
   registerLiteAgentIfMissing,
   registerModelTierAgents,
   registerPrimaryAgent,
@@ -131,7 +136,9 @@ import { filesRoutes } from "../modules/files/routes.js";
 import { materialsRoutes } from "../modules/materials/routes.js";
 import { MaterialsService } from "../modules/materials/service.js";
 import { FilesService } from "../modules/files/service.js";
+import { ARTIFACT_SOURCE_KINDS } from "../modules/files/file-kind.js";
 import { ImageDescribeService } from "../modules/files/image-describe.js";
+import { withLocalOcrDescriber } from "../modules/files/image-ocr-describer.js";
 import { FileClusteringService } from "../modules/files/clustering-service.js";
 import { ClipperService } from "../modules/clipper/service.js";
 import { clipperRoutes } from "../modules/clipper/routes.js";
@@ -146,6 +153,34 @@ import { DocumentListSyncWorker } from "../modules/documents/import/list-sync-wo
 import { DocumentHistoryBackfillWorker } from "../modules/ingest/document-history-backfill-worker.js";
 import { loadPolicyOverrides, loadProjectDefaults } from "../modules/ingest/policy.js";
 import { knowledgeRoutes } from "../modules/knowledge/routes.js";
+import { faArchiveRoutes } from "../modules/fa-archive/routes.js";
+import { faConsoleRoutes } from "../modules/fa-console/routes.js";
+import { ensureFaLocalData } from "../modules/fa-data/backfill.js";
+import { accessOf as faAccessOf, rebindLocalActor } from "../modules/fa-data/ownership.js";
+import { faAccessGuard } from "../modules/fa-data/access-guard.js";
+import { faAccountRoutes } from "../modules/fa-data/account-routes.js";
+import { FaDataMcpHost } from "../modules/fa-data-mcp/host.js";
+import { faDataMcpRoutes } from "../modules/fa-data-mcp/mcp-routes.js";
+import { createFaDataPiTools } from "../modules/fa-data-mcp/pi-tools.js";
+import { FaDataService } from "../modules/fa-data/service.js";
+import { FaDataError } from "../modules/fa-data/errors.js";
+import { faDataRoutes } from "../modules/fa-data/routes.js";
+import { faSyncRoutes } from "../modules/fa-sync/routes.js";
+import { FaCloudSession } from "../modules/fa-sync/session.js";
+import { faSourceImportRoutes } from "../modules/fa-source-import/routes.js";
+import { FaSourceImportService } from "../modules/fa-source-import/service.js";
+import { tracklogExportRoutes } from "../modules/fa-data/tracklog-export-routes.js";
+import { watermarkRoutes } from "../modules/fa-data/watermark-routes.js";
+import { FaInboxService } from "../modules/fa-workbench/inbox.js";
+import { faWorkbenchRoutes } from "../modules/fa-workbench/routes.js";
+import { FaSummaryScheduler, FaSummaryService } from "../modules/fa-summary/service.js";
+import { invokeAgent } from "../modules/agent/invoke.js";
+import { createFaMeetingModule } from "../modules/fa-meeting/mount.js";
+import { FaMaterialsService } from "../modules/fa-materials/service.js";
+import { MaterialsInboxHandler } from "../modules/fa-materials/inbox.js";
+import { faMaterialsRoutes } from "../modules/fa-materials/routes.js";
+import { createLabelRecogniser } from "../modules/fa-materials/label.js";
+import { createFaMaterialsPiTools } from "../modules/fa-materials/pi-tools.js";
 import { KnowledgeService } from "../modules/knowledge/service.js";
 import { KnowledgePreferences } from "../modules/knowledge/preferences.js";
 import { KnowledgeLlm } from "../modules/knowledge/llm.js";
@@ -168,7 +203,10 @@ import { screenMemoryRoutes } from "../modules/screen-memory/routes.js";
 import { ScreenMemoryService } from "../modules/screen-memory/service.js";
 import { createScreenMemorySearchPiTools } from "../modules/screen-memory/agent-tool.js";
 import { DocumentUnderstandingService } from "../modules/document-understanding/service.js";
+import { LocalOcr } from "../infrastructure/local-ocr.js";
 import { documentUnderstandingRoutes } from "../modules/document-understanding/routes.js";
+import { renderPdfPage } from "../modules/document-understanding/pdf.js";
+import { setPdfVlmOcr } from "@nxcore/connectors-module/converters.js";
 import {
   createDocumentAnalysisResultValidator,
   createDocumentUnderstandingTools,
@@ -197,6 +235,7 @@ import { SubagentRuntimeManager } from "../modules/subagents/runtime-manager.js"
 import { SubagentOrchestrator } from "../modules/subagents/orchestrator.js";
 import { SlidesProgressTracker } from "../modules/subagents/slides-progress-tracker.js";
 import { createSubagentPiTools, inferMaterialSourcesFromReads } from "../modules/subagents/tools.js";
+import { createBpTemplatePiTool } from "../modules/bp-template/tool.js";
 import { createDocWriterResultValidator } from "../modules/subagents/document-draft.js";
 import { createDocWriterDraftResolver } from "../modules/subagents/doc-writer-content.js";
 import { LocalAgentRuntimeRegistry } from "../modules/local-agents/runtime-registry.js";
@@ -385,6 +424,29 @@ function createVlmProvider(config: GatewayConfig): OpenAiCompatibleVlmClient | n
   return vlm && vlm.baseUrl && vlm.apiKey && vlm.model
     ? new OpenAiCompatibleVlmClient({ baseUrl: vlm.baseUrl, apiKey: vlm.apiKey, model: vlm.model })
     : null;
+}
+
+/**
+ * 扫描件 PDF 的 VLM OCR 通道装配（2026-11-23 排障引入）：converters 的
+ * pdfToMarkdown 文字层为空时逐页渲染 → 视觉模型 OCR。模型来自 SaaS 下发
+ * 的 vlm 槽位（config.vlm 经 applyRuntimeConfig 热更新，onChange 时重注入）。
+ * null（VLM 未配置）时 converters 保持旧行为：empty_content 报错提示先 OCR。
+ */
+function setPdfVlmOcrChannel(vlm: OpenAiCompatibleVlmClient | null): void {
+  if (!vlm) {
+    setPdfVlmOcr(null);
+    return;
+  }
+  setPdfVlmOcr({
+    model: vlm.model,
+    async ocrPage(buffer: Buffer, pageNo: number, total: number): Promise<string> {
+      const image = await renderPdfPage(buffer, pageNo);
+      const ocr = await vlm.ocrDocumentPage({ buffer: image, mime: "image/png" });
+      // blocks 按版面顺序拼正文；只有整页 text 时直接用。
+      if (ocr.blocks.length > 0) return ocr.blocks.map((block) => block.text).join("\n\n");
+      return ocr.text;
+    },
+  });
 }
 
 function swaggerAssetsDirectory(): string {
@@ -609,6 +671,8 @@ export async function createServer(config: GatewayConfig, overrides: ServerOverr
   await app.register(swaggerUi, { routePrefix: "/docs", baseDir: swaggerAssetsDirectory() });
   await app.register(websocket);
   await app.register(auth, { token: config.authToken });
+  // 本机数据归属：数据锁住时 FA 内容区一律 403（助手和本机 MCP 也走这条）。
+  await app.register(faAccessGuard(db));
   await app.register(systemRoutes);
   await app.register(runtimeConfigRoutes(runtimeConfigManager));
   await app.register(aiRelayRoutes({ sessions: aiRelaySessions, runtimeConfigManager }));
@@ -704,6 +768,8 @@ export async function createServer(config: GatewayConfig, overrides: ServerOverr
       notionCli: config.notionCli ?? null,
       // 飞书导入通道（列举/正文/评论/媒体）换轨 lark-cli。
       larkCli: config.larkCli ?? null,
+      // 腾讯会议导入通道（录制列举 / 纪要 / 待办 / 参会人 / 转写）走 tmeet。
+      tmeetCli: config.tmeetCli ?? null,
     },
   );
   const agentDocumentExportService = new AgentDocumentExportService(
@@ -729,6 +795,18 @@ export async function createServer(config: GatewayConfig, overrides: ServerOverr
   // Office 桥与视觉复检器共享单实例：office-plugin 工具与 slides-layout-tail 落页尾部共用。
   const officeBridgeClient = config.officeBridge ? new OfficeBridgeClient(config.officeBridge) : null;
   const slidesVisualReviewer = new SlidesVisualReviewer({ vlm: () => createVlmProvider(config) });
+  // Word 配图（word_agent_illustration）：生图走 ai-relay 中转、字节按内容哈希进
+  // 素材对象库（与 PPT 配图同一套 CAS）；materialsService 在更后面创建，getter 惰性取。
+  const illustrationRef: { current: DocumentIllustrationPorts | null } = { current: null };
+  const documentIllustration: DocumentIllustrationPorts = {
+    generate: async (prompt) => {
+      const images = illustrationRef.current;
+      if (!images) throw new Error("illustration_unavailable: 素材服务尚未就绪");
+      const generated = await images.generate(prompt);
+      return { contentHash: generated.contentHash };
+    },
+    read: (contentHash) => illustrationRef.current?.read(contentHash) ?? Promise.resolve(null),
+  };
   // 无模版风格管线依赖 filesService/materials（晚于工具装配创建）：getter 惰性取。
   const slidesStyleDepsRef: { current: SlidesStyleStageDeps | null } = { current: null };
   const documentMcpHost = new DocumentMcpHost(
@@ -755,6 +833,10 @@ export async function createServer(config: GatewayConfig, overrides: ServerOverr
       // PPT 落页视觉复检：配置 vlm 时启用（内部自带降级）。惰性解析——
       // 设置页保存 vlm 段后 runtime config 热替换，复检无需重启网关即生效。
       slidesVisualReviewer,
+      // 改任意已入库 Word/Excel/PDF：filesService 在更后面创建，惰性取。
+      () => filesService,
+      // Word 配图：宿主生图（ai-relay）+ 素材对象库，一步生成并插入。
+      documentIllustration,
     ),
     documentOperationService,
     (diagnostic) => {
@@ -852,6 +934,12 @@ export async function createServer(config: GatewayConfig, overrides: ServerOverr
       fromRoomId: moved.fromRoomId,
       toRoomId: moved.toRoomId,
     });
+  };
+  // 文档恢复：撤销 trash 期间已排队的知识清理（document.delete 被认领后清理
+  // 才会入队；没撤销会删掉刚重建的投影）。running 的清理无法安全打断，由恢复
+  // 入队的 ingest 在清理结束后重建。
+  documentService.restoreDocumentKnowledge = (document) => {
+    if (knowledgeService.enabled) knowledgeService.restoreSourceCleanup("everroom-doc", document.id);
   };
   // 知识涌现（思路板块）：漫步的四源投影，只读不写回基础图谱。
   // 聚焦模式由 RouteMindmapService（写作路线导图）承接。
@@ -1159,9 +1247,99 @@ export async function createServer(config: GatewayConfig, overrides: ServerOverr
     return materials.saveImageBlob(buffer, mime);
   }, config.dataDir);
   screenMemoryService.initialize();
+  const filesServiceRef: { current: FilesService | null } = { current: null };
+  const documentUnderstandingRef: { current: DocumentUnderstandingService | null } = { current: null };
+  // FA 数据 MCP：助手读写 FA 数据的入口。工具都走 FaDataService，和界面改的是同一份数据、守同一套规则。
+  // 文件库晚于这里创建，调用时才取。
+  const filesServiceNow = (): FilesService => {
+    const service = filesServiceRef.current;
+    if (!service) throw new Error("files_service_unavailable");
+    return service;
+  };
+  const readFaFile = async (fileId: string): Promise<Buffer> => {
+    const service = filesServiceNow();
+    const content = service.isCatalogEntry(fileId)
+      ? await service.catalogContentOf(fileId)
+      : await service.contentOf(fileId);
+    if (!content) throw new FaDataError("record_not_found", "文件不存在");
+    return content.buffer;
+  };
+// 机构、投资人带着房间时，删掉它们要连房间一起删。删房间是知识库的事，这里把那个做法交给 FA 的读写接口和助手工具。
+  const retireFaRoom = (roomId: string): void => {
+    knowledgeService.deleteRoom(roomId);
+  };
+  // 会议前后自动化：会前简报、会后整理进“等你确认”。模型走 AgentResolver 上的 fa-meeting 入口，
+  // 腾讯会议和飞书走桌面注入的两个命令行。先于下面两处建好：它们确认会议条目时要同一个处理器。
+  const faMeeting = createFaMeetingModule({
+    db,
+    documents: documentService,
+    larkCli: config.larkCli ?? null,
+    tmeetCli: config.tmeetCli ?? null,
+    dataDir: config.dataDir,
+    // 导出会前简报的 Word / PDF 走桌面注入的 office-bridge；没有时导出如实报不可用。
+    officeBridge: officeBridgeClient,
+    // fake runtime（测试）下不调模型：没有要点，也不出草稿。
+    generate: config.agentRuntime === "fake" ? null : (prompt) => invokeAgent(agentResolver, BUILTIN_AGENT_IDS.faMeeting, prompt, {
+      pageLabel: "Meeting automation internal workflow",
+      timeoutMs: 5 * 60_000,
+    }),
+    modelAvailable: () => config.agentRuntime !== "fake" && isPiRuntimeConfigured(config.backgroundPi),
+    logger: {
+      info: (obj, msg) => app.log.info(obj, msg),
+      warn: (obj, msg) => app.log.warn(obj, msg),
+      error: (obj, msg) => app.log.error(obj, msg),
+    },
+  });
+  await app.register(faMeeting.plugin);
+  // 内容区和助手工具共用一个 FA 数据服务：写入观察点（云同步的出站箱）才盖得住两边。
+  const faDataService = new FaDataService(db, undefined, { retireRoom: retireFaRoom });
+  const faDataMcpHost = new FaDataMcpHost({
+    db,
+    service: faDataService,
+    now: () => new Date(),
+    rooms: {
+      upsertRoom: (input) => knowledgeService.upsertRoom(input),
+      saveRoom: (room) => contextRoomService.saveSnapshot({ rooms: [room], deletedRooms: [] }),
+      renameRoom: (roomId, title) => contextRoomService.renameRoom(roomId, title),
+    },
+    files: {
+      readFile: readFaFile,
+      importPdf: async ({ path, roomId }) => {
+        // 和界面手动上传是同一条路：同一个路径重复登记，命中文件库里的同一条。
+        const [info, buffer] = await Promise.all([statOnDisk(path), readFileFromDisk(path)]);
+        const originalName = basename(path);
+        const imported = await filesServiceNow().importFile({
+          sourceKind: "manual-upload",
+          sourceKey: `manual:path:${createHash("sha256").update(path).digest("hex").slice(0, 40)}`,
+          originalName,
+          relativePath: originalName,
+          buffer,
+          mime: "application/pdf",
+          sourceModifiedAt: info.mtime,
+          roomId: roomId ?? undefined,
+        });
+        return { fileId: imported.fileEntryId };
+      },
+    },
+    exportsDir: join(config.dataDir, "fa-exports"),
+    backup: new FaSourceImportService(db, sqlite),
+    inbox: new FaInboxService(db, undefined, undefined, faMeeting.inboxHandlers),
+    meetingBrief: { meeting: () => faMeeting.service },
+  });
   const primaryIntegrations: AgentRuntimeIntegrationOptions = {
     externalCalls,
     tools: [
+      // 当前浏览的 Office 文件正文读取 + 按文件名定位 fileId：filesService 与
+      // documentUnderstanding 都晚于本对象创建，惰性取（office 工具链的读入口）。
+      createFileReadPiTool({
+        files: () => filesServiceRef.current,
+        understanding: () => documentUnderstandingRef.current,
+      }),
+      createFileSearchPiTool({ files: () => filesServiceRef.current }),
+      // 写材料以前取核实结果、资料没整理过时发起整理；服务晚绑定（filesService 同款做法）。
+      ...createFaMaterialsPiTools({ db, service: () => faMaterialsServiceRef.current }),
+      // BP 赛道模板读取（PPT 直生路径）：主 Agent 写 pptxgenjs 脚本前按赛道取模块骨架。
+      createBpTemplatePiTool(),
       ...createRoomOverviewAgentTools(roomOverviewService),
       ...createScreenMemorySearchPiTools(screenMemoryService),
       ...createDocumentExportPiTools(agentDocumentExportService),
@@ -1294,6 +1472,7 @@ export async function createServer(config: GatewayConfig, overrides: ServerOverr
          })
         : []),
       ...createNotificationPiTools(notificationMcpHost),
+      ...createFaDataPiTools(faDataMcpHost),
       ...createLocalAgentDispatchTools({
         registry: localAgentRuntimeRegistry,
         store: localAgentDispatchStore,
@@ -1454,6 +1633,12 @@ export async function createServer(config: GatewayConfig, overrides: ServerOverr
       });
       app.log.info("knowledge agent registered from runtime config");
     }
+    // 文件分类聚类：resolver 跟随 knowledge agent 注册状态热替换（构造时
+    // agent 可能尚未注册——SaaS relay 会话激活才补齐，冷启动窗口内构造
+    // 会把 null 冻结，之后所有分类静默 fallback）。
+    fileClusteringService.replaceAgentResolver(
+      agentResolver.has(BUILTIN_AGENT_IDS.knowledge) ? agentResolver : null,
+    );
     // 抽取/判定 LLM 同步热替换：KnowledgeService 构造于 runtime config 到达
     // 之前，boot 时 llm 冻结为 null——不替换的话路由永远走「未识别」出口。
     if (config.knowledge?.llm) {
@@ -1482,6 +1667,17 @@ export async function createServer(config: GatewayConfig, overrides: ServerOverr
         const lite = agentResolver.reload(BUILTIN_AGENT_IDS.lite);
         await lite.previous?.dispose();
       }
+      // 会议自动化、项目概览总结用的后台 runtime 跟着后台模型档热替换；没配置时工厂给占位。
+      if (agentResolver.has(BUILTIN_AGENT_IDS.faMeeting)) {
+        const meeting = agentResolver.reload(BUILTIN_AGENT_IDS.faMeeting);
+        await meeting.previous?.dispose();
+      }
+      if (agentResolver.has(BUILTIN_AGENT_IDS.faSummary)) {
+        const summary = agentResolver.reload(BUILTIN_AGENT_IDS.faSummary);
+        await summary.previous?.dispose();
+      }
+      faSummaryReady = config.agentRuntime !== "fake" && isPiRuntimeConfigured(config.backgroundPi);
+      if (faSummaryReady) setTimeout(sweepSummaries, 5_000).unref();
       const background = agentResolver.reload(BUILTIN_AGENT_IDS.transcriptionSummary);
       await transcriptionSummaryService.replaceRuntime(background.current);
       for (const agentId of [BUILTIN_AGENT_IDS.cursorCompletion, BUILTIN_AGENT_IDS.webSearch, BUILTIN_AGENT_IDS.knowledge]) {
@@ -1508,6 +1704,7 @@ export async function createServer(config: GatewayConfig, overrides: ServerOverr
   // 文件管理中心（U9 唯一字节入口）：对象库 + uploaded/parsed 登记；
   // 删除级联经钩子回调 knowledge（wiki 清理）与 memory（文档删除）。
   const filesService = new FilesService(db, config.dataDir);
+  filesServiceRef.current = filesService;
   // 论文排版管线：模版解析与装订映射走子代理，渲染走桌面 office-bridge。
   const thesisFormatService = new ThesisFormatService({
     db,
@@ -1520,6 +1717,16 @@ export async function createServer(config: GatewayConfig, overrides: ServerOverr
   const materialsService = new MaterialsService(db, config.dataDir);
   screenMemoryMaterialsRef.current = materialsService;
   materialsSearchRef.current = materialsService;
+  // Word 配图（word_agent_illustration）与 PPT 配图共用素材对象库：
+  // 生图产物按内容哈希入库，读回字节再插进文档。
+  const illustrationImageGenerator = new SlidesStyleImageGenerator(aiRelaySessions, materialsService);
+  illustrationRef.current = {
+    generate: async (prompt) => {
+      const generated = await illustrationImageGenerator.generateImage({ prompt });
+      return { contentHash: generated.contentHash };
+    },
+    read: (contentHash) => materialsService.readByHash(contentHash),
+  };
   filesService.initializeCatalog();
   // PPT 无模版风格管线装配：生图走 ai-relay 会话、读图走素材按哈希回源、
   // 演示页渲染走桌面 office-bridge 的只渲染端点、VLM 走 runtime vlm 槽位。
@@ -1530,7 +1737,10 @@ export async function createServer(config: GatewayConfig, overrides: ServerOverr
   slidesStyleDepsRef.current = {
     sessions: new SlidesStyleSessionStore(db),
     images: new SlidesStyleImageGenerator(aiRelaySessions, materialsService),
-    vlm: createVlmProvider(config),
+    // vlm 惰性解析：boot 时 relay 会话尚未推送、runtime vlm 槽位为空，冻结求值
+    // 会让风格提取/配图质检静默降级整个进程周期；getter 每次现取 config.vlm，
+    // 与下方 slidesVisualReviewer 的惰性模式一致。
+    vlm: () => createVlmProvider(config),
     readMaterialBytes: (hash) => materialsService.readByHash(hash),
     demoRenderer: slidesStyleOfficeClient
       ? {
@@ -1573,12 +1783,16 @@ export async function createServer(config: GatewayConfig, overrides: ServerOverr
   agentService.setFilesService(filesService);
   const clipperService = new ClipperService(db, filesService, config.dataDir, createVlmProvider(config));
   await clipperService.initialize();
+  // 随包的本机文字识别：扫描页、图片、文档里的图靠它读字，不联网。
+  const localOcr = config.visionOcrExecutable ? new LocalOcr(config.visionOcrExecutable) : null;
   const documentUnderstandingService = new DocumentUnderstandingService(
     db,
     filesService,
     createVlmProvider(config),
     config.dataDir,
+    localOcr,
   );
+  documentUnderstandingRef.current = documentUnderstandingService;
   resolveFileMarkdown = async (fileId) => {
     const deadline = Date.now() + 120_000;
     while (Date.now() <= deadline) {
@@ -1594,7 +1808,10 @@ export async function createServer(config: GatewayConfig, overrides: ServerOverr
     const visualProvider = createVlmProvider(config);
     documentUnderstandingService.replaceVisualProvider(visualProvider);
     clipperService.replaceVisualProvider(visualProvider);
+    setPdfVlmOcrChannel(visualProvider);
   });
+  // boot 即注入一次（env/已存 runtime config 已带 vlm 槽位时不必等首次 onChange）。
+  setPdfVlmOcrChannel(createVlmProvider(config));
   subagentRuntimeManager.registerAgentTools(
     "multimodal-document-parser",
     () => createDocumentUnderstandingTools(documentUnderstandingService),
@@ -1620,6 +1837,8 @@ export async function createServer(config: GatewayConfig, overrides: ServerOverr
     registerDiaryAgent(agentResolver, config, diaryGenerator);
     diaryGenerator.attachRuntime(agentResolver.resolve(BUILTIN_AGENT_IDS.diary));
   }
+  registerFaMeetingAgent(agentResolver, config);
+  registerFaSummaryAgent(agentResolver, config);
   const diaryMemory = {
     query: async ({ start, end }: { start: Date; end: Date }): Promise<DiarySource[]> => {
       if (!memoryService.enabled) return [];
@@ -1731,6 +1950,7 @@ export async function createServer(config: GatewayConfig, overrides: ServerOverr
     // 先把自己仍在 running 的 run 归档为 interrupted，再等待写盘队列排空。
     await agentDebugStore.dispose();
     await notificationMcpHost.close();
+    await faDataMcpHost.close();
     sqlite.close();
     await gatewayLogger.close();
   });
@@ -1786,7 +2006,8 @@ export async function createServer(config: GatewayConfig, overrides: ServerOverr
       sourceKey: input.sourceKey,
       originalName: input.filename,
       stream: Readable.from(input.buffer),
-      ...(input.roomId ? { roomId: input.roomId, pipelines: { room: true, wiki: false, memory: false } } : {}),
+      // room 管线关闭：外部 Agent 提交的产物归属 Room 但不抽事实（同 setVersionIngestor 守卫理由）。
+      ...(input.roomId ? { roomId: input.roomId, pipelines: { room: false, wiki: false, memory: true } } : {}),
     });
     return {
       fileEntryId: result.fileEntryId,
@@ -1818,6 +2039,8 @@ export async function createServer(config: GatewayConfig, overrides: ServerOverr
   await app.register(agentAccessRoutes(agentAccessService, agentAccessMcpHost, channelMcpBaseUrl));
   await app.register(agentAccessMcpRoutes(agentAccessMcpHost));
   await app.register(notificationMcpRoutes(notificationMcpHost));
+  // FA 数据 MCP 端点：走全局网关令牌，不另开口子。
+  await app.register(faDataMcpRoutes(faDataMcpHost));
   // 版本概览 worker：保存（document.changed）后异步判定重要性。重要变更
   // （标题变更/小节增删/变更块 ≥3/首版）直接生成 AI 概览；不重要变更先把
   // 本地规则摘要落库占位，等历史面板打开时懒加载升级为 AI 概览。
@@ -1959,7 +2182,11 @@ export async function createServer(config: GatewayConfig, overrides: ServerOverr
     );
   }
   // 图片描述器：VLM 结果同时喂文件链路（markdown 解析产物）与视觉库（素材检索）。
-  const imageDescribeService = new ImageDescribeService(filesService, perceptionService, app.log);
+  // 视觉模型没开时，图片的正文改用本机文字识别。
+  const imageDescribeService = withLocalOcrDescriber(
+    new ImageDescribeService(filesService, perceptionService, app.log),
+    localOcr,
+  );
   const ingestService = new IngestService(
     db,
     filesService,
@@ -2034,9 +2261,25 @@ export async function createServer(config: GatewayConfig, overrides: ServerOverr
     documentIndexBackfillWorker?.replaceLlm(backfillRuntime ? new IndexBackfillLlm(backfillRuntime) : null);
   });
   filesService.setRoomEntrySink((input) => knowledgeService.recordImportRoomDecision(input));
+  // 资料整理服务晚一点才建：文件入库完成以后按项目重排一次整理，走这两个引用。
+  const faMaterialsServiceRef: { current: FaMaterialsService | null } = { current: null };
+  const faMaterialsKickRef: { current: (() => void) | null } = { current: null };
   filesService.setVersionIngestor(async (input) => {
     await documentUnderstandingService.parseVersion(input.fileEntryId, input.fileVersionId);
     const versionContext = filesService.getVersionContext(input.fileEntryId, input.fileVersionId);
+    // 产物（agent-generated / artifact-imported）不进 Room 抽取链路：防止生成产物被抽成
+    // "事实"回流 room_entity_facts（fa-ts-eval 实测：TS 里的算术错误被标成 grade=fact）。
+    // 入口（registerImportedFile）已对显式 pipelines 做了同样处理；这里兜住 payload 无
+    // pipelines 走策略层默认（room: true）的情况，以及旧 job 残留。归属 Room 不受影响。
+    materialsAfterIngest(input.roomId);
+    const sourceKind = versionContext?.entry.sourceKind;
+    const isArtifact = sourceKind !== undefined && (ARTIFACT_SOURCE_KINDS as readonly string[]).includes(sourceKind);
+    // memory 链路：显式 pipelines 听调用方的；否则沿用 router 开关（关=仅记忆，开=策略层默认 memory:false）。
+    const artifactMemory = input.pipelines
+      ? input.pipelines.memory
+      : config.knowledge?.routerEnabled
+        ? false
+        : true;
     return ingestService.ingest({
       source: { ref: {
         sourceKind: "file",
@@ -2047,15 +2290,23 @@ export async function createServer(config: GatewayConfig, overrides: ServerOverr
       // router），与连接器 sink 同款策略；桌面 packaged 环境不注入
       // NXCORE_KNOWLEDGE_ROUTER_ENABLED，不降级会把每个文件导入整单
       // router_disabled 拒绝。显式 pipelines（如测试/内部调用）原样透传。
-      ...(input.pipelines
-        ? { pipelines: input.pipelines }
-        : config.knowledge?.routerEnabled
-          ? {}
-          : { pipelines: { room: false, wiki: false, memory: true } }),
+      ...(isArtifact
+        ? { pipelines: { room: false, wiki: false, memory: artifactMemory } }
+        : input.pipelines
+          ? { pipelines: input.pipelines }
+          : config.knowledge?.routerEnabled
+            ? {}
+            : { pipelines: { room: false, wiki: false, memory: true } }),
       ...(input.roomId ? { roomId: input.roomId } : {}),
-      ...(versionContext?.entry.sourceKind === "web-clipper" ? { originChannel: "web-clipper" as const } : {}),
+      ...(sourceKind === "web-clipper" ? { originChannel: "web-clipper" as const } : {}),
     });
   });
+  // 入库完成、解析也做完了：这个项目再整理一次（同一项目在排着的不重复排）。
+  const materialsAfterIngest = (roomId: string | undefined) => {
+    if (!roomId || !faMaterialsServiceRef.current) return;
+    faMaterialsServiceRef.current.schedule(roomId, "auto");
+    faMaterialsKickRef.current?.();
+  };
   realityService.setReadySink(async (event) => {
     diaryService.markStaleAt(new Date(event.startedAt));
     const roomEnabled = knowledgeService.routerEnabled;
@@ -2269,6 +2520,104 @@ export async function createServer(config: GatewayConfig, overrides: ServerOverr
   if (config.knowledge) await app.register(knowledgeRoutes(knowledgeService));
   if (config.knowledge) await app.register(emergenceRoutes(emergenceService));
   if (config.knowledge) await app.register(routeMindmapRoutes(routeMindmapService));
+  // FA 机构档案 + 已核事实（fa-industry-iteration 第一批）。fa-archive 全部
+  // 读写网关本地表（fa_* / room_entity_facts），不依赖外部 knowledge 服务，
+  // 与控制台一样放开 knowledge 门控——独立 `pnpm dev` 网关也能跑 FA 全链。
+  // faRelationStore 语义关系队列随 knowledgeService 常驻构建（fa-relations
+  // 也只写本地表，router 关闭时队列空转、无害）。
+  // FA 内容区：先把旧模型的数据抄到新表（只补缺的，重复执行无变化），再挂读写接口。
+  // 接口读写网关本地表（fa_projects / fa_deal_* 等），不依赖外部服务，不做门控。
+  // 抄数据出错不挡启动：接口照常挂上，写入口会报“本地当前用户还没有建好”。
+  // 启动时桌面端还没把账号交来（登录在网关起来之后）：先不补，也不记错。账号一到，
+  // 账号接口的回调会补一次；数据属于别的账号时那次也不会补（见 ownership）。
+  try {
+    if (faAccessOf(db).userId) {
+      rebindLocalActor(db, faAccessOf(db).userId);
+      const copied = ensureFaLocalData(db);
+      if (Object.values(copied).some((count) => count > 0)) app.log.info({ faData: copied }, "fa content area backfilled");
+    }
+  } catch (error) {
+    app.log.error({ err: error }, "fa content area backfill failed");
+  }
+  // 云端同步：设置页的同步状态、立即同步。云端登录态由桌面端主进程推进来（它持有登录令牌）；
+  // 写入观察点挂在同一个服务实例上，人工和助手的写入进箱。
+  const faCloudSession = new FaCloudSession();
+  // 账号归属：登录、恢复会话、登出时由桌面端主进程推来；设置页和内容区看状态也用它。
+  await app.register(faAccountRoutes(db, {
+    afterAccount: () => {
+      try {
+        const copied = ensureFaLocalData(db);
+        if (Object.values(copied).some((count) => count > 0)) app.log.info({ faData: copied }, "fa content area backfilled after account");
+      } catch (error) {
+        app.log.error({ err: error }, "fa content area backfill after account failed");
+      }
+    },
+  }));
+  await app.register(faSyncRoutes(db, { service: faDataService, session: faCloudSession, files: () => filesServiceNow() }));
+  await app.register(faDataRoutes(db, { retireRoom: retireFaRoom, service: faDataService }));
+  // 数据迁移：从线上 FA 库的备份导入。写的是同一份库，事务用数据库连接本身。
+  await app.register(faSourceImportRoutes(db, { sqlite }));
+  // 导出机构清单、打水印：写死的路径排在通用的 /v1/fa/:resource/:id 后面也能匹配，但插件必须一起登记。
+  await app.register(tracklogExportRoutes(db));
+  await app.register(watermarkRoutes(db, { readFile: readFaFile }));
+  await app.register(faArchiveRoutes(db, knowledgeService.faRelationStore));
+  // FA 全阶段分析控制台：节点注册表 + 模板纯读 + Room/事实流。只读网关本地
+  // 表（rooms/room_entity_facts）与 bp-template 配置库，不依赖外部 knowledge
+  // 服务，因此不做 knowledge 门控——独立 `pnpm dev` 网关也能用控制台。
+  await app.register(faConsoleRoutes(db));
+  // 资料整理：读结果、重新整理、标记缺口；冲突和要定的数进“等你确认”。
+  // 没配模型时只按规则整理：数字、期间、单位、冲突照样找，只是没归类的说法不交给助手归类。
+  const faMaterialsService = new FaMaterialsService({
+    db,
+    files: filesService,
+    documents: documentUnderstandingService,
+    inbox: new FaInboxService(db),
+    recogniseLabels: createLabelRecogniser((prompt) => invokeAgent(agentResolver, BUILTIN_AGENT_IDS.knowledge, prompt, { timeoutMs: 90_000 })),
+    // 自动整理（导入完成、重试）没有调用方带的清单：从这里取，否则一份文件也读不到。
+    listRoomFiles: (roomId) => knowledgeService.listRoomFiles(roomId),
+  });
+  faMaterialsServiceRef.current = faMaterialsService;
+  const kickMaterials = () => {
+    setTimeout(() => { void faMaterialsService.processJobs().catch((error: unknown) => app.log.warn({ error }, "fa-materials run failed")); }, 10);
+  };
+  faMaterialsKickRef.current = kickMaterials;
+  // 重启以后接着跑上次没跑完的整理。
+  kickMaterials();
+  const materialsInboxHandler = new MaterialsInboxHandler(db);
+  await app.register(faMaterialsRoutes(db, faMaterialsService, {
+    listRoomFiles: (roomId) => knowledgeService.listRoomFiles(roomId),
+    fileNameOf: (fileEntryId) => filesService.catalogEntry(fileEntryId)?.originalName ?? null,
+    kick: kickMaterials,
+  }));
+  // 项目概览的自动总结：后台 fa-summary Agent 按项目资料写一段，不靠用户先聊天。
+  // 没配后台模型时只读现有的总结，不排重写。闸门跟着后台模型档走，热替换时打开。
+  const faSummaryService = new FaSummaryService(db, faDataService, () => new Date());
+  const faSummaryScheduler = new FaSummaryScheduler({
+    info: (bindings, message) => app.log.info(bindings, message),
+    warn: (bindings, message) => app.log.warn(bindings, message),
+  });
+  faSummaryScheduler.attach((dealId) => faSummaryService.regenerate(dealId, agentResolver));
+  let faSummaryReady = config.agentRuntime !== "fake" && isPiRuntimeConfigured(config.backgroundPi);
+  const kickSummary = (dealId: string, reason: string): void => {
+    if (!faSummaryReady) return;
+    faSummaryScheduler.kick(dealId, reason);
+  };
+  // 启动时给没有总结、或资料变过的项目补一次，之后每 10 分钟看一次。
+  const sweepSummaries = (): void => { if (faSummaryReady) faSummaryScheduler.sweep(faSummaryService.pendingDeals()); };
+  sweepSummaries();
+  const summaryTimer = setInterval(sweepSummaries, 10 * 60_000);
+  summaryTimer.unref();
+  app.addHook("onClose", async () => { clearInterval(summaryTimer); faSummaryScheduler.dispose(); });
+  // FA 工作台：侧栏名单、今日、项目详情、时间线、资料、机构档案（另有概览总结的读接口）。只有只读接口。
+  // 资料清单里的文件取自 knowledge 模块的本地表，不依赖外部 knowledge 服务，不做门控。
+  await app.register(faWorkbenchRoutes(db, {
+    listRoomFiles: (roomId) => knowledgeService.listRoomFiles(roomId),
+    // 会议的条目（会后整理、对不上项目的录制）由会议模块确认；“今天的会”带上会议记录到了哪一步。
+    // 资料整理的条目（冲突、要定的数）由资料模块确认。
+    inboxHandlers: [...faMeeting.inboxHandlers, materialsInboxHandler],
+    meetingStates: faMeeting.service.statesOf,
+    summary: { service: faSummaryService, kick: kickSummary, canGenerate: () => faSummaryReady },
+  }));
 
   return app;
 }

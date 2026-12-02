@@ -368,11 +368,13 @@ export class RuntimeConfigManager {
    *  （中转重写与 SaaS 模型覆盖跳过）；knowledge.llm/embedding 为子槽位。 */
   private static readonly USER_SLOT_KEYS = ["primary", "background", "transcriptionSummary", "lite", "cursorCompletion", "vlm", "webSearch", "asr"] as const;
 
-  /** user payload 槽位级覆盖默认配置：出现的 AI 槽位整体替换（不做字段级合并，
-   *  防止默认段的模型名/参数与用户直连端点混搭）；memory 与 knowledge 的服务
-   *  字段（enabled/baseUrl/serviceId 等）保持字段级合并。 */
+  /** user payload 槽位级覆盖默认配置：出现的 AI 槽位整体替换——模型名与连接不做
+   *  字段级合并，防止默认段的模型/端点与用户直连混搭；生成参数未写时沿用内置
+   *  通用模型的值。memory 与 knowledge 的服务字段（enabled/baseUrl/serviceId 等）
+   *  保持字段级合并。 */
   private applyUserOverrides(config: RuntimeConfig, payload: RuntimeConfig, userOwned: Set<string>): void {
     const record = payload as Record<string, unknown>;
+    const genericDefaults = config.primary;
     for (const key of RuntimeConfigManager.USER_SLOT_KEYS) {
       if (record[key] !== undefined) {
         (config as Record<string, unknown>)[key] = clone(record[key]);
@@ -411,6 +413,28 @@ export class RuntimeConfigManager {
       }
       const embeddingSlot = (config.knowledge as { embedding?: unknown } | undefined)?.embedding;
       inheritConnection(embeddingSlot, userOwned.has("knowledge.embedding"));
+    }
+    this.inheritGenerationParams(config, genericDefaults, userOwned);
+  }
+
+  /** 文本槽位未写的生成参数沿用内置通用模型槽位：设置页只保存连接字段，不继承
+   *  会落到 env 兜底值（8192 / medium）——主 Agent 整册 PPT 脚本单轮输出上万 token，
+   *  带思考的模型在思考阶段就烧光预算，整轮以 length 失败。 */
+  private inheritGenerationParams(
+    config: RuntimeConfig,
+    genericDefaults: RuntimeAiConfig | undefined,
+    userOwned: ReadonlySet<string>,
+  ): void {
+    if (!genericDefaults) return;
+    for (const key of ["primary", "background", "transcriptionSummary", "lite", "cursorCompletion"] as const) {
+      if (!userOwned.has(key)) continue;
+      const slot = (config as Record<string, unknown>)[key] as Record<string, unknown> | undefined;
+      if (!slot) continue;
+      for (const field of ["maxTokens", "contextWindow", "temperature", "reasoning"] as const) {
+        if ((slot[field] === undefined || slot[field] === "") && genericDefaults[field] !== undefined) {
+          slot[field] = genericDefaults[field];
+        }
+      }
     }
   }
 

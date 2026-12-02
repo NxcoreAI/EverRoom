@@ -1,6 +1,6 @@
 import { and, asc, eq, inArray } from "drizzle-orm";
 import type { GatewayDatabase } from "../../infrastructure/database/client.js";
-import { jobs } from "../../infrastructure/database/schema.js";
+import { documents, jobs } from "../../infrastructure/database/schema.js";
 import {
   DOCUMENT_DELETE_JOB_TYPE,
   DOCUMENT_INGEST_JOB_TYPE,
@@ -130,7 +130,17 @@ export class DocumentOutboxWorker {
         this.complete(job.id, result ? { eventId: result.eventId, deduped: result.deduped } : { skipped: true });
       } else {
         const payload = job.payload as DocumentDeleteJobPayload;
-        if (this.knowledge.enabled) this.knowledge.requestDocumentCleanup(payload.documentId);
+        // trash → 恢复的竞争由「清理是否已入队」兜：入队前先撤销还没执行的
+        // 清理——文档在回收站里就照常入队，已恢复（或已永久删除）就只撤销。
+        if (this.knowledge.enabled) {
+          const deleted = this.db.select({ deletedAt: documents.deletedAt }).from(documents)
+            .where(eq(documents.id, payload.documentId)).get();
+          if (deleted?.deletedAt != null) {
+            this.knowledge.requestDocumentCleanup(payload.documentId);
+          } else {
+            this.knowledge.restoreSourceCleanup("everroom-doc", payload.documentId);
+          }
+        }
         if (this.memory.enabled) await this.memory.deleteDocumentsByCallerRef(payload.documentId);
         this.complete(job.id, { deleted: true });
       }

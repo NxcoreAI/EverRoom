@@ -206,7 +206,7 @@ export function agentAccessRoutes(
         const firstRoom = list.status === "ok"
           ? ((list.data as { rooms?: Array<{ title?: string; roomId: string }> })?.rooms ?? [])[0]
           : undefined;
-        const query = firstRoom?.title ?? "EverRoom";
+        const query = firstRoom?.title ?? "谦恒资本";
         const search = await host
           .runTool(connection, "everroom_search", { query, limit: 3 })
           .catch(unavailableState);
@@ -243,8 +243,8 @@ export function agentAccessRoutes(
         if (!query) {
           const list = await host.runTool(connection, "everroom_list_rooms", {}).catch(unavailableState);
           query = list.status === "ok"
-            ? (((list.data as { rooms?: Array<{ title?: string }> })?.rooms ?? [])[0]?.title ?? "EverRoom")
-            : "EverRoom";
+            ? (((list.data as { rooms?: Array<{ title?: string }> })?.rooms ?? [])[0]?.title ?? "谦恒资本")
+            : "谦恒资本";
         }
         const result = await host
           .runTool(connection, "everroom_search", { query, limit: 5 })

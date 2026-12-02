@@ -70,7 +70,7 @@ describe('renderer i18n', () => {
   it('keeps locale namespace keys in parity without a legacy runtime dictionary', () => {
     expect(i18nResources['zh-CN'].common).toEqual({})
     expect(i18nResources['en-US'].common).toEqual({})
-    for (const namespace of ['contextRoom', 'diaryReality', 'memory', 'surface'] as const) {
+    for (const namespace of ['contextRoom', 'diaryReality', 'memory', 'surface', 'faWorkbench'] as const) {
       expect(Object.keys(i18nResources['en-US'][namespace]).sort()).toEqual(
         Object.keys(i18nResources['zh-CN'][namespace]).sort(),
       )
@@ -82,7 +82,7 @@ describe('renderer i18n', () => {
     const localeRoot = fileURLToPath(new URL('../src/renderer/src/i18n/locales', import.meta.url))
     const duplicates: string[] = []
     for (const locale of ['zh-CN', 'en-US']) {
-      for (const namespace of ['contextRoom', 'diaryReality', 'memory', 'surface']) {
+      for (const namespace of ['contextRoom', 'diaryReality', 'memory', 'surface', 'faWorkbench']) {
         const source = readFileSync(`${localeRoot}/${locale}/${namespace}.json`, 'utf8')
         const keys = [...source.matchAll(/^\s*"([^"]+)":/gm)].map((match) => match[1])
         for (const key of new Set(keys)) {
@@ -102,13 +102,13 @@ describe('renderer i18n', () => {
 
   it('defines every statically referenced semantic key in both locales', () => {
     const sourceRoot = fileURLToPath(new URL('../src/renderer/src', import.meta.url))
-    const keyPattern = /(['"`])((contextRoom|diaryReality|memory|surface):([A-Za-z0-9_.-]+))\1/g
+    const keyPattern = /(['"`])((contextRoom|diaryReality|memory|surface|faWorkbench):([A-Za-z0-9_.-]+))\1/g
     const references = sourceFiles(sourceRoot).flatMap((path) => {
       const source = readFileSync(path, 'utf8')
       return [...source.matchAll(keyPattern)].map((match) => ({ path, namespace: match[3], key: match[4] }))
     })
     const missing = references.flatMap(({ path, namespace, key }) => {
-      const localizedNamespace = namespace as 'contextRoom' | 'diaryReality' | 'memory' | 'surface'
+      const localizedNamespace = namespace as 'contextRoom' | 'diaryReality' | 'memory' | 'surface' | 'faWorkbench'
       return (['zh-CN', 'en-US'] as const).flatMap((locale) => (
         Object.prototype.hasOwnProperty.call(i18nResources[locale][localizedNamespace], key)
           ? []

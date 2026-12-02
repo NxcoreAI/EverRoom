@@ -3,7 +3,7 @@ import { Type } from "@sinclair/typebox";
 import type { ExternalDocumentProvider } from "@nxcore/agent-contract";
 import { ImportServiceError, type DocumentImportService } from "./service.js";
 
-const providerSchema = Type.Union([Type.Literal("feishu"), Type.Literal("notion")]);
+const providerSchema = Type.Union([Type.Literal("feishu"), Type.Literal("notion"), Type.Literal("tencent-meeting")]);
 const idText = { minLength: 1, maxLength: 256 } as const;
 
 function errorPayload(error: unknown): { status: number; body: Record<string, unknown> } | null {
@@ -61,6 +61,27 @@ export function documentImportRoutes(service: DocumentImportService): FastifyPlu
           return { provider, items: [], truncated: false, warnings: [], fetchedAt: null };
         }
         return await service.listAllDocuments(provider, connectionName, mode ?? "full");
+      } catch (error) {
+        const mapped = errorPayload(error);
+        if (mapped) return reply.code(mapped.status).send(mapped.body);
+        throw error;
+      }
+    });
+
+    /** 往前翻一段历史（腾讯会议按天限次，历史由用户手动翻，每翻一次花一次额度）。 */
+    app.post("/v1/document-import/list-older", {
+      schema: {
+        tags: ["document-import"],
+        body: Type.Object({
+          provider: providerSchema,
+          connectionName: Type.Optional(Type.String({ minLength: 1, maxLength: 128 })),
+          /** 从这个时间点往前翻；缺省从缓存里最老的一条开始。 */
+          before: Type.Optional(Type.String({ minLength: 1, maxLength: 64 })),
+        }, { additionalProperties: false }),
+      },
+    }, async (request, reply) => {
+      try {
+        return await service.listOlderDocuments(request.body.provider, request.body.connectionName, request.body.before);
       } catch (error) {
         const mapped = errorPayload(error);
         if (mapped) return reply.code(mapped.status).send(mapped.body);

@@ -40,11 +40,29 @@ export interface ProviderListResult {
   warnings: ExternalDocumentWarning[];
 }
 
+/** 往前翻历史的结果。腾讯会议按天限次，历史只能由用户按窗口手动翻。 */
+export interface OlderDocumentsResult {
+  items: ExternalDocumentListItem[];
+  warnings: ExternalDocumentWarning[];
+  /** 这个时间点之前已经查完，没有可再翻的了。 */
+  exhausted: boolean;
+  /** 下次从哪个时间点往前翻。 */
+  nextCursor: string;
+}
+
 /** 增量通道不可用（接口报错 / 时间过滤被服务端忽略）：调用方回退全量列举。 */
 export class DeltaUnsupportedError extends Error {
   constructor(reason: string) {
     super(reason);
     this.name = "DeltaUnsupportedError";
+  }
+}
+
+/** 新增一个错误类型：账号在平台上的使用次数用完（腾讯会议按天限次）。要告诉人、别当故障重试。 */
+export class ImportQuotaError extends Error {
+  constructor(detail: string) {
+    super(detail);
+    this.name = "ImportQuotaError";
   }
 }
 
@@ -56,6 +74,8 @@ export interface ExternalDocumentProviderAdapter {
   readComments(remoteDocumentId: string, signal?: AbortSignal): Promise<ProviderCommentsResult>;
   /** 按连接全量列举可导入文档（连接器页批量导入入口）；imported 标记由 service 回填。 */
   listAllDocuments(signal?: AbortSignal): Promise<ProviderListResult>;
+  /** 往前翻一个窗口的历史（目前只有腾讯会议实现：接口按天限次，历史由用户主动翻）。 */
+  listOlderDocuments?(before: Date, signal?: AbortSignal): Promise<OlderDocumentsResult>;
   /** 增量列举：水位线（含重叠窗）之后新建/修改的文档；不可用时抛 DeltaUnsupportedError。 */
   listModifiedSince(watermark: string, signal?: AbortSignal): Promise<ProviderListResult>;
 }

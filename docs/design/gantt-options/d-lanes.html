@@ -1,0 +1,264 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>方案 D · 泳道卡</title>
+<link rel="stylesheet" href="shared.css">
+<style>
+  /* 五种状态各一条泳道，节点是卡片。泳道能折叠，已完成默认收起。适合每天打开只看手上这几项。 */
+  .lane { border-top: 1px solid var(--line); }
+  .lane:first-child { border-top: 0; }
+
+  .lane-head {
+    display: flex; align-items: center; gap: 8px; width: 100%;
+    min-height: 38px; padding: 0 16px;
+    border: 0; background: none; font: inherit; color: var(--ink);
+    text-align: left; cursor: pointer;
+  }
+  .lane-head:hover { background: var(--well); }
+  .lane-head .lan-name { display: inline-flex; align-items: center; gap: 7px; font-size: 13px; font-weight: 600; }
+  .lane-head .lan-n { color: var(--ink-3); font: 400 11.5px/1.4 var(--mono); }
+  .lane-head .lan-extra { margin-left: auto; color: var(--ink-3); font: 400 11.5px/1.4 var(--mono); }
+  .lane-head .chev { color: var(--ink-3); font-size: 10px; transition: transform var(--motion); }
+  .lane-head[aria-expanded="true"] .chev { transform: rotate(90deg); }
+  .lane-head[aria-expanded="false"] .lan-name { color: var(--ink-2); font-weight: 500; }
+  .lane.is-late .lan-name { color: var(--alert-ink); }
+
+  .lane-cards {
+    display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+    gap: 8px; padding: 0 16px 12px 30px;
+  }
+
+  .ncard {
+    border: 1px solid var(--line); border-radius: 10px; background: var(--paper);
+    padding: 10px 12px 9px; display: flex; flex-direction: column; gap: 6px;
+    position: relative;
+  }
+  .ncard:hover { border-color: var(--rule); }
+  .ncard.is-late { border-color: rgba(229, 72, 77, .35); background: rgba(229, 72, 77, .03); }
+  .ncard .top { display: flex; align-items: center; gap: 7px; min-width: 0; }
+  .ncard .nm { font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .ncard .badge { margin-left: auto; flex: none; font: 500 10.5px/1.5 var(--mono); padding: 1px 6px; border-radius: 999px; background: rgba(229, 72, 77, .1); color: var(--alert-ink); }
+  .ncard .meta { display: flex; flex-wrap: wrap; gap: 2px 10px; color: var(--ink-2); font: 400 11.5px/1.5 var(--mono); }
+  .ncard .note { color: var(--ink-2); font-size: 12px; }
+  .ncard .acts { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding-top: 2px; }
+  .ncard .acts .link { font-size: 12px; }
+  .ncard .why { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding-top: 2px; }
+  .ncard .why input { flex: 1; min-width: 120px; height: 26px; padding: 0 7px; border: 1px solid var(--rule); border-radius: 6px; font: inherit; font-size: 12px; }
+
+  /* “未开始”卡片上放一个日期，点了就能定计划日 */
+  .ncard .plan-line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; color: var(--ink-2); font-size: 11.5px; }
+  .ncard input[type="date"] { height: 26px; padding: 0 6px; border: 1px solid var(--rule); border-radius: 6px; font: inherit; font-size: 11.5px; }
+
+  /* 收起时在泳道右侧显示每项名字 */
+  .lane-collapsed-names { color: var(--ink-3); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+
+  /* 签约前三项那条单独放最上面，和现有表一致 */
+  .pre-lane { display: flex; align-items: center; gap: 8px; padding: 8px 16px; border-bottom: 1px solid var(--line); background: var(--well); }
+  .pre-lane button { display: flex; align-items: center; gap: 8px; border: 0; background: none; font: inherit; color: var(--ink-2); font-size: 12.5px; cursor: pointer; padding: 0; }
+  .pre-lane .tally { color: var(--ink-3); font: 400 11.5px/1.4 var(--mono); }
+  .pre-items { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 8px; padding: 10px 16px 12px; border-bottom: 1px solid var(--line); }
+
+  .view-bar { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
+</style>
+</head>
+<body>
+<div id="app"></div>
+
+<script src="shared.js"></script>
+<script>
+  const LANES = ['doing', 'redo', 'todo', 'done', 'na'];
+  const foldState = { doing: false, redo: false, todo: false, done: true, na: true };
+  let openPre = false;
+  let ask = null;           // { name, state }
+
+  function cardHtml(item) {
+    const late = lateDays(item);
+    const asking = ask?.name === item.name;
+
+    const meta = [];
+    if (item.startKey) meta.push(`${shortDay(item.startKey)} 起`);
+    if (item.endKey) meta.push(`${shortDay(item.endKey)} 止`);
+    if (late > 0) meta.push(`超期 ${String(late)} 天`);
+
+    const acts = [];
+    if (item.state === 'doing') {
+      acts.push('<button class="link" data-card="done" data-name="' + esc(item.name) + '">记完成</button>');
+      acts.push('<button class="link" data-card="ask-redo" data-name="' + esc(item.name) + '">重做</button>');
+      acts.push('<button class="link" data-card="ask-na" data-name="' + esc(item.name) + '">不适用</button>');
+    } else if (item.state === 'redo') {
+      acts.push('<button class="link" data-card="doing" data-name="' + esc(item.name) + '">恢复进行中</button>');
+      acts.push('<button class="link" data-card="ask-na" data-name="' + esc(item.name) + '">不适用</button>');
+    } else if (item.state === 'todo') {
+      acts.push('<button class="link" data-card="start" data-name="' + esc(item.name) + '">记启动</button>');
+      acts.push('<button class="link" data-card="ask-na" data-name="' + esc(item.name) + '">不适用</button>');
+    } else {
+      acts.push('<button class="link" data-card="undo" data-name="' + esc(item.name) + '">改回未开始</button>');
+    }
+
+    const planLine = (item.state === 'doing' || item.state === 'redo' || item.state === 'todo')
+      ? `<div class="plan-line">计划完成日 <input type="date" value="${item.planKey ?? ''}" data-plan="${esc(item.name)}"><button class="link" data-card="save-plan" data-name="${esc(item.name)}">存</button></div>`
+      : '';
+
+    const why = asking ? `<div class="why">
+      <input type="text" class="why-input" placeholder="${ask.state === 'redo' ? '为什么重做' : '为什么不适用'}">
+      <button class="btn btn-sm btn-primary" data-card="save-why" data-name="${esc(item.name)}" disabled>保存</button>
+      <button class="link" data-card="cancel-why" data-name="${esc(item.name)}">取消</button>
+    </div>` : '';
+
+    return `<div class="ncard ${late > 0 ? 'is-late' : ''}" data-card-item="${esc(item.name)}">
+      <div class="top">
+        <span class="dot is-${STATES[item.state].mark}"></span>
+        <span class="nm">${esc(item.name)}</span>
+        ${late > 0 ? `<span class="badge">超期 ${String(late)} 天</span>` : ''}
+      </div>
+      ${meta.length ? `<div class="meta">${meta.map((part) => `<span>${esc(part)}</span>`).join('')}</div>` : ''}
+      ${item.note ? `<div class="note">${esc(item.note)}</div>` : ''}
+      ${planLine}
+      <div class="acts">${acts.join('')}</div>
+      ${why}
+    </div>`;
+  }
+
+  function laneHtml(state) {
+    const list = ITEMS.filter((item) => item.state === state);
+    if (!list.length) return '';
+    const open = !foldState[state];
+    const lateCount = list.filter((item) => lateDays(item) > 0).length;
+    const names = list.map((item) => item.name).join('、');
+    return `<section class="lane ${lateCount ? 'is-late' : ''}">
+      <button class="lane-head" type="button" data-lane="${state}" aria-expanded="${open}">
+        <span class="chev">▸</span>
+        <span class="lan-name"><span class="dot is-${STATES[state].mark}"></span>${STATES[state].label}</span>
+        <span class="lan-n">${String(list.length)} 项</span>
+        ${!open ? `<span class="lane-collapsed-names">${esc(names)}</span>` : ''}
+        ${open ? '' : `<span class="lan-extra">展开</span>`}
+      </button>
+      ${open ? `<div class="lane-cards">${list.map(cardHtml).join('')}</div>` : ''}
+    </section>`;
+  }
+
+  function render() {
+    const all = [...PRE, ...ITEMS];
+    const total = `${String(all.length)} 项 · ${tally(all)}`;
+    const lateCount = all.filter((item) => lateDays(item) > 0).length;
+    const doing = ITEMS.filter((item) => item.state === 'doing' || item.state === 'redo').length;
+
+    mountDemo(`
+      <header class="demo-head">
+        <p class="demo-kicker">方案 D</p>
+        <h1>泳道卡</h1>
+        <p>五种状态各一条泳道，节点是卡片。正在做和重做的默认展开，已完成和不适用默认收起。每天打开先看手上这几项，不需要读整张表。</p>
+        <ol>
+          <li>点泳道标题折叠或展开；收起时右边会列出这条泳道里的节点名。</li>
+          <li>卡片上直接有“记完成”“重做”“不适用”等操作，改完卡片换到另一条泳道。</li>
+          <li>顶部“展开全部 / 收起已完成”两个按钮快速切换。</li>
+        </ol>
+      </header>
+
+      <section class="sec">
+        <div class="sec-head">
+          <h2 class="sec-title">项目甘特图<span class="sec-count">${total}</span></h2>
+          <div class="sec-tools">
+            <span class="hint">${lateCount ? `<span class="late">${String(lateCount)} 项超期</span>` : '没有超期'}</span>
+            <span class="hint">正在做 ${String(doing)} 项</span>
+            <button class="btn btn-sm" type="button" data-act="open-all">展开全部</button>
+            <button class="btn btn-sm" type="button" data-act="collapse-done">收起已完成</button>
+          </div>
+        </div>
+
+        <div class="sheet">
+          <div class="pre-lane">
+            <button type="button" data-act="pre-toggle" aria-expanded="${openPre}">
+              <span>${openPre ? '▾' : '▸'}</span>签约前的工作<span class="tally">${tally(PRE)}</span>
+            </button>
+          </div>
+          ${openPre ? `<div class="pre-items">${PRE.map(cardHtml).join('')}</div>` : ''}
+          ${LANES.map(laneHtml).join('')}
+        </div>
+      </section>
+
+      <p class="demo-note">示例项目是“执行中”，所以没有“复盘”。泳道顺序固定：进行中、重做中、未开始、已完成、不适用。</p>
+    `);
+
+    bind();
+  }
+
+  /* ---------------- 交互 ---------------- */
+
+  function bind() {
+    for (const head of document.querySelectorAll('[data-lane]')) {
+      head.addEventListener('click', () => {
+        const state = head.dataset.lane;
+        foldState[state] = !foldState[state];
+        render();
+      });
+    }
+
+    document.querySelector('[data-act="open-all"]')?.addEventListener('click', () => {
+      for (const state of LANES) foldState[state] = false;
+      render();
+    });
+    document.querySelector('[data-act="collapse-done"]')?.addEventListener('click', () => {
+      foldState.done = true;
+      foldState.na = true;
+      render();
+    });
+    document.querySelector('[data-act="pre-toggle"]')?.addEventListener('click', () => { openPre = !openPre; render() });
+
+    for (const button of document.querySelectorAll('[data-card]')) {
+      const act = button.dataset.card;
+      if (act === 'save-why' || act === 'cancel-why') continue;
+      button.addEventListener('click', (event) => {
+        event.stopPropagation();
+        const item = ALL_ITEMS.find((entry) => entry.name === button.dataset.name);
+        if (!item) return;
+        if (act === 'done') { item.state = 'done'; item.endKey = TODAY_KEY; if (!item.startKey) item.startKey = TODAY_KEY }
+        else if (act === 'doing') { item.state = 'doing'; item.endKey = null; item.note = '' }
+        else if (act === 'start') { item.state = 'doing'; item.startKey = TODAY_KEY; item.planKey = item.planKey ?? shiftKey(TODAY_KEY, 7) }
+        else if (act === 'ask-redo') { ask = { name: item.name, state: 'redo' }; render(); return }
+        else if (act === 'ask-na') { ask = { name: item.name, state: 'na' }; render(); return }
+        else if (act === 'undo') { item.state = 'todo'; item.startKey = null; item.endKey = null; item.planKey = null; item.note = '' }
+        else if (act === 'save-plan') {
+          const input = document.querySelector(`[data-plan="${CSS.escape(item.name)}"]`);
+          item.planKey = input?.value || null;
+        }
+        render();
+      });
+    }
+
+    const whyCard = document.querySelector('.ncard .why');
+    if (whyCard) {
+      const card = whyCard.closest('.ncard');
+      const item = ALL_ITEMS.find((entry) => entry.name === card.dataset.cardItem);
+      const wrap = whyCard;
+      const input = wrap.querySelector('.why-input');
+      const save = wrap.querySelector('[data-card="save-why"]');
+      input.addEventListener('input', () => { save.disabled = !input.value.trim() });
+      input.addEventListener('keydown', (event) => {
+        if (event.key === 'Enter' && input.value.trim()) save.click();
+        if (event.key === 'Escape') { ask = null; render() }
+        event.stopPropagation();
+      });
+      wrap.addEventListener('click', (event) => {
+        const button = event.target.closest('[data-card]');
+        if (!button) return;
+        if (button.dataset.card === 'cancel-why') { ask = null; render(); return }
+        if (button.dataset.card === 'save-why') {
+          const reason = input.value.trim();
+          if (!reason) return;
+          if (ask.state === 'redo') { item.state = 'redo'; item.startKey = item.startKey ?? TODAY_KEY; item.endKey = null; item.note = reason }
+          else { item.state = 'na'; item.note = reason }
+          ask = null;
+          render();
+        }
+      });
+      input.focus();
+    }
+  }
+
+  render();
+</script>
+</body>
+</html>

@@ -14,7 +14,8 @@ import type {
 } from "@nxcore/agent-contract";
 import { and, asc, eq, inArray, isNull, ne, or } from "drizzle-orm";
 import type { GatewayDatabase } from "../../infrastructure/database/client.js";
-import { contextRooms, documents, entities as entitiesTable, roomEntityFacts, roomEntityMentions, roomSourceMemberships } from "../../infrastructure/database/schema.js";
+import { contextRooms, documents, entities as entitiesTable, fileEntries, roomEntityFacts, roomEntityMentions, roomSourceMemberships } from "../../infrastructure/database/schema.js";
+import { notFromArtifactFile } from "../files/file-kind.js";
 import {
   fallbackContextRoomEnrichment,
   invocationText,
@@ -468,9 +469,16 @@ export class ContextRoomService {
         eq(documents.id, roomEntityFacts.sourceId),
         eq(roomEntityFacts.sourceKind, "everroom-doc"),
       ))
+      // 同上：产物文件（Agent 生成/导入的交付物）的事实读侧剔除——防止生成产物
+      // 回流成"已确认事实"（见 files/file-kind.ts notFromArtifactFile）。
+      .leftJoin(fileEntries, and(
+        eq(fileEntries.id, roomEntityFacts.sourceId),
+        eq(roomEntityFacts.sourceKind, "file"),
+      ))
       .where(and(
         eq(roomEntityFacts.roomId, resolved),
         or(isNull(documents.deletedAt), ne(roomEntityFacts.sourceKind, "everroom-doc")),
+        notFromArtifactFile(roomEntityFacts),
       ))
       .all();
     const factsGrouped = new Map<string, {
@@ -544,8 +552,8 @@ export class ContextRoomService {
   async createRoom(input: CreateContextRoomInput): Promise<CreateContextRoomResult> {
     const title = optionalText(input.title, 120);
     if (!title) throw new Error("context_room_title_required");
-    const description = optionalText(input.description, 2_000);
-    if (!description) throw new Error("context_room_description_required");
+    // 极简创建弹窗只填名称：描述缺省用标题兜底，enrich/重复检测照常工作。
+    const description = optionalText(input.description, 2_000) ?? title;
     const duplicateOverrideAccepted = await this.duplicateService?.assertCreationAllowed({
       title,
       description,
@@ -973,6 +981,23 @@ export class ContextRoomService {
     nextData.updatedAt = now.toISOString();
     this.db.update(contextRooms).set({ data: nextData as typeof row.data, updatedAt: now })
       .where(eq(contextRooms.id, resolved)).run();
+    return true;
+  }
+
+  /**
+   * 只改标题：房间状态里的名字和 data 里记的名字一起改。位置、生命周期都不动。
+   * 给网关侧改名用（界面改名走快照）。返回有没有改到。
+   */
+  renameRoom(roomId: string, title: string): boolean {
+    const trimmed = title.trim();
+    if (!trimmed) return false;
+    const row = this.db.select().from(contextRooms).where(eq(contextRooms.id, roomId)).get();
+    if (!row || row.deletedAt !== null || row.lifecycle !== "active") return false;
+    const data = { ...row.data } as Record<string, unknown>;
+    data.title = trimmed;
+    if (data.cloudDoc && typeof data.cloudDoc === "object") data.cloudDoc = { ...(data.cloudDoc as Record<string, unknown>), title: trimmed };
+    this.db.update(contextRooms).set({ title: trimmed, data, updatedAt: new Date() }).where(eq(contextRooms.id, roomId)).run();
+    this.duplicateService?.requestRebuild();
     return true;
   }
 

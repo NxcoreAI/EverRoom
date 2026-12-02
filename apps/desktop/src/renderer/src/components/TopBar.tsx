@@ -23,6 +23,7 @@ const officeTabIcons: Record<OfficePreviewKind, LucideIcon> = {
   spreadsheet: FileSpreadsheet,
   slides: Presentation,
   pdf: FileType,
+  markdown: FileText,
 }
 
 export function TopBar({
@@ -31,6 +32,7 @@ export function TopBar({
   officeTabs,
   activeOfficeId,
   agentOpen,
+  showAgentToggle = true,
   onActivateWorkbench,
   onActivateContextRoom,
   onCloseContextRoom,
@@ -44,6 +46,8 @@ export function TopBar({
   officeTabs: OfficePreviewTab[]
   activeOfficeId: string | null
   agentOpen: boolean
+  /** 工作台页没有全局 Agent 面板，开关也不显示。 */
+  showAgentToggle?: boolean
   onActivateWorkbench: () => void
   onActivateContextRoom: (roomId: string) => void
   onCloseContextRoom: (roomId: string) => void
@@ -140,15 +144,17 @@ export function TopBar({
         >
           <Search aria-hidden="true" strokeWidth={1.8} />
         </button>
-        <button
-          type="button"
-          className="icon-button"
-          title={t(agentOpen ? 'surface:topBar.collapseAgent' : 'surface:topBar.expandAgent')}
-          aria-label={t(agentOpen ? 'surface:topBar.collapseAgent' : 'surface:topBar.expandAgent')}
-          onClick={onToggleAgent}
-        >
-          {agentOpen ? <PanelRightClose aria-hidden="true" strokeWidth={1.8} /> : <PanelRightOpen aria-hidden="true" strokeWidth={1.8} />}
-        </button>
+        {showAgentToggle ? (
+          <button
+            type="button"
+            className="icon-button"
+            title={t(agentOpen ? 'surface:topBar.collapseAgent' : 'surface:topBar.expandAgent')}
+            aria-label={t(agentOpen ? 'surface:topBar.collapseAgent' : 'surface:topBar.expandAgent')}
+            onClick={onToggleAgent}
+          >
+            {agentOpen ? <PanelRightClose aria-hidden="true" strokeWidth={1.8} /> : <PanelRightOpen aria-hidden="true" strokeWidth={1.8} />}
+          </button>
+        ) : null}
         <WindowControls />
       </div>
     </header>

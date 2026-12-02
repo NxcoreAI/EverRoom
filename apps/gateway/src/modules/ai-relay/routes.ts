@@ -1,3 +1,5 @@
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { Readable } from "node:stream";
 import type { ReadableStream as NodeWebReadableStream } from "node:stream/web";
 import type { FastifyPluginAsyncTypebox } from "@fastify/type-provider-typebox";
@@ -51,6 +53,36 @@ const HOP_BY_HOP_HEADERS = new Set([
   "transfer-encoding", "keep-alive", "upgrade",
 ]);
 
+/** 上游拒收时记的请求概要：看的是形状，不看内容。 */
+function relayRequestSummary(body: unknown): Record<string, unknown> {
+  const value = body && typeof body === "object" ? body as Record<string, unknown> : null;
+  if (!value) return { shape: "not-object" };
+  const messages = Array.isArray(value.messages) ? value.messages as Array<Record<string, unknown>> : [];
+  const tools = Array.isArray(value.tools) ? value.tools as Array<Record<string, unknown>> : [];
+  return {
+    model: value.model,
+    stream: value.stream,
+    streamOptions: value.stream_options,
+    maxTokens: value.max_tokens ?? value.max_completion_tokens,
+    temperature: value.temperature,
+    topP: value.top_p,
+    thinking: value.thinking,
+    reasoningEffort: value.reasoning_effort,
+    toolChoice: value.tool_choice,
+    parallelToolCalls: value.parallel_tool_calls,
+    tools: tools.length,
+    toolNames: tools.slice(0, 8).map((tool) => (tool.function as { name?: unknown } | undefined)?.name),
+    extras: Object.keys(value).filter((key) => !["model", "messages", "stream", "stream_options", "max_tokens", "max_completion_tokens", "temperature", "top_p", "thinking", "reasoning_effort", "tools", "tool_choice", "parallel_tool_calls"].includes(key)),
+    messageRoles: messages.map((message) => message.role).slice(-12),
+    // 每条消息的内容形态：字符串，还是分片（分片里有哪几种 type）。图片一进来就是数组。
+    messageShapes: messages.slice(-6).map((message) => Array.isArray(message.content)
+      ? (message.content as Array<{ type?: unknown }>).map((part) => String(part?.type ?? "?"))
+      : typeof message.content),
+    contentType: typeof messages[messages.length - 1]?.content,
+    emptyContents: messages.filter((message) => message.content === "" || message.content === null).length,
+  };
+}
+
 /**
  * new-api 中转链路的 gateway 侧端点：
  * - 会话端点（仅桌面主进程调用）：接收 SaaS 签发的短期令牌，进程内存持有；
@@ -91,7 +123,10 @@ export function aiRelayRoutes(options: {
       return { ok: true };
     });
 
-    app.all("/ai-relay/*", async (request, reply) => {
+    // 透明代理必须放大 bodyLimit：Fastify 默认 1MiB 会先于上游拒绝 VLM 的
+    // base64 图请求（视觉截图经 downscaleForVlm 后 base64 可到 ~4MiB）。
+    // 取 8MiB：覆盖缩图预算上限并留余量，与 clipper 整包上传（8MiB）同量级。
+    app.all("/ai-relay/*", { bodyLimit: 8 * 1024 * 1024 }, async (request, reply) => {
       const session = sessions.current();
       if (!session) {
         return reply.code(503).send({
@@ -136,6 +171,28 @@ export function aiRelayRoutes(options: {
         if (contentType) reply.header("content-type", contentType);
         const requestId = upstream.headers.get("x-request-id");
         if (requestId) reply.header("x-request-id", requestId);
+        // 上游拒收 4xx 时记一笔请求概要：不记正文，只记形状，够定位是哪一类字段它不认。
+        if (upstream.status >= 400 && upstream.status < 500) {
+          const summary = relayRequestSummary(request.body);
+          // 排查用：NXCORE_AI_RELAY_DUMP_DIR 指向一个目录时，把被拒的请求原样落一份。
+          const dumpDir = process.env.NXCORE_AI_RELAY_DUMP_DIR;
+          if (dumpDir) {
+            try {
+              mkdirSync(dumpDir, { recursive: true });
+              writeFileSync(join(dumpDir, `rejected-${String(Date.now())}.json`), JSON.stringify({ target: target.toString(), headers: Object.fromEntries(Object.entries(headers).filter(([k]) => k !== "authorization")), body: request.body ?? null }));
+            } catch {
+              // 写不出来不影响转发。
+            }
+          }
+          request.log.warn({
+            event: "ai_relay.upstream_rejected",
+            status: upstream.status,
+            requestId,
+            path: target.pathname,
+            ...summary,
+            body: (await upstream.clone().text()).slice(0, 500),
+          }, "ai relay upstream rejected request");
+        }
         if (!upstream.body) return reply.send(await upstream.text());
         return reply.send(Readable.fromWeb(upstream.body as NodeWebReadableStream));
       } catch (error) {

@@ -44,13 +44,22 @@ export const FILE_FORMAT_CAPABILITIES: readonly FileFormatCapability[] = [
   ...capability([".xls", ".xlsb", ".xlt", ".xla", ".ods"], "spreadsheet", "legacy-sheet-soffice", RICH_MEDIA_FILE_MAX_BYTES),
   ...capability([".pptx", ".pptm", ".potx", ".potm", ".ppsx", ".ppsm", ".sldx", ".sldm"], "slides", "pptx-jszip", RICH_MEDIA_FILE_MAX_BYTES),
   ...capability([".ppt", ".pot", ".pps", ".odp"], "slides", "legacy-slides-soffice", RICH_MEDIA_FILE_MAX_BYTES),
-  ...capability([".csv"], "spreadsheet", "csv-rfc4180"),
-  ...capability([".html", ".htm"], "html", "html-turndown"),
-  ...capability([".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp"], "image", "image-vlm",
+  ...capability([".csv", ".tsv"], "spreadsheet", "csv-rfc4180"),
+  ...capability([".html", ".htm", ".mht", ".mhtml"], "html", "html-turndown"),
+  // 邮件文件：eml 和 Outlook 的 msg 都在进程里解析。
+  ...capability([".eml", ".msg"], "mail", "eml-mailparser"),
+  // 结构化的导出文件（json、xml）。只能手动导入：外部目录扫描永远不读它们（见下面的 autoScan）。
+  ...capability([".json", ".jsonl"], "document", "json-structural", DEFAULT_FILE_MAX_BYTES, { autoScan: false }),
+  ...capability([".xml"], "document", "xml-structural", DEFAULT_FILE_MAX_BYTES, { autoScan: false }),
+  // 压缩包读成文件清单，里面的文件逐个入库。不自动扫描：体积大，里面什么都有。
+  ...capability([".zip", ".rar", ".7z"], "document", "archive-list", RICH_MEDIA_FILE_MAX_BYTES, { autoScan: false }),
+  ...capability([".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".tif", ".tiff", ".heic"], "image", "image-vlm",
     RICH_MEDIA_FILE_MAX_BYTES, { autoScan: false, connectorImport: false }),
 ];
 
-export const IMAGE_IMPORT_EXTENSIONS = new Set([".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp"]);
+export const IMAGE_IMPORT_EXTENSIONS = new Set([
+  ".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".tif", ".tiff", ".heic",
+]);
 
 const byExtension = new Map(FILE_FORMAT_CAPABILITIES.map((item) => [item.extension, item]));
 

@@ -1,18 +1,20 @@
 {
   "name": "@nxcore/desktop",
-  "version": "0.1.9",
+  "productName": "Perago",
+  "version": "1.0.0",
   "private": true,
   "type": "module",
   "main": "./out/main/index.js",
   "scripts": {
-    "dev": "node scripts/prepare-vision-ocr.mjs && node scripts/prepare-open-connector.mjs && node scripts/prepare-oo-cli.mjs && node scripts/prepare-lark-cli.mjs && node scripts/prepare-ntn.mjs && node scripts/prepare-acp-adapters.mjs && node scripts/prepare-genoffice-runtime.mjs && node scripts/dev.mjs",
+    "dev": "node scripts/prepare-vision-ocr.mjs && node scripts/prepare-open-connector.mjs && node scripts/prepare-oo-cli.mjs && node scripts/prepare-lark-cli.mjs && node scripts/prepare-tmeet.mjs && node scripts/prepare-ntn.mjs && node scripts/prepare-acp-adapters.mjs && node scripts/prepare-genoffice-runtime.mjs && node scripts/dev.mjs",
     "build": "node scripts/prepare-vision-ocr.mjs && node scripts/prepare-genoffice-runtime.mjs && electron-vite build",
     "prepare:genoffice": "node scripts/prepare-genoffice-runtime.mjs",
     "prepare:lark-cli": "node scripts/prepare-lark-cli.mjs",
+    "prepare:tmeet": "node scripts/prepare-tmeet.mjs",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "package:mac": "node scripts/prepare-open-connector.mjs && node scripts/prepare-oo-cli.mjs && node scripts/prepare-lark-cli.mjs && node scripts/prepare-ntn.mjs && node scripts/prepare-acp-adapters.mjs && pnpm run build && electron-builder --mac dmg zip --arm64",
-    "package:win": "node scripts/prepare-open-connector.mjs && node scripts/prepare-oo-cli.mjs && node scripts/prepare-lark-cli.mjs && node scripts/prepare-ntn.mjs && node scripts/prepare-acp-adapters.mjs && pnpm run build && node scripts/generate-packaged-env.mjs && electron-builder --win nsis --x64 --publish never --config.npmRebuild=false",
+    "package:mac": "node scripts/prepare-open-connector.mjs && node scripts/prepare-oo-cli.mjs && node scripts/prepare-lark-cli.mjs && node scripts/prepare-tmeet.mjs && node scripts/prepare-ntn.mjs && node scripts/prepare-acp-adapters.mjs && pnpm run build && electron-builder --mac dmg zip --arm64",
+    "package:win": "node scripts/prepare-open-connector.mjs && node scripts/prepare-oo-cli.mjs && node scripts/prepare-lark-cli.mjs && node scripts/prepare-tmeet.mjs && node scripts/prepare-ntn.mjs && node scripts/prepare-acp-adapters.mjs && pnpm run build && node scripts/generate-packaged-env.mjs && electron-builder --win nsis --x64 --publish never --config.npmRebuild=false",
     "prepare:ntn": "node scripts/prepare-ntn.mjs",
     "prepare:acp-adapters": "node scripts/prepare-acp-adapters.mjs",
     "prepare:vision-ocr": "node scripts/prepare-vision-ocr.mjs",
@@ -73,13 +75,15 @@
     "react-markdown": "^10.1.0",
     "remark-gfm": "^4.0.1",
     "tar-stream": "^3.2.1",
-    "ws": "^8.18.3"
+    "ws": "^8.18.3",
+    "pptxgenjs": "^4.0.1"
   },
   "devDependencies": {
     "@electron/asar": "3.4.1",
     "@larksuite/cli": "1.0.93",
     "@oomol-lab/oo-cli": "1.7.5",
     "@oomol-lab/open-connector": "git+https://github.com/NxcoreAI/open-connector.git#806663488c6e8df92755d473cd866a1d80f2222f",
+    "@tencentcloud/tmeet": "v1.1.0",
     "@sentry/vite-plugin": "5.4.0",
     "@types/better-sqlite3": "^9.6.0",
     "@types/d3-force": "^3.0.10",
@@ -99,8 +103,8 @@
     "vitest": "^4.1.10"
   },
   "build": {
-    "appId": "ai.nxcore.everroom",
-    "productName": "EverRoom",
+    "appId": "ai.nxcore.perago",
+    "productName": "Perago",
     "protocols": [
       {
         "name": "EverRoom sign-in callback",
@@ -197,6 +201,13 @@
         ]
       },
       {
+        "from": "build/tmeet",
+        "to": "tmeet",
+        "filter": [
+          "**/*"
+        ]
+      },
+      {
         "from": "build/ntn",
         "to": "ntn",
         "filter": [
@@ -248,10 +259,10 @@
       "entitlementsInherit": "build/entitlements.mac.inherit.plist",
       "artifactName": "${productName}-${version}-${arch}.${ext}",
       "extendInfo": {
-        "NSMicrophoneUsageDescription": "EverRoom needs microphone access to record and transcribe your voice.",
-        "NSAudioCaptureUsageDescription": "EverRoom needs system audio access to record and transcribe audio playing on this Mac.",
-        "NSDocumentsFolderUsageDescription": "EverRoom needs access to selected folders to recognize supported documents in the file app.",
-        "NSDesktopFolderUsageDescription": "EverRoom needs access to selected folders to recognize supported documents in the file app."
+        "NSMicrophoneUsageDescription": "Perago needs microphone access to record and transcribe your voice.",
+        "NSAudioCaptureUsageDescription": "Perago needs system audio access to record and transcribe audio playing on this Mac.",
+        "NSDocumentsFolderUsageDescription": "Perago needs access to selected folders to recognize supported documents in the file app.",
+        "NSDesktopFolderUsageDescription": "Perago needs access to selected folders to recognize supported documents in the file app."
       },
       "target": [
         "dmg",

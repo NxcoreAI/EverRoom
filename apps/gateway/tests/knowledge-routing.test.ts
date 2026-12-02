@@ -8,6 +8,8 @@ import { entities, rooms } from "../src/infrastructure/database/schema.js";
 import {
   bestMatch,
   bigramDiceSimilarity,
+  faNameAffinity,
+  resolveSurnameTitle,
   normalizeEntityName,
 } from "../src/modules/knowledge/entity-index.js";
 import {
@@ -68,6 +70,62 @@ describe("③″ 实体名匹配", () => {
     const match = bestMatch("项目备忘录", ["备忘录", "别的名字"]);
     expect(match!.score).toBeGreaterThan(0);
     expect(match!.value).toBe("备忘录");
+  });
+});
+
+describe("FA 称谓解析（resolveSurnameTitle）", () => {
+  it("姓氏称谓命中唯一同姓人物", () => {
+    expect(resolveSurnameTitle("陈总", ["陈砚秋", "沈屿"])).toBe("陈砚秋");
+    expect(resolveSurnameTitle("沈总", ["陈砚秋", "沈屿", "李展萍"])).toBe("沈屿");
+  });
+
+  it("多候选不猜：两个同姓人物返回 null", () => {
+    expect(resolveSurnameTitle("陈总", ["陈砚秋", "陈天桥"])).toBeNull();
+  });
+
+  it("无同姓候选返回 null", () => {
+    expect(resolveSurnameTitle("王总", ["陈砚秋", "沈屿"])).toBeNull();
+  });
+
+  it("非称谓形态不触发（全名、机构名、拉丁串）", () => {
+    expect(resolveSurnameTitle("陈砚秋", ["陈砚秋"])).toBeNull();
+    expect(resolveSurnameTitle("星析科技", ["星析科技"])).toBeNull();
+    expect(resolveSurnameTitle("OK", ["OKR"])).toBeNull();
+  });
+
+  it("双字称谓（老师/教授/博士）与单字称谓都识别", () => {
+    expect(resolveSurnameTitle("王老师", ["王小明"])).toBe("王小明");
+    expect(resolveSurnameTitle("李董", ["李展萍"])).toBe("李展萍");
+  });
+});
+
+describe("FA 实体名归并打分（faNameAffinity）", () => {
+  it("转写同音异字：鲁阳/鲁扬 得满分；周引路/邹郢路 转写差一音节得 0.75", () => {
+    expect(faNameAffinity("鲁阳", "鲁扬")).toBe(1);
+    expect(faNameAffinity("周引路", "邹郢路")).toBe(0.75);
+  });
+
+  it("简称 vs 工商全称：清蓝 ⊂ 北京清蓝智汇科技有限公司", () => {
+    expect(faNameAffinity("清蓝", "北京清蓝智汇科技有限公司")).toBeGreaterThanOrEqual(0.85);
+    expect(faNameAffinity("清蓝", "PureblueAI清蓝")).toBeGreaterThanOrEqual(0.85);
+  });
+
+  it("简称 vs 全称：祥峰/祥峰中国 得包含分", () => {
+    expect(faNameAffinity("祥峰", "祥峰中国")).toBeGreaterThanOrEqual(0.85);
+  });
+
+  it("不相关的名字不误判（回退 Dice 低分）", () => {
+    expect(faNameAffinity("沈屿", "陈砚秋")).toBeLessThan(0.6);
+    expect(faNameAffinity("星析科技", "峰瑞远帆")).toBeLessThan(0.6);
+  });
+
+  it("纯英文名走回退 Dice（拼音签名 null）", () => {
+    expect(faNameAffinity("Satellite", "satellite")).toBe(1);
+    expect(faNameAffinity("Satellite", "Server")).toBeLessThan(0.6);
+  });
+
+  it("包含关系需短名够长：AI 这类 2 字母不触发", () => {
+    expect(faNameAffinity("AI", "PureblueAI清蓝")).toBeLessThan(0.6);
   });
 });
 
@@ -156,9 +214,10 @@ describe("③′⑤ LLM 输出解析", () => {
       ],
     }));
     // 同内容保留后到形态（实体引用更全的通常在后）；空内容跳过。
+    // FA 分级（fa-industry-iteration）：未标注 grade 的事实回落 opinion。
     expect(result.facts).toEqual([
-      { content: "林薇负责 V1 视觉设计", type: "关系", entities: ["林薇"] },
-      { content: "未知类型回落属性", type: "属性", entities: ["林薇"] },
+      { content: "林薇负责 V1 视觉设计", type: "关系", entities: ["林薇"], grade: "opinion" },
+      { content: "未知类型回落属性", type: "属性", entities: ["林薇"], grade: "opinion" },
     ]);
   });
 

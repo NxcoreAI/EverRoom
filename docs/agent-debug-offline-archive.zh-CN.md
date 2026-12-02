@@ -116,7 +116,7 @@ docs/agent-debug-page.zh-CN.md                                # 总览补「离�
 | 4 | typecheck `cd apps/desktop && node node_modules/typescript/bin/tsc --noEmit` | 既有 ThoughtsPane `10` 条基线，0 新增 |
 | 5 | 构建 `node node_modules/vite/bin/vite.js build --config vite.agent-debug.config.mts` | exit 0，1594 modules → css 17.05 kB / js 197.27 kB |
 | 6 | 离线冒烟（合成 fixture）`node scripts/agent-debug-offline-smoke.mjs` | 13/13 PASS |
-| 7 | 离线冒烟（真实归档）`… --archive "$HOME/Library/Application Support/EverRoom/agent-debug/main"` | 13/13 PASS（586 runs / 63 MB） |
+| 7 | 离线冒烟（真实归档）`… --archive "$HOME/Library/Application Support/Perago/agent-debug/main"` | 13/13 PASS（586 runs / 63 MB） |
 | 8 | 浏览器 e2e（合成 / 真实归档）`.tmp-inspect/agent-debug-offline-e2e/run.mjs [--archive <dir>]` | 14/14 PASS ×2；自动选中「历史归档 · 主网关 · 只读」、时间线/工具/事件/输出回放、「本次」禁用、1280×720 无横向溢出、console error 0 |
 | 9 | 在线回归（EverRoom 运行中） | live 来源 `available=true`、archive 来源并列、live snapshot/events 200、archive snapshot 200；浏览器默认选中 live「EverRoom 主网关」、连接态「在线」、无未捕获异常 |
 

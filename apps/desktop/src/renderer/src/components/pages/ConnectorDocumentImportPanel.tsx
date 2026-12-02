@@ -1,4 +1,4 @@
-import { ArrowUpRight, BookOpen, Bot, Boxes, FileDown, FileText, Files, FolderOpen, Info, LoaderCircle, PlugZap, RefreshCw, Search, TriangleAlert, X } from 'lucide-react'
+import { ArrowUpRight, BookOpen, Bot, Boxes, FileDown, FileText, Files, FolderOpen, Info, LoaderCircle, PlugZap, RefreshCw, Search, TriangleAlert, Video, X } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 import type {
@@ -22,6 +22,62 @@ import './ConnectorSyncPage.css'
  */
 
 const BATCH_POLL_MS = 2_000
+
+/** provider 差异：名称 / 列表措辞。腾讯会议一场录制 = 一篇文档，单位用"场"。 */
+type ProviderCopy = {
+  nameKey: 'surface:connectorSync.providerFeishu' | 'surface:connectorSync.providerNotion' | 'surface:connectorSync.providerTencentMeeting'
+  filterPlaceholderKey: 'surface:connectorSync.filterDocuments' | 'surface:connectorSync.filterMeetings'
+  emptyKey: 'surface:connectorSync.documentListEmpty' | 'surface:connectorSync.meetingListEmpty'
+  unitKey: 'surface:connectorSync.headCount' | 'surface:connectorSync.headCountMeetings'
+  allImportedKey: 'surface:connectorSync.allImported' | 'surface:connectorSync.allImportedMeetings'
+  filterNoMatchKey: 'surface:connectorSync.filterNoMatch' | 'surface:connectorSync.filterNoMatchMeetings'
+  importToRoomTooltipKey: 'surface:connectorSync.importToRoomTooltip' | 'surface:connectorSync.importMeetingsToRoomTooltip'
+  isCliStandalone: boolean
+  /** 空态下一步（可执行引导）。缺省只给"重新拉取"。 */
+  emptyNextStep?: { titleKey: string; bulletsKey: string[]; primaryLabelKey: string }
+}
+
+const PROVIDER_COPY: Record<ExternalDocumentProvider, ProviderCopy> = {
+  feishu: {
+    nameKey: 'surface:connectorSync.providerFeishu',
+    filterPlaceholderKey: 'surface:connectorSync.filterDocuments',
+    emptyKey: 'surface:connectorSync.documentListEmpty',
+    unitKey: 'surface:connectorSync.headCount',
+    allImportedKey: 'surface:connectorSync.allImported',
+    filterNoMatchKey: 'surface:connectorSync.filterNoMatch',
+    importToRoomTooltipKey: 'surface:connectorSync.importToRoomTooltip',
+    isCliStandalone: true,
+  },
+  notion: {
+    nameKey: 'surface:connectorSync.providerNotion',
+    filterPlaceholderKey: 'surface:connectorSync.filterDocuments',
+    emptyKey: 'surface:connectorSync.documentListEmpty',
+    unitKey: 'surface:connectorSync.headCount',
+    allImportedKey: 'surface:connectorSync.allImported',
+    filterNoMatchKey: 'surface:connectorSync.filterNoMatch',
+    importToRoomTooltipKey: 'surface:connectorSync.importToRoomTooltip',
+    isCliStandalone: false,
+  },
+  'tencent-meeting': {
+    nameKey: 'surface:connectorSync.providerTencentMeeting',
+    filterPlaceholderKey: 'surface:connectorSync.filterMeetings',
+    emptyKey: 'surface:connectorSync.meetingListEmpty',
+    unitKey: 'surface:connectorSync.headCountMeetings',
+    allImportedKey: 'surface:connectorSync.allImportedMeetings',
+    filterNoMatchKey: 'surface:connectorSync.filterNoMatchMeetings',
+    importToRoomTooltipKey: 'surface:connectorSync.importMeetingsToRoomTooltip',
+    isCliStandalone: true,
+    emptyNextStep: {
+      titleKey: 'surface:connectorSync.meetingEmptyTitle',
+      bulletsKey: [
+        'surface:connectorSync.meetingEmptyBulletRecord',
+        'surface:connectorSync.meetingEmptyBulletScope',
+        'surface:connectorSync.meetingEmptyBulletEdition',
+      ],
+      primaryLabelKey: 'surface:connectorSync.meetingEmptyAction',
+    },
+  },
+}
 
 function formatTime(value: string | null, locale: AppLocale): string {
   return value ? new Date(value).toLocaleDateString(locale) : ''
@@ -58,6 +114,7 @@ export function ConnectorDocumentImportPanel({
 }) {
   const { locale, t } = useLocale()
   const external = window.nxcore?.externalDocuments
+  const copy = PROVIDER_COPY[lockedProvider ?? 'feishu']
 
   const [ownConnections, setOwnConnections] = useState<OpenConnectorConnectionSummary[]>([])
   const connections = useMemo(
@@ -104,6 +161,14 @@ export function ConnectorDocumentImportPanel({
   const [warnings, setWarnings] = useState<string[]>([])
   const [listLoading, setListLoading] = useState(false)
   const [listError, setListError] = useState<string | null>(null)
+  /** 额度用完（腾讯会议按天限次）：常驻一条，不当普通错误一闪而过。 */
+  const [quotaNotice, setQuotaNotice] = useState<string | null>(null)
+  /** 这次列表是实时从平台拉回来的；回显缓存时为 null。腾讯会议靠它说明“查的是哪一段”。 */
+  const [listedAt, setListedAt] = useState<string | null>(null)
+  /** 腾讯会议往前翻历史：翻到哪儿了、是否已经翻完。 */
+  const [olderCursor, setOlderCursor] = useState<string | null>(null)
+  const [olderExhausted, setOlderExhausted] = useState(false)
+  const [olderLoading, setOlderLoading] = useState(false)
   const [filter, setFilter] = useState('')
   const [showImported, setShowImported] = useState(false)
   /** 渲染窗口：上万行列表只先渲染前 200 行，"显示更多"逐批放出。 */
@@ -134,6 +199,8 @@ export function ConnectorDocumentImportPanel({
   const [roomsLoading, setRoomsLoading] = useState(false)
   const [roomQuery, setRoomQuery] = useState('')
   const pollRef = useRef<number | null>(null)
+  /** 已自动拉取过的目标（provider::connectionName）。 */
+  const autoLoadedTargetRef = useRef('')
   const runCancelRef = useRef(false)
   const currentBatchIdRef = useRef<string | null>(null)
   const unmountedRef = useRef(false)
@@ -159,17 +226,53 @@ export function ConnectorDocumentImportPanel({
     if (!external || listLoading) return
     setListLoading(true)
     setListError(null)
+    setQuotaNotice(null)
     try {
       const response = await external.importList(provider, connectionName || undefined, undefined, mode)
       setItems(response.items)
       setWarnings(response.warnings.map((warning) => warning.message))
-      if (mode === 'full') setSelected(new Set())
+      setListedAt(new Date().toISOString())
+      if (mode === 'full') {
+        // 重新拉取 = 从最近 30 天重新开始翻。
+        setSelected(new Set())
+        setOlderCursor(null)
+        setOlderExhausted(false)
+      }
     } catch (error) {
-      setListError(error instanceof Error ? error.message : String(error))
+      const message = error instanceof Error ? error.message : String(error)
+      if (message.includes('IMPORT_QUOTA_EXCEEDED')) setQuotaNotice(message)
+      else setListError(message)
     } finally {
       setListLoading(false)
     }
   }, [external, provider, connectionName, listLoading])
+
+  /**
+   * 腾讯会议往前翻一段历史。每翻一次花掉一次接口额度，所以只由按钮触发，
+   * 不自动翻。翻到的合并进缓存，列表整体换成翻完之后的完整那份。
+   */
+  const loadOlder = useCallback(async () => {
+    if (!external || olderLoading) return
+    setOlderLoading(true)
+    setListError(null)
+    setQuotaNotice(null)
+    try {
+      const response = await external.importListOlder(provider, connectionName || undefined, olderCursor ?? undefined)
+      setItems(response.items)
+      setWarnings(response.warnings.map((warning) => warning.message))
+      setOlderCursor(response.nextCursor)
+      if (response.exhausted) {
+        setOlderExhausted(true)
+        setQuotaNotice(t('surface:connectorSync.meetingOlderExhausted', { date: new Date(response.nextCursor).toLocaleDateString(locale) }))
+      }
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error)
+      if (message.includes('IMPORT_QUOTA_EXCEEDED')) setQuotaNotice(message)
+      else setListError(message)
+    } finally {
+      setOlderLoading(false)
+    }
+  }, [external, provider, connectionName, olderCursor, olderLoading])
 
   // 打开/切换 provider 或连接时先回显上次列举缓存（秒开）；缓存过期则后台
   // 增量刷新，导入后无需手动全量。imported 徽标由服务端按当前库重算。
@@ -177,6 +280,14 @@ export function ConnectorDocumentImportPanel({
     if (!external) return
     setShowImported(false)
     setVisibleCount(RENDER_BATCH)
+    // 同一目标只自动拉取一次：加载会翻转 listLoading → loadDocuments 换新 → 本 effect
+    // 重跑。不设闸门时，列表为空 / 缓存过期 / 刷新失败都会拉完又拉，界面来回闪动。
+    const target = `${provider}::${connectionName}`
+    const autoLoad = (mode: 'full' | 'delta') => {
+      if (autoLoadedTargetRef.current === target || listLoading) return
+      autoLoadedTargetRef.current = target
+      void loadDocuments(mode)
+    }
     void external.importList(provider, connectionName || undefined, true)
       .then((response) => {
         if (response.fetchedAt && response.items.length > 0) {
@@ -184,16 +295,16 @@ export function ConnectorDocumentImportPanel({
           setWarnings(response.warnings.map((warning) => warning.message))
           setSelected(new Set())
           if (Date.now() - new Date(response.fetchedAt).getTime() > LIST_STALE_MS) {
-            void loadDocuments('delta')
+            autoLoad('delta')
           }
         } else {
-          void loadDocuments('full')
+          autoLoad('full')
         }
       })
       .catch(() => {
-        void loadDocuments('full')
+        autoLoad('full')
       })
-  }, [external, provider, connectionName, loadDocuments])
+  }, [external, provider, connectionName, loadDocuments, listLoading])
 
   // 已导入的默认收起：列表只呈现增量，开关放出全量（重导入走候选版本语义）。
   const importedCount = useMemo(() => items.filter((item) => item.imported).length, [items])
@@ -468,7 +579,7 @@ export function ConnectorDocumentImportPanel({
     }
   }
 
-  const connectionMissing = !standalone && !listLoading
+  const connectionMissing = !standalone && !copy.isCliStandalone && !listLoading
     && (activeConnections.length === 0 || Boolean(listError?.includes('IMPORT_CONNECTION_REQUIRED')))
   // 授权中轮询：主进程打开授权页后，每 3s 检查一次连接，新连接出现即提示卡消失。
   useEffect(() => {
@@ -480,6 +591,12 @@ export function ConnectorDocumentImportPanel({
     if (authorizing && activeConnections.length > 0) setAuthorizing(false)
   }, [authorizing, activeConnections])
   const goAuthorize = () => {
+    // CLI 本地授权的 provider（飞书 lark-cli / 腾讯会议 tmeet）：授权态由数据源页
+    // 的 agent-auth 控制器维护，不走 oo 的 startAuthorization。
+    if (copy.isCliStandalone) {
+      void window.nxcore?.agentAuth?.start({ provider: lockedProvider === 'tencent-meeting' ? 'tencent-meeting' : 'feishu' }).catch(() => undefined)
+      return
+    }
     setAuthorizing(true)
     void window.nxcore?.cliConnector.startAuthorization(provider)
       .then(() => {
@@ -510,7 +627,7 @@ export function ConnectorDocumentImportPanel({
   }, [rooms, roomQuery])
 
   const originIcon = (origin: ExternalDocumentListItem['origin']) =>
-    origin === 'wiki' ? <BookOpen aria-hidden="true" /> : origin === 'drive' ? <FolderOpen aria-hidden="true" /> : <FileText aria-hidden="true" />
+    origin === 'wiki' ? <BookOpen aria-hidden="true" /> : origin === 'drive' ? <FolderOpen aria-hidden="true" /> : origin === 'record' ? <Video aria-hidden="true" /> : <FileText aria-hidden="true" />
 
   const renderRow = (item: ExternalDocumentListItem) => {
     const status = batchStatusById.get(item.remoteDocumentId)
@@ -565,18 +682,21 @@ export function ConnectorDocumentImportPanel({
         </div>
       )}
 
+      {/* 引导式空态下列表为空且无过滤词：工具条只剩一个孤零零的刷新图标，隐藏
+       *（空态卡片自带操作按钮）。有过滤词/警告/已导入项时照常显示。 */}
+      {!(copy.emptyNextStep && items.length === 0 && !listLoading && !filter) && (
       <div className="connector-doc-toolbar">
         {lockedProvider && !embedded ? (
           <span className="connector-doc-provider-chip">
             <SourceIcon kind={lockedProvider} />
-            {t(lockedProvider === 'feishu' ? 'surface:connectorSync.providerFeishu' : 'surface:connectorSync.providerNotion')}
+            {t(copy.nameKey)}
           </span>
         ) : null}
         {!lockedProvider ? (
           <div className="connector-segmented">
             {providerOptions.map((service) => (
               <button key={service} type="button" data-active={String(provider === service)} onClick={() => setProvider(service)}>
-                {t(service === 'feishu' ? 'surface:connectorSync.providerFeishu' : 'surface:connectorSync.providerNotion')}
+                {t(PROVIDER_COPY[service].nameKey)}
               </button>
             ))}
           </div>
@@ -597,7 +717,7 @@ export function ConnectorDocumentImportPanel({
             <input
               value={filter}
               onChange={(event) => setFilter(event.target.value)}
-              placeholder={t('surface:connectorSync.filterDocuments')}
+              placeholder={t(copy.filterPlaceholderKey)}
             />
             {filter ? (
               <button
@@ -623,6 +743,18 @@ export function ConnectorDocumentImportPanel({
               : t('surface:connectorSync.showImported', { count: String(importedCount) })}
           </button>
         ) : null}
+        {provider === 'tencent-meeting' && items.length > 0 && !olderExhausted ? (
+          <button
+            type="button"
+            className="connector-text-btn"
+            disabled={olderLoading || listLoading || batchRunning}
+            title={t('surface:connectorSync.meetingOlderTooltip')}
+            onClick={() => void loadOlder()}
+          >
+            {olderLoading ? <LoaderCircle className="spin" /> : null}
+            {t('surface:connectorSync.meetingOlder')}
+          </button>
+        ) : null}
         <button
           type="button"
           className="connector-icon-btn"
@@ -634,6 +766,22 @@ export function ConnectorDocumentImportPanel({
           {listLoading ? <LoaderCircle className="spin" /> : <RefreshCw />}
         </button>
       </div>
+      )}
+
+      {provider === 'tencent-meeting' ? (
+        <div className="connector-doc-plan">
+          <span>
+            {t('surface:connectorSync.meetingLimit')}
+            {listedAt ? ` · ${t('surface:connectorSync.meetingListedAt', { time: new Date(listedAt).toLocaleString(locale) })}` : ''}
+          </span>
+        </div>
+      ) : null}
+      {quotaNotice ? (
+        <div className="connector-doc-warning" role="alert" data-quota="true">
+          <TriangleAlert aria-hidden="true" />
+          <span>{quotaNotice}</span>
+        </div>
+      ) : null}
 
       {connectionMissing ? (
         <div className="connector-doc-connect-hint">
@@ -650,7 +798,8 @@ export function ConnectorDocumentImportPanel({
           </div>
         </div>
       ) : null}
-      {warnings.length > 0 ? (
+      {/* 引导式空态（emptyNextStep）已在下方解释"为什么空"，不再叠一条同义警告。 */}
+      {warnings.length > 0 && !(copy.emptyNextStep && items.length === 0 && !listLoading) ? (
         <div className="connector-doc-warning">
           <TriangleAlert aria-hidden="true" />
           <span>{warnings.join(' · ')}</span>
@@ -675,14 +824,14 @@ export function ConnectorDocumentImportPanel({
                 aria-label={t('surface:connectorSync.selectAllDocuments')}
               />
               <span>{t('surface:connectorSync.selectAllDocuments')}</span>
-              <span className="connector-doc-head-count">{t('surface:connectorSync.headCount', { selected: String(selected.size), total: String(visibleSelectableIds.length) })}</span>
+              <span className="connector-doc-head-count">{t(copy.unitKey, { selected: String(selected.size), total: String(visibleSelectableIds.length) })}</span>
             </label>
             {visibleItems.length === 0 ? (
               <div className="connector-doc-list-empty">
                 <span>
                   {filter.trim()
-                    ? t('surface:connectorSync.filterNoMatch', { query: filter.trim() })
-                    : t('surface:connectorSync.allImported', { count: String(importedCount) })}
+                    ? t(copy.filterNoMatchKey, { query: filter.trim() })
+                    : t(copy.allImportedKey, { count: String(importedCount) })}
                 </span>
                 {filter.trim() ? (
                   <button type="button" onClick={() => setFilter('')}>{t('surface:connectorSync.filterClear')}</button>
@@ -738,7 +887,7 @@ export function ConnectorDocumentImportPanel({
                   type="button"
                   className="primary-button"
                   disabled={selected.size === 0 || batchStarting}
-                  title={t('surface:connectorSync.importToRoomTooltip')}
+                  title={t(copy.importToRoomTooltipKey)}
                   onClick={() => void openRoomPicker()}
                 >
                   <FileDown aria-hidden="true" />
@@ -793,14 +942,32 @@ export function ConnectorDocumentImportPanel({
           {[0, 1, 2, 3, 4].map((index) => <span key={index} style={{ animationDelay: `${index * 120}ms` }} />)}
         </div>
       ) : !listError ? (
+        copy.emptyNextStep ? (
+          // 腾讯会议空态：说清"为什么空"的三个原因 + 可执行的下一步，
+          // 而不是一个在空列表上再点还是空的"加载"按钮。
+          <div className="connector-doc-empty connector-doc-empty-guided">
+            <Video aria-hidden="true" className="connector-doc-empty-icon" />
+            <strong className="connector-doc-empty-title">{t(copy.emptyNextStep.titleKey)}</strong>
+            <ul className="connector-doc-empty-reasons">
+              {copy.emptyNextStep.bulletsKey.map((key) => <li key={key}>{t(key)}</li>)}
+            </ul>
+            <div className="connector-doc-empty-actions">
+              <button type="button" className="primary-button" disabled={batchRunning} onClick={() => void loadDocuments()}>
+                <RefreshCw aria-hidden="true" />
+                {t(copy.emptyNextStep.primaryLabelKey)}
+              </button>
+            </div>
+          </div>
+        ) : (
         <div className="connector-doc-empty">
           <Files aria-hidden="true" />
-          <p>{t('surface:connectorSync.documentListEmpty')}</p>
+          <p>{t(copy.emptyKey)}</p>
           <button type="button" className="primary-button" disabled={batchRunning} onClick={() => void loadDocuments()}>
             <RefreshCw aria-hidden="true" />
             {t('surface:connectorSync.loadDocuments')}
           </button>
         </div>
+        )
       ) : null}
 
       {roomPickerOpen ? (

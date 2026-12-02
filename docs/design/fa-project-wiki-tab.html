@@ -1,0 +1,408 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>项目页 · wiki 标签</title>
+<style>
+  :root {
+    --paper: #ffffff;
+    --well: #f6f6f7;
+    --well-2: #ececef;
+    --ink: #0a0a0b;
+    --ink-2: #5c5c64;
+    --ink-3: #767680;
+    --rule: #e4e4e8;
+    --line: #ececef;
+    --live: #7c6cf0;
+    --radius: 18px;
+    --font: -apple-system, BlinkMacSystemFont, "PingFang SC", "Helvetica Neue", "Microsoft YaHei", sans-serif;
+    --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    height: 100vh;
+    display: grid;
+    grid-template-columns: 232px minmax(0, 1fr);
+    background: var(--well);
+    color: var(--ink);
+    font: 14px/1.5 var(--font);
+    -webkit-font-smoothing: antialiased;
+  }
+
+  /* ===== 左侧名单（只是背景，说明 wiki 页在图上的位置） ===== */
+  .roster {
+    padding: 18px 14px;
+    border-right: 1px solid var(--line);
+    background: var(--well);
+    overflow: hidden;
+  }
+  .roster h4 {
+    margin: 0 0 10px;
+    color: var(--ink-3);
+    font: 500 11.5px/1.4 var(--mono);
+    letter-spacing: .03em;
+  }
+  .roster-row {
+    padding: 8px 10px;
+    border-radius: 10px;
+    color: var(--ink-2);
+    font-size: 13.5px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .roster-row.on { background: var(--paper); color: var(--ink); font-weight: 600; box-shadow: inset 0 0 0 1px var(--rule); }
+
+  /* ===== 项目内容区 ===== */
+  .project {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    background: var(--paper);
+    border-top-left-radius: var(--radius);
+  }
+  .phead {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    padding: 20px 28px 10px;
+  }
+  .face {
+    position: relative;
+    width: 48px; height: 48px;
+    flex: none;
+    border-radius: 50%;
+    background: #efeff2;
+    display: grid; place-items: center;
+    font-weight: 700; font-size: 15px; color: var(--ink-2);
+  }
+  .face i {
+    position: absolute; right: 1px; bottom: 1px;
+    width: 11px; height: 11px;
+    border-radius: 50%;
+    border: 2px solid var(--paper);
+    background: var(--live);
+  }
+  .phead-name { font-size: 17px; font-weight: 650; line-height: 1.3; }
+  .phead-note { color: var(--ink-2); font-size: 12.5px; }
+
+  .tabrow { padding: 0 28px 0; }
+  .tabs {
+    display: inline-flex;
+    flex-wrap: wrap;
+    gap: 2px;
+    padding: 3px;
+    border-radius: 999px;
+    background: var(--well);
+  }
+  .tabs button {
+    height: 30px;
+    padding: 0 13px;
+    border: 0;
+    border-radius: 999px;
+    background: none;
+    color: var(--ink-2);
+    font: 500 13px/1 var(--font);
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  .tabs button:hover { color: var(--ink); }
+  .tabs button[aria-selected="true"] { background: var(--ink); color: #fff; }
+
+  /* ===== wiki 页体：左目录，右正文 ===== */
+  .wiki {
+    flex: 1;
+    min-height: 0;
+    display: grid;
+    grid-template-columns: 236px minmax(0, 1fr);
+    margin: 14px 0 0;
+    border-top: 1px solid var(--line);
+  }
+
+  .tree {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    padding: 12px 10px 20px 22px;
+    border-right: 1px solid var(--line);
+  }
+  .tree-tools { display: flex; gap: 6px; margin-bottom: 10px; }
+  .search {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    height: 30px;
+    padding: 0 10px;
+    border-radius: 9px;
+    background: var(--well);
+    color: var(--ink-3);
+    font-size: 12.5px;
+  }
+  .tree-list { overflow-y: auto; min-height: 0; }
+  .tree-group {
+    margin: 4px 0 2px;
+    padding: 0 8px;
+    color: var(--ink-3);
+    font: 500 11px/1.8 var(--mono);
+    letter-spacing: .04em;
+  }
+  .node {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    width: 100%;
+    padding: 5px 8px;
+    border: 0;
+    border-radius: 8px;
+    background: none;
+    color: var(--ink-2);
+    font: 13px/1.45 var(--font);
+    text-align: left;
+    cursor: pointer;
+  }
+  .node:hover { background: var(--well); color: var(--ink); }
+  .node.on { background: var(--well-2); color: var(--ink); font-weight: 600; }
+  .node .n { margin-left: auto; color: var(--ink-3); font: 400 11px/1 var(--mono); }
+  .node.child { padding-left: 24px; }
+  .caret { width: 10px; flex: none; color: var(--ink-3); font-size: 10px; }
+
+  .reader {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 18px 28px 48px;
+  }
+  .reader-bar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    max-width: 720px;
+  }
+  .reader-bar .path { color: var(--ink-3); font: 400 11.5px/1.4 var(--mono); }
+  .reader-bar .spacer { flex: 1; }
+  .toggle {
+    display: inline-flex;
+    gap: 2px;
+    padding: 3px;
+    border-radius: 999px;
+    background: var(--well);
+  }
+  .toggle button {
+    height: 27px;
+    padding: 0 11px;
+    border: 0;
+    border-radius: 999px;
+    background: none;
+    color: var(--ink-2);
+    font: 500 12.5px/1 var(--font);
+    cursor: pointer;
+  }
+  .toggle button.on { background: var(--paper); color: var(--ink); box-shadow: inset 0 0 0 1px var(--rule); }
+  .ghost {
+    height: 27px;
+    padding: 0 11px;
+    border: 0;
+    border-radius: 999px;
+    background: none;
+    color: var(--ink-2);
+    font: 500 12.5px/1 var(--font);
+    cursor: pointer;
+  }
+  .ghost:hover { background: var(--well); color: var(--ink); }
+
+  .article { max-width: 720px; margin-top: 18px; }
+  .article h1 { margin: 0 0 14px; font-size: 20px; font-weight: 650; }
+  .article h2 { margin: 26px 0 8px; font-size: 15.5px; font-weight: 650; }
+  .article p { margin: 0 0 10px; color: #26262a; font-size: 13.5px; line-height: 1.75; }
+  .article .link { color: var(--ink); text-decoration: underline; text-decoration-color: var(--ink-3); text-underline-offset: 3px; cursor: pointer; }
+  .article ul { margin: 0 0 10px; padding-left: 18px; color: #26262a; font-size: 13.5px; line-height: 1.75; }
+  .article .meta { color: var(--ink-3); font: 400 12px/1.5 var(--mono); }
+
+  /* 图谱视图（占位）：示意切换后的样子 */
+  .graph {
+    flex: 1;
+    display: none;
+    margin-top: 14px;
+    border-radius: var(--radius);
+    background:
+      radial-gradient(circle at 30% 30%, rgba(124, 108, 240, .12), transparent 40%),
+      var(--well);
+    position: relative;
+    overflow: hidden;
+  }
+  .graph.on { display: block; }
+  .gdot {
+    position: absolute;
+    display: grid; place-items: center;
+    min-width: 0;
+    padding: 4px 10px;
+    border-radius: 999px;
+    background: var(--paper);
+    color: var(--ink);
+    font-size: 12px;
+    box-shadow: 0 1px 3px rgba(10,10,11,.08), inset 0 0 0 1px var(--rule);
+  }
+  .gdot.core { background: var(--ink); color: #fff; box-shadow: none; font-weight: 600; }
+  .gstat {
+    position: absolute; left: 16px; bottom: 14px;
+    color: var(--ink-3); font: 400 11.5px/1.5 var(--mono);
+  }
+  svg.glinks { position: absolute; inset: 0; width: 100%; height: 100%; }
+  svg.glinks line { stroke: #d9d9df; stroke-width: 1; }
+
+  /* 空态 */
+  .empty {
+    display: grid;
+    place-items: center;
+    height: 100%;
+    color: var(--ink-2);
+    font-size: 13.5px;
+    text-align: center;
+  }
+
+  /* 说明条：原型自己的，不进应用 */
+  .proto-note {
+    position: fixed;
+    right: 18px; bottom: 14px;
+    color: var(--ink-3);
+    font: 400 11px/1.5 var(--mono);
+  }
+</style>
+</head>
+<body>
+  <!-- 名单一栏：只做背景 -->
+  <aside class="roster">
+    <h4>名单</h4>
+    <div class="roster-row">谦恒资本</div>
+    <div class="roster-row on">星桥数据 · A 轮</div>
+    <div class="roster-row">北辰医疗</div>
+    <div class="roster-row">屿见科技</div>
+    <div class="roster-row">见山物流</div>
+  </aside>
+
+  <main class="project">
+    <header class="phead">
+      <div class="face">星<i></i></div>
+      <div>
+        <div class="phead-name">星桥数据</div>
+        <div class="phead-note">A 轮 · 正在尽调</div>
+      </div>
+    </header>
+
+    <div class="tabrow">
+      <nav class="tabs" role="tablist" aria-label="项目内容">
+        <button type="button" role="tab" aria-selected="false">概览</button>
+        <button type="button" role="tab" aria-selected="false">进展</button>
+        <button type="button" role="tab" aria-selected="false">投资人</button>
+        <button type="button" role="tab" aria-selected="false">资料</button>
+        <button type="button" role="tab" aria-selected="false">动态</button>
+        <button type="button" role="tab" aria-selected="true">wiki</button>
+      </nav>
+    </div>
+
+    <section class="wiki" id="wiki">
+      <div class="tree">
+        <div class="tree-tools">
+          <label class="search">搜索页面…</label>
+        </div>
+        <div class="tree-list">
+          <div class="tree-group">导读</div>
+          <button type="button" class="node on"><span class="caret">›</span>概览</button>
+          <button type="button" class="node"><span class="caret">›</span>目的与范围</button>
+
+          <div class="tree-group">概念</div>
+          <button type="button" class="node"><span class="caret">▾</span>产品与市场<span class="n">6</span></button>
+          <button type="button" class="node child">实时数仓</button>
+          <button type="button" class="node child">客户与案例</button>
+          <button type="button" class="node"><span class="caret">▸</span>团队<span class="n">4</span></button>
+
+          <div class="tree-group">实体</div>
+          <button type="button" class="node"><span class="caret">▸</span>公司<span class="n">3</span></button>
+          <button type="button" class="node"><span class="caret">▸</span>人<span class="n">5</span></button>
+
+          <div class="tree-group">来源</div>
+          <button type="button" class="node"><span class="caret">▸</span>会议纪要<span class="n">8</span></button>
+          <button type="button" class="node"><span class="caret">▸</span>文档<span class="n">3</span></button>
+        </div>
+      </div>
+
+      <div class="reader" id="reader">
+        <div class="reader-bar">
+          <span class="path">wiki/overview.md</span>
+          <span class="spacer"></span>
+          <div class="toggle" role="tablist" aria-label="wiki 视图">
+            <button type="button" class="on" data-view="pages">页面</button>
+            <button type="button" data-view="graph">图谱</button>
+          </div>
+          <button type="button" class="ghost">刷新</button>
+        </div>
+
+        <article class="article">
+          <h1>星桥数据 · 项目概览</h1>
+          <p class="meta">更新于 2026-12-01 · 22 个页面 · 来自 8 场会议、3 份文档</p>
+          <p>星桥数据做实时数仓，客户集中在零售和物流。团队 30 人，总部在杭州。目前接洽 A 轮，拟融资 8000 万元人民币。</p>
+          <h2>本轮要点</h2>
+          <ul>
+            <li>收入：2025 年 4200 万元，2026 年预测 7500 万元。</li>
+            <li>客户：累计 34 家，续费率 91%。</li>
+            <li>竞争：见 <span class="link">产品与市场</span> 页。</li>
+          </ul>
+          <h2>相关</h2>
+          <p>创始人背景见 <span class="link">团队</span>；最近一场尽调会见 <span class="link">会议纪要 / 2026-11-28 尽调</span>。</p>
+        </article>
+      </div>
+
+      <!-- 图谱视图占位 -->
+      <div class="graph" id="graph">
+        <svg class="glinks" aria-hidden="true">
+          <line x1="26%" y1="34%" x2="48%" y2="26%"></line>
+          <line x1="26%" y1="34%" x2="40%" y2="56%"></line>
+          <line x1="48%" y1="26%" x2="66%" y2="38%"></line>
+          <line x1="40%" y1="56%" x2="66%" y2="38%"></line>
+          <line x1="40%" y1="56%" x2="34%" y2="76%"></line>
+          <line x1="66%" y1="38%" x2="58%" y2="66%"></line>
+        </svg>
+        <span class="gdot core" style="left:20%;top:26%">概览</span>
+        <span class="gdot" style="left:44%;top:16%">产品与市场</span>
+        <span class="gdot" style="left:34%;top:50%">团队</span>
+        <span class="gdot" style="left:62%;top:30%">客户与案例</span>
+        <span class="gdot" style="left:28%;top:70%">融资</span>
+        <span class="gdot" style="left:54%;top:60%">尽调 2026-11-28</span>
+        <span class="gstat">22 个页面 · 31 条内链</span>
+      </div>
+    </section>
+  </main>
+
+  <div class="proto-note">原型：项目页新增 wiki 标签（左目录、右正文、可切图谱）</div>
+
+<script>
+  // 页面 / 图谱切换
+  const reader = document.getElementById('reader');
+  const graph = document.getElementById('graph');
+  document.querySelectorAll('.toggle button').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('.toggle button').forEach((b) => b.classList.toggle('on', b === btn));
+      const showGraph = btn.dataset.view === 'graph';
+      graph.classList.toggle('on', showGraph);
+      reader.style.display = showGraph ? 'none' : '';
+    });
+  });
+  // 目录选中
+  document.querySelectorAll('.node').forEach((node) => {
+    node.addEventListener('click', () => {
+      document.querySelectorAll('.node').forEach((n) => n.classList.toggle('on', n === node));
+    });
+  });
+  // 顶部标签只演示选中态
+  document.querySelectorAll('.tabs button').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('.tabs button').forEach((b) => b.setAttribute('aria-selected', String(b === btn)));
+    });
+  });
+</script>
+</body>
+</html>

@@ -1,0 +1,479 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>五个标签放进侧栏 — 布局原型</title>
+<style>
+  :root {
+    --fa-paper: #ffffff;
+    --fa-well: #f6f6f7;
+    --fa-well-2: #efeff1;
+    --fa-ink: #0a0a0b;
+    --fa-ink-2: #5c5c64;
+    --fa-ink-3: #767680;
+    --fa-line: #e4e4e8;
+    --fa-warn: #b4342a;
+    --fa-font: -apple-system, BlinkMacSystemFont, "PingFang SC", "Helvetica Neue", sans-serif;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    height: 100vh;
+    display: flex;
+    font: 400 14px/1.6 var(--fa-font);
+    color: var(--fa-ink);
+    background: var(--fa-paper);
+    -webkit-font-smoothing: antialiased;
+    overflow: hidden;
+  }
+
+  /* ===== 侧栏 ===== */
+  .side {
+    display: flex;
+    flex-direction: column;
+    width: 260px;
+    flex: none;
+    height: 100%;
+    background: var(--fa-well);
+    border-right: 1px solid var(--fa-line);
+  }
+  .side-top {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+    padding: 14px;
+  }
+  .round-btn {
+    display: grid;
+    place-items: center;
+    width: 38px;
+    height: 38px;
+    border: 0;
+    border-radius: 50%;
+    background: var(--fa-paper);
+    color: var(--fa-ink);
+    font-size: 16px;
+    cursor: pointer;
+  }
+  .round-btn:hover { background: var(--fa-well-2); }
+
+  .side-body {
+    flex: 1;
+    min-height: 0;
+    padding: 0 10px 10px;
+    overflow-y: auto;
+  }
+
+  .row-name { display: block; font-weight: 500; }
+  .row-sub { display: block; color: var(--fa-ink-2); font-size: 12.5px; }
+
+  .side-label {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 14px 8px 4px;
+    color: var(--fa-ink-3);
+    font-size: 12px;
+  }
+  .label-n {
+    padding: 0 6px;
+    border-radius: 8px;
+    background: var(--fa-well-2);
+    font-size: 11px;
+  }
+
+  /* 五个标签竖排 */
+  .tabs {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 6px 0;
+  }
+  .tab-row {
+    display: grid;
+    grid-template-columns: 36px minmax(0, 1fr);
+    gap: 10px;
+    align-items: center;
+    width: 100%;
+    padding: 7px 8px;
+    border: 0;
+    border-radius: 14px;
+    background: none;
+    color: var(--fa-ink);
+    font: inherit;
+    font-weight: 450;
+    text-align: left;
+    cursor: pointer;
+  }
+  .tab-row:hover { background: var(--fa-line); }
+  .tab-row[data-current="true"] { background: var(--fa-line); }
+  .tab-icon {
+    display: grid;
+    place-items: center;
+    width: 36px;
+    height: 36px;
+    border-radius: 10px;
+    background: var(--fa-paper);
+    color: var(--fa-ink-2);
+    font-size: 15px;
+  }
+  .tab-row[data-current="true"] .tab-icon {
+    background: #1f1f23;
+    color: #fff;
+  }
+
+  /* 项目名单 */
+  .proj {
+    display: grid;
+    grid-template-columns: 44px minmax(0, 1fr) auto;
+    gap: 12px;
+    align-items: center;
+    width: 100%;
+    padding: 8px;
+    border: 0;
+    border-radius: 16px;
+    background: none;
+    color: var(--fa-ink);
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+  }
+  .proj:hover, .proj[data-current="true"] { background: var(--fa-line); }
+  .avatar {
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    border-radius: 50%;
+    background: #dbe6ff;
+    color: #2a4fb8;
+    font-size: 13px;
+  }
+  .proj-n { color: var(--fa-ink-3); font-size: 12px; white-space: nowrap; }
+
+  /* ===== 内容区 ===== */
+  .main {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    padding: 20px 28px;
+    overflow: hidden;
+  }
+  .main-head {
+    display: flex;
+    align-items: baseline;
+    gap: 10px;
+    padding-bottom: 16px;
+    border-bottom: 1px solid var(--fa-line);
+  }
+  .main-title { font-size: 22px; font-weight: 600; }
+  .main-hint { color: var(--fa-ink-3); font-size: 12.5px; }
+  .main-body {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+  }
+  .placeholder {
+    flex: 1;
+    display: grid;
+    place-items: center;
+    color: var(--fa-ink-3);
+    font-size: 15px;
+  }
+
+  /* ===== 看板 ===== */
+  .board {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    gap: 10px;
+    padding-top: 16px;
+    overflow-x: auto;
+  }
+  .col {
+    flex: 0 0 212px;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+  }
+  .col-head {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 2px 4px 10px;
+    font-size: 13px;
+    font-weight: 600;
+  }
+  .dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    flex: none;
+  }
+  .col-n { color: var(--fa-ink-3); font-weight: 400; font-size: 12px; }
+  .cards {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    min-height: 0;
+    overflow-y: auto;
+    padding-bottom: 12px;
+  }
+  .card {
+    display: block;
+    width: 100%;
+    padding: 10px 12px;
+    border: 1px solid var(--fa-line);
+    border-radius: 12px;
+    background: var(--fa-paper);
+    color: var(--fa-ink);
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+  }
+  .card:hover { border-color: #c9c9d0; }
+  .card[data-current="true"] { border-color: #1f1f23; }
+  .card-top {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .card-name { font-weight: 500; }
+  .card-n { color: var(--fa-ink-3); font-size: 12px; white-space: nowrap; }
+  .card-sub { color: var(--fa-ink-2); font-size: 12.5px; margin-top: 2px; }
+  .card-attn { color: var(--fa-warn); font-size: 12px; margin-top: 4px; }
+
+  /* 项目页（占位） */
+  .project-page {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding-top: 16px;
+    overflow-y: auto;
+  }
+  .pp-block {
+    border: 1px dashed var(--fa-line);
+    border-radius: 12px;
+    padding: 12px 16px;
+    color: var(--fa-ink-3);
+    font-size: 13px;
+  }
+</style>
+</head>
+<body>
+
+  <!-- 侧栏 -->
+  <aside class="side">
+    <div class="side-top">
+      <button class="round-btn" title="收起侧栏">☰</button>
+      <button class="round-btn" title="搜索">⌕</button>
+      <button class="round-btn" title="新建">＋</button>
+    </div>
+
+    <div class="side-body">
+      <!-- 六个标签，竖排 -->
+      <div class="tabs" role="tablist" aria-orientation="vertical" id="tabs"></div>
+
+      <!-- 最近看的项目：点看板卡片后置顶 -->
+      <div class="side-label">近期项目 <span class="label-n" id="recent-n"></span></div>
+      <div id="recent"></div>
+    </div>
+  </aside>
+
+  <!-- 内容区 -->
+  <main class="main">
+    <div class="main-head">
+      <span class="main-title" id="title"></span>
+      <span class="main-hint" id="hint"></span>
+    </div>
+    <div class="main-body" id="body"></div>
+  </main>
+
+<script>
+  /* ===== 数据 ===== */
+  const TABS = [
+    { id: 'overview', name: '概览', icon: '▦' },
+    { id: 'projects', name: '项目', icon: '▣' },
+    { id: 'investors', name: '投资人', icon: '◎' },
+    { id: 'events', name: '事件', icon: '◇' },
+    { id: 'calendar', name: '日历', icon: '▤' },
+    { id: 'contacts', name: '通讯录', icon: '☰' },
+  ]
+
+  // 用应用里的八种真实状态
+  const STATUSES = [
+    { id: 'leads', name: 'Leads', color: '#8c8cf0' },
+    { id: 'pitch', name: 'Pitch', color: '#4a6fe8' },
+    { id: 'run', name: '执行中', color: '#3f9e5f' },
+    { id: 'follow', name: 'Follow', color: '#c9962b' },
+    { id: 'hold', name: 'Hold', color: '#d07a3a' },
+    { id: 'won', name: '已交割', color: '#1f1f23' },
+    { id: 'lose', name: 'Lose', color: '#b4342a' },
+    { id: 'pass', name: 'Pass', color: '#9c9ca6' },
+  ]
+
+  const PROJECTS = [
+    { id: 'xinghai', name: '星海智造', face: '星', status: 'run', sub: '尽调 · 材料收集中', days: 12, attn: '3 项等你确认' },
+    { id: 'yunling', name: '云岭数据', face: '云', status: 'pitch', sub: '投决 · 等上会', days: 30 },
+    { id: 'chenguang', name: '辰光生物', face: '辰', status: 'leads', sub: '初筛 · 访谈安排', days: 5 },
+    { id: 'nanfeng', name: '南峰材料', face: '南', status: 'follow', sub: '跟进 · 补充数据已完成', days: 21 },
+    { id: 'haitong', name: '海通储能', face: '海', status: 'run', sub: '尽调 · 现场走访', days: 18, attn: '1 项已逾期' },
+    { id: 'qinghe', name: '青禾农科', face: '青', status: 'hold', sub: '暂停 · 等创始人回话', days: 40 },
+    { id: 'jingyi', name: '静一医疗', face: '静', status: 'won', sub: '已交割', days: 65 },
+    { id: 'beidao', name: '北岛芯片', face: '北', status: 'lose', sub: '估值没谈拢', days: 72 },
+    { id: 'tianmu', name: '天目传感', face: '天', status: 'pass', sub: '行业不匹配', days: 33 },
+    { id: 'donglin', name: '东林装备', face: '东', status: 'pitch', sub: '投决 · 上会材料准备', days: 9 },
+    { id: 'ruiyuan', name: '瑞元软件', face: '瑞', status: 'leads', sub: '初筛 · 首轮约见', days: 2 },
+    { id: 'shanhe', name: '山河智驾', face: '山', status: 'follow', sub: '跟进 · 等份额确认', days: 26 },
+  ]
+
+  /* ===== 状态 ===== */
+  let currentTab = 'overview'
+  let currentProject = null
+  // 最近项目：初始按天数从近到远，打开一个就置顶
+  let recent = ['xinghai', 'chenguang', 'ruiyuan', 'donglin']
+
+  const projectOf = (id) => PROJECTS.find((p) => p.id === id)
+  const statusOf = (id) => STATUSES.find((s) => s.id === id)
+
+  /* ===== 侧栏 ===== */
+  function renderTabs() {
+    const box = document.getElementById('tabs')
+    box.innerHTML = ''
+    TABS.forEach((tab) => {
+      const btn = document.createElement('button')
+      btn.className = 'tab-row'
+      btn.dataset.current = String(!currentProject && currentTab === tab.id)
+      btn.innerHTML = `<span class="tab-icon">${tab.icon}</span><span class="row-name">${tab.name}</span>`
+      btn.onclick = () => {
+        currentProject = null
+        currentTab = tab.id
+        render()
+      }
+      box.appendChild(btn)
+    })
+  }
+
+  function renderRecent() {
+    const box = document.getElementById('recent')
+    box.innerHTML = ''
+    document.getElementById('recent-n').textContent = String(recent.length)
+    recent.forEach((id) => {
+      const p = projectOf(id)
+      if (!p) return
+      const st = statusOf(p.status)
+      const btn = document.createElement('button')
+      btn.className = 'proj'
+      btn.dataset.current = String(currentProject === p.id)
+      btn.innerHTML = `
+        <span class="avatar">${p.face}</span>
+        <span>
+          <span class="row-name">${p.name}</span>
+          <span class="row-sub">${st.name} · ${p.sub}</span>
+        </span>
+        <span class="proj-n">第 ${p.days} 天</span>`
+      btn.onclick = () => { openProject(p.id) }
+      box.appendChild(btn)
+    })
+  }
+
+  /* ===== 内容区 ===== */
+  function renderMain() {
+    const title = document.getElementById('title')
+    const hint = document.getElementById('hint')
+    const body = document.getElementById('body')
+    body.innerHTML = ''
+
+    // 项目页
+    if (currentProject) {
+      const p = projectOf(currentProject)
+      const st = statusOf(p.status)
+      title.textContent = p.name
+      hint.textContent = `${st.name} · ${p.sub}`
+      const page = document.createElement('div')
+      page.className = 'project-page'
+      page.innerHTML = `
+        <div class="pp-block">项目状态、进度、工作项（原项目页内容）</div>
+        <div class="pp-block">助手成果</div>
+        <div class="pp-block">资料</div>
+        <div class="pp-block">动态</div>`
+      body.appendChild(page)
+      return
+    }
+
+    const tab = TABS.find((t) => t.id === currentTab)
+    title.textContent = tab.name
+    hint.textContent = {
+      overview: '原来的首页内容',
+      projects: '按状态排的看板；点卡片打开项目页',
+      investors: '原首页 · 投资人标签页',
+      events: '原首页 · 事件标签页',
+      calendar: '原首页 · 日历标签页',
+      contacts: '原首页 · 通讯录标签页',
+    }[tab.id]
+
+    if (tab.id === 'projects') {
+      body.appendChild(renderBoard())
+    } else {
+      const ph = document.createElement('div')
+      ph.className = 'placeholder'
+      ph.textContent = `「${tab.name}」页面内容`
+      body.appendChild(ph)
+    }
+  }
+
+  function renderBoard() {
+    const board = document.createElement('div')
+    board.className = 'board'
+    STATUSES.forEach((st) => {
+      const list = PROJECTS.filter((p) => p.status === st.id)
+      const col = document.createElement('div')
+      col.className = 'col'
+      col.innerHTML = `
+        <div class="col-head">
+          <span class="dot" style="background:${st.color}"></span>
+          <span>${st.name}</span>
+          <span class="col-n">${list.length}</span>
+        </div>`
+      const cards = document.createElement('div')
+      cards.className = 'cards'
+      list.forEach((p) => {
+        const card = document.createElement('button')
+        card.className = 'card'
+        card.innerHTML = `
+          <span class="card-top">
+            <span class="card-name">${p.name}</span>
+            <span class="card-n">第 ${p.days} 天</span>
+          </span>
+          <span class="card-sub">${p.sub}</span>
+          ${p.attn ? `<span class="card-attn">${p.attn}</span>` : ''}`
+        card.onclick = () => { openProject(p.id) }
+        cards.appendChild(card)
+      })
+      col.appendChild(cards)
+      board.appendChild(col)
+    })
+    return board
+  }
+
+  /* ===== 交互 ===== */
+  // 看板卡片或侧栏项目：打开项目页，并置顶到“近期项目”第一行
+  function openProject(id) {
+    currentProject = id
+    recent = [id, ...recent.filter((x) => x !== id)].slice(0, 5)
+    render()
+  }
+
+  function render() {
+    renderTabs()
+    renderRecent()
+    renderMain()
+  }
+
+  render()
+</script>
+</body>
+</html>

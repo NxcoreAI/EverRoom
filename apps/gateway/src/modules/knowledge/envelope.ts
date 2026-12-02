@@ -34,7 +34,7 @@ export interface DocEnvelope {
 
 /** KS raw 单文件硬限制（wiki.ts:263）；超限截断正文并附标注。 */
 const RAW_MAX_BYTES = 512 * 1024;
-const TRUNCATION_NOTE = "\n\n> ⚠️ 本文档超出 512KB 导出上限，已截断。完整内容见 EverRoom 原文档。\n";
+const TRUNCATION_NOTE = "\n\n> ⚠️ 本文档超出 512KB 导出上限，已截断。完整内容见谦恒资本原文档。\n";
 
 /** 文件名里的路径/hostile 字符清洗（文件名会进 KS sources frontmatter 与 raw/rm 溯源）。 */
 function sanitizeTitleFragment(title: string): string {

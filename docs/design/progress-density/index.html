@@ -1,0 +1,300 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>进展页 · 提高信息密度的四个方案</title>
+<style>
+/*
+ * 进展页密度方案示例的公共样式。值取自应用里的 design tokens（styles/tokens.css），
+ * 和信息密度相关的那几个值（行高、字号、留白）是这里唯一新定的东西：
+ * 正文 13px、小字 12px、单行 24px——比现状的行距紧一档，比“塞满”松一档。
+ * 数据全部取自本地真实库（TOP.E 高能维度、硅行智能）；“今天”按 2026-11-28 算。
+ */
+:root {
+  --paper: #ffffff;
+  --shell: #fbfbfc;
+  --well: #f6f6f7;
+  --well-2: #ececef;
+  --ink: #0a0a0b;
+  --ink-2: #5c5c64;
+  --ink-3: #767680;
+  --ink-4: #9a9aa2;
+  --line: #ececef;
+  --rule: #e4e4e8;
+  --live: #7c6cf0;
+  --live-ink: #5b4bd9;
+  --need: #e8891c;
+  --need-ink: #a35d00;
+  --alert: #e5484d;
+  --alert-ink: #cf3a40;
+  --good-ink: #15804b;
+  --ok-bg: #e7f4ec;
+  --gap: 10px;
+  --pad-x: 16px;
+  --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --font: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", sans-serif;
+  --motion: 240ms cubic-bezier(.22, 1, .36, 1);
+}
+
+* { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  background: var(--shell);
+  color: var(--ink);
+  font: 400 13px/1.5 var(--font);
+  -webkit-font-smoothing: antialiased;
+}
+
+body { padding: 24px 32px 80px; }
+
+a { color: inherit; }
+
+/* ── 示例页的说明区（真实界面不放） ── */
+.demo-head { max-width: 1120px; margin: 0 auto 18px; }
+.demo-kicker { margin: 0 0 4px; color: var(--ink-3); font: 500 11.5px/1.4 var(--mono); letter-spacing: .04em; }
+.demo-head h1 { margin: 0 0 6px; font-size: 19px; font-weight: 600; line-height: 1.3; }
+.demo-head p { margin: 0; color: var(--ink-2); font-size: 12.5px; max-width: 720px; }
+.demo-head .back { display: inline-block; margin-bottom: 10px; color: var(--ink-3); font-size: 12px; text-decoration: none; }
+.demo-head .back:hover { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
+.legend { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 10px 0 0; padding: 0; list-style: none; color: var(--ink-3); font-size: 12px; }
+.legend b { color: var(--ink-2); font-weight: 500; }
+
+/* ── 内容区面板：和应用的 720px 内容列一致 ── */
+.panel { max-width: 720px; margin: 0 auto; background: var(--paper); border: 1px solid var(--line); border-radius: 14px; }
+.panel + .panel { margin-top: 14px; }
+.panel-head { display: flex; align-items: baseline; gap: 8px; padding: 12px 14px 8px; }
+.panel-title { margin: 0; font-size: 12.5px; font-weight: 600; }
+.panel-n { color: var(--ink-3); font: 400 11.5px/1.4 var(--mono); }
+.panel-tools { display: flex; align-items: center; gap: 10px; margin-left: auto; }
+.panel-body { padding: 0 14px 12px; }
+
+/* ── 共用原件 ── */
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+  height: 26px; padding: 0 10px; border: 1px solid var(--rule); border-radius: 7px;
+  background: var(--paper); color: var(--ink); font: 500 12px/1 var(--font); cursor: pointer;
+  transition: background var(--motion), border-color var(--motion);
+}
+.btn:hover { background: var(--well); }
+.btn:focus-visible { outline: 2px solid var(--live); outline-offset: 2px; }
+.btn-ghost { border-color: transparent; color: var(--ink-2); }
+.btn-ghost:hover { color: var(--ink); background: var(--well); }
+.btn-sm { height: 23px; padding: 0 8px; font-size: 11.5px; }
+.btn-primary { background: var(--ink); border-color: var(--ink); color: #fff; }
+.btn-primary:hover { background: #232326; }
+.link { padding: 0; border: 0; background: none; color: var(--ink); font-size: 12px; font-weight: 500; cursor: pointer; text-decoration: underline; text-decoration-color: var(--ink-3); text-underline-offset: 3px; }
+.link:hover { text-decoration-color: var(--ink); }
+
+.mono { font-family: var(--mono); }
+.muted { color: var(--ink-3); }
+.ink2 { color: var(--ink-2); }
+.late { color: var(--alert-ink); }
+.good { color: var(--good-ink); }
+.warn { color: var(--need-ink); }
+.nowrap { white-space: nowrap; }
+.dash { color: var(--ink-4); }
+
+/* 状态色：项目态（在推进 / 暂停 / 已结束） */
+.st-active { color: var(--live-ink); }
+.st-paused { color: var(--need-ink); }
+.st-ended { color: var(--ink-2); }
+
+/* 工作项的五种状态点和颜色，与应用的 gantt 一致 */
+.dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; flex: none; }
+.is-d .dot, .dot.is-d { background: var(--ink); }
+.is-g .dot, .dot.is-g { background: conic-gradient(var(--live) 0 50%, #fff 50% 100%); box-shadow: inset 0 0 0 1.5px var(--live); }
+.is-r .dot, .dot.is-r { box-shadow: inset 0 0 0 2px var(--need); }
+.is-t .dot, .dot.is-t { box-shadow: inset 0 0 0 1.5px #c9c9d0; background: #fff; }
+.is-n .dot, .dot.is-n { height: 2px; border-radius: 2px; background: #b8b8c0; }
+.c-d { color: var(--ink); }
+.c-g { color: var(--live-ink); }
+.c-r { color: var(--need-ink); }
+.c-t, .c-n { color: var(--ink-3); }
+
+/* 小标签 */
+.tag { display: inline-flex; align-items: center; height: 18px; padding: 0 6px; border-radius: 5px; background: var(--well); color: var(--ink-2); font-size: 11px; line-height: 1; white-space: nowrap; }
+.tag-live { background: #f0ecfd; color: var(--live-ink); }
+.tag-need { background: #fdf1e3; color: var(--need-ink); }
+.tag-alert { background: #fdecec; color: var(--alert-ink); }
+.tag-good { background: var(--ok-bg); color: var(--good-ink); }
+
+/* 键值行：标签宽度固定，值的列对齐；一屏里几十条这样排才读得快 */
+.kv { display: grid; grid-template-columns: 5.6em minmax(0, 1fr); gap: 0 10px; }
+.kv > dt { color: var(--ink-3); font-size: 12px; line-height: 24px; white-space: nowrap; }
+.kv > dd { margin: 0; min-width: 0; line-height: 24px; font-size: 13px; }
+
+/* 分隔 */
+.hr { height: 1px; margin: 0; border: 0; background: var(--line); }
+</style>
+<style>
+  .ix { max-width: 920px; margin: 0 auto; }
+  .ix-head h1 { font-size: 22px; margin: 0 0 6px; }
+  .ix-head p { max-width: 760px; }
+  .criteria { margin: 16px 0 22px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--paper); }
+  .criteria h2 { margin: 0 0 6px; font-size: 13px; font-weight: 600; }
+  .criteria ol { margin: 0; padding-left: 1.3em; color: var(--ink-2); font-size: 12.5px; line-height: 1.7; }
+  .criteria code { font: 400 11.5px/1 var(--mono); color: var(--ink); background: var(--well); padding: 1px 5px; border-radius: 4px; }
+
+  .opts { display: grid; gap: 14px; }
+  .opt { border: 1px solid var(--line); border-radius: 14px; background: var(--paper); overflow: hidden; text-decoration: none; color: inherit; display: block; transition: border-color var(--motion), box-shadow var(--motion); }
+  .opt:hover { border-color: var(--rule); box-shadow: 0 2px 10px rgba(10, 10, 11, .05); }
+  .opt-body { display: grid; grid-template-columns: 180px minmax(0, 1fr); }
+  .opt-shot { height: 128px; border-right: 1px solid var(--line); background: var(--well); position: relative; overflow: hidden; }
+  .opt-txt { padding: 12px 16px 14px; }
+  .opt-txt .k { color: var(--ink-3); font: 500 11.5px/1.4 var(--mono); letter-spacing: .04em; }
+  .opt-txt h3 { margin: 2px 0 4px; font-size: 15px; font-weight: 600; }
+  .opt-txt p { margin: 0; color: var(--ink-2); font-size: 12.5px; line-height: 1.6; }
+  .opt-txt .row { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-top: 8px; font-size: 12px; }
+  .opt-txt .row span { color: var(--ink-2); }
+  .opt-txt .row b { font-weight: 500; color: var(--ink); }
+
+  /* 缩略图：用纯 CSS 画三种排法，不用截图 */
+  .thumb { position: absolute; inset: 12px 14px; display: flex; flex-direction: column; gap: 4px; }
+  .thumb i { display: block; background: #dcdce2; border-radius: 2px; }
+  .thumb .t-row { display: flex; gap: 4px; }
+  .thumb .t-row > i { height: 8px; }
+  /* A：网格 */
+  .thumb-a .g { display: grid; grid-template-columns: 22px 1fr 22px 1fr; gap: 3px 4px; }
+  .thumb-a .g i:nth-child(4n+1), .thumb-a .g i:nth-child(4n+3) { background: #c4c4cc; }
+  /* B：卡片矩阵 */
+  .thumb-b .cards { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; }
+  .thumb-b .cards i { height: 26px; border-radius: 5px; background: var(--well-2); border: 0; }
+  .thumb-b .cards i:nth-child(-n+3) { background: #e2e0f6; }
+  /* C / D：两栏 */
+  .thumb-c .cols, .thumb-d .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; flex: 1; }
+  .thumb-c .cols > div, .thumb-d .cols > div { display: flex; flex-direction: column; gap: 3px; padding-right: 6px; border-right: 1px solid #e7e7ec; }
+  .thumb-c .cols > div:last-child, .thumb-d .cols > div:last-child { border-right: 0; padding-right: 0; }
+  .thumb-c .cols i, .thumb-d .cols i { height: 7px; }
+  .thumb-c .cols i:nth-child(3n), .thumb-d .cols i:nth-child(3n) { background: #e7e7ec; }
+  .thumb-d .cards { display: grid; grid-template-columns: repeat(4, 1fr); gap: 3px; }
+  .thumb-d .cards i { height: 16px; border-radius: 4px; background: var(--well-2); border: 0; }
+
+  .note { margin-top: 22px; color: var(--ink-2); font-size: 12.5px; line-height: 1.7; }
+  .note h2 { margin: 0 0 4px; font-size: 13px; font-weight: 600; color: var(--ink); }
+  .note p { margin: 0 0 8px; }
+  .note ul { margin: 0; padding-left: 1.3em; }
+</style>
+</head>
+<body>
+<main class="ix">
+  <header class="demo-head ix-head" style="max-width:none">
+    <p class="demo-kicker">进展页改版 · 四个方案</p>
+    <h1>信息密度：删掉一项就不及格</h1>
+    <p>现状的问题不是地方不够，是摆得松：四个大格子只放了一个数，而投资人名单、材料、TS、协议期限、项目龄这些真正下判断要看的，一屏里一个都没有。下面四个方案都把同一份真实数据抬到第一屏，只是读法不同。</p>
+  </header>
+
+  <section class="criteria">
+    <h2>这一版的判断标准</h2>
+    <ol>
+      <li>每一条都达到“删掉这一页就不及格”的级别；达不到的进档案、资料、投资人三块。</li>
+      <li>空的项目不摆“—”占位，而是写清楚缺什么。像硅行智能这种 258 天没动的线索，缺的比有的更该看。</li>
+      <li>数据全部来自本地真实库（TOP.E 高能维度、硅行智能），“今天”按 2026-11-28 算。</li>
+    </ol>
+  </section>
+
+  <div class="opts">
+    <a class="opt" href="a-dense-table.html">
+      <div class="opt-body">
+        <div class="opt-shot"><div class="thumb thumb-a">
+          <div class="t-row"><i style="flex:3"></i><i style="flex:1;height:8px"></i></div>
+          <div class="g">
+            <i></i><i></i><i></i><i></i>
+            <i></i><i></i><i></i><i></i>
+            <i></i><i></i><i></i><i></i>
+            <i></i><i></i><i></i><i></i>
+            <i></i><i></i><i></i><i></i>
+            <i></i><i></i><i></i><i></i>
+          </div>
+        </div></div>
+        <div class="opt-txt">
+          <span class="k">方案 A</span>
+          <h3>对齐明细表</h3>
+          <p>所有字段进同一张网格，左列标签、右列值，两栏并排。投资人按阶段串成一条链直接列名字，工作进度压成一根 24 格的细条，文件横向排开。像一份整理好的项目档案首页。</p>
+          <div class="row">
+            <span>适合 <b>逐项核对、接手的人快速看懂</b></span>
+            <span>代价 <b>文字多，扫读要靠对齐</b></span>
+          </div>
+        </div>
+      </div>
+    </a>
+
+    <a class="opt" href="b-number-matrix.html">
+      <div class="opt-body">
+        <div class="opt-shot"><div class="thumb thumb-b">
+          <div class="t-row"><i style="flex:2"></i><i style="flex:1;height:8px"></i></div>
+          <div class="cards"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+          <i style="height:6px;width:85%"></i><i style="height:6px;width:60%"></i>
+          <i style="height:6px;width:72%"></i>
+        </div></div>
+        <div class="opt-txt">
+          <span class="k">方案 B</span>
+          <h3>数字卡片矩阵</h3>
+          <p>把数得清的都变成卡片：融资、估值、在接触、已发材料、TS、工作完成度、待办、项目龄。每张卡下面一行小字说来源。卡下面是按阶段排的投资人六格和最新三条动态。</p>
+          <div class="row">
+            <span>适合 <b>一眼一屏、判断“这个项目行不行”</b></span>
+            <span>代价 <b>卡片数会随字段增加而变多</b></span>
+          </div>
+        </div>
+      </div>
+    </a>
+
+    <a class="opt" href="c-two-column.html">
+      <div class="opt-body">
+        <div class="opt-shot"><div class="thumb thumb-c">
+          <div class="t-row"><i style="flex:2"></i><i style="flex:1;height:8px"></i></div>
+          <div class="cols">
+            <div><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+            <div><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+          </div>
+        </div></div>
+        <div class="opt-txt">
+          <span class="k">方案 C</span>
+          <h3>两栏全貌</h3>
+          <p>左边“人在推什么”：今日三条、进度条、待办、最近动态。右边“这个项目长什么样”：投资人五个阶段、材料发出数、五个字段、五份文件。一屏放得下两份完整项目，窄窗口自动叠成一栏。</p>
+          <div class="row">
+            <span>适合 <b>日常用、习惯左右对照</b></span>
+            <span>代价 <b>每栏只有 345px，长名字要截断</b></span>
+          </div>
+        </div>
+      </div>
+    </a>
+  <a class="opt" href="d-overview.html">
+      <div class="opt-body">
+        <div class="opt-shot"><div class="thumb thumb-d">
+          <div class="t-row"><i style="flex:2"></i><i style="flex:1;height:8px"></i></div>
+          <div class="cards"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+          <div class="cols">
+            <div><i></i><i></i><i></i><i></i></div>
+            <div><i></i><i></i><i></i><i></i></div>
+          </div>
+        </div></div>
+        <div class="opt-txt">
+          <span class="k">方案 D · 推荐</span>
+          <h3>一屏总览</h3>
+          <p>A、B、C 各留一半：上面 8 张数字卡回答“这个项目行不行”，下面左栏回答“现在推什么”，右栏回答“和谁、有什么”。一屏放得下完整的一个项目。</p>
+          <div class="row">
+            <span>适合 <b>每天打开就看这一页的日常使用</b></span>
+            <span>代价 <b>投资人明细还是要去投资人那一块</b></span>
+          </div>
+        </div>
+      </div>
+    </a>
+  </div>
+
+  <section class="note">
+    <h2>四个方案共同的改动</h2>
+    <p>不管选哪个，下面几条是一样的：</p>
+    <ul>
+      <li>投资人从“一个数字”变成“能看见是谁”：按阶段列机构名，TS、尽调、跟进中的直接点名。</li>
+      <li>工作进度从“第 11 项 / 共 19 项”变成一根细条加一行统计，一眼看出做到哪、卡在哪。</li>
+      <li>材料发出数（Teaser、BP、NDA）现在只在投资人那一块有，提到进展页。</li>
+      <li>FA 协议剩余天数：协议到期前 117 天，这比“负责人是谁”更该在第一屏。</li>
+      <li>项目龄和“多少天没有更新”：空项目靠这一条才看得出要处理。</li>
+      <li>文件直接列在进展页，带文档类型和日期，不用再切到“资料”。</li>
+    </ul>
+  </section>
+</main>
+</body>
+</html>

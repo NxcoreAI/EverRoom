@@ -1,0 +1,446 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>项目甘特图 · 状态点选表</title>
+<!--
+  单文件页面：样式内联，表格直接写在 HTML 里。
+  侧栏、文件预览、直接双击打开都能渲染；脚本没执行也能看到完整表格。
+  脚本只负责交互：点圆点改状态、重做和不适用填原因、签约前三项展开收起。
+-->
+<style>
+  :root {
+    --paper: #ffffff;
+    --well: #f6f6f7;
+    --well-2: #ececef;
+    --ink: #0a0a0b;
+    --ink-2: #5c5c64;
+    --ink-3: #767680;
+    --line: #ececef;
+    --rule: #e4e4e8;
+    --live: #7c6cf0;
+    --need: #e8891c;
+    --alert-ink: #cf3a40;
+    --font: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", sans-serif;
+    --mono: ui-monospace, "SF Mono", Menlo, monospace;
+    --name: minmax(9em, 1fr);
+    --plan: 88px;
+    --pick: 44px;
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    background: var(--paper);
+    color: var(--ink);
+    font: 400 13.5px/1.55 var(--font);
+    -webkit-font-smoothing: antialiased;
+  }
+  body { padding: 28px 32px 60px; }
+  .wrap { max-width: 860px; margin: 0 auto; }
+
+  h1 { margin: 0; font-size: 20px; font-weight: 600; line-height: 1.3; }
+  .lead { margin: 6px 0 18px; color: var(--ink-3); font-size: 13px; }
+
+  .sheet { border: 1px solid var(--line); border-radius: 12px; background: var(--paper); }
+
+  .grid {
+    display: grid;
+    grid-template-columns: var(--name) var(--plan) repeat(5, minmax(var(--pick), auto));
+    align-items: center;
+    gap: 0 6px;
+  }
+  .head {
+    padding: 12px 22px 8px;
+    color: var(--ink-3);
+    font: 500 11.5px/1.4 var(--mono);
+    letter-spacing: .02em;
+  }
+  .head .st { display: flex; justify-content: center; color: var(--ink-2); font: 500 11.5px/1.4 var(--font); white-space: nowrap; }
+
+  .row { min-height: 50px; padding: 0 22px; }
+  .row:hover { background: var(--well); }
+  .nm { min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+  .nm .t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; line-height: 1.4; }
+  .nm .sub { color: var(--ink-3); font-size: 11.5px; line-height: 1.35; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .nm .sub.is-late { color: var(--alert-ink); }
+  .plan { color: var(--ink-3); font: 400 12.5px/1.4 var(--mono); white-space: nowrap; padding-right: 14px; }
+  .plan.is-late { color: var(--alert-ink); }
+
+  /* 状态圆点：当前状态实心，其余空心。按钮本体加大到 30 像素，好点。
+     .pick 用 display: contents，让五个按钮各自占一个网格列，和表头对齐。 */
+  .pick { display: contents; }
+  .pick button {
+    justify-self: center;
+    flex: none; width: 30px; height: 30px; min-width: 30px; padding: 0;
+    display: grid; place-items: center;
+    border: 0; border-radius: 50%; background: none; cursor: pointer;
+  }
+  .pick button i {
+    display: block; width: 11px; height: 11px; border-radius: 50%;
+    border: 1.5px solid #d0d0d6; background: var(--paper);
+    transition: transform 160ms ease, border-color 160ms ease;
+  }
+  .pick button:hover i { transform: scale(1.25); border-color: #9a9aa2; }
+  .pick button:focus-visible { outline: 2px solid var(--live); outline-offset: 0; }
+  .pick button[aria-pressed="true"] i { width: 13px; height: 13px; border: 0; }
+  .pick button[aria-pressed="true"].is-d i { background: var(--ink); }
+  .pick button[aria-pressed="true"].is-g i { background: var(--live); }
+  .pick button[aria-pressed="true"].is-r i { background: var(--need); }
+  .pick button[aria-pressed="true"].is-t i { background: #9a9aa2; }
+  .pick button[aria-pressed="true"].is-n i { width: 13px; height: 2px; border-radius: 2px; background: var(--ink-3); }
+
+  /* 签约前三项：一行小字，点了展开 */
+  .pre {
+    display: flex; align-items: center; gap: 6px;
+    width: 100%; min-height: 38px; padding: 0 22px;
+    border: 0; background: none; color: var(--ink-2);
+    font: 400 13px/1.4 var(--font); text-align: left; cursor: pointer;
+  }
+  .pre:hover { background: var(--well); }
+  .pre .n { color: var(--ink-3); font: 400 11.5px/1.4 var(--mono); }
+  .pre[aria-expanded="true"] .chev { transform: rotate(90deg); }
+  .pre .chev { display: inline-block; transition: transform 160ms ease; }
+  .pre-extra { display: none; }
+  .pre-extra.is-open { display: block; }
+
+  /* 原因输入：贴在行下方的一条，圆角胶囊 */
+  .why {
+    display: none; align-items: center; flex-wrap: wrap; gap: 8px;
+    background: var(--well); padding: 10px 22px 12px;
+    color: var(--ink-2); font-size: 13px;
+  }
+  .why.is-open { display: flex; }
+  .why input {
+    flex: 1; max-width: 340px; height: 30px; padding: 0 10px;
+    border: 1px solid var(--rule); border-radius: 999px;
+    font: inherit; font-size: 13px; background: var(--paper);
+  }
+  .why input:focus { outline: 2px solid var(--live); outline-offset: 1px; border-color: transparent; }
+  .pill {
+    height: 28px; padding: 0 12px; border: 0; border-radius: 999px;
+    background: var(--ink); color: #fff; font: 500 12.5px/1 var(--font); cursor: pointer;
+  }
+  .pill:disabled { background: var(--well-2); color: var(--ink-3); cursor: default; }
+  .quiet { border: 0; background: none; color: var(--ink-3); font: 500 12.5px/1 var(--font); cursor: pointer; padding: 6px 8px; border-radius: 999px; }
+  .quiet:hover { color: var(--ink); background: var(--line); }
+
+  .tip { padding: 10px 22px 14px; color: var(--ink-3); font-size: 12px; border-top: 1px solid var(--line); }
+  .sum { margin: 10px 0 0; color: var(--ink-3); font: 400 12px/1.5 var(--mono); }
+  .sum .late { color: var(--alert-ink); }
+
+  @media (max-width: 900px) {
+    body { padding: 20px 16px 48px; }
+    :root { --plan: 64px; --pick: 38px; }
+    .row, .head, .pre, .why { padding-left: 16px; padding-right: 16px; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>项目甘特图</h1>
+  <p class="lead">点圆点改状态。左到右：未开始、进行中、重做中、已完成、不适用。重做和不适用要填一句原因。</p>
+
+  <div class="sheet">
+    <div class="grid head" aria-hidden="true">
+      <span>节点</span><span>计划</span>
+      <span class="st">未开始</span><span class="st">进行中</span><span class="st">重做中</span><span class="st">已完成</span><span class="st">不适用</span>
+    </div>
+
+    <!-- 签约前三项：收起时一行，展开后逐项列出。 -->
+    <button class="pre" type="button" data-unfold aria-expanded="false">
+      <span class="chev">▸</span><span class="pre-label">签约前的工作</span><span class="n">已完成 3</span>
+    </button>
+    <div class="pre-extra" data-pre>
+      <div class="grid row" data-name="项目获取与登记" data-state="done">
+        <span class="nm"><span class="t">项目获取与登记</span></span>
+        <span class="plan">—</span>
+        <span class="pick"></span>
+      </div>
+      <div class="grid row" data-name="初筛与创始人访谈" data-state="done">
+        <span class="nm"><span class="t">初筛与创始人访谈</span></span>
+        <span class="plan">—</span>
+        <span class="pick"></span>
+      </div>
+      <div class="grid row" data-name="评估与内部立项" data-state="done">
+        <span class="nm"><span class="t">评估与内部立项</span></span>
+        <span class="plan">—</span>
+        <span class="pick"></span>
+      </div>
+    </div>
+
+    <!-- 执行中的十六项。data-state 是当前状态，data-plan 是计划完成日，data-note 是备注。 -->
+    <div class="grid row" data-name="正式启动" data-state="done">
+      <span class="nm"><span class="t">正式启动</span></span>
+      <span class="plan">—</span>
+      <span class="pick"></span>
+    </div>
+    <div class="grid row" data-name="行业研究" data-state="done">
+      <span class="nm"><span class="t">行业研究</span></span>
+      <span class="plan">—</span>
+      <span class="pick"></span>
+    </div>
+    <div class="grid row" data-name="管理层访谈" data-state="done">
+      <span class="nm"><span class="t">管理层访谈</span></span>
+      <span class="plan">—</span>
+      <span class="pick"></span>
+    </div>
+    <div class="grid row" data-name="BP和Teaser" data-state="done">
+      <span class="nm"><span class="t">BP和Teaser</span></span>
+      <span class="plan">—</span>
+      <span class="pick"></span>
+    </div>
+    <div class="grid row" data-name="数据包" data-state="done">
+      <span class="nm"><span class="t">数据包</span></span>
+      <span class="plan">—</span>
+      <span class="pick"></span>
+    </div>
+    <div class="grid row" data-name="财务模型" data-state="redo" data-plan="12-02" data-note="估值口径调整，重做一遍">
+      <span class="nm"><span class="t">财务模型</span><span class="sub">估值口径调整，重做一遍</span></span>
+      <span class="plan">12-02</span>
+      <span class="pick"></span>
+    </div>
+    <div class="grid row" data-name="投资人清单梳理" data-state="done">
+      <span class="nm"><span class="t">投资人清单梳理</span></span>
+      <span class="plan">—</span>
+      <span class="pick"></span>
+    </div>
+    <div class="grid row" data-name="路演培训" data-state="done">
+      <span class="nm"><span class="t">路演培训</span></span>
+      <span class="plan">—</span>
+      <span class="pick"></span>
+    </div>
+    <div class="grid row" data-name="投资人预沟通" data-state="done">
+      <span class="nm"><span class="t">投资人预沟通</span></span>
+      <span class="plan">—</span>
+      <span class="pick"></span>
+    </div>
+    <div class="grid row" data-name="正式路演" data-state="done">
+      <span class="nm"><span class="t">正式路演</span></span>
+      <span class="plan">—</span>
+      <span class="pick"></span>
+    </div>
+    <div class="grid row" data-name="TS" data-state="done">
+      <span class="nm"><span class="t">TS</span></span>
+      <span class="plan">—</span>
+      <span class="pick"></span>
+    </div>
+    <div class="grid row" data-name="三方尽调" data-state="doing" data-plan="11-20" data-late="8" data-note="基石资本、青楝资本">
+      <span class="nm"><span class="t">三方尽调</span><span class="sub is-late">超期 8 天 · 基石资本、青楝资本</span></span>
+      <span class="plan is-late">11-20</span>
+      <span class="pick"></span>
+    </div>
+    <div class="grid row" data-name="SPA/SHA" data-state="doing" data-plan="12-04">
+      <span class="nm"><span class="t">SPA/SHA</span></span>
+      <span class="plan">12-04</span>
+      <span class="pick"></span>
+    </div>
+    <div class="grid row" data-name="投资人打款" data-state="todo" data-plan="12-18">
+      <span class="nm"><span class="t">投资人打款</span></span>
+      <span class="plan">12-18</span>
+      <span class="pick"></span>
+    </div>
+    <div class="grid row" data-name="PR" data-state="na" data-note="双方约定不做宣传">
+      <span class="nm"><span class="t">PR</span><span class="sub">双方约定不做宣传</span></span>
+      <span class="plan">—</span>
+      <span class="pick"></span>
+    </div>
+    <div class="grid row" data-name="交割收款" data-state="todo" data-plan="10-29">
+      <span class="nm"><span class="t">交割收款</span></span>
+      <span class="plan">10-29</span>
+      <span class="pick"></span>
+    </div>
+
+    <div class="tip">点圆点改状态；左右方向键在五个状态间移动。</div>
+  </div>
+
+  <p class="sum">19 项 · 已完成 13 · 进行中 2 · 重做中 1 · 未开始 2 · 不适用 1 · <span class="late">1 项超期</span></p>
+</div>
+
+<script>
+/*
+ * 交互增强。脚本拿不到 DOM 时页面照样是静态可读的，不需要外部文件。
+ */
+(function () {
+  var PICKS = [
+    { key: 'todo',  label: '未开始', mark: 'is-t' },
+    { key: 'doing', label: '进行中', mark: 'is-g' },
+    { key: 'redo',  label: '重做中', mark: 'is-r' },
+    { key: 'done',  label: '已完成', mark: 'is-d' },
+    { key: 'na',    label: '不适用', mark: 'is-n' }
+  ];
+  var rows = Array.prototype.slice.call(document.querySelectorAll('.row'));
+  var ask = null;
+
+  function esc(text) {
+    return String(text).replace(/[&<>"]/g, function (ch) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch];
+    });
+  }
+  function itemOf(row) {
+    return {
+      row: row,
+      name: row.getAttribute('data-name'),
+      state: row.getAttribute('data-state') || 'todo',
+      plan: row.getAttribute('data-plan') || '',
+      note: row.getAttribute('data-note') || '',
+      late: Number(row.getAttribute('data-late') || 0)
+    };
+  }
+
+  /* 每一行补上五个状态圆点 */
+  function paintRow(row) {
+    var item = itemOf(row);
+    var cell = row.querySelector('.pick');
+    if (!cell) return;
+    cell.innerHTML = PICKS.map(function (pick) {
+      return '<button type="button" class="' + pick.mark + '" data-to="' + pick.key + '"' +
+        ' aria-pressed="' + String(item.state === pick.key) + '"' +
+        ' aria-label="' + esc(item.name) + '改为' + pick.label + '"' +
+        ' title="改为' + pick.label + '"><i></i></button>';
+    }).join('');
+  }
+
+  function paintAll() {
+    rows.forEach(paintRow);
+  }
+
+  /* 原因输入条：只建一条，移到当前行下面 */
+  var why = document.createElement('div');
+  why.className = 'why';
+  why.innerHTML = '<span class="why-label">为什么</span>' +
+    '<input type="text" class="why-input" aria-label="原因">' +
+    '<button class="pill" type="button" data-save disabled>保存</button>' +
+    '<button class="quiet" type="button" data-cancel>取消</button>';
+  var whyInput = why.querySelector('.why-input');
+  var whySave = why.querySelector('[data-save]');
+
+  function openWhy(row, to) {
+    ask = { row: row, to: to };
+    why.querySelector('.why-label').textContent = to === 'redo' ? '为什么重做' : '为什么不适用';
+    whyInput.value = '';
+    whyInput.placeholder = '一句话就行';
+    whySave.disabled = true;
+    row.parentNode.insertBefore(why, row.nextSibling);
+    why.classList.add('is-open');
+  }
+  function closeWhy() {
+    ask = null;
+    why.classList.remove('is-open');
+    if (why.parentNode) why.parentNode.removeChild(why);
+  }
+
+  function applyState(row, to, reason) {
+    row.setAttribute('data-state', to);
+    if (reason && (to === 'redo' || to === 'na')) row.setAttribute('data-note', reason);
+    if (to !== 'redo' && to !== 'na') row.removeAttribute('data-note');
+    if (to === 'done' || to === 'doing') row.removeAttribute('data-late');
+    paintSub(row);
+    paintRow(row);
+    refreshSum();
+  }
+
+  /* 名字下面的小字：超期天数和备注。改状态后重画一遍。 */
+  function paintSub(row) {
+    var nm = row.querySelector('.nm');
+    if (!nm) return;
+    var old = nm.querySelector('.sub');
+    if (old) old.parentNode.removeChild(old);
+    var late = Number(row.getAttribute('data-late') || 0);
+    var note = row.getAttribute('data-note') || '';
+    var parts = [];
+    if (late > 0) parts.push('超期 ' + String(late) + ' 天');
+    if (note) parts.push(note);
+    if (!parts.length) return;
+    var sub = document.createElement('span');
+    sub.className = 'sub' + (late > 0 ? ' is-late' : '');
+    sub.textContent = parts.join(' · ');
+    nm.appendChild(sub);
+  }
+
+  /* 合计：数一下每行的状态 */
+  function refreshSum() {
+    var sum = document.querySelector('.sum');
+    if (!sum) return;
+    var counts = {};
+    PICKS.forEach(function (pick) { counts[pick.key] = 0 });
+    var total = 0;
+    rows.forEach(function (row) {
+      var state = row.getAttribute('data-state') || 'todo';
+      if (counts[state] === undefined) counts[state] = 0;
+      counts[state] += 1;
+      total += 1;
+    });
+    var parts = PICKS
+      .filter(function (pick) { return counts[pick.key] > 0 })
+      .map(function (pick) { return pick.label + ' ' + counts[pick.key] });
+    var lateCount = rows.filter(function (row) { return Number(row.getAttribute('data-late') || 0) > 0 }).length;
+    sum.innerHTML = String(total) + ' 项 · ' + parts.join(' · ') +
+      (lateCount ? ' · <span class="late">' + String(lateCount) + ' 项超期</span>' : '');
+  }
+
+  /* 点圆点 */
+  document.addEventListener('click', function (event) {
+    var button = event.target.closest('.pick button');
+    if (button) {
+      var row = button.closest('.row');
+      var to = button.getAttribute('data-to');
+      if (itemOf(row).state === to) return;
+      if (to === 'redo' || to === 'na') {
+        closeWhy();
+        openWhy(row, to);
+        whyInput.focus();
+        return;
+      }
+      closeWhy();
+      applyState(row, to);
+      return;
+    }
+    if (event.target.closest('[data-cancel]')) { closeWhy(); return }
+    if (event.target.closest('[data-save]')) {
+      var reason = whyInput.value.trim();
+      if (!reason || !ask) return;
+      var target = ask;
+      closeWhy();
+      applyState(target.row, target.to, reason);
+    }
+  });
+
+  whyInput.addEventListener('input', function () { whySave.disabled = !whyInput.value.trim() });
+  whyInput.addEventListener('keydown', function (event) {
+    if (event.key === 'Enter' && whyInput.value.trim()) whySave.click();
+    if (event.key === 'Escape') closeWhy();
+  });
+
+  /* 键盘：左右方向键在五个状态间移动 */
+  document.addEventListener('keydown', function (event) {
+    if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+    var button = document.activeElement;
+    if (!button || !button.closest || !button.closest('.pick')) return;
+    event.preventDefault();
+    var row = button.closest('.row');
+    var index = PICKS.findIndex(function (pick) { return pick.key === button.getAttribute('data-to') });
+    var next = PICKS[index + (event.key === 'ArrowRight' ? 1 : -1)];
+    if (!next) return;
+    var target = row.querySelector('.pick button[data-to="' + next.key + '"]');
+    if (target) target.focus();
+  });
+
+  /* 签约前三项展开收起 */
+  var unfold = document.querySelector('[data-unfold]');
+  var preBox = document.querySelector('[data-pre]');
+  if (unfold && preBox) {
+    unfold.addEventListener('click', function () {
+      var open = unfold.getAttribute('aria-expanded') === 'true';
+      unfold.setAttribute('aria-expanded', String(!open));
+      preBox.classList.toggle('is-open', !open);
+      unfold.querySelector('.pre-label').textContent = open ? '签约前的工作' : '收起签约前的工作';
+    });
+  }
+
+  paintAll();
+  refreshSum();
+})();
+</script>
+</body>
+</html>

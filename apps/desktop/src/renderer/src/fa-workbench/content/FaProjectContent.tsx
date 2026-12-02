@@ -1,0 +1,206 @@
+/**
+ * 项目的内容区：按选中的那一页画。顶部（头像、名称、状态、五页的切换）在外面的 FaProjectRail。
+ * 概览 = 助手做完的事：总结、起草、整理、登记文件，按时间倒序；没有助手成果就没有内容。
+ * 进展 = 会变的进度：概览带（状态、正在做的工作、关键数字、负责人）、等你确认、项目甘特图、待办、交割合计。
+ * 投资人 = 机构清单、分发、按周的安排。
+ * 资料 = 静态的资料：档案（身份、创始人、来源、协议、团队、判断、缺失、立项评估、交割明细）、文档和项目文件。
+ * 动态 = 时间线，加打开会前简报和会议记录。
+ */
+import { useEffect } from 'react'
+import { useLocale } from '@/i18n/LocaleContext'
+import type { FaInboxItemView, FaProjectWorkbenchView, FaSidebarView } from '../../../../shared/fa-workbench'
+import { useFaLibrary } from './FaLibrary'
+import { ensureDealRow, useFaProjectList, type FaListedProject } from './FaProjectList'
+import { bundleOf } from './bundle'
+import { useCallReport } from './ProfileBlock'
+import type { FaCallReportLike } from './review'
+import { InboxConfirmSection } from './ConfirmBlock'
+import { StatusBlock } from './StatusBlock'
+import { GanttSection } from './GanttSection'
+import { ClosingTotalLine, TodoSection } from './ProgressBits'
+import { OverviewFigures, OverviewFacts } from './ProgressOverview'
+import { InsightsBlock } from './InsightsBlock'
+import { InvestorsBlock } from './InvestorsBlock'
+import { ProfileBlock } from './ProfileBlock'
+import { MaterialsBlock } from './MaterialsBlock'
+import { ActivityBlock } from './ActivityBlock'
+import { FaCxError } from './atoms'
+import { FaMeetingBriefView } from '../meeting/FaMeetingBriefView'
+import { useBriefOpener } from '../meeting/hooks'
+
+export type FaContentBlock = 'overview' | 'progress' | 'investors' | 'resources' | 'activity'
+export const FA_CONTENT_BLOCKS: ReadonlyArray<{ id: FaContentBlock; label: string }> = [
+  { id: 'overview', label: 'faWorkbench:content.tab.overview' },
+  { id: 'progress', label: 'faWorkbench:content.tab.progress' },
+  { id: 'investors', label: 'faWorkbench:content.tab.investors' },
+  { id: 'resources', label: 'faWorkbench:content.tab.resources' },
+  { id: 'activity', label: 'faWorkbench:content.tab.activity' },
+]
+
+/** 身份行里的状态能点：点了滚到内容区里对应的那一段。 */
+export type FaContentJump = { target: 'confirm' | 'gantt' | 'todo' | 'owed'; nonce: number }
+
+const JUMP_IDS: Record<FaContentJump['target'], string> = { confirm: 'fa-sec-confirm', gantt: 'fa-sec-gantt', todo: 'fa-sec-todo', owed: 'fa-sec-investors' }
+
+/** 数字和状态胶囊点了以后要落在哪一页：欠材料在投资人，其余在进展。 */
+const JUMP_BLOCK: Record<FaContentJump['target'], FaContentBlock> = { confirm: 'progress', gantt: 'progress', todo: 'progress', owed: 'investors' }
+
+export interface FaProjectContentProps {
+  roomId: string
+  title: string
+  /** 旧的项目详情：概览里的计划那一句还在用。 */
+  legacyView: FaProjectWorkbenchView | null
+  steps: FaSidebarView['steps']
+  pendingItems: FaInboxItemView[]
+  block: FaContentBlock
+  jump: FaContentJump | null
+  onOpenInstitution: (roomId: string) => void
+  onOpenDocument: (target: { roomId: string; documentId: string }) => void
+  onConfirm: (item: FaInboxItemView) => Promise<boolean>
+  onReject: (item: FaInboxItemView) => Promise<boolean>
+  /** 登记过的条目种类（会议的会后整理）带着人做的取舍自己写入时用。 */
+  onSettle: (item: FaInboxItemView, work: () => Promise<unknown>) => Promise<boolean>
+  confirmBusy: string | null
+  confirmError: string | null
+  onJumpHandled: () => void
+  /** 内容区自己要换一页（去看立项评估、去看交割明细、去看投资人）。 */
+  onOpenBlock: (block: FaContentBlock) => void
+}
+
+/** 资料页里能直接滚到的那一段。立项评估、交割明细的按钮点了以后用。 */
+const RESOURCE_SECTIONS = { profile: 'fa-sec-profile' } as const
+/** 投资人页的那一段（状态胶囊、概览带上的欠材料跳过来）。 */
+const INVESTOR_SECTION = 'fa-sec-investors'
+
+export function FaProjectContent({
+  roomId, title, legacyView, steps, pendingItems, block, jump,
+  onOpenInstitution, onOpenDocument, onConfirm, onReject, onSettle, confirmBusy, confirmError, onJumpHandled, onOpenBlock,
+}: FaProjectContentProps) {
+  const { t } = useLocale()
+  const { data, rows, error, reload } = useFaLibrary()
+  const listed = useFaProjectList()
+  const project = listed.find((entry) => entry.roomId === roomId)
+  const callReport = useCallReport(project?.dealId ?? '')
+  // 动态里点开一份会前简报：阅读页顶替内容区，返回再回到来的那一页。
+  const brief = useBriefOpener()
+  const generateEval = () => {
+    void (async () => {
+      if (!callReport.report) await callReport.create({})
+    })()
+  }
+
+  // 只有房间、还没有新表那一行的项目（刚在界面上登记的线索）：尝试补建一次，建好了重取。
+  useEffect(() => {
+    if (!rows || project) return
+    void ensureDealRow(data, roomId, title).then((ok) => { if (ok) reload() })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rows, project, roomId, title])
+
+  // 身份行里的状态点了以后：滚到对应的那一段，键盘焦点跟过去。
+  useEffect(() => {
+    if (!jump || !project) return
+    // 欠材料在投资人页：先换页，等那一段挂上来再滚过去。
+    if (jump.target === 'owed' && block !== 'investors') {
+      onOpenBlock('investors')
+      window.setTimeout(() => {
+        const node = document.getElementById(INVESTOR_SECTION)
+        node?.scrollIntoView({ block: 'start' })
+        node?.focus({ preventScroll: true })
+        onJumpHandled()
+      }, 60)
+      return
+    }
+    const node = document.getElementById(JUMP_IDS[jump.target])
+    if (node) {
+      node.scrollIntoView({ block: 'start' })
+      node.focus({ preventScroll: true })
+    }
+    onJumpHandled()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [jump, project])
+
+  if (error) {
+    return <div className="fa-cx fa-cx-cbody" data-content-data="unavailable"><FaCxError>{t('faWorkbench:content.loadFailed', { message: error })}</FaCxError></div>
+  }
+  if (!rows) {
+    return <div className="fa-cx fa-cx-cbody" data-content-data="loading"><p className="fa-empty">{t('faWorkbench:content.loading')}</p></div>
+  }
+  if (!project) {
+    // 数据通道通了、但这一行还没建好（刚打开或刚登记）：资料里的文档和文件还是能看、能打开。
+    return (
+      <div className="fa-cx fa-cx-cbody" data-content-data="pending">
+        <MaterialsBlock project={{ roomId, dealId: '', title, deal: { room_id: roomId } as unknown as FaListedProject['deal'] } as unknown as FaListedProject} onOpenDocument={onOpenDocument} />
+      </div>
+    )
+  }
+
+  if (brief.eventId) return <FaMeetingBriefView eventId={brief.eventId} onBack={brief.back} />
+
+  const bundle = bundleOf(rows, project.dealId)
+  const report: FaCallReportLike | null = bundle.report
+  const insights = (rows.deal_insights ?? []).filter((row) => row.deal_id === project.dealId)
+  // 概览带上的关键数字点了：滚到进展里的那一段，或者切到投资人页。焦点留在数字上，不跟着滚
+  const scrollTo = (id: string) => {
+    if (typeof document === 'undefined') return
+    document.getElementById(id)?.scrollIntoView({ block: 'start' })
+  }
+  // 投资人独立成一页，切换过去就行
+  const openInvestors = () => { onOpenBlock('investors') }
+  const openProfile = () => { onOpenBlock('resources'); scrollTo(RESOURCE_SECTIONS.profile) }
+  const jumpToSection = (to: Exclude<FaContentJump['target'], 'owed'>) => {
+    const target = JUMP_BLOCK[to]
+    if (target === block) { scrollTo(JUMP_IDS[to]); return }
+    onOpenBlock(target)
+    window.setTimeout(() => { scrollTo(JUMP_IDS[to]) }, 40)
+  }
+  return (
+    <div className="fa-cx fa-cx-cbody" data-block={block}>
+      {block === 'overview' ? (
+        <InsightsBlock project={project} items={insights} onOpenDocument={onOpenDocument} onOpenBrief={(eventId) => { brief.open(eventId) }} />
+      ) : null}
+      {block === 'progress' ? (
+        <>
+          <StatusBlock project={project} report={report} steps={steps} onGenerateEval={() => { generateEval(); openProfile() }}>
+            <OverviewFigures project={project} pending={pendingItems} onOpen={(to) => {
+              if (to === 'investors') { openInvestors(); return }
+              jumpToSection(to as Exclude<FaContentJump['target'], 'owed'>)
+            }} />
+            <OverviewFacts project={project} plan={legacyView?.deal?.plan ?? null} />
+          </StatusBlock>
+          <div id="fa-sec-confirm" tabIndex={-1}>
+            <InboxConfirmSection
+              items={pendingItems}
+              onOpenDocument={onOpenDocument}
+              state={{ busy: confirmBusy, error: confirmError, onConfirm, onReject, settle: onSettle }}
+            />
+          </div>
+          <div id="fa-sec-gantt" tabIndex={-1}><GanttSection project={project} /></div>
+          <div id="fa-sec-todo" tabIndex={-1}><TodoSection project={project} /></div>
+          {project.life === 'won' ? <ClosingTotalLine project={project} onOpenProfile={openProfile} /> : null}
+        </>
+      ) : null}
+      {block === 'investors' ? (
+        <div id={INVESTOR_SECTION} tabIndex={-1}>
+          <InvestorsBlock project={project} readOnly={project.life === 'lose' || project.life === 'pass'} onOpenInstitution={onOpenInstitution} />
+        </div>
+      ) : null}
+      {block === 'resources' ? (
+        <>
+          <div id={RESOURCE_SECTIONS.profile} tabIndex={-1}><ProfileBlock project={project} /></div>
+          <MaterialsBlock project={project} onOpenDocument={onOpenDocument} />
+        </>
+      ) : null}
+      {block === 'activity' ? (
+        <div id="fa-sec-activity" tabIndex={-1}>
+          <ActivityBlock
+            project={project}
+            onOpenMeeting={(entry) => {
+              if (entry.kind === 'brief' && entry.eventId) brief.open(entry.eventId)
+              else if (entry.kind === 'record' && entry.documentId) onOpenDocument({ roomId: project.roomId, documentId: entry.documentId })
+            }}
+          />
+        </div>
+      ) : null}
+    </div>
+  )
+}

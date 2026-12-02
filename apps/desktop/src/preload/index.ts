@@ -2,7 +2,20 @@ import '@sentry/electron/preload'
 
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
 
+import type {
+  FaMaterialsEvidenceDetail,
+  FaMaterialsSummary,
+} from '../shared/fa-materials'
 import type { KnowledgeAttachInput, KnowledgeEntityStatus } from '../shared/knowledge'
+import type {
+  FaInstitutionProfileView,
+  FaProjectSummaryView,
+  FaMaterialItem,
+  FaProjectWorkbenchView,
+  FaSidebarView,
+  FaTimelineEntry,
+  FaTodayView,
+} from '../shared/fa-workbench'
 import type {
   AgentAccessCreateInput,
   AgentAccessExampleQueryDto,
@@ -35,11 +48,21 @@ import type {
 } from '../shared/search'
 import type { IngestPipelines } from '../shared/ingest'
 import type { McpServersSnapshot } from '../shared/mcp'
-import type { OfficeAgentAskEvent, OfficeAgentFileEvent } from '../shared/office'
+import type { OfficeAgentAskEvent, OfficeAgentFileEvent, OfficeAskAnchor, OfficeAskQueueActionEvent } from '../shared/office'
+import type { OfficePreviewKind } from '../shared/sources'
 import type { SlidesPageImagesStatus } from '../shared/slides'
 import { OFFICE_PREVIEW_REQUEST_CHANNEL, OIDC_LOGIN_CANCELLED_MESSAGE, type AiRelayKeeperEventType, type AsrResult, type CloudAccountStatus, type DesktopRequestError, type NxcoreDesktopApi, type OfficePreviewRequest, type RoomAgentSelectionRewriteInput } from '../shared/sources'
 import type { BrowserExtensionMessage, BrowserExtensionStatus } from '../shared/browser-extension'
 import { isCursorCompletionAgentErrorPayload } from '../shared/cursor-completion'
+import { FA_DATA_CHANNEL_UNAVAILABLE, faDataFailureMessage, isFaDataFailure, type FaFields, type FaListQuery, type FaPage, type FaResourceName, type FaRow, type FaSaveRequest, type FaSaveResult, type FaImportPreview, type FaImportResult, type FaImportSummary } from '../shared/fa-data'
+import {
+  FA_MEETING_CHANNEL_UNAVAILABLE,
+  faMeetingFailureMessage,
+  isFaMeetingFailure,
+  type FaMeetingApi,
+  type FaMeetingConfirmInput,
+  type FaMeetingLinkInput,
+} from '../shared/fa-meeting'
 import {
   isDesktopLocale,
   translateDesktopMessage,
@@ -207,6 +230,49 @@ async function invokeQuietly<T>(channel: string, ...args: unknown[]): Promise<T>
   }
 }
 
+/** 待确认项的确认和驳回：失败只是这次没做成，不弹全局错误。 */
+async function invokeFaDataSilently<T>(channel: string, ...args: unknown[]): Promise<T> {
+  try {
+    const result = await ipcRenderer.invoke(channel, ...args)
+    if (isFaDataFailure(result)) throw new Error(faDataFailureMessage(result.__faDataError))
+    return result as T
+  } catch (error) {
+    throw new Error(errorMessage(error), { cause: error })
+  }
+}
+
+/**
+ * FA 数据通道：网关拦下的读写带着代码和出错的列回来，由界面在出事的地方显示，不走全局的错误上报。
+ */
+async function invokeFaData<T>(channel: string, ...args: unknown[]): Promise<T> {
+  let result: unknown
+  try {
+    result = await ipcRenderer.invoke(channel, ...args)
+  } catch (error) {
+    const message = errorMessage(error)
+    // 应用还没重启时，主进程里没有这条通道。
+    throw new Error(/No handler registered/u.test(message) ? FA_DATA_CHANNEL_UNAVAILABLE : message, { cause: error })
+  }
+  if (isFaDataFailure(result)) throw new Error(faDataFailureMessage(result.__faDataError))
+  return result as T
+}
+
+/**
+ * FA 会议通道：简报、会议条目的确认和驳回、按链接导入。网关没办成的事带着说明回来，在出事的地方显示。
+ * 主进程和预加载层还是旧版本时（应用还没重启），如实说通道不可用。
+ */
+async function invokeFaMeeting<T>(channel: string, ...args: unknown[]): Promise<T> {
+  let result: unknown
+  try {
+    result = await ipcRenderer.invoke(channel, ...args)
+  } catch (error) {
+    const message = errorMessage(error)
+    throw new Error(/No handler registered/u.test(message) ? FA_MEETING_CHANNEL_UNAVAILABLE : message, { cause: error })
+  }
+  if (isFaMeetingFailure(result)) throw new Error(faMeetingFailureMessage(result.__faMeetingError), { cause: result })
+  return result as T
+}
+
 const api: NxcoreDesktopApi = {
   platform: process.platform,
   app: {
@@ -249,11 +315,31 @@ const api: NxcoreDesktopApi = {
       ipcRenderer.on('office:agent-file', handler)
       return () => ipcRenderer.removeListener('office:agent-file', handler)
     },
-    /** slides「AI 修改」弹层转发事件（切到对应 Room 并自动发送注入消息）。 */
+    /** 批注队列快照：渲染层（队列事实）→ 主进程 → 对应文件的编辑器视图（文档内锚点）。 */
+    syncAskQueue: (input: { fileId: string; items: Array<{
+      id: string
+      instruction: string
+      excerpt?: string
+      /** 各格式自己的定位字段（Word 块索引 / Excel 区域 / PPT 元素 / PDF 页面 quads）。 */
+      anchor?: OfficeAskAnchor
+    }> }) => ipcRenderer.send('office:ask-queue-sync', input),
+    /** 文档内批注面板动作（全部发送 / 移除 / 改写一条）→ 渲染层队列事实。 */
+    onAskQueueAction: (listener: (event: OfficeAskQueueActionEvent) => void) => {
+      const handler = (_event: Electron.IpcRendererEvent, payload: OfficeAskQueueActionEvent) => listener(payload)
+      ipcRenderer.on('office:ask-queue-action', handler)
+      return () => ipcRenderer.removeListener('office:ask-queue-action', handler)
+    },
+    /** slides/Word/Excel/PDF「AI 修改」弹层转发事件（切到对应 Room 并自动发送注入消息）。 */
     onAgentAsk: (listener: (event: OfficeAgentAskEvent) => void) => {
       const handler = (_event: Electron.IpcRendererEvent, payload: OfficeAgentAskEvent) => listener(payload)
       ipcRenderer.on('office:agent-ask', handler)
       return () => ipcRenderer.removeListener('office:agent-ask', handler)
+    },
+    /** Agent 改写后实例被重开：重新挂一次视口，把新原生视图的矩形上报给主进程。 */
+    onInstanceReloaded: (listener: (event: { id: string; kind: OfficePreviewKind }) => void) => {
+      const handler = (_event: Electron.IpcRendererEvent, payload: { id: string; kind: OfficePreviewKind }) => listener(payload)
+      ipcRenderer.on('office:instance-reloaded', handler)
+      return () => ipcRenderer.removeListener('office:instance-reloaded', handler)
     },
     /**
      * 主进程主动打开的预览实例（排版面板 👁 预览模版原文件等）：
@@ -385,7 +471,7 @@ const api: NxcoreDesktopApi = {
     start: (input) => invoke('agent-auth:start', input),
     resume: (challengeId) => invokeQuietly('agent-auth:resume', challengeId),
     cancel: (challengeId) => invokeQuietly('agent-auth:cancel', challengeId),
-    disconnect: (provider: 'feishu') => invoke('agent-auth:disconnect', provider),
+    disconnect: (provider: 'feishu' | 'tencent-meeting') => invoke('agent-auth:disconnect', provider),
     onEvent: (listener) => {
       const handleEvent = (_event: Electron.IpcRendererEvent, frame: Parameters<typeof listener>[0]) => {
         listener(frame)
@@ -397,6 +483,7 @@ const api: NxcoreDesktopApi = {
   externalDocuments: {
     importSearch: (provider, query) => invoke('external-documents:import-search', provider, query),
     importList: (provider, connectionName, cachedOnly, mode) => invoke('external-documents:import-list', provider, connectionName, cachedOnly, mode),
+    importListOlder: (provider, connectionName, before) => invoke('external-documents:import-list-older', provider, connectionName, before),
     importExistingInRoom: (provider, roomId, remoteDocumentIds) => invoke('external-documents:import-existing-in-room', provider, roomId, remoteDocumentIds),
     importBatch: (input) => invoke('external-documents:import-batch', input),
     importBatchStatus: (batchId) => invokeQuietly('external-documents:import-batch-status', batchId),
@@ -527,6 +614,100 @@ const api: NxcoreDesktopApi = {
     pageImagesStatus: (documentId: string) =>
       invokeQuietly<SlidesPageImagesStatus | null>('slides:page-images-status', documentId),
   },
+  faMaterials: {
+    summary: (roomId: string) => invoke<FaMaterialsSummary>('fa-materials:summary', roomId),
+    run: (roomId: string, trigger: 'manual' | 'agent' = 'manual') =>
+      invoke<{ runId: string }>('fa-materials:run', roomId, trigger),
+    evidence: (roomId: string, evidenceId: string) =>
+      invoke<FaMaterialsEvidenceDetail>('fa-materials:evidence', roomId, evidenceId),
+    markGap: (roomId: string, key: string, note?: string) =>
+      invoke<{ ok: true }>('fa-materials:mark-gap', roomId, key, note),
+    confirm: (itemId: string, edits: Record<string, unknown>) =>
+      invoke<{ id: string }>('fa-materials:confirm', itemId, edits),
+  },
+  faWorkbench: {
+    sidebar: (timezone?: string) => invoke<FaSidebarView>('fa-workbench:sidebar', timezone),
+    today: (timezone?: string) => invoke<FaTodayView>('fa-workbench:today', timezone),
+    project: (roomId: string, timezone?: string) =>
+      invoke<FaProjectWorkbenchView>('fa-workbench:project', roomId, timezone),
+    timeline: (roomId: string, timezone?: string) =>
+      invoke<{ items: FaTimelineEntry[] }>('fa-workbench:timeline', roomId, timezone),
+    materials: (roomId: string) =>
+      invoke<{ items: FaMaterialItem[] }>('fa-workbench:materials', roomId),
+    institution: (roomId: string, timezone?: string) =>
+      invoke<FaInstitutionProfileView>('fa-workbench:institution', roomId, timezone),
+    summary: (roomId: string) =>
+      invoke<{ summary: FaProjectSummaryView | null }>('fa-workbench:summary', roomId),
+  },
+  faData: {
+    list: <K extends FaResourceName>(resource: K, query?: FaListQuery) =>
+      invokeFaData<FaPage<FaRow<K>>>('fa-data:list', resource, query),
+    get: <K extends FaResourceName>(resource: K, id: string) =>
+      invokeFaData<FaRow<K>>('fa-data:get', resource, id),
+    create: <K extends FaResourceName>(resource: K, fields: FaFields<K>, evidence?: unknown) =>
+      invokeFaData<FaRow<K>>('fa-data:create', resource, fields, evidence),
+    update: <K extends FaResourceName>(resource: K, id: string, fields: FaFields<K>, evidence?: unknown) =>
+      invokeFaData<FaRow<K>>('fa-data:update', resource, id, fields, evidence),
+    remove: (resource: FaResourceName, id: string) =>
+      invokeFaData<{ id: string }>('fa-data:remove', resource, id),
+    save: (requests: FaSaveRequest[]) =>
+      invokeFaData<FaSaveResult>('fa-data:save', requests),
+    confirmWithEdits: (itemId: string, edits: Record<string, unknown>) =>
+      invokeFaData<{ id: string }>('fa-data:confirm-with-edits', itemId, edits),
+    confirmInbox: (itemId: string, reject?: boolean) =>
+      invokeFaDataSilently<{ id: string }>('fa-data:confirm', itemId, reject),
+    registerRoom: (input: { id: string; title: string }) =>
+      invokeFaData<{ id: string; title: string; created: number }>('fa-data:register-room', input),
+    pickImportBackup: () =>
+      invokeFaData<FaImportPreview | null>('fa-data:import-preview'),
+    runImport: (path: string) =>
+      invokeFaData<FaImportResult>('fa-data:import-run', path),
+    lastImport: () =>
+      invokeFaDataSilently<FaImportSummary | null>('fa-data:import-last'),
+  },
+  faSync: {
+    status: () => invoke<import('../shared/fa-sync').FaSyncStatus>('fa-sync:status'),
+    run: () => invoke<{ pushed: number; failed: number; pulled: number }>('fa-sync:run'),
+    materializeDocument: (documentId: string, roomId?: string) =>
+      invokeFaData<{ fileId: string; cached: boolean }>('fa-sync:materialize-document', documentId, roomId),
+    materializeLogo: (objectKey: string) =>
+      invokeFaData<{ fileId: string; cached: boolean } | null>('fa-sync:materialize-logo', objectKey),
+    replaceDealLogo: (dealId: string, localFileId: string) =>
+      invokeFaData<{ objectKey: string }>('fa-sync:replace-deal-logo', dealId, localFileId),
+    importLogos: () => invoke<import('../shared/fa-sync').FaLogoImportSummary>('fa-sync:import-logos'),
+    ownership: (options?: { quiet?: boolean }) => options?.quiet
+      ? invokeQuietly<import('../shared/sources').FaDataOwnership>('fa-sync:ownership')
+      : invoke<import('../shared/sources').FaDataOwnership>('fa-sync:ownership'),
+    ownershipAfterSync: (options?: { quiet?: boolean }) => options?.quiet
+      ? invokeQuietly<import('../shared/sources').FaDataOwnership>('fa-sync:ownership-after-sync')
+      : invoke<import('../shared/sources').FaDataOwnership>('fa-sync:ownership-after-sync'),
+    onOwnershipChanged: (listener: (ownership: import('../shared/sources').FaDataOwnership) => void) => {
+      const handle = (_event: Electron.IpcRendererEvent, ownership: import('../shared/sources').FaDataOwnership) => listener(ownership)
+      ipcRenderer.on('fa-sync:ownership-changed', handle)
+      return () => ipcRenderer.removeListener('fa-sync:ownership-changed', handle)
+    },
+  },
+  faTeam: {
+    members: () => invoke<import('../shared/fa-team').FaTeamMember[]>('fa-team:members'),
+    invite: (input: import('../shared/fa-team').FaTeamInviteInput) => invoke<import('../shared/fa-team').FaTeamMember>('fa-team:invite', input),
+    updateProfile: (userId: string, patch: import('../shared/fa-team').FaTeamProfilePatch) => invoke<import('../shared/fa-team').FaTeamMember>('fa-team:update-profile', userId, patch),
+    changeRole: (userId: string, role: import('../shared/fa-team').FaTeamRole) => invoke<import('../shared/fa-team').FaTeamMember>('fa-team:change-role', userId, role),
+    offboard: (userId: string, input: import('../shared/fa-team').FaTeamOffboardInput) => invoke<import('../shared/fa-team').FaTeamMember>('fa-team:offboard', userId, input),
+    reactivate: (userId: string) => invoke<import('../shared/fa-team').FaTeamMember>('fa-team:reactivate', userId),
+  },
+  faMeeting: {
+    brief: (eventId: string) => invokeFaMeeting('fa-meeting:brief', eventId),
+    refreshBrief: (eventId: string) => invokeFaMeeting('fa-meeting:brief-refresh', eventId),
+    refreshBriefReport: (eventId: string) => invokeFaMeeting('fa-meeting:brief-report-refresh', eventId),
+    exportBrief: (eventId: string, options: { pdf: boolean }) => invokeFaMeeting('fa-meeting:brief-export', eventId, options),
+    inboxItem: (itemId: string) => invokeFaMeeting('fa-meeting:inbox-item', itemId),
+    confirmInbox: (itemId: string, input?: { selection?: FaMeetingConfirmInput; link?: FaMeetingLinkInput }) =>
+      invokeFaMeeting<{ id: string; status: string }>('fa-meeting:confirm', itemId, input),
+    rejectInbox: (itemId: string) => invokeFaMeeting<{ id: string; status: string }>('fa-meeting:reject', itemId),
+    importMeeting: (input: { text: string; dealId?: string | null }) => invokeFaMeeting('fa-meeting:import', input),
+    projectMeetings: (dealId: string) => invokeFaMeeting('fa-meeting:project-meetings', dealId),
+    status: () => invokeFaMeeting('fa-meeting:status'),
+  } satisfies FaMeetingApi,
   contextRooms: {
     list: () => invokeQuietly('context-rooms:list'),
     create: (input: CreateContextRoomInput) => invokeQuietly('context-rooms:create', input),
@@ -572,6 +753,7 @@ const api: NxcoreDesktopApi = {
     status: (options) => options?.quiet ? invokeQuietly('account:status', false) : invoke('account:status', true),
     devices: (options) => options?.quiet ? invokeQuietly('account:devices') : invoke('account:devices'),
     login: (input) => invoke('account:login', input),
+    changePassword: (input) => invoke('account:change-password', input),
     validateInvitationCode: (invitationCode) => invokeQuietly('account:invitation-code-validate', invitationCode),
     redeemInvitationCode: (invitationCode) => invokeQuietly('account:invitation-code-redeem', invitationCode),
     loginWithOidc: (provider, invitationCode) => invoke('account:oidc-login', { provider, invitationCode }),
@@ -1005,7 +1187,7 @@ const api: NxcoreDesktopApi = {
       options?: { editable?: boolean; roomId?: string },
     ) =>
       invoke('files:open-original', fileId, originalName, contentHash, options),
-    pickAndImport: (options?: { pipelines?: IngestPipelines; roomId?: string }) =>
+    pickAndImport: (options?: { pipelines?: IngestPipelines; roomId?: string; extensions?: string[] }) =>
       invoke('files:pick-and-import', options),
     /** 仅选择：返回文件/文件夹路径，不导入（创建 Room 弹窗暂存用）。 */
     pickPaths: () => invoke<string[]>('files:pick-paths'),
@@ -1029,6 +1211,7 @@ const api: NxcoreDesktopApi = {
       ipcRenderer.on('files:import-progress', handleProgress)
       return () => ipcRenderer.removeListener('files:import-progress', handleProgress)
     },
+    cancelImport: (batchId?: string) => invoke('files:cancel-import', batchId),
     listHighRiskReviews: () => invoke('files:high-risk-reviews:list'),
     resolveHighRiskReview: (id: string, accepted: boolean) =>
       invoke('files:high-risk-reviews:resolve', id, accepted),
@@ -1100,6 +1283,7 @@ const api: NxcoreDesktopApi = {
     updateFilterPreference: (content: string) =>
       invoke('ingest:filter-rules:update-preference', content),
     reinstateEvent: (eventId: string) => invoke('ingest:events:reinstate', eventId),
+    deleteEvent: (eventId: string) => invoke('ingest:events:delete', eventId),
     getEventContent: (eventId: string) => invoke('ingest:events:content', eventId),
     getPause: () => invoke('ingest:pause:get'),
     setPause: (paused: boolean) => invoke('ingest:pause:set', paused),

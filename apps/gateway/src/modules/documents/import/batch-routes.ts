@@ -1,8 +1,9 @@
 import type { FastifyPluginAsyncTypebox } from "@fastify/type-provider-typebox";
 import { Type } from "@sinclair/typebox";
+import type { ExternalDocumentProvider } from "@nxcore/agent-contract";
 import { BatchImportServiceError, type DocumentBatchImportService } from "./batch-service.js";
 
-const providerSchema = Type.Union([Type.Literal("feishu"), Type.Literal("notion")]);
+const providerSchema = Type.Union([Type.Literal("feishu"), Type.Literal("notion"), Type.Literal("tencent-meeting")]);
 const idText = { minLength: 1, maxLength: 256 } as const;
 
 function errorPayload(error: unknown): { status: number; body: Record<string, unknown> } | null {
@@ -16,7 +17,7 @@ function errorPayload(error: unknown): { status: number; body: Record<string, un
 /** 连接器页批量导入（异步批：创建即返回，轮询进度；与单文档导入路由分文件，降低装配冲突面）。 */
 export function documentImportBatchRoutes(
   service: DocumentBatchImportService,
-  imports?: { existingInRoom(provider: "feishu" | "notion", roomId: string, remoteDocumentIds: string[]): string[] },
+  imports?: { existingInRoom(provider: ExternalDocumentProvider, roomId: string, remoteDocumentIds: string[]): string[] },
 ): FastifyPluginAsyncTypebox {
   return async (app) => {
     app.post("/v1/document-import/existing-in-room", {
@@ -83,7 +84,7 @@ export function documentImportBatchRoutes(
         }, { additionalProperties: false }),
       },
     }, async (request) => {
-      const query = request.query as { provider: "feishu" | "notion"; connectionName?: string };
+      const query = request.query as { provider: ExternalDocumentProvider; connectionName?: string };
       return service.getActiveBatch(query.provider, query.connectionName);
     });
 

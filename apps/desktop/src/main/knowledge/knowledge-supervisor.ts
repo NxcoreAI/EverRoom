@@ -14,7 +14,7 @@ import { forgetProcessRecord, registerProcessRecord } from '../process-cleanup'
  * 与 MemoryCoreSupervisor 同款三模式:
  * 1. 外部模式:NXCORE_KNOWLEDGE_MANAGED=false / NXCORE_KNOWLEDGE_ENABLED=false
  *    或显式设置了非默认 NXCORE_KNOWLEDGE_BASE_URL —— 不托管。
- * 2. 复用模式:127.0.0.1:8421 已有健康实例 —— 直接复用。
+ * 2. 复用模式:127.0.0.1:8431 已有健康实例 —— 直接复用。
  * 3. 托管模式:从 git 依赖安装的 knowledge-service 包拉起服务,
  *    配置全部走环境变量(PORT/KNOWLEDGE_* / LLM_*),LLM 复用 NXCORE_AI_*。
  *
@@ -30,7 +30,8 @@ export interface KnowledgeServiceConnection {
 }
 
 const PACKAGE_NAME = '@tencentdb-agent-memory/knowledge-service'
-const KNOWLEDGE_PORT = 8421
+// 端口和 EverRoom 错开（同 MemoryCoreSupervisor），两个应用同时运行时各用各的实例和数据。
+const KNOWLEDGE_PORT = 8431
 const DEFAULT_BASE_URL = `http://127.0.0.1:${KNOWLEDGE_PORT}`
 const SERVICE_ID = 'everroom'
 const TEAM_ID = 'everroom'
@@ -118,7 +119,7 @@ export class KnowledgeServiceSupervisor {
     this.stopping = false
     this.lastAiEnvironment = options.aiEnvironment ?? null
     child.stdin.end()
-    // pid 登记：父进程被强杀后残留实例占住 8421，下次启动 probe 会误判「复用
+    // pid 登记：父进程被强杀后残留实例占住端口，下次启动 probe 会误判「复用
     // 外部实例」（issue #179）。
     registerProcessRecord(join(this.dataDirectory, 'runtime'), 'knowledge', child.pid, serverEntry)
     child.stdout.setEncoding('utf8')

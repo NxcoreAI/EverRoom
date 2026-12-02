@@ -64,7 +64,7 @@ function LoginCard() {
   const [qrActive, setQrActive] = useState(false)
   return (
     <div className="mock-login-card">
-      <h1>登录 EverRoom</h1>
+      <h1>登录谦恒资本</h1>
       {!qrActive ? (
         <div className="qr-login-methods" key="methods">
           <div className="mock-social-row">

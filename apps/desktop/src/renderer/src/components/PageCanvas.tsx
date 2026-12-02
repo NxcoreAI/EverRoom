@@ -8,8 +8,9 @@ import { ContextRoomHomeSkeleton } from './context-room/ContextRoomHomeSkeleton'
 import { DiaryPageSkeleton } from './diary/DiaryPageSkeleton'
 import { DocsPage } from './pages/DocsPage'
 import { FilesPage } from './pages/FilesPage'
+import { FaWorkbenchPage } from '@/fa-workbench/FaWorkbenchPage'
+import type { FaNoteDraft } from '@/fa-workbench/chat/notes'
 import { InspirationPage } from './pages/InspirationPage'
-import { HomePage } from './pages/HomePage'
 import { MemoryPage } from './pages/MemoryPage'
 import { SettingsPage } from './pages/SettingsPage'
 import { SourcesPage } from './pages/SourcesPage'
@@ -46,6 +47,8 @@ export function PageCanvas({
   memoryFocusId,
   agentFileFocus,
   onStartFullOnboarding,
+  noteDrafts,
+  onRemoveNoteDraft,
 }: {
   page: PageId
   activeContextRoomId: string | null
@@ -68,10 +71,16 @@ export function PageCanvas({
   memoryFocusId?: string | null
   agentFileFocus?: { fileId: string; requestId: number } | null
   onStartFullOnboarding?: () => void
+  /** 外壳记着的待发送批注：项目页的对话区发下一条消息时，带上属于这个项目的那些。 */
+  noteDrafts?: readonly FaNoteDraft[]
+  onRemoveNoteDraft?: (id: string) => void
 }) {
   const { t } = useLocale()
   let content = null
-  if (page === 'home') content = <HomePage onNavigate={onNavigate} onFocusAgent={onFocusAgent} onOpenDocument={onOpenDocument} onOpenRoom={onOpenRoom} />
+  // "首页"这个页面编号在 FA 版放工作台（首页、项目、机构）。
+  if (page === 'home') {
+    content = <FaWorkbenchPage onOpenDocument={onOpenDocument} onOpenSettings={() => onNavigate('settings')} noteDrafts={noteDrafts} onRemoveNoteDraft={onRemoveNoteDraft} />
+  }
   if (page === 'office') content = <AgentStatusPage />
   if (page === 'office-document') {
     // 页体不承载内容：Office 文档由主进程 WebContentsView 叠在 workspace-main 上显示

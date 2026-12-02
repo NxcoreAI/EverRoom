@@ -62,13 +62,19 @@ function run(overrides: Partial<SyncRun> = {}): SyncRun {
 /** 12 次映射未就绪的轮询重试 + 1 次不同错误，应为两组。 */
 const retryPile = Array.from({ length: 12 }, (_, index) => run({ id: `run-${index}`, startedAt: new Date(Date.parse('2026-09-07T07:40:00.000Z') - index * 300_000).toISOString() }))
 
-function miniButtons(root: TestRenderer.ReactTestRenderer) {
-  return root.findAllByProps({ className: 'src-mini-btn' })
+/** 节点上用户看到的文字（图标不产出文字）。 */
+function textOf(node: TestRenderer.ReactTestInstance): string {
+  return node.children.map((child) => typeof child === 'string' ? child : textOf(child)).join('')
 }
 
-function buttonWithText(nodes: ReturnType<typeof miniButtons>, text: string) {
-  return nodes.find((node) => Array.isArray(node.props.children)
-    && node.props.children.some((child: unknown) => typeof child === 'string' && child.includes(text)))
+/** 带指定文字的按钮。 */
+function buttonsWithText(root: TestRenderer.ReactTestInstance, text: string) {
+  return root.findAllByType('button').filter((button) => textOf(button).includes(text))
+}
+
+/** 按无障碍名称找按钮：纯图标按钮没有可见文字。 */
+function buttonsNamed(root: TestRenderer.ReactTestInstance, label: string) {
+  return root.findAllByType('button').filter((button) => button.props['aria-label'] === label)
 }
 
 describe('cloud source card/drawer', () => {
@@ -130,9 +136,9 @@ describe('cloud source card/drawer', () => {
       />)
     })
 
-    const incremental = buttonWithText(miniButtons(renderer.root), '增量同步')
-    expect(incremental).toBeTruthy()
-    expect(incremental?.props.disabled).toBe(true)
+    const incrementals = buttonsWithText(renderer.root, '增量同步')
+    expect(incrementals).toHaveLength(1)
+    expect(incrementals[0]?.props.disabled).toBe(true)
     // 单槽位邮箱不出现"同步范围"
     expect(renderer.root.findAllByProps({ className: 'src-scope-row' })).toHaveLength(0)
     // 已同步实际数量
@@ -175,8 +181,9 @@ describe('cloud source card/drawer', () => {
       />)
     })
 
-    const incremental = buttonWithText(miniButtons(renderer.root), '增量同步')
-    expect(incremental?.props.disabled).toBe(false)
+    const incrementals = buttonsWithText(renderer.root, '增量同步')
+    expect(incrementals).toHaveLength(1)
+    expect(incrementals[0]?.props.disabled).toBe(false)
   })
 
   it('shows synced totals instead of scope count on the gmail card', () => {
@@ -200,7 +207,8 @@ describe('cloud source card/drawer', () => {
     const statValues = renderer.root.findAllByType('b').map((node) => node.props.children)
     expect(statValues).toContain('600')
     expect(stats).not.toContain('同步范围')
-    const incremental = buttonWithText(miniButtons(renderer.root), '增量同步')
-    expect(incremental?.props.disabled).toBe(true)
+    const incrementals = buttonsNamed(renderer.root, '增量同步')
+    expect(incrementals).toHaveLength(1)
+    expect(incrementals[0]?.props.disabled).toBe(true)
   })
 })

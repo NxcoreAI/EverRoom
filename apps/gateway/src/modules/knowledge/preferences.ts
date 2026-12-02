@@ -374,7 +374,7 @@ export function collectPreferenceStats(db: GatewayDatabase): KnowledgePreference
 
 function insightPrompt(stats: KnowledgePreferenceStats, previous: string): string {
   return [
-    "你是 EverRoom 知识整理的偏好分析师。任务：从用户的整理决策统计中提炼「这个用户如何组织知识」的洞察，用于辅助后续的实体抽取与重复判定。",
+    "你是谦恒资本的偏好分析师。任务：从用户的整理决策统计中提炼「这个用户如何组织知识」的洞察，用于辅助后续的实体抽取与重复判定。",
     "",
     "【信号统计（可信台账数据）】",
     `- 合并中心判定「非重复」${stats.mergeVerdicts.distinct} 次、「相关但不同」${stats.mergeVerdicts.related} 次`,

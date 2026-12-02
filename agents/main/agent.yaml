@@ -7,6 +7,7 @@ runtime: pi
 systemPrompt: ./SYSTEM.md
 skills:
   - ./skills/document-export
+  - ./skills/pptx
 
 capabilities:
   - conversation.respond
@@ -20,6 +21,9 @@ capabilities:
   - subagent.catalog
   - subagent.dispatch
   - notification.send
+  # FA 工作台的数据：工具只在 FA 的两种对话里出现（按运行显隐），别的页面不加载。
+  - fa-data.read
+  - fa-data.write
 
 tools:
   - memory_search
@@ -40,6 +44,25 @@ tools:
   - context_room_write_abort
   - document_draft
   - slides_draft
+  - office_create
+  - slides_create
+  - slides_read
+  - slides_edit
+  - sheets_create
+  - word_agent_read
+  - word_agent_edit
+  - word_agent_ops
+  - word_agent_revert
+  - word_compare
+  - word_export_pdf
+  - word_agent_illustration
+  - sheets_agent_read
+  - sheets_agent_edit
+  - pdf_agent_read
+  - pdf_agent_edit
+  - file_read
+  - file_search
+  - file_open
   - room_correction_draft
   - context_room_context_get
   - context_room_overview_regenerate
@@ -66,3 +89,23 @@ tools:
   - send_notification
   - room_analysis
   - document_export
+  - fa_guide
+  - fa_schema
+  - fa_list
+  - fa_get
+  - fa_inbox_list
+  - fa_create
+  - fa_update
+  - fa_delete
+  - fa_batch
+  - fa_project_create
+  - fa_transition_deal
+  - fa_set_work_item
+  - fa_set_disclosure
+  - fa_record_feedback
+  - fa_inbox_decide
+  - fa_document_add
+  - fa_distribute
+  - fa_export_tracklog
+  - fa_import_preview
+  - fa_import_run

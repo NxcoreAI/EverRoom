@@ -142,7 +142,7 @@ describe('MemoryPane applied entities', () => {
     expect(renderer!.root.findAllByProps({ className: 'context-room-memory-source-row' })).toHaveLength(1)
     expect(textNodes(renderer!, '林薇负责 V1 视觉设计')).toHaveLength(1)
     // 来源归属：标题 + 来源类型（相对时间随当前时间变化，不做精确断言）。
-    expect(textNodes(renderer!, 'V1 项目结论 · EverRoom 文档')).toHaveLength(1)
+    expect(textNodes(renderer!, 'V1 项目结论 · 谦恒资本 文档')).toHaveLength(1)
   })
 
   it('fires onOpenSource when a source-material row is clicked', async () => {

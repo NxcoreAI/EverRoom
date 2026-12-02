@@ -10,6 +10,7 @@ import { runOoHttp, type OoHttpRunner } from "@nxcore/connectors-module/open-con
  */
 export type ImportConnectorErrorCode =
   | "authentication_required"
+  | "quota_exceeded"
   | "no_connection"
   | "action_not_found"
   | "invalid_input"

@@ -1,0 +1,569 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>首页 · 项目分布改为圆饼图</title>
+<style>
+/*
+ * 首页“项目分布”一块改成圆饼图。外面是页面，里面一张卡片就是应用里真实的这一块：
+ * 首页内容区的列表卡片（--fa-well 底、18px 圆角），标题照样是 mono 小字。
+ * 颜色与数据规则见文末注释；数字取自本地真实库（2026-11-28）。
+ */
+:root {
+  --paper: #ffffff;
+  --shell: #fbfbfc;
+  --well: #f6f6f7;
+  --well-2: #ececef;
+  --ink: #0a0a0b;
+  --ink-2: #5c5c64;
+  --ink-3: #767680;
+  --ink-4: #9a9aa2;
+  --line: #ececef;
+  --rule: #e4e4e8;
+  --live: #7c6cf0;
+  --live-ink: #5b4bd9;
+  --need: #e8891c;
+  --need-ink: #a35d00;
+  --good-ink: #15804b;
+  --mono: ui-monospace, "SF Mono", "Geist Mono", Menlo, Consolas, monospace;
+  --font: -apple-system, BlinkMacSystemFont, "PingFang SC", "Helvetica Neue", "Microsoft YaHei", sans-serif;
+  --motion: 240ms cubic-bezier(.22, 1, .36, 1);
+  --radius: 18px;
+
+  /* ── 圆饼配色（只有这六块）── */
+  /* 在推进的四段：紫色一种色相的阶梯，颜色越深越接近成交。顺序本身就是信息。 */
+  --seg-run: #ab9df0;
+  --seg-follow: #8f7cec;
+  --seg-pitch: #6f5be8;
+  --seg-leads: #4330c0;
+  /* Hold 用应用里“暂停”的灰。 */
+  --seg-hold: #8a8a94;
+  /* 已交割：带正面含义，用应用里的绿色。 */
+  --seg-won: #15804b;
+  /* 结束且失败：退到背景里的两级灰。Lose 和 Pass 合计 16 家，占比最大，所以颜色不能被填满，别的段才认得出。 */
+  --seg-lose: #a8a8b0;
+  --seg-pass: #dcdce1;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--shell); color: var(--ink); font: 400 13px/1.5 var(--font); -webkit-font-smoothing: antialiased; }
+body { padding: 24px 32px 80px; }
+
+/* ── 示例页说明（真实界面不放）── */
+.demo-head { max-width: 1120px; margin: 0 auto 18px; }
+.demo-kicker { margin: 0 0 4px; color: var(--ink-3); font: 500 11.5px/1.4 var(--mono); letter-spacing: .04em; }
+.demo-head h1 { margin: 0 0 6px; font-size: 19px; font-weight: 600; line-height: 1.3; }
+.demo-head p { margin: 0; color: var(--ink-2); font-size: 12.5px; max-width: 760px; }
+.legend { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 10px 0 0; padding: 0; list-style: none; color: var(--ink-3); font-size: 12px; }
+.legend b { color: var(--ink-2); font-weight: 500; }
+
+/* ── 应用里的内容列：720px ── */
+.content { max-width: var(--fa-focus, 720px); margin: 0 auto; }
+.sec-label { display: flex; align-items: center; gap: 8px; margin: 0 0 10px 4px; color: var(--ink-2); font: 500 11.5px/1.4 var(--mono); letter-spacing: .04em; }
+.sec-label .n { display: inline-flex; align-items: center; height: 16px; padding: 0 5px; border-radius: 5px; background: var(--well-2); color: var(--ink-2); font-size: 10.5px; letter-spacing: 0; }
+
+/* 列表卡片，和现有 .fa-sheet 一致 */
+.sheet { overflow: hidden; border-radius: var(--radius); background: var(--well); }
+
+/* ── 圆饼主体 ── */
+.dist { display: grid; grid-template-columns: 208px minmax(0, 1fr); gap: 22px; align-items: center; padding: 18px 18px 16px 14px; }
+
+.pie-wrap { position: relative; width: 208px; height: 208px; }
+.pie { display: block; width: 100%; height: 100%; overflow: visible; }
+.pie path { cursor: pointer; transition: opacity var(--motion), filter var(--motion); }
+.pie path:focus { outline: none; }
+.pie path:focus-visible { filter: brightness(1.04); outline: 2px solid var(--live); outline-offset: 3px; border-radius: 2px; }
+.pie.is-dim path { opacity: .26; }
+.pie.is-dim path.is-on { opacity: 1; }
+.pie path.is-on { filter: brightness(1.06); }
+.pie.is-dim text.slice-num { opacity: .3; transition: opacity var(--motion); }
+.pie text.slice-num { transition: opacity var(--motion); }
+
+/* 圆心：默认总数；悬停或聚焦时换成那一段的名字、家数、占比 */
+.pie-hub { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; pointer-events: none; text-align: center; }
+.pie-hub .big { font-size: 30px; line-height: 32px; font-weight: 600; letter-spacing: -0.01em; color: var(--ink); }
+.pie-hub .big small { margin-left: 2px; font-size: 12px; font-weight: 400; color: var(--ink-3); letter-spacing: 0; }
+.pie-hub .name { font-size: 15px; line-height: 18px; font-weight: 600; color: var(--ink); }
+.pie-hub .pct { margin-top: 2px; color: var(--ink-2); font-size: 12px; line-height: 16px; }
+
+/* ── 右侧：分组、图例、数据表 ── */
+.side { min-width: 0; display: flex; flex-direction: column; gap: 12px; }
+.cap-row { display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px 10px; }
+.cap-title { font-size: 16px; font-weight: 600; line-height: 22px; }
+.cap-note { color: var(--ink-2); font-size: 12.5px; line-height: 20px; }
+
+.legend-list { display: flex; flex-direction: column; gap: 1px; }
+.grp { margin: 0 0 2px; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: 2px 12px; }
+.grp-k { display: inline-flex; align-items: center; height: 19px; color: var(--ink-3); font-size: 11px; line-height: 1; white-space: nowrap; }
+.leg { display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 7px; margin: 0 -7px; border: 0; border-radius: 7px; background: none; color: var(--ink); font: 400 12.5px/1 var(--font); cursor: pointer; white-space: nowrap; }
+.leg:hover { background: var(--well-2); }
+.leg:focus-visible { outline: 2px solid var(--live); outline-offset: -2px; }
+.leg .sw { display: block; width: 9px; height: 9px; border-radius: 3px; flex: none; }
+.leg .nm { color: var(--ink); }
+.leg .ct { color: var(--ink-2); font: 500 11.5px/1 var(--mono); }
+.leg.is-keyboard { background: var(--well-2); }
+
+.tbl { margin: 0; border-collapse: collapse; width: 100%; font-size: 12.5px; }
+.tbl th { height: 24px; padding: 0 6px; text-align: right; color: var(--ink-3); font-size: 11px; font-weight: 500; white-space: nowrap; border-bottom: 1px solid var(--rule); }
+.tbl th:first-child { text-align: left; padding-left: 0; }
+.tbl td { height: 26px; padding: 0 6px; text-align: right; white-space: nowrap; border-bottom: 1px solid var(--line); font-variant-numeric: tabular-nums; color: var(--ink-2); }
+.tbl td:first-child { text-align: left; padding-left: 0; color: var(--ink); }
+.tbl th:last-child, .tbl td:last-child { padding-right: 0; }
+.tbl tfoot td { border-bottom: 0; color: var(--ink-3); }
+.tbl tr.is-on td { background: rgba(124, 108, 240, .07); }
+.tbl .sw { display: inline-block; width: 8px; height: 8px; margin-right: 6px; border-radius: 2px; vertical-align: -0.5px; }
+.tbl .q { color: var(--ink-2); }
+.tbl tr.stop td { color: var(--ink-3); }
+
+/* 键盘提示：只在按过 Tab 后出现（文档说明，不属于卡片） */
+.kbd-tip { margin: 0; color: var(--ink-2); font-size: 12.5px; line-height: 20px; }
+
+/* ── 悬停小卡 ── */
+.tip { position: fixed; z-index: 10; min-width: 160px; padding: 8px 10px 7px; border-radius: 10px; background: var(--paper); box-shadow: 0 1px 2px rgba(10, 10, 11, .06), 0 8px 24px rgba(10, 10, 11, .10), inset 0 0 0 1px var(--rule); pointer-events: none; opacity: 0; transform: translateY(2px); transition: opacity 120ms ease, transform 120ms ease; }
+.tip.on { opacity: 1; transform: none; }
+.tip .t-name { display: flex; align-items: center; gap: 6px; color: var(--ink-2); font-size: 11.5px; line-height: 16px; }
+.tip .t-name i { display: block; width: 8px; height: 8px; border-radius: 2px; }
+.tip .t-val { margin-top: 2px; color: var(--ink); font-size: 18px; font-weight: 600; line-height: 22px; }
+.tip .t-val small { margin-left: 2px; color: var(--ink-3); font-size: 11.5px; font-weight: 400; }
+.tip .t-sub { color: var(--ink-3); font-size: 11px; line-height: 15px; }
+.tip .t-ex { margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--line); color: var(--ink-2); font-size: 11.5px; line-height: 16px; max-width: 230px; }
+
+/* ── 窄窗口：饼放上面，说明放下面 ── */
+@media (max-width: 620px) {
+  body { padding: 20px 18px 64px; }
+  .dist { grid-template-columns: 1fr; justify-items: center; gap: 16px; padding: 16px; }
+  .side { width: 100%; }
+  .tbl .q { display: none; }
+  .tbl th:nth-child(n+4), .tbl td:nth-child(n+4) { display: none; }
+  .tbl th:nth-child(2), .tbl td:nth-child(2),
+  .tbl th:nth-child(3), .tbl td:nth-child(3) { width: 64px; }
+}
+
+/* 系统要求减少动态：不加过渡 */
+@media (prefers-reduced-motion: reduce) {
+  .pie path, .tip { transition: none; }
+}
+</style>
+</head>
+<body>
+
+<header class="demo-head">
+  <p class="demo-kicker">首页 · 项目分布 · 圆饼图</p>
+  <h1>项目分布：圆饼图 ＋ 同一份数据表</h1>
+  <p>饼回答“整体什么形状”，旁边的表和列表回答“具体多少、分别是谁”。整套图只用两族颜色：推进中的四个阶段共用紫色，越深越接近成交；暂停和结束用中性灰，越浅越没有下文，只有已交割单独给绿。Lose 和 Pass 退成浅灰，是因为它们合计最大，填满了别的段就认不出来。每块直接标家数，悬停、点按、键盘都出同一张说明。</p>
+  <ul class="legend">
+    <li><b>数据</b> 本地真实库，共 69 个项目，2026-11-28。</li>
+    <li><b>配色</b> 已过校验：紫色阶梯单调、色盲模拟下相邻两块可区分；浅色块靠直接标注和数据表兜底。</li>
+    <li><b>键盘</b> Tab 进饼、← → 逐段看、Enter 固定、Esc 取消（这条只是文档说明，真实界面不写）。</li>
+  </ul>
+</header>
+
+<main class="content">
+  <section class="sec" aria-labelledby="dist-label">
+    <h2 class="sec-label" id="dist-label">项目分布 <span class="n">69</span></h2>
+
+    <div class="sheet">
+      <div class="dist" id="dist">
+        <div class="pie-wrap" id="pieWrap">
+          <svg class="pie" id="pie" viewBox="0 0 208 208" role="group" aria-label="项目分布圆饼图，共 69 个项目"></svg>
+          <div class="pie-hub" id="hub" aria-hidden="true"></div>
+        </div>
+
+        <div class="side">
+          <div class="cap-row">
+            <span class="cap-title" id="capTitle">共 69 个项目</span>
+            <span class="cap-note" id="capNote">在推进 44 · 已结束 25</span>
+          </div>
+
+          <div class="legend-list" id="legendList"></div>
+
+          <table class="tbl" id="tbl">
+            <thead>
+              <tr><th scope="col">状态</th><th scope="col">项目</th><th scope="col">占比</th><th scope="col">分组</th><th scope="col">累计</th></tr>
+            </thead>
+            <tbody id="tblBody"></tbody>
+            <tfoot>
+              <tr><td>合计</td><td id="tblSum">69</td><td>100%</td><td></td><td></td></tr>
+            </tfoot>
+          </table>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<div class="tip" id="tip" role="presentation" aria-hidden="true">
+  <div class="t-name"><i id="tipSw"></i><span id="tipName"></span></div>
+  <div class="t-val"><span id="tipVal"></span><small id="tipUnit"></small></div>
+  <div class="t-sub" id="tipSub"></div>
+  <div class="t-sub" id="tipGroup"></div>
+  <div class="t-ex" id="tipEx"></div>
+</div>
+
+<script>
+/*
+ * 数据：本地真实库 2026-11-28。顺序 = 状态走到头的顺序（FA_LIFE_ORDER）：
+ * Leads → Pitch → 执行中 → Follow → Hold → 已交割 → Lose → Pass。
+ * 上一段的累计就是下一段的起点，所以按顺序读，饼是从第一象限顶部顺时针一段接一段走到 100%。
+ * 也记：结束后能跨回在推（Leads 里有 1 家停了 53 天后又捡回来），所以顺序只用于画和读，不是硬规则。
+ */
+const TOTAL = 69;
+const DATA = [
+  { life: 'leads',  name: 'Leads',  n: 7,  kind: 'active', tone: 'violet', toneName: '在推进 · 紫色',
+    color: '#ab9df0',
+    examples: ['硅行智能', '光砖智能', '康鹏数智', '灵犀未来', '中科美蓝', '晶格原研', '沐极光'] },
+  { life: 'pitch',  name: 'Pitch',  n: 3,  kind: 'active', tone: 'violet', toneName: '在推进 · 紫色',
+    color: '#8f7cec',
+    examples: ['清源智算', '星际光年', '云栖智造'] },
+  { life: 'run',    name: '执行中', n: 12, kind: 'active', tone: 'violet', toneName: '在推进 · 紫色',
+    color: '#6f5be8',
+    examples: ['高能维度', '晶锐半导体', '澜舟医疗', '原力机器人', '澄芯微电子', '极光存储', '锐思智能', '云硅科技', '光栅光子', '岐黄智药', '微芒材料', '通元传感'] },
+  { life: 'follow', name: 'Follow', n: 22, kind: 'active', tone: 'violet', toneName: '在推进 · 紫色',
+    color: '#4330c0',
+    examples: ['启衡能源', '深视智能', '知微生物', '昆仑算力', '晟达氢能', '云基半导体', '澜图视觉', '禾脑科技', '海途动力', '沐芯微', '元启量子', '星合智联', '川行能源', '昭明光电', '磐石新材', '合众拓扑', '凌波声学', '青峰储能', '望舒科技', '北辰智驾', '灵枢医疗', '九章数据'] },
+  { life: 'hold',   name: 'Hold',   n: 9,  kind: 'paused', tone: 'gray', toneName: '暂停 · 灰',
+    color: '#8a8a94',
+    examples: ['观澜新材料', '恒晟智能', '语畅科技', '萃元生物', '归一能源', '鼎新智造', '云岫科技', '澜石数据', '曦光半导'] },
+  { life: 'won',    name: '已交割', n: 3,  kind: 'ended', tone: 'good', toneName: '已结束 · 绿',
+    color: '#15804b',
+    examples: ['锐进精工', '联芯存储', '立新智控'] },
+  { life: 'lose',   name: 'Lose',   n: 4,  kind: 'ended', tone: 'faint', toneName: '已结束 · 浅灰',
+    color: '#a8a8b0',
+    examples: ['锦程智联', '华芯动能', '果壳机器人', '泰格新能源'] },
+  { life: 'pass',   name: 'Pass',   n: 9,  kind: 'ended', tone: 'faint', toneName: '已结束 · 浅灰',
+    color: '#dcdce1',
+    examples: ['云帆机器人', '兆华医疗', '天工储能', '思睿半导体', '蓝湾智算', '铭远光电', '沐阳新材', '远帆动力', '禾瑞传感'] },
+];
+
+const KIND_GROUP = { active: '在推进', paused: '暂停', ended: '已结束' };
+
+/* 数字格式：整数直接用，占比保留一位，去掉 .0 */
+const pct = (n) => {
+  const v = n / TOTAL * 100;
+  return (Math.round(v * 10) / 10).toFixed(1).replace(/\.0$/, '') + '%';
+};
+const fmt = (n) => String(n);
+
+/* 用 textContent 填一切用户可见文字：名字来自数据，不拼 HTML */
+function setText(el, text) { el.textContent = text; }
+
+/* ── 画饼 ── */
+const SVG_NS = 'http://www.w3.org/2000/svg';
+const CX = 104, CY = 104, R = 84, GAP = 0.014, HOLE = 52;
+const svg = document.getElementById('pie');
+const wrap = document.getElementById('pieWrap');
+const hub = document.getElementById('hub');
+const tip = document.getElementById('tip');
+const tipSw = document.getElementById('tipSw');
+const tipName = document.getElementById('tipName');
+const tipVal = document.getElementById('tipVal');
+const tipUnit = document.getElementById('tipUnit');
+const tipSub = document.getElementById('tipSub');
+const tipGroup = document.getElementById('tipGroup');
+const tipEx = document.getElementById('tipEx');
+
+const mid = (a, b) => (a + b) / 2;
+/* 圆心为原点的单位圆上取点；0 在顶部，顺时针为正 */
+function pt(r, a) { return [CX + r * Math.cos(a), CY + r * Math.sin(a)]; }
+const fmtPt = (p) => `${p[0].toFixed(2)} ${p[1].toFixed(2)}`;
+
+function ringSlice(start, end) {
+  const large = end - start > Math.PI ? 1 : 0;
+  const o1 = pt(R, start), o2 = pt(R, end), i1 = pt(HOLE, end), i2 = pt(HOLE, start);
+  return [
+    `M ${fmtPt(o1)}`,
+    `A ${R} ${R} 0 ${large} 1 ${fmtPt(o2)}`,
+    `L ${fmtPt(i1)}`,
+    `A ${HOLE} ${HOLE} 0 ${large} 0 ${fmtPt(i2)}`,
+    'Z',
+  ].join(' ');
+}
+
+let cumulative = 0;
+const slices = DATA.map((d) => {
+  const startDeg = cumulative / TOTAL * 360;
+  const endDeg = (cumulative + d.n) / TOTAL * 360;
+  cumulative += d.n;
+  return { ...d, startDeg, endDeg };
+});
+
+const paths = new Map();
+let raf = 0;
+
+function renderPie() {
+  svg.replaceChildren();
+  const segs = slices.map((s) => {
+    const start = -Math.PI / 2 + s.startDeg * Math.PI / 180 + GAP;
+    const end = -Math.PI / 2 + s.endDeg * Math.PI / 180 - GAP;
+    const path = document.createElementNS(SVG_NS, 'path');
+    path.setAttribute('d', ringSlice(start, end));
+    path.setAttribute('fill', s.color);
+    path.setAttribute('tabindex', '0');
+    path.setAttribute('role', 'button');
+    path.setAttribute('aria-label', `${s.name} ${fmt(s.n)} 个项目，${pct(s.n)}`);
+    path.dataset.life = s.life;
+    paths.set(s.life, { path });
+    return { path, s, mid: (start + end) / 2 };
+  });
+  segs.forEach(({ path }) => svg.append(path));
+
+  // 每块直接在饼外标家数；Lose 和 Pass 两段挨在一起，错开一排避免压字
+  const used = [];
+  segs.forEach(({ s, mid: m }, i) => {
+    let tx = CX + (R + 13) * Math.cos(m);
+    let ty = CY + (R + 13) * Math.sin(m);
+    // 上下两端的段数字居中对齐，左右两端的段数字朝外对齐，避免压到饼
+    const anchor = Math.abs(Math.cos(m)) < 0.3 ? 'middle' : Math.cos(m) > 0 ? 'start' : 'end';
+    let tries = 0;
+    while (used.some((u) => Math.abs(u.x - tx) < 22 && Math.abs(u.y - ty) < 12) && tries < 6) {
+      ty += (Math.sin(m) >= 0 ? 1 : -1) * 14;
+      tx += (Math.cos(m) >= 0 ? 1 : -1) * 2;
+      tries += 1;
+    }
+    used.push({ x: tx, y: ty });
+    const t = document.createElementNS(SVG_NS, 'text');
+    t.setAttribute('x', tx.toFixed(1));
+    t.setAttribute('y', (ty + 3.5).toFixed(1));
+    t.setAttribute('text-anchor', anchor);
+    t.setAttribute('class', 'slice-num');
+    t.setAttribute('aria-hidden', 'true');
+    // 深色段用深墨；两端最浅的灰用次一级墨，数字永远用文字色，不穿段的颜色
+    t.setAttribute('fill', s.life === 'pass' ? '#767680' : '#0a0a0b');
+    t.textContent = fmt(s.n);
+    t.style.font = '500 10.5px "SF Mono", ui-monospace, Menlo, Consolas, monospace';
+    svg.append(t);
+  });
+}
+
+/* ── 圆心 ── */
+function renderHub(active) {
+  hub.replaceChildren();
+  if (active) {
+    const name = document.createElement('div'); name.className = 'name'; setText(name, active.name);
+    const pctEl = document.createElement('div'); pctEl.className = 'pct';
+    setText(pctEl, `${active.n} 个 · ${pct(active.n)}`);
+    hub.append(name, pctEl);
+    return;
+  }
+  /* 圆心只放总数：分组数已经写在右边标题行，不重复 */
+  const big = document.createElement('div'); big.className = 'big';
+  big.append(document.createTextNode(String(TOTAL)));
+  const small = document.createElement('small'); setText(small, '个项目');
+  big.append(small);
+  hub.append(big);
+}
+
+/* ── 悬停、点按、键盘共用的一套状态 ── */
+let active = null;      // 当前的 life，null 是全部
+let pinned = null;      // 点按固定的 life
+let keyboardNav = false; // 键盘在饼上走动时打开圆心提示
+
+function applyActive(life, fromKeyboard) {
+  active = life;
+  keyboardNav = Boolean(fromKeyboard);
+  svg.classList.toggle('is-dim', Boolean(life));
+  for (const [k, v] of paths) v.path.classList.toggle('is-on', k === life);
+  renderHub(life ? DATA.find((d) => d.life === life) : null);
+  document.querySelectorAll('#tblBody tr').forEach((tr) => {
+    tr.classList.toggle('is-on', tr.dataset.life === life);
+  });
+  document.querySelectorAll('#legendList .leg').forEach((b) => {
+    b.classList.toggle('is-keyboard', Boolean(fromKeyboard) && b.dataset.life === life);
+  });
+  renderCap(life);
+  if (life) showTip(); else hideTip();
+}
+
+function renderCap(life) {
+  const title = document.getElementById('capTitle');
+  const note = document.getElementById('capNote');
+  if (!life) {
+    setText(title, `共 ${TOTAL} 个项目`);
+    setText(note, '在推进 44 · 已结束 25');
+    return;
+  }
+  const d = DATA.find((x) => x.life === life);
+  setText(title, `${d.name} ${d.n} 个`);
+  setText(note, `${pct(d.n)} · ${KIND_GROUP[d.kind]}`);
+}
+
+/* ── 悬停小卡：贴着指针，自己不出屏 ── */
+let tipX = 0, tipY = 0;
+function showTip() {
+  if (!active) return;
+  const d = DATA.find((x) => x.life === active);
+  tipSw.style.background = d.color;
+  setText(tipName, d.name);
+  setText(tipVal, fmt(d.n));
+  setText(tipUnit, '个项目');
+  setText(tipSub, `占 ${pct(d.n)} · 第 ${slices.findIndex((s) => s.life === d.life) + 1} 段（从 Leads 起）`);
+  setText(tipGroup, KIND_GROUP[d.kind] + (d.kind === 'ended' && d.tone === 'good' ? ' · 成交' : ''));
+  setText(tipEx, d.examples.slice(0, 4).join('、') + (d.n > 4 ? ' 等' : ''));
+  tip.classList.add('on');
+
+  const r = tip.getBoundingClientRect();
+  const pad = 12;
+  let x = tipX + 14, y = tipY + 14;
+  if (x + r.width + pad > window.innerWidth) x = tipX - r.width - 14;
+  if (y + r.height + pad > window.innerHeight) y = tipY - r.height - 14;
+  tip.style.left = `${Math.max(pad, x)}px`;
+  tip.style.top = `${Math.max(pad, y)}px`;
+}
+function hideTip() { tip.classList.remove('on'); }
+
+svg.addEventListener('pointermove', (e) => {
+  tipX = e.clientX; tipY = e.clientY;
+  if (pinned) return;
+  const t = e.target;
+  const life = t && t.dataset && t.dataset.life ? t.dataset.life : null;
+  if (life !== active) applyActive(life, false);
+  else if (active) showTip();
+});
+svg.addEventListener('pointerleave', () => {
+  if (pinned) return;
+  applyActive(null, false);
+});
+
+/* 点按：固定一段；再点空白处或按 Esc 取消；再点同一段也取消 */
+svg.addEventListener('click', (e) => {
+  const life = e.target && e.target.dataset && e.target.dataset.life ? e.target.dataset.life : null;
+  if (!life) {
+    pinned = null;
+    applyActive(null, false);
+    return;
+  }
+  pinned = pinned === life ? null : life;
+  applyActive(pinned, false);
+  if (!pinned) hideTip();
+});
+
+/* 键盘：方向键在饼上走，Enter 固定，Esc 取消 */
+svg.addEventListener('keydown', (e) => {
+  const order = DATA.map((d) => d.life);
+  const i = active ? order.indexOf(active) : -1;
+  if (e.key === 'ArrowRight' || e.key === 'ArrowDown') {
+    e.preventDefault();
+    const next = order[(i + 1 + order.length) % order.length];
+    applyActive(next, true);
+    const r = wrap.getBoundingClientRect();
+    tipX = r.left + r.width / 2; tipY = r.top + r.height / 2;
+    showTip();
+    paths.get(next).path.focus();
+  } else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') {
+    e.preventDefault();
+    const prev = order[(i - 1 + order.length) % order.length];
+    applyActive(prev, true);
+    const r = wrap.getBoundingClientRect();
+    tipX = r.left + r.width / 2; tipY = r.top + r.height / 2;
+    showTip();
+    paths.get(prev).path.focus();
+  } else if (e.key === 'Enter' || e.key === ' ') {
+    e.preventDefault();
+    pinned = active;
+    applyActive(active, true);
+  }
+});
+svg.addEventListener('focusin', (e) => {
+  const life = e.target && e.target.dataset && e.target.dataset.life ? e.target.dataset.life : null;
+  if (life) { applyActive(life, true); }
+});
+svg.addEventListener('blur', () => {
+  if (document.activeElement && document.activeElement !== document.body) return;
+});
+
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && (active || pinned)) { pinned = null; applyActive(null, false); }
+});
+
+/* ── 图例：分组行 + 每个状态一颗小方块 ── */
+function renderLegend() {
+  const list = document.getElementById('legendList');
+  list.replaceChildren();
+  const groups = [
+    { k: '在推进', kind: 'active' },
+    { k: '暂停', kind: 'paused' },
+    { k: '已结束', kind: 'ended' },
+  ];
+  groups.forEach((g) => {
+    const row = document.createElement('ul');
+    row.className = 'grp';
+    const k = document.createElement('li');
+    k.className = 'grp-k';
+    setText(k, g.k);
+    row.append(k);
+    DATA.filter((d) => d.kind === g.kind).forEach((d) => {
+      const li = document.createElement('li');
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'leg';
+      b.dataset.life = d.life;
+      const sw = document.createElement('i');
+      sw.className = 'sw';
+      sw.style.background = d.color;
+      const nm = document.createElement('span'); nm.className = 'nm'; setText(nm, d.name);
+      const ct = document.createElement('span'); ct.className = 'ct'; setText(ct, String(d.n));
+      b.append(sw, nm, ct);
+      b.addEventListener('pointerenter', (e) => {
+        if (pinned) return;
+        tipX = e.clientX; tipY = e.clientY;
+        applyActive(d.life, false);
+      });
+      b.addEventListener('pointerleave', () => { if (!pinned) applyActive(null, false); });
+      b.addEventListener('click', () => {
+        pinned = pinned === d.life ? null : d.life;
+        applyActive(pinned, false);
+        if (!pinned) hideTip();
+      });
+      b.addEventListener('focus', () => {
+        if (document.documentElement.classList.contains('kb')) {
+          const r = b.getBoundingClientRect();
+          tipX = r.left; tipY = r.bottom;
+          applyActive(d.life, true);
+        }
+      });
+      li.append(b);
+      row.append(li);
+    });
+    list.append(row);
+  });
+}
+
+/* ── 数据表：一直可见，逐段读得出绝对数 ── */
+function renderTable() {
+  const body = document.getElementById('tblBody');
+  body.replaceChildren();
+  let acc = 0;
+  slices.forEach((s) => {
+    acc += s.n;
+    const tr = document.createElement('tr');
+    tr.dataset.life = s.life;
+    const tdName = document.createElement('td');
+    const sw = document.createElement('i'); sw.className = 'sw'; sw.style.background = s.color;
+    tdName.append(sw, document.createTextNode(s.name));
+    const tdN = document.createElement('td'); setText(tdN, fmt(s.n));
+    const tdQ = document.createElement('td'); setText(tdQ, pct(s.n));
+    tdQ.className = 'q';
+    const tdG = document.createElement('td'); setText(tdG, KIND_GROUP[s.kind]);
+    tdG.className = 'q';
+    const tdA = document.createElement('td'); setText(tdA, `${acc} · ${pct(acc)}`);
+    tdA.className = 'q';
+    tdA.title = '截至这一段累计';
+    tr.append(tdName, tdN, tdQ, tdG, tdA);
+    tr.addEventListener('pointerenter', (e) => {
+      if (pinned) return;
+      tipX = e.clientX; tipY = e.clientY;
+      applyActive(s.life, false);
+    });
+    tr.addEventListener('pointerleave', () => { if (!pinned) applyActive(null, false); });
+    body.append(tr);
+  });
+  document.getElementById('tblSum').textContent = String(TOTAL);
+}
+
+renderPie();
+renderLegend();
+renderTable();
+renderHub(null);
+</script>
+</body>
+</html>

@@ -2,8 +2,9 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-	<!-- aps-environment 已移除：Development 证书 + 无 provisioning profile
-	     会被 macOS 在 spawn 时拒绝（Launchd POSIX 163，2026-09-09 真机）。推送权限只在 App Store 分发补。 -->
+	<!-- 推送权限只加在发布构建：provisioning profile 的授权里有 aps-environment=production。
+	     本地开发不嵌 profile，带着这项会被 macOS 在 spawn 时拒绝（Launchd POSIX 163，2026-09-09 真机）。
+	     发布流程先在副本上补这一项，再交给 electron-builder；见 release-desktop.yml。 -->
   <key>com.apple.security.cs.allow-jit</key>
   <true/>
   <key>com.apple.security.cs.allow-unsigned-executable-memory</key>

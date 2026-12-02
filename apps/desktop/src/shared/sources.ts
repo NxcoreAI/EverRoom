@@ -85,7 +85,7 @@ import type {
 } from '@nxcore/agent-contract'
 import type { BrowserExtensionMessage, BrowserExtensionStatus } from './browser-extension'
 import type { ObsidianVaultApi } from './obsidian'
-import type { OfficeAgentAskEvent, OfficeAgentFileEvent } from './office'
+import type { OfficeAgentAskEvent, OfficeAgentFileEvent, OfficeAskAnchor, OfficeAskQueueActionEvent } from './office'
 import type {
   AgentAuthEnvironmentStatus,
   AgentAuthEventFrame,
@@ -355,6 +355,15 @@ export interface CreateAsrJobInput {
   contextPrompt?: string
 }
 
+/** 本机 FA 数据的账号归属：归哪个账号、现在能不能用。见 gateway fa-data/ownership.ts。 */
+export interface FaDataOwnership {
+  /** fresh 全新库；unclaimed 有数据还没记归属；mine 就是当前账号；other 别的账号；login-required 没登录。 */
+  state: 'fresh' | 'unclaimed' | 'mine' | 'other' | 'login-required'
+  ownerUserId: string | null
+  userId: string | null
+  canUse: boolean
+}
+
 export interface CloudAccountStatus {
   authenticated: boolean
   apiBaseUrl: string
@@ -386,6 +395,20 @@ export interface CloudAccountStatus {
     expiresAt: string
     devices: CloudDevice[]
   }
+  /** 团队：登录人是哪个团队、什么角色、还有几个空位。FA 接口读不到时整组缺省，界面不显示。 */
+  team?: {
+    tenantId: string
+    name: string
+    role: 'user' | 'admin' | 'super_admin'
+    activeCount: number
+    /** 套餐设了席位上限时是数字；不限是 null。 */
+    seatLimit: number | null
+    planName: string | null
+    /** 套餐到期日（ISO）。 */
+    planEnd: string | null
+  }
+  /** 管理员设的初始密码还没改过：登录后要先改密。 */
+  mustChangePassword?: boolean
 }
 
 export interface CloudDevice {
@@ -870,7 +893,7 @@ export interface OfficeWorkspaceBounds {
 }
 
 /** 内嵌 Office 预览的实例类型（genoffice docs / sheets / slides / pdf 运行时）。 */
-export type OfficePreviewKind = 'docx' | 'spreadsheet' | 'slides' | 'pdf'
+export type OfficePreviewKind = 'docx' | 'spreadsheet' | 'slides' | 'pdf' | 'markdown'
 
 /** 顶栏 Office 预览标签（对齐 ContextRoomWorkspaceTab 的标签形状）。 */
 export interface OfficePreviewTab {
@@ -903,6 +926,7 @@ export function officePreviewKindForFileName(fileName: string): OfficePreviewKin
   if (extension === '.pptx' || extension === '.ppt') return 'slides'
   if (extension === '.xlsx' || extension === '.xlsm' || extension === '.xls') return 'spreadsheet'
   if (extension === '.pdf') return 'pdf'
+  if (extension === '.md' || extension === '.markdown') return 'markdown'
   return null
 }
 
@@ -975,7 +999,7 @@ export interface NxcoreDesktopApi {
   }
   updater: {
     /** 当前版本、渠道与安装标识（诊断/白名单登记用） */
-    getStatus(): Promise<{ version: string; channel: 'stable' | 'nightly'; installId: string; supported: boolean; lastError: string | null }>
+    getStatus(): Promise<{ version: string; channel: 'stable' | 'nightly' | 'fa'; installId: string; supported: boolean; lastError: string | null }>
     /** 手动检查更新：update-found=有新版正在后台下载（完成后弹窗）；no-update=已是最新 */
     checkNow(): Promise<'update-found' | 'no-update' | 'busy' | 'error'>
     /** 订阅下载进度（percent 0-100、bytesPerSecond），返回取消函数 */
@@ -1003,8 +1027,23 @@ export interface NxcoreDesktopApi {
     onPreviewRequest(listener: (request: OfficePreviewRequest) => void): () => void
     /** Agent 生成 Office 文件的进度/完成事件（完成带 fileId 用于自动打开预览）。 */
     onAgentFile(listener: (event: OfficeAgentFileEvent) => void): () => void
-    /** slides「AI 修改」弹层转发事件（切到对应 Room 并自动发送注入消息）。 */
+    /** slides/Word/Excel/PDF「AI 修改」弹层转发事件（切到对应 Room 并自动发送注入消息）。 */
     onAgentAsk(listener: (event: OfficeAgentAskEvent) => void): () => void
+    /** 批注队列快照：渲染层（队列事实）→ 主进程 → 对应文件的编辑器视图（文档内锚点）。 */
+    syncAskQueue(input: {
+      fileId: string
+      items: Array<{
+        id: string
+        instruction: string
+        excerpt?: string
+        /** 各格式自己的定位字段（Word 块索引 / Excel 区域 / PPT 元素 / PDF 页面 quads）。 */
+        anchor?: OfficeAskAnchor
+      }>
+    }): void
+    /** 文档内批注面板动作（全部发送 / 移除 / 改写一条）→ 渲染层队列事实。 */
+    onAskQueueAction(listener: (event: OfficeAskQueueActionEvent) => void): () => void
+    /** Agent 改写后实例被重开：重新挂一次视口，把新原生视图的矩形上报给主进程。 */
+    onInstanceReloaded(listener: (event: { id: string; kind: OfficePreviewKind }) => void): () => void
   }
   locale: {
     system: string
@@ -1084,7 +1123,7 @@ export interface NxcoreDesktopApi {
     start(input: AgentAuthStartInput): Promise<DesktopAgentAuthChallenge>
     resume(challengeId: string): Promise<DesktopAgentAuthChallenge | null>
     cancel(challengeId?: string): Promise<DesktopAgentAuthChallenge | null>
-    disconnect(provider: 'feishu'): Promise<AgentAuthEnvironmentStatus>
+    disconnect(provider: 'feishu' | 'tencent-meeting'): Promise<AgentAuthEnvironmentStatus>
     onEvent(listener: (frame: AgentAuthEventFrame) => void): () => void
   }
   externalDocuments: {
@@ -1092,6 +1131,8 @@ export interface NxcoreDesktopApi {
     /** 连接器页按连接列举（飞书云空间+知识库 / Notion 共享页面）；cachedOnly 时读上次缓存；
      *  mode=full 全量替换（重新拉取/对账），mode=delta 增量合并、不可用回退全量。 */
     importList(provider: ExternalDocumentProvider, connectionName?: string, cachedOnly?: boolean, mode?: 'full' | 'delta'): Promise<ExternalDocumentListResponse>
+    /** 往前翻一段历史（腾讯会议按天限次，每翻一次花一次额度，由用户点按钮触发）。 */
+    importListOlder(provider: ExternalDocumentProvider, connectionName?: string, before?: string): Promise<ExternalDocumentListResponse & { exhausted: boolean; nextCursor: string; added: number }>
     /** 目标 Room 已导入检查：返回这批远端文档中已在该 Room 落 primary 的 remoteDocumentId。 */
     importExistingInRoom(provider: ExternalDocumentProvider, roomId: string, remoteDocumentIds: string[]): Promise<{ existingRemoteIds: string[] }>
     importBatch(input: {
@@ -1255,6 +1296,12 @@ export interface NxcoreDesktopApi {
   slides: {
     pageImagesStatus(documentId: string): Promise<import('./slides').SlidesPageImagesStatus | null>
   }
+  faWorkbench: import('./fa-workbench').FaWorkbenchApi
+  faMaterials: import('./fa-materials').FaMaterialsApi
+  faData: import('./fa-data').FaDataApi
+  faSync: import('./fa-sync').FaSyncApi
+  faTeam: import('./fa-team').FaTeamApi
+  faMeeting: import('./fa-meeting').FaMeetingApi
   contextRooms: {
     list(): Promise<ContextRoomSnapshot>
     create(input: CreateContextRoomInput): Promise<CreateContextRoomResult>
@@ -1288,6 +1335,8 @@ export interface NxcoreDesktopApi {
     status(options?: { quiet?: boolean }): Promise<CloudAccountStatus>
     devices(options?: { quiet?: boolean }): Promise<CloudDevice[]>
     login(input:{identifier:string;password:string}): Promise<CloudAccountStatus>
+    /** 改自己的密码。成功后其他设备会话注销，本机继续用。 */
+    changePassword(input: { currentPassword: string; newPassword: string }): Promise<CloudAccountStatus>
     validateInvitationCode(invitationCode: string): Promise<{ valid: true }>
     redeemInvitationCode(invitationCode: string): Promise<{ applied: boolean; rejected?: 'pro_plan_active' }>
     loginWithOidc(provider: CloudOidcProvider, invitationCode?: string): Promise<CloudAccountStatus>
@@ -1647,7 +1696,8 @@ export interface NxcoreDesktopApi {
       | { openedWith: 'external' }
     >
     /** 统一导入：选择框 → /v1/files → /v1/ingest（逐文件结果）。roomId（Room 内上传）= 显式归属直达该 Room。 */
-    pickAndImport(options?: { pipelines?: IngestPipelines; roomId?: string }): Promise<FileImportOutcome[]>
+    /** extensions 给了时选择框只列这几类文件，也不能选文件夹（项目文件只收 PDF）。 */
+    pickAndImport(options?: { pipelines?: IngestPipelines; roomId?: string; extensions?: string[] }): Promise<FileImportOutcome[]>
     /** 仅选择：返回文件/文件夹路径，不导入（创建 Room 弹窗暂存用）。 */
     pickPaths(): Promise<string[]>
     /** 提交后的一次性导入：把暂存路径交给统一导入链路。 */
@@ -1658,6 +1708,8 @@ export interface NxcoreDesktopApi {
     importArtifacts(files: File[], roomId: string): Promise<Array<{ fileId: string; originalName: string }>>
     importAgentAttachments(files: File[]): Promise<AgentAttachmentReference[]>
     onImportProgress(listener: (event: FileImportProgressEvent) => void): () => void
+    /** 取消进行中的导入（进度条取消按钮）：当前文件完成后停批，返回是否命中活动批。 */
+    cancelImport(batchId?: string): Promise<{ cancelled: boolean; batchId: string | null }>
     listHighRiskReviews(): Promise<{ items: HighRiskImportReview[] }>
     resolveHighRiskReview(id: string, accepted: boolean): Promise<HighRiskImportResolution>
     onHighRiskReviewsChanged(listener: () => void): () => void
@@ -1741,6 +1793,8 @@ export interface NxcoreDesktopApi {
     updateFilterPreference(content: string): Promise<IngestFilterRulesDto>
     /** 误杀恢复：filtered 事件重新放行扇出（FilesPage「恢复」按钮）。 */
     reinstateEvent(eventId: string): Promise<IngestEventDto>
+    /** 台账事件级删除：级联清记忆/知识归属（邮件类数据的手动删除入口）。 */
+    deleteEvent(eventId: string): Promise<{ deleted: number }>
     /** 事件归一化产物全文（台账详情查看）。 */
     getEventContent(eventId: string): Promise<{ markdown: string; parsedAt: string }>
     /** 记忆引擎暂停闸读取（记忆页顶部「继续/暂停」）。 */

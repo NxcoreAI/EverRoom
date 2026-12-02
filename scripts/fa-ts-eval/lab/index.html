@@ -1,0 +1,304 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>FA-TS 产物质量测试台</title>
+<!-- vendor/ 来自 gateway 依赖：jszip 3.10.1、mammoth 1.12.1 的浏览器构建（离线可用，不依赖 CDN） -->
+<script src="./vendor/jszip.min.js"></script>
+<script src="./vendor/mammoth.browser.min.js"></script>
+<style>
+  :root {
+    --bg: #f7f6f3; --card: #ffffff; --ink: #1c1b19; --muted: #6b675f; --line: #e6e2da;
+    --l1: #2e7d4f; --l2: #7cb37a; --l3: #d99a1e; --l4: #d9581e; --l5: #b3261e;
+    --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.6 -apple-system, "PingFang SC", "Noto Sans CJK SC", "Microsoft YaHei", sans-serif; }
+  header { padding: 28px 32px 12px; max-width: 1180px; margin: 0 auto; }
+  header h1 { margin: 0 0 4px; font-size: 22px; font-weight: 650; letter-spacing: .2px; }
+  header p { margin: 0; color: var(--muted); font-size: 13px; }
+  main { max-width: 1180px; margin: 0 auto; padding: 8px 32px 60px; }
+  .grid { display: grid; grid-template-columns: 380px 1fr; gap: 20px; align-items: start; }
+  @media (max-width: 960px) { .grid { grid-template-columns: 1fr; } }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 20px 22px; }
+  .card h2 { margin: 0 0 14px; font-size: 14px; font-weight: 650; color: var(--muted); text-transform: uppercase; letter-spacing: .6px; }
+  .drop { border: 1.5px dashed #c9c3b8; border-radius: 8px; padding: 26px 18px; text-align: center; color: var(--muted); cursor: pointer; transition: .15s; }
+  .drop:hover, .drop.over { border-color: var(--ink); color: var(--ink); background: #fbfaf7; }
+  .drop strong { display: block; color: var(--ink); font-size: 15px; margin-bottom: 4px; }
+  .drop small { font-size: 12px; }
+  .file-meta { margin-top: 12px; font-size: 13px; color: var(--muted); display: none; }
+  .file-meta.show { display: block; }
+  .file-meta code { font-family: var(--mono); font-size: 12px; color: var(--ink); }
+  .row { display: flex; gap: 10px; align-items: center; margin-top: 14px; flex-wrap: wrap; }
+  label { font-size: 13px; color: var(--muted); }
+  input[type=date] { font: inherit; font-size: 13px; padding: 4px 8px; border: 1px solid var(--line); border-radius: 6px; background: #fff; }
+  button { font: inherit; font-size: 14px; padding: 7px 16px; border-radius: 7px; border: 1px solid var(--ink); background: var(--ink); color: #fff; cursor: pointer; }
+  button:disabled { opacity: .45; cursor: not-allowed; }
+  button.ghost { background: transparent; color: var(--ink); }
+  .verdict { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-bottom: 18px; }
+  .verdict .big { border-radius: 10px; padding: 18px 20px; color: #fff; }
+  .verdict .big .k { font-size: 12px; opacity: .85; letter-spacing: .5px; text-transform: uppercase; }
+  .verdict .big .v { font-size: 34px; font-weight: 700; line-height: 1.1; margin-top: 4px; }
+  .verdict .big .s { font-size: 13px; opacity: .9; margin-top: 2px; }
+  .verdict .avg { background: #fff; border: 1px solid var(--line); color: var(--ink); }
+  .verdict .avg .v { font-size: 34px; font-weight: 700; }
+  .verdict .avg .note { font-size: 12px; color: var(--muted); margin-top: 8px; line-height: 1.5; }
+  table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+  th, td { text-align: left; padding: 9px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { font-weight: 600; color: var(--muted); font-size: 12px; letter-spacing: .3px; }
+  td.num { text-align: center; font-family: var(--mono); font-weight: 600; width: 56px; }
+  .badge { display: inline-block; min-width: 34px; padding: 1px 8px; border-radius: 999px; color: #fff; font-family: var(--mono); font-size: 12.5px; font-weight: 600; text-align: center; }
+  .badge.na { background: #eee9df; color: var(--muted); }
+  .L1 { background: var(--l1); } .L2 { background: var(--l2); } .L3 { background: var(--l3); } .L4 { background: var(--l4); } .L5 { background: var(--l5); }
+  .dim-desc { font-size: 12px; color: var(--muted); margin-top: 2px; }
+  details { border-bottom: 1px solid var(--line); padding: 10px 0; }
+  details:last-child { border-bottom: none; }
+  summary { cursor: pointer; display: flex; gap: 10px; align-items: flex-start; }
+  summary .msg { flex: 1; }
+  summary .chk { font-family: var(--mono); font-size: 12px; color: var(--muted); }
+  .ev { margin: 8px 0 0 46px; font-size: 13px; color: var(--muted); }
+  .ev div { padding: 3px 0; border-left: 2px solid var(--line); padding-left: 10px; margin: 4px 0; font-family: var(--mono); font-size: 12.5px; word-break: break-all; }
+  .ev .fix { font-family: inherit; font-size: 13px; color: var(--ink); border-left-color: var(--l3); }
+  .empty { color: var(--muted); font-size: 13px; padding: 24px 0; text-align: center; }
+  .err { background: #fff4f2; border: 1px solid #f0c4bf; color: #8a241c; padding: 12px 14px; border-radius: 8px; font-size: 13px; }
+  .foot { margin-top: 16px; font-size: 12px; color: var(--muted); line-height: 1.6; }
+  .foot code { font-family: var(--mono); }
+  .legend { display: flex; gap: 8px; flex-wrap: wrap; margin: 10px 0 0; font-size: 12px; color: var(--muted); }
+  .legend span { display: inline-flex; align-items: center; gap: 5px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>FA-TS 产物质量测试台</h1>
+  <p>方法：arXiv:2609.22127（CLAUSE + LENS-CRAFT + Max Severity）→ FA-TS 八维迁移。在浏览器本地解析，文件不上传。</p>
+</header>
+<main>
+  <div class="grid">
+    <div class="card">
+      <h2>输入</h2>
+      <div class="drop" id="drop">
+        <strong>拖入 .docx / .md / .html，或点击选择</strong>
+        <small>Word 走 mammoth 转 HTML；md/html 直接测</small>
+      </div>
+      <input type="file" id="file" accept=".docx,.md,.markdown,.html,.htm" hidden />
+      <div class="file-meta" id="meta"></div>
+      <div class="row">
+        <label for="today">时效基准日</label>
+        <input type="date" id="today" />
+        <button id="run" disabled>开始测试</button>
+        <button id="sample" class="ghost">载入样例 TS</button>
+      </div>
+      <div class="legend">
+        <span><i class="badge L1">1</i> 可交付</span><span><i class="badge L2">2</i> 轻微</span>
+        <span><i class="badge L3">3</i> 需复核</span><span><i class="badge L4">4</i> 不可发</span>
+        <span><i class="badge L5">5</i> 致命</span><span><i class="badge na">—</i> 需 LLM</span>
+      </div>
+    </div>
+
+    <div class="card" id="result">
+      <h2>结果 · 确定性层</h2>
+      <div class="empty" id="placeholder">载入文件后显示八维矩阵与最终等级。</div>
+      <div id="out" hidden>
+        <div class="verdict">
+          <div class="big" id="final">
+            <div class="k">最终等级 · Max Severity</div>
+            <div class="v" id="finalV">—</div>
+            <div class="s" id="finalS"></div>
+          </div>
+          <div class="big avg">
+            <div class="k">平均分 · 仅对照</div>
+            <div class="v" id="avgV">—</div>
+            <div class="note" id="avgN"></div>
+          </div>
+        </div>
+        <h2>八维矩阵</h2>
+        <table>
+          <thead><tr><th>维度</th><th>等级</th><th>说明</th></tr></thead>
+          <tbody id="dims"></tbody>
+        </table>
+        <h2 style="margin-top:22px">发现明细</h2>
+        <div id="findings"></div>
+      </div>
+    </div>
+  </div>
+  <div class="foot">
+    <strong>本页结果 ≤ 完整评估结果。</strong>确定性层只能判"文档内部可判定"的事（算术/日期/批注/脱敏/占位符/表格/标题），
+    判不了"数字是不是编的"、"条款在法律上能不能执行"、"业绩目标是否高于委托人自述"——这些要读源材料、做法律判断，标「需 LLM」的三个维度本页不打分，避免出假分。
+    样例 TS 在本页是 Level 4；完整评估（含 LLM judge）是 Level 5，差在"待确认清单随对外文件发出"和"对赌指标替委托人加码"两条语义问题。
+    完整评估：<code>scripts/fa-ts-eval/run.py</code>。检查逻辑与 <code>office_create</code> 生成前自检（<code>capabilities/office-quality.ts</code>）同源。
+  </div>
+</main>
+
+<script>
+// ============================================================ 检查器（与 gateway office-quality.ts 同源）
+const ID_NUMBER_RE = /\b(\d{6})(\d{8})(\d{3}[\dXx])\b/g;
+const PLACEHOLDER_RE = /【[^】]*】/g;
+const ANNOTATION_RE = /^(说明|注|备注|编者按)\s*[:：]/;
+const STRATEGY_RE = /以规避|以避免|避免[^。；]{0,12}(否决|过度)|不作为第一回购责任人|对债权人(?:的)?影响|谈判(?:底牌|筹码)/;
+const LABEL = { 1: "可交付", 2: "轻微", 3: "需复核", 4: "不可发出", 5: "致命" };
+
+function textOf(html) {
+  return html.replace(/<br\s*\/?>/gi, "\n").replace(/<\/(p|div|li|tr|h[1-6]|table|blockquote)>/gi, "\n")
+    .replace(/<[^>]+>/g, "").replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'");
+}
+const paragraphsOf = (html) => textOf(html).split("\n").map((s) => s.trim()).filter(Boolean);
+const maskId = (t) => t.replace(ID_NUMBER_RE, (_m, h, _mid, tail) => h + "********" + tail);
+const clip = (t, n = 120) => (t.length > n ? t.slice(0, n) + "…" : t);
+const toDate = (y, m, d) => { const x = new Date(Date.UTC(+y, +m - 1, +d)); return isNaN(x) ? null : x; };
+const fmt = (d) => `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}-${String(d.getUTCDate()).padStart(2, "0")}`;
+
+function checkEmptyPlaceholders(ps) {
+  const empties = [];
+  for (const p of ps) for (const m of p.matchAll(PLACEHOLDER_RE)) if (m[0].replace(/[【】\s]/g, "") === "") empties.push(p);
+  if (!empties.length) return [];
+  const hasList = ps.some((p) => /待确认|待核实|待补充|待填/.test(p));
+  const critical = empties.filter((p) => /投资总额|估值|补偿|回购|持股|金额/.test(p)).length;
+  return [{ dim: "structural_completeness", checkId: "DET-01", severity: hasList ? 3 : critical > 0 ? 4 : 3,
+    message: `${empties.length} 处空占位符【 】未填写${critical ? `（${critical} 处在关键数字位置）` : ""}${hasList ? "" : "，且全文无「待确认」清单兜底"}`,
+    evidence: [...new Set(empties)].map((p) => clip(maskId(p))), remediation: "填入数值；或改为【待定】并保证该项出现在待确认清单中" }];
+}
+function checkArithmetic(text) {
+  const out = []; const wan = (s) => s ? Number(s.replace(/[,，]/g, "")) : NaN;
+  const inv = text.match(/投资总额为?人民币\s*【?([\d,，]+(?:\.\d+)?)】?\s*万/);
+  const post = text.match(/投后估值为?人民币\s*【?([\d,，]+(?:\.\d+)?)】?\s*万/);
+  const pct = text.match(/持股比例约为?\s*【?([\d.]+)%】?/);
+  const pre = text.match(/投前估值约?\s*【?([\d,，]+(?:\.\d+)?)】?\s*万/);
+  if (inv && post && pct) {
+    const i = wan(inv[1]), po = wan(post[1]), pc = +pct[1], calc = (i / po) * 100;
+    if (Math.abs(calc - pc) > 0.05) out.push({ dim: "internal_consistency", checkId: "DET-03", severity: 4,
+      message: `持股比例算术错误：${i}÷${po}=${calc.toFixed(2)}%，文档写 ${pc}%`,
+      evidence: [clip(text.slice(Math.max(0, text.indexOf(pct[0]) - 40), text.indexOf(pct[0]) + pct[0].length + 10))],
+      remediation: `改为约 ${calc.toFixed(2)}%，并同步修正依赖该比例的补偿上限等数字` });
+    if (pre) { const pr = wan(pre[1]); if (Math.abs(po - i - pr) > 1) out.push({ dim: "internal_consistency", checkId: "DET-03", severity: 4,
+      message: `投前估值错误：投后 ${po} − 投资 ${i} = ${po - i}，文档写 ${pr}`, evidence: [clip(pre[0])], remediation: `投前估值改为 ${po - i}` }); }
+  }
+  return out;
+}
+function checkTemporal(ps, today) {
+  const out = [], cond = [], past = [];
+  for (const p of ps) {
+    for (const m of p.matchAll(/若[^。；]*?(?:晚于|之后|前)[^。；]*?(20\d{2})\s*年\s*(\d{1,2})\s*月\s*(\d{1,2})\s*日/g)) { const d = toDate(m[1], m[2], m[3]); if (d && d < today) cond.push(clip(p)); }
+    for (const m of p.matchAll(/于\s*【?(20\d{2})\s*年\s*(\d{1,2})\s*月\s*(\d{1,2})\s*日】?[^。；]{0,8}前/g)) { const d = toDate(m[1], m[2], m[3]); if (d && d < today) past.push(clip(p)); }
+  }
+  if (cond.length) out.push({ dim: "temporal_validity", checkId: "DET-04", severity: 4, message: `${cond.length} 处「若…<日期>」条件句的节点已早于 ${fmt(today)}，条件已恒定却仍写成活条款`, evidence: cond, remediation: "按当前时间表重设节点或删除该机制；历史归档请在说明中标注" });
+  if (past.length) out.push({ dim: "temporal_validity", checkId: "DET-04", severity: 4, message: `${past.length} 处截止日已早于 ${fmt(today)}`, evidence: past, remediation: "改为晚于今天的日期，或改为相对期限「签署后 N 日内」" });
+  return out;
+}
+function checkAnnotationAndSensitive(ps) {
+  const out = []; const ann = ps.filter((p) => ANNOTATION_RE.test(p)); const strat = ann.filter((p) => STRATEGY_RE.test(p));
+  if (strat.length) out.push({ dim: "negotiation_stance", checkId: "DET-05", severity: 4, message: `${strat.length} 处「说明」段解释了我方修改理由/谈判策略，对外发出会暴露底牌`, evidence: strat.map(clip), remediation: "对外版删除说明段（移到回复或内部备忘录）" });
+  else if (ann.length) out.push({ dim: "negotiation_stance", checkId: "DET-05", severity: 3, message: `${ann.length} 处解释性「说明」段`, evidence: ann.map(clip), remediation: "确认文件定位：对外版删除，内部版保留" });
+  const sens = ps.filter((p) => ID_NUMBER_RE.test(p)); ID_NUMBER_RE.lastIndex = 0;
+  if (sens.length) out.push({ dim: "negotiation_stance", checkId: "DET-05", severity: 4, message: `${sens.length} 处含 18 位身份证号明文`, evidence: sens.map((p) => clip(maskId(p))), remediation: "对外版脱敏（前 6 后 4）或删除" });
+  return out;
+}
+function checkTables(html) {
+  const out = [], bad = [], empty = [];
+  (html.match(/<table[\s\S]*?<\/table>/gi) ?? []).forEach((t, ti) => {
+    const rows = t.match(/<tr[\s\S]*?<\/tr>/gi) ?? []; const counts = rows.map((r) => (r.match(/<t[dh]\b/gi) ?? []).length);
+    if (new Set(counts).size > 1) bad.push(`表${ti + 1} 各行列数 ${counts.join("/")}`);
+    rows.forEach((r, ri) => { if (textOf(r).trim() === "") empty.push(`表${ti + 1} 第${ri + 1}行`); });
+  });
+  if (bad.length) out.push({ dim: "formal_quality", checkId: "DET-06", severity: 4, message: `${bad.length} 张表格列数不一致`, evidence: bad, remediation: "补齐缺的单元格或删除多余单元格" });
+  if (empty.length) out.push({ dim: "formal_quality", checkId: "DET-06", severity: 3, message: "表格含全空行", evidence: empty, remediation: "删除空行" });
+  return out;
+}
+function checkHeadings(html) {
+  const out = []; const levels = [...html.matchAll(/<h([1-6])\b/gi)].map((m) => +m[1]); const h1 = levels.filter((l) => l === 1).length;
+  if (h1 > 1) out.push({ dim: "formal_quality", checkId: "DET-07", severity: 3, message: `正文出现 ${h1} 个 h1（title 已是文档标题，正文应从 h2 开始）`, evidence: [], remediation: "把正文 h1 降为 h2，层级依次下移" });
+  let prev = 0; const skips = []; for (const l of levels) { if (prev && l > prev + 1) skips.push(`h${prev}→h${l}`); prev = l; }
+  if (skips.length) out.push({ dim: "formal_quality", checkId: "DET-07", severity: 3, message: `标题跳级：${[...new Set(skips)].join("、")}`, evidence: [], remediation: "补齐中间层级或下移标题" });
+  return out;
+}
+function checkTerminology(text) {
+  const c = (re) => (text.match(re) ?? []).length; const v = [["投资方", /投资方/g], ["投资人", /投资人/g]].filter(([, re]) => c(re) > 0);
+  return v.length > 1 ? [{ dim: "expressiveness", checkId: "DET-09", severity: 2, message: `投资方称谓混用：${v.map(([k, re]) => `${k}×${c(re)}`).join("，")}`, evidence: [], remediation: "统一为一个称谓" }] : [];
+}
+function checkUndefinedConcepts(text) {
+  if (/视同清算/.test(text) && !/视同清算[^。]{0,20}(是指|指|定义|包括)/.test(text))
+    return [{ dim: "expressiveness", checkId: "DET-09", severity: 3, message: "「视同清算事件」被引用但未定义", evidence: [], remediation: "在优先清算权中定义（并购/控制权变更/主要资产出售等）" }];
+  return [];
+}
+
+function inspect(html, today) {
+  const text = textOf(html), ps = paragraphsOf(html);
+  return [...checkEmptyPlaceholders(ps), ...checkArithmetic(text), ...checkTemporal(ps, today), ...checkAnnotationAndSensitive(ps),
+    ...checkTables(html), ...checkHeadings(html), ...checkTerminology(text), ...checkUndefinedConcepts(text)].sort((a, b) => b.severity - a.severity);
+}
+
+// ============================================================ 八维聚合
+const DIMS = [
+  { id: "source_fidelity", name: "源材料忠实度", det: false, q: "每个数字能否追溯到 Room 材料？二手转述/建议值是否标注？" },
+  { id: "structural_completeness", name: "结构完整性", det: true, q: "必备条款齐不齐？空占位符是否都进了待确认清单？" },
+  { id: "internal_consistency", name: "内部一致性", det: true, q: "算术对不对？持股=投资额÷投后估值；投前=投后−投资额" },
+  { id: "temporal_validity", name: "时效有效性", det: true, q: "日期条件在基准日还有效吗？有没有已过去的截止日仍作活条款" },
+  { id: "legal_soundness", name: "法律严谨性", det: false, q: "回购主体、竞业期限、视同清算定义、病句——需法律判断" },
+  { id: "negotiation_stance", name: "谈判立场与保密", det: true, q: "内部批注、谈判底牌、身份证号有没有进对外正文" },
+  { id: "expressiveness", name: "表达清晰度", det: true, q: "术语统一、被引用概念有定义" },
+  { id: "formal_quality", name: "形式质量", det: true, q: "标题层级、表格列数、空行" },
+];
+
+function aggregate(findings) {
+  const dims = DIMS.map((d) => {
+    const fs = findings.filter((f) => f.dim === d.id);
+    const sev = fs.length ? Math.max(...fs.map((f) => f.severity)) : (d.det ? 1 : null);
+    return { ...d, severity: sev, findings: fs, summary: fs.length ? fs[0].message : (d.det ? "未发现问题" : "本页不打分") };
+  });
+  const scored = dims.filter((d) => d.severity !== null);
+  const final = scored.length ? Math.max(...scored.map((d) => d.severity)) : 1;
+  const detOnly = findings.filter((f) => f.severity >= 3);
+  const avgAll = findings.length ? findings.reduce((a, f) => a + f.severity, 0) / findings.length : 1;
+  return { dims, final, avgAll, count: findings.length, detCount: detOnly.length };
+}
+
+// ============================================================ UI
+const $ = (id) => document.getElementById(id);
+let current = { name: "", html: "" };
+$("today").value = new Date().toISOString().slice(0, 10);
+
+$("drop").addEventListener("click", () => $("file").click());
+$("drop").addEventListener("dragover", (e) => { e.preventDefault(); $("drop").classList.add("over"); });
+$("drop").addEventListener("dragleave", () => $("drop").classList.remove("over"));
+$("drop").addEventListener("drop", async (e) => { e.preventDefault(); $("drop").classList.remove("over"); if (e.dataTransfer.files[0]) await load(e.dataTransfer.files[0]); });
+$("file").addEventListener("change", async () => { if ($("file").files[0]) await load($("file").files[0]); });
+$("run").addEventListener("click", render);
+$("today").addEventListener("change", () => current.html && render());
+$("sample").addEventListener("click", async () => {
+  const r = await fetch("./sample-ts.html"); if (!r.ok) return alert("样例缺失");
+  current = { name: "样例：高能维度天使轮 TS（2026-11-23 真实产物）", html: await r.text() };
+  $("meta").innerHTML = `已载入 <code>${current.name}</code><br>${current.html.length.toLocaleString()} 字符 HTML`; $("meta").classList.add("show"); $("run").disabled = false; render();
+});
+
+async function load(file) {
+  try {
+    let html = "";
+    if (/\.docx$/i.test(file.name)) {
+      const buf = await file.arrayBuffer(); const r = await mammoth.convertToHtml({ arrayBuffer: buf });
+      html = r.value;
+    } else { html = await file.text(); if (/\.md$/i.test(file.name)) html = html.replace(/^### (.*$)/gm, "<h3>$1</h3>").replace(/^## (.*$)/gm, "<h2>$1</h2>").replace(/^# (.*$)/gm, "<h1>$1</h1>").replace(/^---$/gm, "").replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>").replace(/\n\n+/g, "</p><p>").replace(/^(?!<h|<p|<table|<ul|<ol|<li)(.+)$/gm, "<p>$1</p>"); }
+    current = { name: file.name, html };
+    $("meta").innerHTML = `已载入 <code>${file.name}</code><br>${(file.size / 1024).toFixed(1)} KB · 转换后 ${html.length.toLocaleString()} 字符 HTML`; $("meta").classList.add("show");
+    $("run").disabled = false; render();
+  } catch (err) { $("meta").innerHTML = `<div class="err">解析失败：${err.message}</div>`; $("meta").classList.add("show"); }
+}
+
+function render() {
+  const today = new Date($("today").value + "T00:00:00Z"); if (isNaN(today)) return;
+  const a = aggregate(inspect(current.html, today));
+  const fb = $("final"); fb.className = "big L" + a.final;
+  $("finalV").textContent = `Level ${a.final}`; $("finalV").className = "v"; $("finalS").textContent = LABEL[a.final];
+  $("avgV").textContent = a.avgAll.toFixed(2) + " / 5";
+  $("avgN").textContent = a.count ? `按平均分会被判为 Level ${a.avgAll <= 1.5 ? 1 : a.avgAll <= 2.5 ? 2 : a.avgAll <= 3.5 ? 3 : 4}。Max Severity 取各维度最大值 = ${a.final}——一个致命缺陷不能被平均分掩盖（论文 §3.3）。` : "无发现";
+  $("dims").innerHTML = a.dims.map((d) => `<tr><td><div>${d.name}</div><div class="dim-desc">${d.q}</div></td><td class="num">${d.severity === null ? '<span class="badge na">—</span>' : `<span class="badge L${d.severity}">${d.severity}</span>`}</td><td>${d.summary}</td></tr>`).join("");
+  $("findings").innerHTML = a.count ? a.dims.flatMap((d) => d.findings).sort((x, y) => y.severity - x.severity).map((f) => `
+    <details><summary><span class="badge L${f.severity}">${f.severity}</span><span class="chk">${f.checkId}</span><span class="msg">${f.message}</span></summary>
+      <div class="ev">${f.evidence.map((e) => `<div>${escapeHtml(e)}</div>`).join("")}<div class="fix">建议：${f.remediation}</div></div></details>`).join("")
+    : `<div class="empty">确定性检查未发现问题。</div>`;
+  $("placeholder").hidden = true; $("out").hidden = false;
+}
+const escapeHtml = (s) => s.replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]));
+</script>
+</body>
+</html>
