@@ -167,8 +167,10 @@ sign_bundle() {
   local app="$1"
   local inherit_ent="apps/desktop/build/entitlements.mac.inherit.plist"
   local main_ent="apps/desktop/build/entitlements.mac.release.plist"
-  local kc_args=()
-  if [[ -n "${CSC_KEYCHAIN:-}" ]]; then kc_args=(--keychain "$CSC_KEYCHAIN"); fi
+  # macOS 自带 bash 3.2：set -u 下展开空数组会报 unbound variable。
+  # 形式参数用字符串拼好，kc_args 要么是空串、要么是 "--keychain <路径>"。
+  local kc_args=""
+  if [[ -n "${CSC_KEYCHAIN:-}" ]]; then kc_args="--keychain $CSC_KEYCHAIN"; fi
 
   # 1. 所有 Mach-O 独立文件，深的先签
   find "$app" -type f \( -perm -u+x -o -name '*.node' -o -name '*.dylib' -o -name '*.so' \) \
@@ -177,7 +179,7 @@ sign_bundle() {
     | awk -F/ '{print NF"\t"$0}' | sort -rn | cut -f2- \
     | while IFS= read -r f; do
         codesign --force --options runtime --timestamp \
-          --entitlements "$inherit_ent" "${kc_args[@]}" --sign "$CSC_IDENTITY" "$f" || exit 1
+          --entitlements "$inherit_ent" $kc_args --sign "$CSC_IDENTITY" "$f" || exit 1
       done
 
   # 2. framework 与 helper app，深的先签
@@ -186,16 +188,25 @@ sign_bundle() {
     | while IFS= read -r b; do
         if [[ "$b" == *.app ]]; then
           codesign --force --options runtime --timestamp --entitlements "$inherit_ent" \
-            "${kc_args[@]}" --sign "$CSC_IDENTITY" "$b" || exit 1
+            $kc_args --sign "$CSC_IDENTITY" "$b" || exit 1
         else
           codesign --force --options runtime --timestamp \
-            "${kc_args[@]}" --sign "$CSC_IDENTITY" "$b" || exit 1
+            $kc_args --sign "$CSC_IDENTITY" "$b" || exit 1
         fi
       done
 
   # 3. 外层主程序
   codesign --force --options runtime --timestamp --entitlements "$main_ent" \
-    "${kc_args[@]}" --sign "$CSC_IDENTITY" "$app"
+    $kc_args --sign "$CSC_IDENTITY" "$app"
+}
+
+# 签名后核对主程序确实带上了 JIT 权限。electronDist 调 codesign 时不带 --entitlements，
+# 漏了 allow-jit 的包启动即崩（V8 CodeRange 分配失败）。
+assert_entitlements() {
+  local app="$1"
+  local got
+  got="$(codesign -d --entitlements :- "$app" 2>/dev/null | grep -c 'com.apple.security.cs.allow-jit' || true)"
+  [[ "$got" -ge 1 ]] || { echo "错误：$app 的主程序没有 com.apple.security.cs.allow-jit 权限，打出来的包会启动崩溃。" >&2; exit 1; }
 }
 
 notarize_if_configured() {
@@ -209,15 +220,19 @@ notarize_if_configured() {
     echo "跳过签名公证：没有可用的 Developer ID 证书。"
     return 0
   fi
-  if [[ -z "${NOTARY_KEY:-}" || -z "${NOTARY_KEY_ID:-}" || -z "${NOTARY_ISSUER:-}" ]]; then
-    echo "签名完成，但跳过公证：NOTARY_KEY / NOTARY_KEY_ID / NOTARY_ISSUER 不全。"
-    codesign --force --deep --options runtime --timestamp ${CSC_KEYCHAIN:+--keychain "$CSC_KEYCHAIN"} --sign "$CSC_IDENTITY" "$app_path"
-    return 0
-  fi
 
+  # 不管走不走公证，都必须重新签名并带上 entitlements：electron-builder 用 electronDist
+  # 调 codesign 时不带 --entitlements，包里的 app 会缺 allow-jit，启动时 V8 报
+  # "Fatal process out of memory: Failed to reserve virtual memory for CodeRange"。
   echo "签名 $app_path"
   sign_bundle "$app_path"
+  assert_entitlements "$app_path"
   codesign --verify --deep --strict --verbose=2 "$app_path"
+
+  if [[ -z "${NOTARY_KEY:-}" || -z "${NOTARY_KEY_ID:-}" || -z "${NOTARY_ISSUER:-}" ]]; then
+    echo "签名完成，但跳过公证：NOTARY_KEY / NOTARY_KEY_ID / NOTARY_ISSUER 不全。"
+    return 0
+  fi
 
   local zip_path="release/notarize-${product}-${version}.zip"
   ditto -c -k --keepParent "$app_path" "$zip_path"

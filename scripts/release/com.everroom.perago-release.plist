@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  本地自动发版定时任务：每周一 03:07（Asia/Shanghai）跑一次，自动升中版本并发布。
+  安装方法见 docs/standards/local-cicd.md 的“落地清单”一节：
+
+    cp scripts/release/com.everroom.perago-release.plist ~/Library/LaunchAgents/
+    launchctl load ~/Library/LaunchAgents/com.everroom.perago-release.plist
+
+  手动立即跑一次：launchctl start com.everroom.perago-release
+-->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>com.everroom.perago-release</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/bin/bash</string>
+    <string>__REPO_ROOT__/scripts/release/wait-idle-and-run.sh</string>
+  </array>
+  <key>WorkingDirectory</key>
+  <string>__REPO_ROOT__</string>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PATH</key>
+    <string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin</string>
+  </dict>
+  <key>StartCalendarInterval</key>
+  <dict>
+    <key>Weekday</key>
+    <integer>1</integer>
+    <key>Hour</key>
+    <integer>3</integer>
+    <key>Minute</key>
+    <integer>7</integer>
+  </dict>
+  <key>StandardOutPath</key>
+  <string>/tmp/perago-release-launchd.log</string>
+  <key>StandardErrorPath</key>
+  <string>/tmp/perago-release-launchd.err.log</string>
+  <key>RunAtLoad</key>
+  <false/>
+</dict>
+</plist>
