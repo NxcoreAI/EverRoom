@@ -88,6 +88,10 @@ export interface FaTodayView {
   batch: FaInboxItemView[];
   meetings: FaTodayMeeting[];
   dueTasks: FaTodayTask[];
+  /** 到期没做完的待办，超期的也在里面：dueTasks 缺这个数时按它算。 */
+  dueCount: number;
+  /** 已经超期的待办有几条：dueTasks 缺这个数时按它算。 */
+  overdueCount: number;
   autoWrites: FaInboxItemView[];
   handled: FaHandledItem[];
 }
@@ -179,5 +183,16 @@ export function buildToday(db: GatewayDatabase, env: FaWorkbenchEnv, options: { 
   }
   dueTasks.sort((a, b) => (a.dueAt?.getTime() ?? 0) - (b.dueAt?.getTime() ?? 0) || a.title.localeCompare(b.title));
 
-  return { date: today.date, timezone: env.timezone, single, batch, meetings, dueTasks, autoWrites, handled };
+  return {
+    date: today.date,
+    timezone: env.timezone,
+    single,
+    batch,
+    meetings,
+    dueTasks,
+    dueCount: dueTasks.length,
+    overdueCount: dueTasks.filter((task) => task.state === "overdue").length,
+    autoWrites,
+    handled,
+  };
 }

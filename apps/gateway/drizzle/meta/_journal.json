@@ -685,7 +685,6 @@
       "idx": 101,
       "version": "7",
       "when": 1794030104000,
-
       "tag": "0100_fa_deal_document_local_file",
       "breakpoints": true
     },
@@ -712,6 +711,13 @@
     },
     {
       "idx": 105,
+      "version": "7",
+      "when": 1794030137000,
+      "tag": "0104_drop_fa_materials",
+      "breakpoints": true
+    },
+    {
+      "idx": 106,
       "version": "7",
       "when": 1794030138000,
       "tag": "0105_fa_board_rank",
