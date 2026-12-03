@@ -1,19 +1,17 @@
 /**
- * 项目与投资人的批量匹配（只读计算，不落库；落库和缓存由调用方决定）。
+ * 项目对投资人的批量匹配：围绕一个项目算出机构名单，附最匹配的 1–2 位联系人。
  *
- * 为什么需要：团队的投资人资料在镜像表里（733 家机构、505 位投资人、1400 多条对接记录）。
- * Agent 以前只能逐页列表、逐家查投资事件，一个问题跑几百次调用。这里一次算完，
- * 结果按分档给出，每档带依据。
+ * 团队的投资人资料在镜像表里（investment_firms / investor_contacts / investment_events）。
+ * Agent 以前只能逐页列表、逐家查投资事件，一个问题跑几百次调用。这里一次算完；落库和缓存由调用方决定。
  *
- * 和 fa-archive/matching.ts 的区别：那边按「机构房间」（rooms.kind=机构）筛，服务的是
- * 调试页；本机真实数据里没有机构房间，机构信息在镜像表里。所以这里按镜像表算。
- *
- * 算法口径（与用户讨论后定；调权重只改 MATCH_WEIGHTS 或调用时传 settings）：
- * 1. 硬筛只看已经确定的事：已经是本项目股东（库里记着它投过这场融资）；
- *    对接记录停在 Pass/Hold，且反馈原话里没有「可以」「再聊」「重新看」这类重启信号。
- *    其余一律不排除——团队资料大量缺字段，缺字段不能当出局理由，只记成资料缺口。
- * 2. 适配分 100 分：赛道 30、阶段 25、直接认识 20、跟进状态 15、资料完整度 10。
- * 3. 分档：已对接（本项目有对接记录）→ 推荐（分 ≥ 推荐线）→ 待核（其余）→ 出局（硬筛）。
+ * 口径（2026-12-03 用户定稿，见 docs/design/fa-project-investor-match.zh-CN.md）：
+ * 1. 硬筛：已是本项目股东；对接记录停在 Pass/Hold 且反馈里没有重启信号；
+ *    阶段填了但与项目轮次完全不重合。缺字段不出局，只记资料缺口。
+ * 2. 分数 100：赛道 40（稀有度加权）、阶段 25、历史对接 20（按推进深度）、
+ *    投资人偏好 10、文字证据 5（只读机构的简介、最近会议记录、投委会机制）。
+ *    资料完整度不再加分。
+ * 3. 推荐档：分数 ≥ 55，且取硬筛通过者里分数最高的前 5%（最少 5 家）。同分不截断。
+ * 4. 同分按机构名排，结果稳定可复现。
  */
 
 import type { GatewayDatabase } from "../../infrastructure/database/client.js";
@@ -24,43 +22,133 @@ import type { FaRow } from "../fa-data/rows.js";
 
 export interface MatchSettings {
   weights: {
-    /** 投过可比公司的数量，每家几分，最多多少。 */
-    track: { comparableEach: number; comparableMax: number; trackEach: number; trackMax: number };
-    /** 投资人偏好的阶段与项目轮次吻合。 */
-    stage: { fit: number; partial: number };
-    /** 对接过的联系人能直接找到人：有几位、最多多少。 */
-    access: { each: number; max: number };
-    /** 跟进状态：正在推荐、持续跟进、没接触过。 */
-    status: { active: number; following: number; untouched: number };
-    /** 机构资料完整度：有赛道、有阶段、有联系人各占一份，满分。 */
-    completeness: { max: number };
+    /** 赛道：满分；投过同赛道被投公司取满；只命中偏好赛道按稀有度加权；同一级赛道给相邻分。 */
+    track: { max: number; adjacent: number };
+    /** 阶段：覆盖项目轮次所在档给满分；相邻一档给 partial。 */
+    stage: { max: number; partial: number };
+    /** 历史对接：按推进深度。 */
+    history: { deep: number; roadshow: number; linked: number; hold: number; untouched: number };
+    /** 投资人偏好：该机构下联系人偏好命中项目赛道的加分上限。 */
+    contact: { max: number };
+    /** 文字证据：机构简介、最近会议记录、投委会机制里出现项目赛道关键词。 */
+    evidence: { max: number };
   };
-  /** 推荐线：没对接过的机构分数到这里进「推荐」，否则进「待核」。 */
+  /** 推荐线。 */
   recommendLine: number;
+  /** 推荐档占比上限（硬筛通过者里取前多少）。 */
+  recommendShare: number;
+  /** 推荐档最少几家。 */
+  recommendMin: number;
 }
 
 export const MATCH_WEIGHTS: MatchSettings["weights"] = {
-  track: { comparableEach: 15, comparableMax: 30, trackEach: 5, trackMax: 20 },
-  stage: { fit: 25, partial: 12 },
-  access: { each: 10, max: 20 },
-  status: { active: 15, following: 10, untouched: 5 },
-  completeness: { max: 10 },
+  track: { max: 40, adjacent: 15 },
+  stage: { max: 25, partial: 15 },
+  history: { deep: 20, roadshow: 15, linked: 8, hold: 15, untouched: 5 },
+  contact: { max: 10 },
+  evidence: { max: 5 },
 };
 
 export const MATCH_TIERS = { recommend: 55 } as const;
 
-export const DEFAULT_MATCH_SETTINGS: MatchSettings = { weights: MATCH_WEIGHTS, recommendLine: MATCH_TIERS.recommend };
+export const DEFAULT_MATCH_SETTINGS: MatchSettings = {
+  weights: MATCH_WEIGHTS,
+  recommendLine: MATCH_TIERS.recommend,
+  recommendShare: 0.05,
+  recommendMin: 5,
+};
 
-const EARLY_STAGE = ["种子轮", "天使轮", "天使+轮", "天使++轮", "Pre-A轮"];
-const GROWTH_STAGE = ["A轮", "A+轮", "B轮", "B+轮", "C轮", "C+轮", "D轮", "E轮"];
-const LATE_STAGE = ["Pre-IPO轮", "并购轮"];
+/** 赛道稀有度分四档：机构里勾了该赛道的占比越低，说明越专，分数越足。 */
+const RARITY_STEPS: ReadonlyArray<readonly [number, number]> = [
+  [0.10, 1.0],
+  [0.25, 0.7],
+  [0.50, 0.4],
+  [1.01, 0.2],
+];
 
-const ACTIVE_FOLLOW = new Set(["待推荐", "已推荐", "待路演"]);
-const FOLLOWING = new Set(["持续跟进中", "已路演", "三方尽调中", "已交割"]);
-const CLOSED_FOLLOW = new Set(["Pass", "Hold"]);
-
-/** 反馈原话里的重启信号：出现这些词的机构即使停在 Pass/Hold 也放回名单。 */
-const REOPEN_SIGNALS = ["可以", "再聊", "重新", "下次", "有机会", "再看", "保持联系", "等数据", "条件"];
+/** 赛道别名。只收人工整理确认过的写法；没收录的按同名处理，不确定的不硬猜。 */
+const TRACK_ALIASES: Readonly<Record<string, string>> = {
+  "AI": "人工智能",
+  "ai": "人工智能",
+  "AI应用": "AI 2C 应用",
+  "AI软硬件结合": "AI 硬件",
+  "AI infra": "AI Infra",
+  "算力硬件": "AI Infra",
+  "智能网卡": "AI Infra",
+  "机器人": "具身智能",
+  "具身智能产业链": "具身智能",
+  "AI陪伴机器人": "具身智能",
+  "芯片": "半导体",
+  "AI芯片": "半导体",
+  "半导体设计": "半导体",
+  "半导体制造": "半导体",
+  "先进封装": "半导体",
+  "先进制造": "高端制造",
+  "先进制造业": "高端制造",
+  "工业科技": "高端制造",
+  "工业": "高端制造",
+  "智能制造": "制造装备",
+  "高端装备": "制造装备",
+  "工业自动化": "制造装备",
+  "零部件": "其他上游零部件",
+  "核心部件（产业自动化相关）": "其他上游零部件",
+  "传感设备": "传感器",
+  "感知技术": "传感器",
+  "生物材料": "新材料",
+  "压电材料": "新材料",
+  "消费供应链新材料": "新材料",
+  "氢能": "新能源",
+  "储能": "新能源",
+  "固态电池": "新能源",
+  "新能源应用": "新能源",
+  "新能源终端": "新能源",
+  "能源": "新能源",
+  "电动化ToB场景": "新能源",
+  "医疗": "医疗大健康",
+  "医疗健康": "医疗大健康",
+  "医工交叉": "医疗大健康",
+  "AI制药": "医疗大健康",
+  "生物制造": "医疗大健康",
+  "合成生物": "医疗大健康",
+  "CDMO": "医疗大健康",
+  "军工": "航空航天",
+  "军事工业": "航空航天",
+  "空天技术": "航空航天",
+  "汽车产业链": "交通出行",
+  "交通": "交通出行",
+  "物流交通": "交通出行",
+  "消费": "泛消费",
+  "新消费": "泛消费",
+  "零售&品牌": "泛消费",
+  "品牌": "泛消费",
+  "电商科技": "泛消费",
+  "MCN/网红经济": "泛消费",
+  "出海跨境电商": "泛消费",
+  "智能小家电": "泛消费",
+  "摄像头": "电子产品",
+  "磁性器件": "电子产品",
+  "智能家居": "家居家具",
+  "拉美市场": "出海",
+  "硬科技": "前沿科技",
+  "科技": "前沿科技",
+  "企业服务": "其他",
+  "金融科技": "其他",
+  "网络通信设备": "其他",
+  "工业软件": "其他",
+  "物流供应链": "其他",
+  "软件": "其他",
+  "供应链创新": "其他",
+  "物联网": "其他",
+  "产业互联网": "其他",
+  "TMT": "其他",
+  "数据驱动": "其他",
+  "自动化驱动": "其他",
+  "影视文化": "其他",
+  "餐饮零售": "泛消费",
+  "美妆个护": "泛消费",
+  "食品饮料": "泛消费",
+  "医疗服务": "医疗大健康",
+};
 
 function asStrings(value: unknown): string[] {
   if (Array.isArray(value)) return value.flatMap((item) => (typeof item === "string" && item.trim() ? [item.trim()] : []));
@@ -80,65 +168,53 @@ function overlap(a: readonly string[], b: readonly string[]): string[] {
   return a.map((item) => item.trim()).filter((item) => item && set.has(item));
 }
 
-function stageBucketOf(round: string): string | null {
-  if (EARLY_STAGE.includes(round)) return "早期";
-  if (GROWTH_STAGE.includes(round)) return "成长期";
-  if (LATE_STAGE.includes(round)) return "后段";
-  return null;
+function aliasOf(track: string): string {
+  const trimmed = track.trim();
+  return TRACK_ALIASES[trimmed] ?? trimmed;
 }
 
-/** 阶段吻合：机构或投资人填的偏好阶段与项目轮次属于同一档。 */
-function stagePoints(round: string, stages: readonly string[], weights: MatchSettings["weights"]["stage"]): { points: number; basis: string } | null {
-  const bucket = stageBucketOf(round);
-  if (!bucket) return null;
-  if (stages.length === 0) return { points: weights.partial, basis: "机构和投资人没填阶段（资料缺）" };
-  if (stages.includes(bucket)) return { points: weights.fit, basis: `偏好${bucket}，与${round}吻合` };
-  return null;
+/** 赛道归一：先按别名表换成标准写法，再去重。 */
+function normalizeTracks(tracks: readonly string[]): string[] {
+  return [...new Set(tracks.map(aliasOf).filter(Boolean))];
 }
 
-export interface MatchInput {
-  round?: string | undefined;
-  tracks?: string[] | undefined;
-  /** 可比公司名：投资记录里投过这些公司 = 有认知。不给时按项目赛道自动找。 */
-  comparables?: string[] | undefined;
-  settings?: MatchSettings | undefined;
+export type MatchTier = "recommend" | "review" | "excluded";
+
+export interface MatchContact {
+  id: string;
+  name: string;
+  title: string;
+  /** 为什么这位联系人值得先找。 */
+  why: string;
 }
 
 export interface MatchCandidate {
   firmId: string;
   firmName: string;
   score: number;
-  tier: "engaged" | "recommend" | "review" | "excluded";
+  tier: MatchTier;
   /** 逐项得分：每项写明依据。 */
   breakdown: Array<{ factor: string; points: number; basis: string }>;
   /** 硬筛出局的理由（只有 excluded 有）。 */
   reasons: string[];
-  /** 本次对接的状态和最近反馈。 */
+  /** 本项目的跟进状态和最近反馈。 */
   followStatus: string | null;
   lastFeedback: string | null;
-  /** 能直接找到的人。 */
-  contacts: Array<{ id: string; name: string; title: string }>;
+  /** 最匹配的 1–2 位联系人。 */
+  contacts: MatchContact[];
   /** 投过的公司（最多 6 家）。 */
   portfolio: string[];
-  /** 资料缺什么。 */
+  /** 资料缺什么。只提示，不影响分数和分档。 */
   gaps: string[];
 }
 
 export interface MatchResult {
   project: { dealId: string; title: string; round: string; tracks: string[] };
-  /** 汇总数字：各档几家。 */
-  counts: {
-    /** 真正接触过的（跟进状态不是 待推荐）。 */
-    engaged: number;
-    /** 名单里只是列着的（跟进状态是 待推荐），还没接触。 */
-    linkedOnly: number;
-    recommend: number;
-    review: number;
-    excluded: number;
-    total: number;
-  };
+  counts: { recommend: number; review: number; excluded: number; total: number };
   /** 赛道认知来源：调用方给的、按项目赛道从投资记录里找的、没有。 */
   comparableSource: "input" | "portfolio" | "none";
+  /** 出局按理由归类计数。出局者不逐家列出。 */
+  excludedSummary: Array<{ reason: string; count: number }>;
   candidates: MatchCandidate[];
   notes: string[];
 }
@@ -153,6 +229,9 @@ interface FirmRow {
   orgName: string;
   tracks: string[];
   stages: string[];
+  description: string;
+  meetingNotes: string;
+  icMechanism: string;
 }
 
 interface ContactRow {
@@ -176,26 +255,56 @@ interface InvestmentRow {
   tracks: string[];
 }
 
-/**
- * 一次算完。三张镜像表各读一次，然后在内存里对每一家算分，不做逐家查询。
- */
+const CLOSED_FOLLOW = new Set(["Pass", "Hold"]);
+
+/** 反馈原话里的重启信号：出现这些词的机构即使停在 Pass/Hold 也放回名单。 */
+const REOPEN_SIGNALS = ["可以", "再聊", "重新", "下次", "有机会", "再看", "保持联系", "等数据", "条件"];
+
+/** 历史对接按推进深度给分。状态只表示清单到了哪一步，不代表接触深度，所以按期归类而不是按“已推荐就高分”。 */
+const FOLLOW_DEPTH: Readonly<Record<string, keyof MatchSettings["weights"]["history"]>> = {
+  已交割: "deep",
+  三方尽调中: "deep",
+  持续跟进中: "deep",
+  已路演: "deep",
+  已推荐: "deep",
+  待路演: "roadshow",
+  待推荐: "linked",
+  Hold: "hold",
+  Pass: "hold",
+};
+
+function rarityFactor(ratio: number): number {
+  for (const [limit, factor] of RARITY_STEPS) if (ratio <= limit) return factor;
+  return 0.2;
+}
+
 export function matchProject(deps: MatchDeps, deal: FaRow, input: MatchInput = {}): MatchResult {
   const settings = input.settings ?? DEFAULT_MATCH_SETTINGS;
   const weights = settings.weights;
   const dealId = String(deal.id);
   const round = input.round?.trim() || String(deal.funding_round ?? "").trim();
-  const tracks = (input.tracks && input.tracks.length > 0 ? input.tracks : asStrings(deal.track))
-    .map((t) => t.trim()).filter(Boolean);
+  const projectTracks = normalizeTracks(input.tracks && input.tracks.length > 0 ? input.tracks : asStrings(deal.track));
 
   const firms = new Map<string, FirmRow>();
   for (const row of deps.service.list("investment_firms", { pageSize: 2000 }).items) {
     firms.set(String(row.id), {
       id: String(row.id),
       orgName: String(row.org_name ?? ""),
-      tracks: asStrings(row.preferred_tracks),
+      tracks: normalizeTracks(asStrings(row.preferred_tracks)),
       stages: asStrings(row.investment_stages),
+      description: String(row.org_description ?? ""),
+      meetingNotes: String(row.latest_meeting_notes ?? ""),
+      icMechanism: String(row.ic_mechanism ?? ""),
     });
   }
+
+  // 赛道稀有度：勾了该赛道的机构数 ÷ 机构总数。只在本次读进来的机构里算，和分数同一口径。
+  const trackCounts = new Map<string, number>();
+  for (const firm of firms.values()) {
+    for (const track of firm.tracks) trackCounts.set(track, (trackCounts.get(track) ?? 0) + 1);
+  }
+  const totalFirms = Math.max(1, firms.size);
+  const rarityOf = (track: string): number => rarityFactor((trackCounts.get(track) ?? 0) / totalFirms);
 
   const contactsByFirm = new Map<string, ContactRow[]>();
   for (const row of deps.service.list("investor_contacts", { pageSize: 2000 }).items) {
@@ -206,7 +315,7 @@ export function matchProject(deps: MatchDeps, deal: FaRow, input: MatchInput = {
       id: String(row.id),
       name: String(row.name ?? ""),
       title: String(row.title ?? ""),
-      tracks: asStrings(row.preferred_tracks),
+      tracks: normalizeTracks(asStrings(row.preferred_tracks)),
       stages: asStrings(row.investment_stages),
     });
     contactsByFirm.set(firmId, list);
@@ -225,7 +334,7 @@ export function matchProject(deps: MatchDeps, deal: FaRow, input: MatchInput = {
   const investmentsByFirm = new Map<string, InvestmentRow[]>();
   for (const row of deps.service.list("investment_events", { pageSize: 2000 }).items) {
     const eventName = String(row.short_name ?? "");
-    const eventTracks = [row.primary_track, row.secondary_track].map((t) => String(t ?? "").trim()).filter(Boolean);
+    const eventTracks = normalizeTracks([String(row.primary_track ?? ""), String(row.secondary_track ?? "")]);
     const relation: InvestmentRow["relation"] = row.deal_id === dealId ? "self" : "portfolio";
     for (const eventRound of deps.service.list("investment_event_rounds", { event_id: String(row.id), pageSize: 500 }).items) {
       for (const firmId of asStrings(eventRound.firm_ids)) {
@@ -240,11 +349,11 @@ export function matchProject(deps: MatchDeps, deal: FaRow, input: MatchInput = {
   // 可比公司：调用方给了就用；没给就按项目赛道从投资记录里找同赛道被投公司。
   let comparableSet = new Set((input.comparables ?? []).map((c) => c.trim().toLowerCase()).filter(Boolean));
   let comparableSource: MatchResult["comparableSource"] = comparableSet.size > 0 ? "input" : "none";
-  if (comparableSet.size === 0 && tracks.length > 0) {
+  if (comparableSet.size === 0 && projectTracks.length > 0) {
     const derived = new Set<string>();
     for (const list of investmentsByFirm.values()) {
       for (const item of list) {
-        if (item.relation === "portfolio" && overlap(tracks, item.tracks).length > 0) derived.add(item.company.toLowerCase());
+        if (item.relation === "portfolio" && overlap(projectTracks, item.tracks).length > 0) derived.add(item.company.toLowerCase());
       }
     }
     if (derived.size > 0) {
@@ -253,7 +362,9 @@ export function matchProject(deps: MatchDeps, deal: FaRow, input: MatchInput = {
     }
   }
 
-  const candidates: MatchCandidate[] = [];
+  const roundBand = stageBandOf(round);
+  const scored: MatchCandidate[] = [];
+  const excluded: MatchCandidate[] = [];
   let firmsWithoutPortfolio = 0;
 
   for (const firm of firms.values()) {
@@ -261,7 +372,6 @@ export function matchProject(deps: MatchDeps, deal: FaRow, input: MatchInput = {
     const tracklog = tracklogByFirm.get(firm.id) ?? null;
     const investments = investmentsByFirm.get(firm.id) ?? [];
     const portfolio = [...new Set(investments.map((inv) => inv.company))].filter(Boolean);
-    const comparableHits = portfolio.filter((company) => comparableSet.has(company.toLowerCase()));
     const reasons: string[] = [];
     const gaps: string[] = [];
 
@@ -273,119 +383,291 @@ export function matchProject(deps: MatchDeps, deal: FaRow, input: MatchInput = {
       gaps.push("没有投资记录");
       firmsWithoutPortfolio += 1;
     }
+    if (!firm.description && !firm.meetingNotes && !firm.icMechanism) gaps.push("机构资料没写文字介绍");
 
     // ── 硬筛 ──
     if (investments.some((inv) => inv.relation === "self")) {
-      reasons.push("已是本项目股东（库里记着它投过这场融资），不走新介绍");
+      reasons.push("已是本项目股东");
     }
     if (tracklog && CLOSED_FOLLOW.has(tracklog.followStatus)
       && !REOPEN_SIGNALS.some((signal) => tracklog.feedback.includes(signal))) {
-      reasons.push(tracklog.followStatus === "Pass" ? "已 Pass，反馈里没有重启信号" : "已暂停，反馈里没有重启信号");
+      reasons.push(tracklog.followStatus === "Pass" ? "已 Pass 且无重启信号" : "已暂停且无重启信号");
     }
+    const firmStages = [...new Set([...firm.stages, ...contacts.flatMap((c) => c.stages)])]
+      .map((stage) => stageBandOf(stage) ?? stage);
+    const stageJump = stageGapOf(firmStages, roundBand);
+    if (reasons.length === 0 && stageJump) reasons.push(stageJump);
 
     // ── 适配分 ──
     const breakdown: MatchCandidate["breakdown"] = [];
     let score = 0;
 
-    const contactTracks = contacts.flatMap((c) => c.tracks);
-    const trackHits = [...new Set([...overlap(tracks, firm.tracks), ...overlap(tracks, contactTracks)])];
+    // 赛道 40：投过同赛道被投公司取满；否则只命中偏好赛道，按项目赛道的稀有度加权；无命中但同一级赛道给相邻分。
+    const comparableHits = portfolio.filter((company) => comparableSet.has(company.toLowerCase()));
+    const trackHits = overlap(projectTracks, firm.tracks);
     if (comparableHits.length > 0) {
-      const points = Math.min(weights.track.comparableMax, comparableHits.length * weights.track.comparableEach);
-      score += points;
-      breakdown.push({ factor: "赛道认知", points, basis: `投过${comparableHits.slice(0, 3).map((c) => investments.find((inv) => inv.company === c)?.company ?? c).join("、")}${comparableHits.length > 3 ? " 等" : ""}` });
+      score += weights.track.max;
+      breakdown.push({ factor: "赛道", points: weights.track.max, basis: `投过同赛道公司 ${comparableHits.slice(0, 3).join("、")}` });
     } else if (trackHits.length > 0) {
-      const points = Math.min(weights.track.trackMax, trackHits.length * weights.track.trackEach);
+      const rarest = Math.max(...trackHits.map(rarityOf));
+      const points = Math.round(weights.track.max * rarest);
       score += points;
-      breakdown.push({ factor: "偏好赛道", points, basis: `偏好${trackHits.slice(0, 3).join("、")}` });
-    }
-
-    const contactStages = contacts.flatMap((c) => c.stages);
-    const stages = [...new Set([...firm.stages, ...contactStages])];
-    const stage = stagePoints(round, stages, weights.stage);
-    if (stage) {
-      score += stage.points;
-      breakdown.push({ factor: "阶段吻合", points: stage.points, basis: stage.basis });
-    }
-
-    const reachable = contacts.filter((c) => c.name);
-    if (reachable.length > 0) {
-      const points = Math.min(weights.access.max, reachable.length * weights.access.each);
-      score += points;
-      breakdown.push({ factor: "直接认识", points, basis: `${String(reachable.length)} 位联系人：${reachable.slice(0, 3).map((c) => c.name).join("、")}` });
-    }
-
-    if (tracklog) {
-      const points = ACTIVE_FOLLOW.has(tracklog.followStatus)
-        ? weights.status.active
-        : FOLLOWING.has(tracklog.followStatus) ? weights.status.following : 0;
-      if (points > 0) {
+      breakdown.push({ factor: "赛道", points, basis: `偏好${trackHits.slice(0, 3).join("、")}（按稀有度计）` });
+    } else if (projectTracks.length > 0) {
+      const nearby = adjacentTracksOf(firm.tracks, projectTracks);
+      if (nearby.length > 0) {
+        const rarest = Math.max(...nearby.map(rarityOf));
+        const points = Math.round(weights.track.adjacent * rarest);
         score += points;
-        breakdown.push({ factor: "跟进状态", points, basis: tracklog.followStatus });
+        breakdown.push({ factor: "赛道", points, basis: `同一级赛道：${nearby.slice(0, 3).join("、")}` });
       }
-    } else {
-      score += weights.status.untouched;
-      breakdown.push({ factor: "没接触过", points: weights.status.untouched, basis: "本项目还没有对接记录" });
     }
 
-    const completenessHits = [firm.tracks.length > 0, firm.stages.length > 0, contacts.length > 0].filter(Boolean).length;
-    const completePoints = Math.round((completenessHits / 3) * weights.completeness.max);
-    if (completePoints > 0) {
-      score += completePoints;
-      breakdown.push({ factor: "资料完整", points: completePoints, basis: `${String(completenessHits)}/3 项齐全` });
+    // 阶段 25：填了的阶段覆盖项目轮次所在档；差一档给 15。
+    const stageLevel = stageLevelOf(firmStages, roundBand);
+    if (stageLevel === 2) {
+      score += weights.stage.max;
+      breakdown.push({ factor: "阶段", points: weights.stage.max, basis: `偏好${roundBand}，与${round}吻合` });
+    } else if (stageLevel === 1) {
+      score += weights.stage.partial;
+      breakdown.push({ factor: "阶段", points: weights.stage.partial, basis: `偏好阶段与${round}相邻` });
+    }
+
+    // 历史对接 20：按推进深度。已推荐、已路演、持续跟进、三方尽调、已交割都算推进到了深处。
+    if (tracklog) {
+      const depth = FOLLOW_DEPTH[tracklog.followStatus];
+      const points = depth ? weights.history[depth] : weights.history.untouched;
+      score += points;
+      breakdown.push({ factor: "历史对接", points, basis: tracklog.followStatus });
+    } else {
+      score += weights.history.untouched;
+      breakdown.push({ factor: "历史对接", points: weights.history.untouched, basis: "从未接触" });
+    }
+
+    // 投资人偏好 10：该机构下的联系人偏好命中项目赛道。附上最匹配的 1–2 位。
+    const ranked = rankContacts(contacts, projectTracks, roundBand, rarityOf);
+    const matchedContacts = ranked.filter((c) => c.hit);
+    if (matchedContacts.length > 0) {
+      // 同样按稀有度：联系人勾了人人都在的赛道，不算他的偏好特色。
+      const rarest = Math.max(...matchedContacts.flatMap((c) => c.hits.map(rarityOf)));
+      const points = Math.round(weights.contact.max * rarest);
+      score += points;
+      breakdown.push({ factor: "投资人偏好", points, basis: `${String(matchedContacts.length)} 位联系人偏好命中：${matchedContacts.slice(0, 2).map((c) => c.contact.name).join("、")}` });
+    }
+
+    // 文字证据 5：只看机构级三个字段里有没有项目赛道的关键词。
+    const evidence = evidenceOf(firm, projectTracks, new Set(trackCounts.keys()));
+    if (evidence) {
+      score += weights.evidence.max;
+      breakdown.push({ factor: "文字证据", points: weights.evidence.max, basis: `机构资料提到${evidence}` });
     }
 
     score = Math.min(100, score);
-    // 分档：硬筛出局优先；真正接触过（不是只列进名单）的进「已对接」；其余按分数分推荐/待核。
-    const linkedOnly = tracklog?.followStatus === "待推荐";
-    const tier: MatchCandidate["tier"] = reasons.length > 0
-      ? "excluded"
-      : tracklog && !linkedOnly ? "engaged"
-        : score >= settings.recommendLine ? "recommend" : "review";
-
-    candidates.push({
+    const candidate: MatchCandidate = {
       firmId: firm.id,
       firmName: firm.orgName,
       score,
-      tier,
+      tier: "review",
       breakdown,
       reasons,
       followStatus: tracklog?.followStatus ?? null,
       lastFeedback: tracklog?.feedback || null,
-      contacts: reachable.map((c) => ({ id: c.id, name: c.name, title: c.title })),
+      contacts: ranked.slice(0, 2).map((c) => ({ id: c.contact.id, name: c.contact.name, title: c.contact.title, why: c.why })),
       portfolio: portfolio.slice(0, 6),
       gaps,
-    });
+    };
+    if (reasons.length > 0) {
+      candidate.tier = "excluded";
+      excluded.push(candidate);
+    } else {
+      scored.push(candidate);
+    }
   }
 
-  candidates.sort((a, b) => tierWeight(b.tier) - tierWeight(a.tier) || b.score - a.score || a.firmName.localeCompare(b.firmName));
+  // 推荐档：过线的，取硬筛通过者里分数最高的前 5%，最少 5 家。同分不截断。
+  const passing = scored.length;
+  const floor = Math.min(settings.recommendMin, passing);
+  const byShare = Math.max(floor, Math.ceil(passing * settings.recommendShare));
+  scored.sort((a, b) => b.score - a.score || a.firmName.localeCompare(b.firmName));
+  const cutScore = byShare > 0 && scored.length >= byShare ? scored[byShare - 1]!.score : Number.NEGATIVE_INFINITY;
+  for (const candidate of scored) {
+    candidate.tier = candidate.score >= settings.recommendLine && candidate.score >= cutScore ? "recommend" : "review";
+  }
+  excluded.sort((a, b) => b.score - a.score || a.firmName.localeCompare(b.firmName));
 
-  const counts = {
-    engaged: candidates.filter((c) => c.tier === "engaged").length,
-    linkedOnly: candidates.filter((c) => c.followStatus === "待推荐" && c.tier !== "excluded").length,
-    recommend: candidates.filter((c) => c.tier === "recommend").length,
-    review: candidates.filter((c) => c.tier === "review").length,
-    excluded: candidates.filter((c) => c.tier === "excluded").length,
-    total: candidates.length,
-  };
+  const reasonCounts = new Map<string, number>();
+  for (const candidate of excluded) {
+    const reason = candidate.reasons[0] ?? "其他";
+    reasonCounts.set(reason, (reasonCounts.get(reason) ?? 0) + 1);
+  }
 
   const notes: string[] = [];
   if (comparableSource === "portfolio") {
-    notes.push(`没给可比公司：按项目赛道「${tracks.slice(0, 2).join("、")}」从投资记录里找到 ${String(comparableSet.size)} 家同赛道被投公司当认知依据。`);
+    notes.push(`没给可比公司：按项目赛道「${projectTracks.slice(0, 2).join("、")}」从投资记录里找到 ${String(comparableSet.size)} 家同赛道被投公司当认知依据。`);
   }
   if (!round) notes.push("项目没有写轮次，阶段分未计入。");
-  else if (!stageBucketOf(round)) notes.push(`轮次「${round}」不在标准阶段表里，阶段分未计入。`);
-  if (firmsWithoutPortfolio > 0) notes.push(`${String(firmsWithoutPortfolio)} 家机构在库里没有投资记录，赛道分按偏好标签算，可能偏低。`);
+  else if (!roundBand) notes.push(`轮次「${round}」不在标准阶段表里，阶段分未计入。`);
+  if (firmsWithoutPortfolio > 0) notes.push(`${String(firmsWithoutPortfolio)} 家机构在库里没有投资记录，赛道分只按偏好标签算。`);
   if (firms.size === 0) notes.push("机构库是空的，先把机构的赛道、阶段、联系人补进来。");
 
   return {
-    project: { dealId, title: String(deal.short_name ?? ""), round, tracks },
-    counts,
+    project: { dealId, title: String(deal.short_name ?? ""), round, tracks: projectTracks },
+    counts: {
+      recommend: scored.filter((c) => c.tier === "recommend").length,
+      review: scored.filter((c) => c.tier === "review").length,
+      excluded: excluded.length,
+      total: firms.size,
+    },
     comparableSource,
-    candidates,
+    excludedSummary: [...reasonCounts.entries()].map(([reason, count]) => ({ reason, count })).sort((a, b) => b.count - a.count),
+    candidates: [...scored, ...excluded],
     notes,
   };
 }
 
-function tierWeight(tier: MatchCandidate["tier"]): number {
-  return tier === "engaged" ? 3 : tier === "recommend" ? 2 : tier === "review" ? 1 : 0;
+export interface MatchInput {
+  round?: string | undefined;
+  tracks?: string[] | undefined;
+  /** 可比公司名：投资记录里投过这些公司 = 有认知。不给时按项目赛道自动找。 */
+  comparables?: string[] | undefined;
+  settings?: MatchSettings | undefined;
+}
+
+/** 阶段档。和机构、投资人的偏好阶段选项同名，按由早到晚排。 */
+export const STAGE_BANDS = ["早期", "成长期", "中后期", "并购"] as const;
+
+const ROUND_BAND: Readonly<Record<string, (typeof STAGE_BANDS)[number]>> = {
+  种子轮: "早期", 天使轮: "早期", "天使+轮": "早期", "天使++轮": "早期", "Pre-A轮": "早期",
+  A轮: "成长期", "A+轮": "成长期",
+  B轮: "中后期", "B+轮": "中后期", C轮: "中后期", "C+轮": "中后期", D轮: "中后期", E轮: "中后期",
+  "Pre-IPO轮": "并购", 并购轮: "并购",
+};
+
+/** 偏好阶段写法的归一：资料里有「后期」「中期」这类说法，和选项表里的「中后期」是同一档。 */
+const STAGE_ALIASES: Readonly<Record<string, (typeof STAGE_BANDS)[number]>> = {
+  前期: "早期",
+  中期: "中后期",
+  后期: "中后期",
+};
+
+export function stageBandOf(round: string): (typeof STAGE_BANDS)[number] | null {
+  const trimmed = round.trim();
+  if ((STAGE_BANDS as readonly string[]).includes(trimmed)) return trimmed as (typeof STAGE_BANDS)[number];
+  return ROUND_BAND[trimmed] ?? STAGE_ALIASES[trimmed] ?? null;
+}
+
+/** 两个档的先后差。只用于“阶段完全不重合”这一步判断前后。 */
+function bandIndex(band: string): number {
+  const index = (STAGE_BANDS as readonly string[]).indexOf(band);
+  return index < 0 ? -1 : index;
+}
+
+function rankContacts(
+  contacts: readonly ContactRow[],
+  projectTracks: readonly string[],
+  roundBand: string | null,
+  rarityOf: (track: string) => number,
+): Array<{ contact: ContactRow; hit: boolean; why: string; hits: string[] }> {
+  return contacts
+    .filter((contact) => contact.name)
+    .map((contact) => {
+      const trackHits = overlap(projectTracks, contact.tracks);
+      const stageHit = roundBand !== null && contact.stages.includes(roundBand);
+      const hit = trackHits.length > 0;
+      const whyParts: string[] = [];
+      if (trackHits.length > 0) whyParts.push(`偏好${trackHits.slice(0, 2).join("、")}`);
+      if (stageHit) whyParts.push(`偏好${roundBand}`);
+      const why = whyParts.length > 0 ? whyParts.join("，") : "该机构的联系人";
+      return { contact, hit, why, trackHits, rank: (hit ? 2 : 0) + (stageHit ? 1 : 0) + Math.max(0, ...trackHits.map(rarityOf)) };
+    })
+    .sort((a, b) => b.rank - a.rank || a.contact.name.localeCompare(b.contact.name))
+    .map(({ contact, hit, why, trackHits }) => ({ contact, hit, why, hits: trackHits }));
+}
+
+/** 同一级赛道：机构偏好里的哪个赛道（归一后）与项目赛道共享一个上级。返回共享的那几个赛道名。 */
+function adjacentTracksOf(firmTracks: readonly string[], projectTracks: readonly string[]): string[] {
+  const parents = (track: string): readonly string[] => TRACK_PARENTS[track] ?? [];
+  const hits: string[] = [];
+  for (const firmTrack of firmTracks) {
+    const firmParents = parents(firmTrack);
+    if (firmParents.length === 0) continue;
+    if (projectTracks.some((projectTrack) => parents(projectTrack).some((parent) => firmParents.includes(parent)))) hits.push(firmTrack);
+  }
+  return hits;
+}
+
+/**
+ * 赛道到一级赛道的对照（取本机赛道分类表的一级名字）。只收已知写法；
+ * 没收录的赛道不做相邻判断，避免误配。
+ */
+const TRACK_PARENTS: Readonly<Record<string, readonly string[]>> = {
+  人工智能: ["人工智能"],
+  前沿科技: ["前沿科技"],
+  高端制造: ["高端制造"],
+  医疗大健康: ["医疗大健康"],
+  泛消费: ["泛消费"],
+  航空航天: ["航空航天"],
+  其他: ["其他"],
+  "AI 2C 应用": ["人工智能"],
+  "AI 硬件": ["人工智能"],
+  "AI Infra": ["人工智能"],
+  具身智能: ["人工智能"],
+  半导体: ["前沿科技", "高端制造"],
+  制造装备: ["高端制造"],
+  其他上游零部件: ["高端制造"],
+  传感器: ["高端制造", "前沿科技"],
+  新材料: ["前沿科技", "高端制造"],
+  新能源: ["前沿科技"],
+  电子产品: ["高端制造"],
+  家居家具: ["泛消费"],
+  出海: ["泛消费"],
+  交通出行: ["泛消费"],
+};
+
+/**
+ * 阶段完全不重合：机构或联系人填了阶段，没有任何一个和项目轮次同档或相邻。
+ * 只看前后：机构偏好全部比项目更晚（比如只看 C 轮看天使轮），或者全部更早（只看天使轮看 B 轮）。
+ */
+function stageGapOf(stages: readonly string[], roundBand: string | null): string | null {
+  if (!roundBand || stages.length === 0) return null;
+  const target = bandIndex(roundBand);
+  if (target < 0) return null;
+  const indexes = stages.map(bandIndex).filter((index) => index >= 0);
+  if (indexes.length === 0) return null;
+  if (indexes.some((index) => Math.abs(index - target) <= 1)) return null;
+  return indexes.every((index) => index > target) ? "偏好阶段比项目晚太多" : "偏好阶段比项目早太多";
+}
+
+/** 阶段贴合程度：同档 2，相邻一档 1，超过一档或没填 0。 */
+function stageLevelOf(stages: readonly string[], roundBand: string | null): 0 | 1 | 2 {
+  if (!roundBand) return 0;
+  const target = bandIndex(roundBand);
+  if (target < 0) return 0;
+  let best: 0 | 1 | 2 = 0;
+  for (const stage of stages) {
+    const index = bandIndex(stage);
+    if (index < 0) continue;
+    const gap = Math.abs(index - target);
+    if (gap === 0) return 2;
+    if (gap === 1) best = 1;
+  }
+  return best;
+}
+
+/** 文字证据：机构的简介、最近会议记录、投委会机制里出现项目赛道名或其一级赛道名。 */
+function evidenceOf(firm: FirmRow, projectTracks: readonly string[], knownTracks: ReadonlySet<string>): string | null {
+  const text = `${firm.description}\n${firm.meetingNotes}\n${firm.icMechanism}`;
+  if (!text.trim()) return null;
+  const terms = new Set<string>();
+  for (const track of projectTracks) {
+    terms.add(track);
+    for (const parent of TRACK_PARENTS[track] ?? []) terms.add(parent);
+  }
+  // 只在赛道词典里的词才算，避免“智能”“制造”这类泛词误命中。
+  for (const term of terms) {
+    if (term.length < 2) continue;
+    if (!knownTracks.has(term) && !projectTracks.includes(term)) continue;
+    if (text.includes(term)) return term;
+  }
+  return null;
 }
