@@ -1,14 +1,17 @@
 import { MessageCircle } from 'lucide-react'
-import { useCallback, useEffect, useRef, useSyncExternalStore } from 'react'
+import { createContext, useCallback, useContext, useEffect, useRef, useSyncExternalStore, type ReactNode } from 'react'
 import { useLocale } from '@/i18n/LocaleContext'
 
 /**
  * 对话区（右边那一栏）的开合。收起来以后内容区排到窗口右边，只留一条细边，细边中间有个按钮把对话区放回来。
- * 记在本机：换到别的页面再回来、或者重启应用，还是上次的样子。
+ * 每一页记各的（用户 2026-12-03 提的）：首页的每个页签、每个项目、每个二级页都记住自己的样子；没记过的默认收起。
  */
-const CHAT_OPEN_KEY = 'everroom:fa:chat-open:v1'
+const CHAT_OPEN_KEY = 'everroom:fa:chat-open:v3'
 
-let open = true
+/** 一页一份：页面记号 → 开或收。只记用户动过的页，没动过的按收起。 */
+type ChatOpenMap = Record<string, 'open' | 'closed'>
+
+let map: ChatOpenMap = {}
 let loaded = false
 const listeners = new Set<() => void>()
 
@@ -25,25 +28,44 @@ function load(): void {
   if (loaded) return
   loaded = true
   try {
-    open = typeof window === 'undefined' || window.localStorage.getItem(CHAT_OPEN_KEY) !== 'closed'
+    const raw = typeof window !== 'undefined' ? window.localStorage.getItem(CHAT_OPEN_KEY) : null
+    map = raw ? (JSON.parse(raw) as ChatOpenMap) : {}
   } catch {
-    // 读不到就按开着。
+    // 读不到就按收起。
+    map = {}
   }
 }
 
-function setPanelOpen(next: boolean): void {
-  if (next === open) return
-  open = next
-  try { window.localStorage.setItem(CHAT_OPEN_KEY, next ? 'open' : 'closed') } catch { /* 记不住就只管这一次 */ }
+const openOf = (scope: string): boolean => map[scope] === 'open'
+
+function setPanelOpen(scope: string, next: boolean): void {
+  if (openOf(scope) === next) return
+  map = { ...map, [scope]: next ? 'open' : 'closed' }
+  try { window.localStorage.setItem(CHAT_OPEN_KEY, JSON.stringify(map)) } catch { /* 记不住就只管这一次 */ }
   emit()
 }
 
-const snapshot = (): boolean => open
+/** 对话区开合跟着哪一页走。页面骨架用它包住自己那一摞，值就是这一页的记号。 */
+const FaChatScopeContext = createContext<string>('general:overview')
+
+/** 现在挂在最上面的是哪一页：搜索、简报这些不经过按钮的展开也记在这一页名下。 */
+let currentScope = 'general:overview'
+
+export function FaChatScope({ scope, children }: { scope: string; children: ReactNode }) {
+  currentScope = scope
+  return <FaChatScopeContext.Provider value={scope}>{children}</FaChatScopeContext.Provider>
+}
+
+/** 按页面记号取开合：页面骨架自己算得出记号，不等 Context 发。 */
+export function useFaChatOpenOfScope(scope: string): { open: boolean; setOpen: (next: boolean) => void } {
+  const open = useSyncExternalStore(subscribe, () => openOf(scope))
+  const setOpen = useCallback((next: boolean) => { setPanelOpen(scope, next) }, [scope])
+  return { open, setOpen }
+}
 
 export function useFaChatOpen(): { open: boolean; setOpen: (next: boolean) => void } {
-  const value = useSyncExternalStore(subscribe, snapshot)
-  const setOpen = useCallback((next: boolean) => { setPanelOpen(next) }, [])
-  return { open: value, setOpen }
+  const scope = useContext(FaChatScopeContext)
+  return useFaChatOpenOfScope(scope)
 }
 
 load()
@@ -56,7 +78,7 @@ export function toggleFaChatPanel(next: boolean, button: HTMLElement | null): vo
   focusAfterToggle = typeof document !== 'undefined' && button !== null && document.activeElement === button
     ? (next ? 'collapse' : 'reopen')
     : null
-  setPanelOpen(next)
+  setPanelOpen(currentScope, next)
 }
 
 /** 取走上面记下的那一个，取过就清掉。 */
@@ -66,9 +88,9 @@ export function takeFocusAfterToggle(): 'reopen' | 'collapse' | null {
   return next
 }
 
-/** 回到默认（开着），并且忘掉记着的样子。测试之间用。 */
+/** 回到默认（收起），并且忘掉记着的样子。测试之间用。 */
 export function resetFaChatOpenForTests(): void {
-  open = true
+  map = {}
   loaded = true
   focusAfterToggle = null
   try { window.localStorage.removeItem(CHAT_OPEN_KEY) } catch { /* 没有存储就算了 */ }

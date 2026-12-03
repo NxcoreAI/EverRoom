@@ -10,7 +10,8 @@
  */
 import { useEffect, useState, type ReactNode } from 'react'
 import { useLocale } from '@/i18n/LocaleContext'
-import { RailToggle, useFaChatOpen } from './chat/chatPanel'
+import { FaChatScope, RailToggle, useFaChatOpenOfScope } from './chat/chatPanel'
+import { useFaGeneralTab } from './content/general/generalState'
 import { useFaProject, useFaToday, useFaWorkbench } from './FaWorkbenchContext'
 import { clearFaBlockRequest, faBlockOf, faRememberBlock, useFaBlockRequest } from './content/blockRequest'
 import type { FaContentBlock } from './content/FaProjectContent'
@@ -188,8 +189,8 @@ export function FaWorkbenchPage({ onOpenDocument, onOpenSettings, ...noteDrafts 
   const { view, chatRoomId, goBack, canGoBack, openInstitution, openPerson, openEvent, openFollowup, openProject } = useFaWorkbench()
   const { ownership } = useFaOwnership()
   const listed = useFaProjectList()
-  const { open: chatOpen } = useFaChatOpen()
   const narrow = useNarrowWindow()
+  const tab = useFaGeneralTab()
   // 二级页上的 Esc 退一级；抽屉里的 Esc 在捕获阶段就收住了，不会到这里。
   useEffect(() => {
     if (!canGoBack) return
@@ -203,8 +204,6 @@ export function FaWorkbenchPage({ onOpenDocument, onOpenSettings, ...noteDrafts 
     host.addEventListener('keydown', onKeyDown)
     return () => { host.removeEventListener('keydown', onKeyDown) }
   }, [canGoBack, goBack])
-
-  if (ownership && !ownership.canUse) return <FaOwnershipGate ownership={ownership} onOpenSettings={onOpenSettings} />
 
   // 这一摞怎么排：底下的那一页，再往上压二级、三级页。
   const entries: Array<{ key: string; node: ReactNode }> = []
@@ -254,11 +253,19 @@ export function FaWorkbenchPage({ onOpenDocument, onOpenSettings, ...noteDrafts 
     })
   }
   // 右侧的对话区收放：这一摞里每一层右边都有一份，收起时整块让开、只在最右边留一条放展开按钮。
+  // 开合按页记（首页各页签、每个项目、每个二级页各一份），记号就是最上面那层页的名字。
+  // 骨架自己按记号取开合（它读不到自己发的 Context），记号再发给下面各层。
+  const topEntry = entries[entries.length - 1]!
+  const chatScope = topEntry.key === 'general' ? `general:${tab}` : topEntry.key
+  const { open: chatOpen } = useFaChatOpenOfScope(chatScope)
+  if (ownership && !ownership.canUse) return <FaOwnershipGate ownership={ownership} onOpenSettings={onOpenSettings} />
   return (
-    <div className="fa-wb" data-content="true" data-chat={chatOpen && !narrow ? 'open' : 'closed'}>
-      <StageView entries={entries} />
-      <div className="fa-chat-toggle"><RailToggle /></div>
-    </div>
+    <FaChatScope scope={chatScope}>
+      <div className="fa-wb" data-content="true" data-chat={chatOpen && !narrow ? 'open' : 'closed'}>
+        <StageView entries={entries} />
+        <div className="fa-chat-toggle"><RailToggle /></div>
+      </div>
+    </FaChatScope>
   )
 }
 
