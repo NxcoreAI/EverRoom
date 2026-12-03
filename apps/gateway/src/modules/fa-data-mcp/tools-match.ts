@@ -67,7 +67,7 @@ function fingerprintOf(deal: FaRow, inputs: unknown): string {
 function weightsText(settings: MatchSettings): string {
   const w = settings.weights;
   return `赛道 ${String(w.track.max)} 分（投过同赛道公司取满，只命中偏好赛道按稀有度打折，同一级赛道 ${String(w.track.adjacent)} 分）；`
-    + `阶段 ${String(w.stage.max)} 分；`
+    + `阶段：覆盖满分 ${String(w.stage.max)} 分，相邻半轮 ${String(w.stage.partial)} 分，晚两档 ${String(w.stage.twoAway)} 分；`
     + `历史对接 ${String(w.history.deep)}/${String(w.history.roadshow)}/${String(w.history.linked)}/${String(w.history.untouched)} 分（推进深/待路演/待推荐/从未接触）；`
     + `投资人偏好 ${String(w.contact.max)} 分；文字证据 ${String(w.evidence.max)} 分；`
     + `推荐线 ${String(settings.recommendLine)} 分，另取硬筛通过者的前 ${String(Math.round(settings.recommendShare * 100))}%（最少 ${String(settings.recommendMin)} 家）。`;
@@ -131,6 +131,8 @@ function settingsFrom(args: Record<string, unknown>): { settings: MatchSettings;
   apply(weights.track, "max", "track_max");
   apply(weights.track, "adjacent", "track_adjacent");
   apply(weights.stage, "max", "stage_max");
+  apply(weights.stage, "partial", "stage_partial");
+  apply(weights.stage, "twoAway", "stage_two_away");
   apply(weights.history, "deep", "history_deep");
   apply(weights.history, "linked", "history_linked");
   apply(weights.history, "untouched", "history_untouched");
@@ -164,6 +166,8 @@ export function matchTools(deps: FaDataMcpDeps) {
           {
             track_max: integer("赛道满分。"),
             stage_max: integer("阶段满分。"),
+            stage_partial: integer("阶段相邻半轮（机构比项目晚一档）的分数。"),
+            stage_two_away: integer("阶段比项目晚两档的分数。晚三档以上记 0。"),
             history_deep: integer("已推进的对接分。"),
             contact_max: integer("投资人偏好满分。"),
             recommend_line: integer("推荐线分数。"),
