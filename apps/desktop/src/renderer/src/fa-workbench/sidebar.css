@@ -1,6 +1,8 @@
 /*
- * 名单一栏（侧栏）：顶部的圆按钮、首页卡片、两行名单、底部的账号和“连接应用”。
- * 类名一律 fa- 前缀，样式值取自 Grok Bot 侧栏的截图，颜色用 --fa-* 令牌。
+ * 名单一栏（侧栏）：顶部的工具按钮、首页的六个标签、项目名单、底部的账号和“连接应用”。
+ * 类名一律 fa- 前缀，颜色与质感取 tokens.css 的 --fa-side-* 一组。
+ * 2026-12-03 用户给了参考示例并选定：冷蓝灰三段渐变加两处光晕、极淡分隔线、深色胶囊选中项、
+ * 冰蓝圆形徽标、白色悬浮胶囊；样式按示例抄过来，不用粗线和重阴影。
  * 这里不改通用外壳的类，外壳的收起规则只在 [data-fa-nav='rail'] 下覆盖。
  */
 
@@ -8,21 +10,29 @@
   --fa-side-rail: 86px;
 }
 
-/* 底色：非常柔和的浅灰白渐变，顶部最亮、往下渐渐压深，整栏比白色主区低一档明度。
-   和主区之间不画线、不加投影，只靠这层底色对比分开。 */
+/* ===== 底色 ===== */
+
+/* 三段式冷色渐变：顶部雾霾冰蓝、中部冷云灰、底部冷薰衣草灰。
+   两处光晕：左上冰蓝、右下淡紫。右边一道 1 像素极淡分隔线；顶部一条白色内高光，让边缘像玻璃。 */
 .sidebar.fa-sidebar {
   width: var(--fa-sidebar);
   padding: 0;
-  background: linear-gradient(180deg, #fbfbfc 0%, #f6f6f8 46%, #eeeef1 100%);
-  color: var(--fa-ink);
+  background:
+    radial-gradient(120% 45% at 15% 0%, var(--fa-side-glow-top) 0%, rgba(235, 241, 247, 0) 70%),
+    radial-gradient(110% 40% at 85% 100%, var(--fa-side-glow-bottom) 0%, rgba(236, 236, 245, 0) 72%),
+    linear-gradient(180deg, var(--fa-side-bg-top) 0%, var(--fa-side-bg-mid) 52%, var(--fa-side-bg-bottom) 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.65), inset -1px 0 0 var(--fa-side-line);
+  color: var(--fa-side-ink);
   font: 400 14px/1.6 var(--fa-font);
   -webkit-font-smoothing: antialiased;
 }
 
-/* 出顶栏时（Windows、文稿标签页），顶栏左段接上侧栏顶部的颜色，接缝处不画线；
+/* 出顶栏时（Windows、文稿标签页），顶栏左段接上侧栏顶部的颜色和那道分隔线；
    主区那一段仍是画布色。 */
 .app-shell[data-shell='fa'][data-fa-bare='false'] .topbar {
-  background: linear-gradient(90deg, #fbfbfc 0 var(--nav-width), var(--bg) var(--nav-width));
+  background:
+    linear-gradient(90deg, transparent 0 calc(var(--nav-width) - 1px), var(--fa-side-line) calc(var(--nav-width) - 1px) var(--nav-width), transparent var(--nav-width)),
+    linear-gradient(90deg, var(--fa-side-bg-top) 0 var(--nav-width), var(--bg) var(--nav-width));
 }
 
 /* ===== 顶部：收起、搜索、新建 ===== */
@@ -32,7 +42,7 @@
   flex: none;
   align-items: center;
   justify-content: flex-end;
-  gap: 8px;
+  gap: 4px;
   height: var(--topbar-height);
   padding: 0 14px;
 }
@@ -53,17 +63,17 @@
   margin-right: auto;
 }
 
-/* 圆按钮是平的白底，不带投影（照 Grok Bot 侧栏的样子）。 */
+/* 工具按钮：28 像素的圆角方块，平时透明，悬停时浮出一层半透明白。 */
 .fa-side-btn {
   display: grid;
   flex: none;
-  width: 38px;
-  height: 38px;
+  width: 28px;
+  height: 28px;
   place-items: center;
   border: 0;
-  border-radius: 50%;
-  background: var(--fa-paper);
-  color: var(--fa-ink);
+  border-radius: 8px;
+  background: none;
+  color: var(--fa-side-ink);
   cursor: pointer;
   -webkit-app-region: no-drag;
   transition: background var(--shell-motion-duration) var(--shell-motion-easing),
@@ -71,7 +81,7 @@
 }
 
 .fa-side-btn:hover {
-  background: var(--fa-well-2);
+  background: rgba(255, 255, 255, 0.5);
 }
 
 .fa-side-btn:active {
@@ -79,14 +89,13 @@
 }
 
 .fa-side-btn svg {
-  width: 17px;
-  height: 17px;
+  width: 15px;
+  height: 15px;
 }
 
 /* ===== 名单 ===== */
 
-/* 名单区撑满底部按钮以上的全部高度：项目再少，底栏也贴在窗口底部。左右的内边距加在滚动区上，
-   顶部的按钮行和底栏各留 14 像素，三处的边距对齐。 */
+/* 名单区撑满底部按钮以上的全部高度：项目再少，底栏也贴在窗口底部。 */
 .fa-side-nav {
   display: flex;
   flex: 1;
@@ -100,44 +109,58 @@
   display: flex;
   flex: none;
   flex-direction: column;
-  gap: 2px;
-  padding: 2px 10px 6px;
+  gap: 4px;
+  padding: 2px 14px 10px;
 }
 
+/* 导航项：36 像素高的圆角条，图标和文字同色；当前这一项是深色胶囊配白字和一层浅投影。 */
 .fa-side-tab {
-  --fa-ring: var(--fa-well);
+  --fa-ring: var(--fa-side-bg-mid);
   display: flex;
   width: 100%;
+  height: 36px;
   align-items: center;
-  gap: 10px;
-  padding: 6px 8px;
+  gap: 12px;
+  padding: 0 12px;
   border: 0;
-  border-radius: 14px;
+  border-radius: 10px;
   background: none;
-  color: var(--fa-ink);
+  color: var(--fa-side-ink);
   font: inherit;
-  font-size: 14px;
+  font-size: 13.5px;
   font-weight: 500;
   text-align: left;
   cursor: pointer;
-  transition: background var(--shell-motion-duration) var(--shell-motion-easing);
+  transition: background var(--shell-motion-duration) var(--shell-motion-easing),
+    color var(--shell-motion-duration) var(--shell-motion-easing),
+    box-shadow var(--shell-motion-duration) var(--shell-motion-easing),
+    transform 120ms ease;
 }
 
-.fa-side-tab:hover,
+.fa-side-tab:hover {
+  background: var(--fa-side-hover);
+}
+
+.fa-side-tab:active {
+  transform: scale(0.99);
+}
+
 .fa-side-tab[data-current='true'] {
-  --fa-ring: #e4e4e8;
-  background: #e4e4e8;
+  --fa-ring: var(--fa-side-active);
+  background: var(--fa-side-active);
+  box-shadow: var(--fa-side-active-shadow);
+  color: #fff;
 }
 
+/* 图标不画底片，只着色：平时和文字一个色阶，选中时跟文字一起变白。 */
 .fa-side-tab-icon {
   display: grid;
   flex: none;
-  width: 32px;
-  height: 32px;
+  width: 18px;
+  height: 18px;
   place-items: center;
-  border-radius: 10px;
-  background: var(--fa-paper);
-  color: var(--fa-ink-2);
+  background: none;
+  color: var(--fa-side-ink);
 }
 
 .fa-side-tab-icon svg {
@@ -146,7 +169,7 @@
 }
 
 .fa-side-tab[data-current='true'] .fa-side-tab-icon {
-  background: #1f1f23;
+  background: none;
   color: #fff;
 }
 
@@ -156,49 +179,109 @@
   text-overflow: ellipsis;
 }
 
+/* ===== 近期项目 ===== */
+
 .fa-side-scroll {
   flex: 1;
   min-height: 0;
-  padding: 0 10px 8px;
+  padding: 0 14px 6px;
   overflow-y: auto;
+  /* 滚动条只画在停靠的一边（右边），别画到左边去。 */
+  overflow-x: hidden;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(15, 23, 42, 0.12) transparent;
 }
 
+/* 细滚动条：静止时几乎看不见，悬停时略深。 */
+.fa-side-scroll::-webkit-scrollbar {
+  width: 4px;
+}
+
+.fa-side-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.fa-side-scroll::-webkit-scrollbar-thumb {
+  background: rgba(15, 23, 42, 0.12);
+  border-radius: 999px;
+}
+
+.fa-side-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgba(15, 23, 42, 0.22);
+}
+
+.fa-side-label {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  margin: 6px 8px 8px;
+  color: var(--fa-side-ink-2);
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+}
+
+.fa-side-label .fa-label-n {
+  color: var(--fa-side-ink-3);
+  font-weight: 400;
+}
+
+/* 名单行：徽标、两行文字、右侧天数。平时透明，悬停浮出一层白，选中是一块更实的白。 */
 .fa-row {
-  --fa-ring: var(--fa-well);
+  --fa-ring: var(--fa-side-bg-mid);
   display: grid;
   width: 100%;
   min-height: 46px;
   flex: none;
-  grid-template-columns: 44px minmax(0, 1fr) auto;
+  grid-template-columns: 34px minmax(0, 1fr) auto;
   align-items: center;
-  gap: 12px;
-  padding: 8px;
+  gap: 10px;
+  padding: 6px 8px;
   border: 0;
-  border-radius: 16px;
+  border-radius: 10px;
   background: none;
-  color: var(--fa-ink);
+  color: var(--fa-side-ink);
   font: inherit;
   text-align: left;
   cursor: pointer;
-  transition: background var(--shell-motion-duration) var(--shell-motion-easing);
+  transition: background var(--shell-motion-duration) var(--shell-motion-easing),
+    box-shadow var(--shell-motion-duration) var(--shell-motion-easing);
 }
 
-.fa-row:hover,
+.fa-row:hover {
+  background: var(--fa-side-hover);
+}
+
 .fa-row[data-current='true'] {
-  --fa-ring: #e4e4e8;
-  background: #e4e4e8;
+  --fa-ring: #fff;
+  background: var(--fa-side-selected);
+  box-shadow: var(--fa-side-selected-shadow);
 }
 
+/* 徽标：统一的低饱和冰蓝圆，深色字；圆点状态角标跟着缩到这个尺寸。
+   缩写是 SVG 里的文字，字号按 viewBox 换算：12 像素在 100 的坐标里约 35。 */
 .fa-row > .fa-face {
-  width: 44px;
-  height: 44px;
+  width: 34px;
+  height: 34px;
+}
+
+.fa-row > .fa-face .fa-face-img,
+.fa-row > .fa-face .fa-face-initials {
+  background: var(--fa-side-badge);
+}
+
+.fa-row > .fa-face .fa-face-initials text {
+  fill: var(--fa-side-ink);
+  font-size: 35px;
+  font-weight: 600;
 }
 
 .fa-row > .fa-face .fa-face-dot {
   right: -1px;
-  bottom: 0;
-  width: 14px;
-  height: 14px;
+  bottom: -1px;
+  width: 11px;
+  height: 11px;
 }
 
 .fa-row-text {
@@ -209,30 +292,33 @@
 
 .fa-row-name {
   overflow: hidden;
-  font-size: 15px;
-  font-weight: 600;
-  line-height: 1.35;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.3;
   white-space: nowrap;
   text-overflow: ellipsis;
 }
 
 .fa-row-sub {
   overflow: hidden;
-  color: var(--fa-ink-2);
-  font-size: 13.5px;
-  line-height: 1.35;
+  margin-top: 2px;
+  color: var(--fa-side-ink-2);
+  font-size: 11.5px;
+  line-height: 1.3;
   white-space: nowrap;
   text-overflow: ellipsis;
 }
 
 .fa-row-step {
-  color: var(--fa-ink-3);
+  color: var(--fa-side-ink-3);
   font: 500 11px/1 var(--fa-mono);
 }
 
 .fa-row-n {
-  color: var(--fa-ink-3);
-  font: 400 12px/1 var(--fa-mono);
+  align-self: center;
+  padding-left: 4px;
+  color: var(--fa-side-ink-3);
+  font: 400 11px/1 var(--fa-font);
   white-space: nowrap;
 }
 
@@ -242,7 +328,7 @@
 }
 
 .fa-row[data-ended='true'] .fa-row-name {
-  color: var(--fa-ink-2);
+  color: var(--fa-side-ink-2);
   font-weight: 400;
 }
 
@@ -256,15 +342,15 @@
   padding: 0;
   border: 0;
   background: none;
-  color: var(--fa-ink-2);
+  color: var(--fa-side-ink-2);
   font: inherit;
-  font-size: 13.5px;
+  font-size: 12.5px;
   text-align: left;
   cursor: pointer;
 }
 
 .fa-side-fold:hover {
-  color: var(--fa-ink);
+  color: var(--fa-side-ink);
 }
 
 .fa-side-fold .fa-cx-spacer {
@@ -272,7 +358,7 @@
 }
 
 .fa-side-fold svg {
-  color: var(--fa-ink-3);
+  color: var(--fa-side-ink-3);
   transition: transform var(--shell-motion-duration) var(--shell-motion-easing);
 }
 
@@ -281,7 +367,7 @@
 }
 
 /* 首页是一张居中的卡片：头像在上，名字和一句数据在下。
-   和项目行一样，只有悬停和选中时带浅灰底。 */
+   和项目行一样，只有悬停和选中时浮出一层白。 */
 .fa-row[data-general] {
   display: flex;
   width: 176px;
@@ -297,10 +383,12 @@
   text-align: center;
 }
 
-.fa-row[data-general]:hover,
+.fa-row[data-general]:hover {
+  background: var(--fa-side-hover);
+}
+
 .fa-row[data-general][data-current='true'] {
-  --fa-ring: #e3e3e7;
-  background: #e3e3e7;
+  background: var(--fa-side-selected);
 }
 
 .fa-row[data-general] .fa-gface {
@@ -335,16 +423,6 @@
   line-height: 1.4;
 }
 
-.fa-side-label {
-  display: flex;
-  flex: none;
-  align-items: center;
-  gap: 8px;
-  margin: 26px 8px 8px;
-  color: var(--fa-ink-2);
-  font-size: 13.5px;
-}
-
 /* 刚建好的项目：名称位置是输入框。 */
 .fa-row-input {
   width: 100%;
@@ -358,7 +436,7 @@
   box-shadow: inset 0 0 0 1.5px var(--fa-live);
   color: var(--fa-ink);
   font: inherit;
-  font-size: 14.5px;
+  font-size: 13.5px;
   font-weight: 600;
   outline: none;
 }
@@ -369,21 +447,21 @@
 }
 
 .fa-side-empty {
-  margin: 2px 12px;
-  color: var(--fa-ink-3);
+  margin: 2px 8px;
+  color: var(--fa-side-ink-3);
   font-size: 12.5px;
 }
 
 .fa-side-error {
-  margin: 8px 10px;
+  margin: 8px 8px;
 }
 
 /* ===== 底部：账号、连接应用 ===== */
 
 .fa-sidebar .gateway-status {
-  margin: 0 10px 6px;
+  margin: 0 14px 6px;
   border-radius: 12px;
-  background: var(--fa-well-2);
+  background: rgba(255, 255, 255, 0.55);
 }
 
 .fa-side-foot {
@@ -391,60 +469,63 @@
   flex: none;
   align-items: center;
   gap: 10px;
-  padding: 10px 14px 16px;
+  padding: 12px 14px 14px;
 }
 
+/* 账号头像：平时透明，悬停浮出一层白。 */
 .fa-side-me {
   display: grid;
   flex: none;
-  width: 42px;
-  height: 42px;
+  width: 32px;
+  height: 32px;
   place-items: center;
   border: 0;
   border-radius: 50%;
-  background: var(--fa-well-2);
-  color: var(--fa-ink-2);
+  background: none;
+  color: var(--fa-side-ink);
   font: inherit;
-  font-size: 14px;
-  font-weight: 600;
+  font-size: 13px;
+  font-weight: 500;
   cursor: pointer;
   transition: background var(--shell-motion-duration) var(--shell-motion-easing),
     color var(--shell-motion-duration) var(--shell-motion-easing);
 }
 
 .fa-side-me:hover {
-  background: var(--fa-rule);
-  color: var(--fa-ink);
+  background: rgba(255, 255, 255, 0.6);
 }
 
-/* 胶囊也是平的白底，悬停时底色变深一点。 */
+/* 连接应用：白色悬浮胶囊，靠侧栏的冷灰底色自然浮起。 */
 .fa-side-connect {
   display: flex;
   flex: 1;
   align-items: center;
   justify-content: center;
-  gap: 9px;
+  gap: 6px;
   min-width: 0;
-  height: 46px;
+  height: 36px;
   padding: 0 16px;
   border: 0;
   border-radius: 999px;
-  background: var(--fa-paper);
-  color: var(--fa-ink);
+  background: rgba(255, 255, 255, 0.88);
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.05), inset 0 0 0 1px rgba(255, 255, 255, 0.7);
+  color: var(--fa-side-ink);
   font: inherit;
-  font-size: 14.5px;
+  font-size: 13px;
   font-weight: 500;
   cursor: pointer;
   transition: background var(--shell-motion-duration) var(--shell-motion-easing),
-    transform var(--shell-motion-duration) var(--shell-motion-easing);
+    box-shadow var(--shell-motion-duration) var(--shell-motion-easing),
+    transform 120ms ease;
 }
 
 .fa-side-connect:hover {
-  background: var(--fa-well-2);
+  background: #fff;
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.07), inset 0 0 0 1px #fff;
 }
 
 .fa-side-connect:active {
-  transform: scale(0.985);
+  transform: scale(0.99);
 }
 
 .fa-side-connect-text {
@@ -454,8 +535,9 @@
 }
 
 .fa-side-connect svg {
-  width: 17px;
-  height: 17px;
+  width: 13px;
+  height: 13px;
+  color: #334155;
 }
 
 .fa-side-picons {
@@ -464,37 +546,37 @@
 
 .fa-side-picons > * {
   display: grid;
-  width: 20px;
-  height: 20px;
+  width: 18px;
+  height: 18px;
   place-items: center;
   overflow: hidden;
-  border-radius: 6px;
-  background: var(--fa-well-2);
+  border-radius: 5px;
+  background: var(--fa-paper);
 }
 
 .fa-side-picons > * + * {
-  margin-left: -6px;
-  box-shadow: 0 0 0 1.5px var(--fa-paper);
+  margin-left: -5px;
+  box-shadow: 0 0 0 1.5px #fff;
 }
 
 .fa-side-picons svg,
 .fa-side-picons img {
-  width: 13px;
-  height: 13px;
+  width: 12px;
+  height: 12px;
 }
 
-/* ===== 窄栏底部的图标按钮：不带底色，悬停时是一块浅灰圆底 ===== */
+/* ===== 窄栏底部的图标按钮：不带底色，悬停时是一块半透明白底 ===== */
 
 .fa-side-icon {
   display: grid;
   flex: none;
-  width: 38px;
-  height: 38px;
+  width: 36px;
+  height: 36px;
   place-items: center;
   border: 0;
   border-radius: 50%;
   background: none;
-  color: var(--fa-ink-2);
+  color: var(--fa-side-ink-2);
   cursor: pointer;
   transition: background var(--shell-motion-duration) var(--shell-motion-easing),
     color var(--shell-motion-duration) var(--shell-motion-easing),
@@ -502,8 +584,8 @@
 }
 
 .fa-side-icon:hover {
-  background: var(--fa-well-2);
-  color: var(--fa-ink);
+  background: rgba(255, 255, 255, 0.55);
+  color: var(--fa-side-ink);
 }
 
 .fa-side-icon:active {
@@ -511,16 +593,14 @@
 }
 
 .fa-side-icon svg {
-  width: 24px;
-  height: 24px;
+  width: 22px;
+  height: 22px;
 }
 
 /* 首页卡片下面的短分隔线，只在窄栏里显示。 */
 .fa-side-rule {
   display: none;
-}
-
-/* 窄栏里的六个标签：只剩方形的图标，一列居中 */
+}/* 窄栏里的六个标签：只剩方形的图标，一列居中 */
 .app-shell[data-fa-nav='rail'] .fa-side-tabs {
   align-items: center;
   padding: 2px 0 6px;
@@ -540,14 +620,19 @@
 }
 
 .app-shell[data-fa-nav='rail'] .fa-side-tab-icon {
-  width: 46px;
-  height: 46px;
-  border-radius: 14px;
+  width: 24px;
+  height: 24px;
 }
 
 .app-shell[data-fa-nav='rail'] .fa-side-tab-icon svg {
   width: 21px;
   height: 21px;
+}
+
+/* 深色方块本身就是选中的样子，里面的图标直接变白，不再垫白底。 */
+.app-shell[data-fa-nav='rail'] .fa-side-tab[data-current='true'] .fa-side-tab-icon {
+  background: none;
+  color: #fff;
 }
 
 /* ===== 收成窄栏：照 Grok Bot 折叠后的样子 =====
@@ -571,7 +656,9 @@
 
 .app-shell[data-shell='fa'][data-fa-nav='rail'][data-nav-collapsed='true'] .topbar {
   padding-left: max(var(--nav-width), 80px);
-  background: linear-gradient(90deg, #fbfbfc 0 var(--nav-width), var(--bg) var(--nav-width));
+  background:
+    linear-gradient(90deg, transparent 0 calc(var(--nav-width) - 1px), var(--fa-side-line) calc(var(--nav-width) - 1px) var(--nav-width), transparent var(--nav-width)),
+    linear-gradient(90deg, var(--fa-side-bg-top) 0 var(--nav-width), var(--bg) var(--nav-width));
 }
 
 /* 顶部那一行不放按钮。不出顶栏时它仍是拖动窗口的区域，高度照旧，卡片紧跟在红绿灯下面。 */
@@ -598,7 +685,7 @@
   padding: 19px 0 8px;
 }
 
-/* 项目行是一块 52 像素的圆角方块，里面只有头像。悬停和当前项目是同一块浅灰底，不描边。
+/* 项目行是一块 52 像素的圆角方块，里面只有头像。悬停和当前项目浮同一层白。
    一定要把网格的列数改成一列：名字和天数藏着但列还在，方块会被撑成扁的。 */
 .app-shell[data-fa-nav='rail'] .fa-row {
   display: grid;
@@ -612,10 +699,13 @@
   background: none;
 }
 
-.app-shell[data-fa-nav='rail'] .fa-row:hover,
+.app-shell[data-fa-nav='rail'] .fa-row:hover {
+  background: var(--fa-side-hover);
+}
+
 .app-shell[data-fa-nav='rail'] .fa-row[data-current='true'] {
-  --fa-ring: var(--fa-well-2);
-  background: var(--fa-well-2);
+  --fa-ring: var(--fa-side-badge);
+  background: var(--fa-side-selected);
 }
 
 .app-shell[data-fa-nav='rail'] .fa-row > .fa-face {
@@ -646,8 +736,8 @@
   box-sizing: content-box;
   padding: 3px;
   border-radius: 16px;
-  background: var(--fa-well-2);
-  --fa-ring: var(--fa-well-2);
+  background: rgba(255, 255, 255, 0.6);
+  --fa-ring: var(--fa-side-badge);
 }
 
 .app-shell[data-fa-nav='rail'] .fa-row[data-naming] > .fa-row-input {
@@ -659,7 +749,7 @@
   text-align: center;
 }
 
-/* 首页是一块同样的方块，同样只有悬停和选中时带浅灰底。 */
+/* 首页是一块同样的方块，同样只有悬停和选中时浮出一层白。 */
 .app-shell[data-fa-nav='rail'] .fa-row[data-general] {
   display: grid;
   width: 52px;
@@ -669,17 +759,19 @@
   place-items: center;
   border-radius: 16px;
   background: none;
-  --fa-ring: var(--fa-well);
+  --fa-ring: var(--fa-side-bg-mid);
 }
 
 .app-shell[data-fa-nav='rail'][data-fa-bare='false'] .fa-row[data-general] {
   margin-top: 18px;
 }
 
-.app-shell[data-fa-nav='rail'] .fa-row[data-general]:hover,
+.app-shell[data-fa-nav='rail'] .fa-row[data-general]:hover {
+  background: var(--fa-side-hover);
+}
+
 .app-shell[data-fa-nav='rail'] .fa-row[data-general][data-current='true'] {
-  --fa-ring: #e3e3e7;
-  background: #e3e3e7;
+  background: var(--fa-side-selected);
 }
 
 .app-shell[data-fa-nav='rail'] .fa-row[data-general] .fa-gface {
@@ -705,7 +797,7 @@
   width: 56px;
   height: 1px;
   margin: 11px auto 0;
-  background: var(--fa-rule);
+  background: rgba(15, 23, 42, 0.1);
 }
 
 .app-shell[data-fa-nav='rail'] .fa-side-empty,
@@ -743,12 +835,14 @@
   place-items: center;
   border-radius: 50%;
   background: none;
-  color: var(--fa-ink-2);
+  box-shadow: none;
+  color: var(--fa-side-ink-2);
 }
 
 .app-shell[data-fa-nav='rail'] .fa-side-connect:hover {
-  background: var(--fa-well-2);
-  color: var(--fa-ink);
+  background: rgba(255, 255, 255, 0.55);
+  box-shadow: none;
+  color: var(--fa-side-ink);
 }
 
 .app-shell[data-fa-nav='rail'] .fa-side-connect:active {
@@ -756,19 +850,20 @@
 }
 
 .app-shell[data-fa-nav='rail'] .fa-side-connect svg {
-  width: 24px;
-  height: 24px;
+  width: 22px;
+  height: 22px;
+  color: inherit;
 }
 
 .app-shell[data-fa-nav='rail'] .fa-side-me {
-  width: 46px;
-  height: 46px;
+  width: 44px;
+  height: 44px;
   margin-top: 8px;
-  background: var(--fa-paper);
+  background: rgba(255, 255, 255, 0.9);
 }
 
 .app-shell[data-fa-nav='rail'] .fa-side-me:hover {
-  background: var(--fa-well-2);
+  background: #fff;
 }
 
 /* ===== 焦点、窄窗口、减少动效 ===== */
@@ -781,21 +876,21 @@
 
 @media (max-width: 1180px) {
   .fa-row {
-    grid-template-columns: 38px minmax(0, 1fr) auto;
+    grid-template-columns: 34px minmax(0, 1fr) auto;
     gap: 10px;
   }
 
   .fa-row > .fa-face {
-    width: 38px;
-    height: 38px;
+    width: 34px;
+    height: 34px;
   }
 
   .fa-row-name {
-    font-size: 14.5px;
+    font-size: 13px;
   }
 
   .fa-row-sub {
-    font-size: 13px;
+    font-size: 11.5px;
   }
 
   .fa-row[data-general] {

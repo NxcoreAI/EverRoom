@@ -60,7 +60,23 @@
   --fa-alert: #e5484d;
   --fa-alert-ink: #cf3a40;
   --fa-good-ink: #15804b;
-  --fa-sidebar: 276px;
+  --fa-sidebar: 248px;
+  /* 侧栏的冷蓝灰三段渐变、两处光晕、分隔线、深色选中项和冰蓝徽标（2026-12-03 用户给的参考示例）。 */
+  --fa-side-bg-top: #ebf1f7;
+  --fa-side-bg-mid: #eff2f6;
+  --fa-side-bg-bottom: #ececf5;
+  --fa-side-glow-top: rgba(218, 233, 248, 0.72);
+  --fa-side-glow-bottom: rgba(226, 224, 244, 0.55);
+  --fa-side-line: rgba(15, 23, 42, 0.06);
+  --fa-side-active: #23262b;
+  --fa-side-badge: #dae6f2;
+  --fa-side-ink: #1e293b;
+  --fa-side-ink-2: #64748b;
+  --fa-side-ink-3: #94a3b8;
+  --fa-side-hover: rgba(255, 255, 255, 0.45);
+  --fa-side-selected: rgba(255, 255, 255, 0.75);
+  --fa-side-selected-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+  --fa-side-active-shadow: 0 2px 6px rgba(15, 23, 42, 0.16);
   --fa-chat: 440px;
   /* 内容列最宽到多少：对话区收起、窗口大时内容区跟着变宽，不钉死。窗口默认 1440 宽，收起对话区后约 1100 像素，不会碰到这个上限。 */
   --fa-focus-max: 1280px;
