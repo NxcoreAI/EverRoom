@@ -423,6 +423,19 @@
   white-space: nowrap;
 }
 
+/* 有失败时汇总行尾多一句：“执行了 3 步，1 步未成功”。摘要可截断，这句始终完整。 */
+.fa-trace-summary-spacer {
+  flex: 1;
+  min-width: 4px;
+}
+
+.fa-trace-note {
+  flex: none;
+  color: var(--fa-ink-3);
+  font-weight: 400;
+  white-space: nowrap;
+}
+
 .fa-trace-summary .fa-trace-chevron {
   transition: transform 180ms ease;
 }

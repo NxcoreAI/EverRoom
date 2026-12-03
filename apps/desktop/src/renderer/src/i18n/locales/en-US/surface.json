@@ -1182,6 +1182,7 @@
   "useAgentSession.restoreFailed": "Failed to restore the session.",
   "useAgentSession.newConversation": "New conversation",
   "useAgentSession.approvalFailed": "Failed to submit the command decision.",
+  "useAgentSession.approvalExpired": "This command approval has expired (the app restarted or it timed out). The command did not run.",
   "useAgentSession.permissionModeUpdateFailed": "Failed to switch the permission mode.",
   "wiki.buildingGraph": "Building graph…",
   "wiki.failedToLoadGraph": "Failed to load graph",

@@ -155,7 +155,7 @@ describe.each([
     )
     // 有没有正文都只有一条轨迹，跑的时候展开，看得到这一步。
     expect(traceSections()).toHaveLength(1)
-    expect(sourceOf(renderer)).toContain('正在执行第 1 步')
+    expect(sourceOf(renderer)).toContain('正在使用提交新文档')
     expect(sourceOf(renderer)).toContain('提交新文档')
 
     await emit(event(6, 'tool.completed', {
@@ -178,6 +178,31 @@ describe.each([
     expect(sourceOf(renderer)).toContain('已提交新文档')
     expect(sourceOf(renderer)).toContain('思考过程')
     expect(sourceOf(renderer)).toContain('先看看项目资料。')
+  })
+
+  it('工具失败不把整条轨迹标成失败：跑的时候说正在用哪个工具，跑完只记一笔未成功', async () => {
+    const { renderer, emit } = await send(element())
+    await emit(
+      event(1, 'run.accepted', { prompt: '你好' }),
+      event(2, 'run.started'),
+      event(3, 'tool.started', { toolCallId: 't1', name: 'context_room_document_list', args: {} }),
+    )
+    expect(sourceOf(renderer)).toContain('正在使用')
+    await emit(
+      event(4, 'tool.failed', { toolCallId: 't1', name: 'context_room_document_list', message: '找不到这份资料。' }),
+      event(5, 'tool.started', { toolCallId: 't2', name: 'context_room_write_commit', args: {} }),
+    )
+    // 一步失败以后还在继续：汇总不说“执行失败”，只说正在用哪个工具。
+    expect(sourceOf(renderer)).toContain('正在使用')
+    expect(sourceOf(renderer)).not.toContain('执行失败')
+    await emit(
+      event(6, 'tool.completed', { toolCallId: 't2', name: 'context_room_write_commit', result: {} }),
+      event(7, 'message.completed', { role: 'assistant', content: '好了。' }),
+      event(8, 'run.completed'),
+    )
+    const source = sourceOf(renderer)
+    expect(source).not.toContain('执行失败')
+    expect(source).toContain('执行了 2 步，1 步未成功')
   })
 
   it('助手在工具前后分几段说话：对话正文只显示最后一段，前面几段在轨迹里', async () => {

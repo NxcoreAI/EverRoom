@@ -45,6 +45,7 @@ import type { MentionedAgent, MentionedItem } from './agentMentions'
 import { plainTextFromMarkdown } from './agentTextUtils'
 import {
   applyShellApprovalEvent,
+  isStaleApprovalError,
   reducePendingShellApprovals,
   type PendingShellApproval,
 } from './agentShellApprovals'
@@ -241,6 +242,8 @@ export function useAgentSession(
   /** 停止后的中性回执（不伪装成错误），由 AgentPanel 以 info toast 展示。 */
   const [runNotice, setRunNotice] = useState<{ id: string; message: string } | null>(null)
   const [pendingApprovals, setPendingApprovals] = useState<PendingShellApproval[]>([])
+  /** 已经作废的审批（网关认不出编号或会话已清空）：同一条记录重放也不再把卡片画回来。 */
+  const [retiredApprovalIds, setRetiredApprovalIds] = useState<ReadonlySet<string>>(() => new Set<string>())
   const [resolvingApprovalIds, setResolvingApprovalIds] = useState<Set<string>>(() => new Set())
   /** 实时上下文用量 + 压缩中标记（context.usage / context.compaction 事件折叠）。 */
   const [contextUsage, setContextUsage] = useState<AgentContextUsage | null>(null)
@@ -263,6 +266,25 @@ export function useAgentSession(
   const pendingEventsRef = useRef<AgentEvent[]>([])
   const agentEventFlushRef = useRef<number | null>(null)
   const terminalRunIdsRef = useRef(new Set<string>())
+  const retiredApprovalIdsRef = useRef(new Set<string>())
+  /** 待审批卡片的影子副本：事件回调里要按轮次找审批编号，state 闭包拿不到最新值。 */
+  const pendingApprovalsRef = useRef<PendingShellApproval[]>([])
+  /** 记一条审批作废：ref 供同一拍内的判断用，state 驱动界面重画。 */
+  const retireApprovals = useCallback((ids: readonly string[]): void => {
+    let added = false
+    for (const id of ids) {
+      if (!retiredApprovalIdsRef.current.has(id)) {
+        retiredApprovalIdsRef.current.add(id)
+        added = true
+      }
+    }
+    if (!added) return
+    setRetiredApprovalIds(new Set(retiredApprovalIdsRef.current))
+    setPendingApprovals((current) => {
+      const next = current.filter((approval) => !retiredApprovalIdsRef.current.has(approval.approvalId))
+      return next.length === current.length ? current : next
+    })
+  }, [])
   const messageStartedRunIdsRef = useRef(new Set<string>())
   const sessionIdRef = useRef<string | null>(null)
   const scopeRef = useRef(scope)
@@ -346,7 +368,11 @@ export function useAgentSession(
     }
 
     if (event.type === 'approval.requested' || event.type === 'approval.resolved') {
-      setPendingApprovals((current) => applyShellApprovalEvent(current, event))
+      setPendingApprovals((current) => {
+        const next = applyShellApprovalEvent(current, event)
+        pendingApprovalsRef.current = next
+        return next
+      })
       return
     }
 
@@ -538,6 +564,10 @@ export function useAgentSession(
         setInterruptedRunIds((current) => current.has(event.runId) ? current : new Set(current).add(event.runId))
       }
       setActiveRunId((current) => current === event.runId ? null : current)
+      // 这一轮已经结束，它挂着的审批不会再有结果，顺手把卡片收起。
+      retireApprovals(pendingApprovalsRef.current
+        .filter((approval) => approval.runId === event.runId)
+        .map((approval) => approval.approvalId))
       setMessages((current) => current.map((message) => message.runId === event.runId && message.streaming
         ? { ...message, streaming: false }
         : message))
@@ -576,7 +606,7 @@ export function useAgentSession(
         setError(typeof message === 'string' ? message : t('surface:useAgentSession.runInterrupted'))
       }
     }
-  }, [updateToolCall])
+  }, [retireApprovals, updateToolCall])
 
   /**
    * 把队列里积压的事件一次性应用掉；流式 delta 每 100ms 合并成一拍——
@@ -608,6 +638,7 @@ export function useAgentSession(
     sequenceByRun.current.clear()
     activityAccByRun.current.clear()
     terminalRunIdsRef.current.clear()
+    retiredApprovalIdsRef.current.clear()
     userPromptByRun.current.clear()
     assistantContentByRun.current.clear()
     sessionRunIds.current.clear()
@@ -615,7 +646,10 @@ export function useAgentSession(
       ...snapshot.messages.map((message) => message.runId),
       ...(snapshot.activeRun ? [snapshot.activeRun.id] : []),
     ].filter((runId) => runId && runId !== 'pending'))]
-    for (const runId of runIds) sessionRunIds.current.add(runId)
+    for (const runId of runIds) {
+      sessionRunIds.current.add(runId)
+      if (runId !== snapshot.activeRun?.id) terminalRunIdsRef.current.add(runId)
+    }
     const eventGroups = api
       ? await Promise.all(runIds.map(async (runId) => ({
         runId,
@@ -673,7 +707,14 @@ export function useAgentSession(
       if (reduced.reasoning) nextReasoning[group.runId] = reduced.reasoning
       if (reduced.startedAt) nextStartedAt[group.runId] = reduced.startedAt
       if (reduced.completedAt) nextCompletedAt[group.runId] = reduced.completedAt
-      nextApprovals.push(...reducePendingShellApprovals(group.events))
+      // 已结束的轮次不可能再有活的审批：网关重启后内存登记已丢，留着卡片只会点了失败。
+      const approvals = reducePendingShellApprovals(group.events)
+      if (terminalRunIdsRef.current.has(group.runId)) {
+        // 本轮未结的审批视作作废，记下来防止重放时又画回来。
+        retireApprovals(approvals.map((approval) => approval.approvalId))
+      } else {
+        nextApprovals.push(...approvals.filter((approval) => !retiredApprovalIdsRef.current.has(approval.approvalId)))
+      }
     }
     // 会话级上下文状态跨 run 折叠（occurredAt 排序见 reducer）。
     const contextState = reduceAgentContextState(eventGroups.flatMap((group) => group.events))
@@ -712,6 +753,7 @@ export function useAgentSession(
     setAgentIdByRun(nextAgentIdByRun)
     setRunStartedAtByRun(nextStartedAt)
     setRunCompletedAtByRun(nextCompletedAt)
+    pendingApprovalsRef.current = nextApprovals
     setPendingApprovals(nextApprovals)
     setResolvingApprovalIds(new Set())
     setCancelledRunIds(nextCancelledRunIds)
@@ -735,7 +777,7 @@ export function useAgentSession(
     channelAgentRef.current = snapshot.session.channelAgentId ?? null
     storeSession(scopeRef.current, snapshot.session.id)
     return true
-  }, [api])
+  }, [api, retireApprovals])
 
   const selectSession = useCallback(async (
     session: AgentSession,
@@ -780,6 +822,8 @@ export function useAgentSession(
     setRunCompletedAtByRun({})
     setReasoningByRun({})
     setAgentIdByRun({})
+    pendingApprovalsRef.current = []
+    retiredApprovalIdsRef.current.clear()
     setPendingApprovals([])
     setResolvingApprovalIds(new Set())
     setContextUsage(null)
@@ -925,6 +969,8 @@ export function useAgentSession(
     setRunCompletedAtByRun({})
     setReasoningByRun({})
     setAgentIdByRun({})
+    pendingApprovalsRef.current = []
+    retiredApprovalIdsRef.current.clear()
     setPendingApprovals([])
     setResolvingApprovalIds(new Set())
     setContextUsage(null)
@@ -1024,6 +1070,8 @@ export function useAgentSession(
           setToolCallsByRun({})
           setActivityByRun({})
           setReasoningByRun({})
+          pendingApprovalsRef.current = []
+          retiredApprovalIdsRef.current.clear()
           setPendingApprovals([])
           setResolvingApprovalIds(new Set())
           setCancelledRunIds(new Set())
@@ -1391,17 +1439,35 @@ export function useAgentSession(
     }
   }
 
+  /**
+   * 回填一次命令审批。网关认不出这条审批（重启后内存登记已丢、超时清掉）时
+   * 卡片直接作废并提示已失效，不留在界面上反复点；返回 false 表示这次审批没被执行。
+   */
   const resolveApproval = async (
     approvalId: string,
     decision: AgentApprovalDecision,
     feedback?: string,
-  ): Promise<void> => {
-    if (!api || resolvingApprovalIds.has(approvalId)) return
+  ): Promise<boolean> => {
+    if (!api || resolvingApprovalIds.has(approvalId)) return false
+    const runId = pendingApprovalsRef.current.find((approval) => approval.approvalId === approvalId)?.runId
+    // 点之前先核实：这一轮已经结束，审批注定没有结果，不必再问网关。
+    if (runId && terminalRunIdsRef.current.has(runId)) {
+      retireApprovals([approvalId])
+      setError(t('surface:useAgentSession.approvalExpired'))
+      return false
+    }
     setResolvingApprovalIds((current) => new Set(current).add(approvalId))
     setError(null)
     try {
       await api.resolveApproval(approvalId, decision, feedback)
+      return true
     } catch (requestError) {
+      if (isStaleApprovalError(requestError)) {
+        // 轮次还没结束却认不出这条审批：网关的登记已丢，这一轮仍在等命令，界面先放下卡片。
+        if (runId && !terminalRunIdsRef.current.has(runId)) retireApprovals([approvalId])
+        setError(t('surface:useAgentSession.approvalExpired'))
+        return false
+      }
       setError(requestErrorMessage(requestError, t('surface:useAgentSession.approvalFailed')))
       throw requestError
     } finally {

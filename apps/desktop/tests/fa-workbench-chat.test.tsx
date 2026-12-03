@@ -383,6 +383,35 @@ describe('FA 项目对话：发消息、停止、授权、选文档', () => {
     expect(agent.resolveApproval).toHaveBeenCalledWith('ap-1', 'approved_session', undefined)
   })
 
+  it('重启后重开对话，已中断那一轮留下的审批卡片不再出现，也不会画回来', async () => {
+    const messages: AgentSessionSnapshot['messages'] = [
+      { id: 'm1', sessionId: 'session-old', runId: 'run-old', role: 'user', content: '看看工作区', createdAt: AT },
+    ]
+    setup({
+      sessions: [sessionOf('session-old')],
+      snapshot: { session: sessionOf('session-old'), participants: [], activeRun: null, messages, lastEventSeq: 3 },
+      events: [
+        { ...event('run-old', 1, 'approval.requested', { approvalId: 'ap-old', toolName: 'bash', command: 'ls -la' }), sessionId: 'session-old' },
+        { ...event('run-old', 2, 'run.interrupted', { reason: 'gateway-restarted' }), sessionId: 'session-old' },
+      ],
+    })
+    const view = await mount()
+    expect(view.text()).not.toContain('助手想执行一条命令')
+  })
+
+  it('网关认不出审批编号时收起卡片，并说明命令没有执行', async () => {
+    const { agent, emit } = setup()
+    agent.resolveApproval.mockRejectedValueOnce(new Error('Approval request not found'))
+    const view = await mount()
+    await view.type('整理一下资料')
+    await view.pressEnter()
+    await emit(event('run-1', 1, 'approval.requested', { approvalId: 'ap-1', toolName: 'bash', command: 'ls -la' }))
+    expect(view.text()).toContain('助手想执行一条命令')
+    await view.click(view.buttonNamed('允许'))
+    expect(view.text()).not.toContain('助手想执行一条命令')
+    expect(view.text()).toContain('这条命令审批已失效')
+  })
+
   it('停下以后和连接断了以后各说一句', async () => {
     const { emit } = setup()
     const view = await mount()

@@ -1182,6 +1182,7 @@
   "useAgentSession.restoreFailed": "会话恢复失败。",
   "useAgentSession.newConversation": "新对话",
   "useAgentSession.approvalFailed": "提交命令确认结果失败。",
+  "useAgentSession.approvalExpired": "这条命令审批已失效（应用重启或等待超时），命令没有执行。",
   "useAgentSession.permissionModeUpdateFailed": "切换权限模式失败。",
   "wiki.buildingGraph": "图谱构建中…",
   "wiki.failedToLoadGraph": "图谱加载失败",

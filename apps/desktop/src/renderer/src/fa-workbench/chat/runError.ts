@@ -1,4 +1,5 @@
 import type { Translate } from '@/i18n/LocaleContext'
+import { isStaleApprovalError } from '@/components/agent/agentShellApprovals'
 
 /** 原文太长时截断；完整报文用户在日志里找。 */
 function shorten(raw: string): string {
@@ -21,6 +22,7 @@ export function friendlyRunError(raw: string, t: Translate): string {
   if (/ai_quota_exhausted/i.test(text)) return t('faWorkbench:chat.error.quota')
   if (/already has an active run|agent_session_busy/i.test(text)) return t('faWorkbench:chat.error.busy')
   if (/local_agent_runtime_unavailable/i.test(text)) return t('faWorkbench:chat.error.runtimeUnavailable')
+  if (isStaleApprovalError(text)) return t('surface:useAgentSession.approvalExpired')
   if (/Agent run failed|runFailed/i.test(text)) return t('faWorkbench:chat.error.unknown')
   return t('faWorkbench:chat.error.unknownDetail', { detail: shorten(text) })
 }

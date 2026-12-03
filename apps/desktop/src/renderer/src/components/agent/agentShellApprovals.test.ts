@@ -1,7 +1,7 @@
 import type { AgentEvent } from '@nxcore/agent-contract'
 import { describe, expect, it } from 'vitest'
 
-import { applyShellApprovalEvent, reducePendingShellApprovals } from './agentShellApprovals'
+import { applyShellApprovalEvent, isStaleApprovalError, reducePendingShellApprovals } from './agentShellApprovals'
 
 function event(seq: number, type: AgentEvent['type'], payload: unknown): AgentEvent {
   return {
@@ -41,5 +41,13 @@ describe('shell approval event state', () => {
 
     expect(applyShellApprovalEvent(pending, event(2, 'approval.resolved', { approvalId: 'approval-1' }))).toEqual([])
     expect(applyShellApprovalEvent([], event(3, 'approval.requested', { approvalId: 'missing-command' }))).toEqual([])
+  })
+})
+
+describe('stale approval errors', () => {
+  it('recognizes the gateway 404 for an approval it no longer holds', () => {
+    expect(isStaleApprovalError(new Error('Approval request not found'))).toBe(true)
+    expect(isStaleApprovalError('Agent 请求失败（404）')).toBe(false)
+    expect(isStaleApprovalError(new Error('Request failed'))).toBe(false)
   })
 })

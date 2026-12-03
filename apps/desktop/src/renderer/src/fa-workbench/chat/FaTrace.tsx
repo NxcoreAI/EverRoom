@@ -157,21 +157,26 @@ export function FaTrace({
   }
   if (!steps.length && !reason) return null
 
-  const failed = steps.some((step) => step.tool.status === 'error')
+  const failed = steps.filter((step) => step.tool.status === 'error').length
   const stopped = steps.some((step) => step.tool.status === 'stopped')
   const count = steps.length
+  // 跑的时候先说正在用哪个工具；某一步失败不打断这一轮，汇总行只记一笔，明细里能看到原因。
+  const runningTool = [...steps].reverse().find((step) => step.tool.status === 'running' || step.tool.status === 'pending')
   const summary = active
-    ? count > 0
-      ? t('faWorkbench:chat.trace.running', { count })
-      : t('faWorkbench:chat.trace.thinking')
-    : failed
-      ? t('faWorkbench:chat.trace.failed')
-      : stopped
-        ? t('faWorkbench:chat.trace.stopped')
+    ? runningTool
+      ? t('faWorkbench:chat.trace.using', { tool: agentToolLabel(runningTool.tool, false, t) })
+      : count > 0
+        ? t('faWorkbench:chat.trace.running', { count })
+        : t('faWorkbench:chat.trace.thinking')
+    : stopped
+      ? t('faWorkbench:chat.trace.stopped')
+      : failed > 0
+        ? t('faWorkbench:chat.trace.partial', { count, failed })
         : count > 0
           ? t('faWorkbench:chat.trace.done', { count })
           : t('faWorkbench:chat.trace.thought')
-  const status: DisplayAgentToolCall['status'] = active ? 'running' : failed ? 'error' : stopped ? 'stopped' : 'completed'
+  const note = active && failed > 0 ? t('faWorkbench:chat.trace.partial', { count, failed }) : null
+  const status: DisplayAgentToolCall['status'] = active ? 'running' : failed > 0 ? 'error' : stopped ? 'stopped' : 'completed'
 
   return (
     <section className="fa-trace" data-running={String(Boolean(active))} data-expanded={String(expanded)}>
@@ -186,6 +191,8 @@ export function FaTrace({
       >
         <span className="fa-trace-status" aria-hidden="true"><StatusIcon status={status} /></span>
         <strong>{summary}</strong>
+        <span className="fa-trace-summary-spacer" aria-hidden="true" />
+        {note ? <span className="fa-trace-note">{note}</span> : null}
         <ChevronRight className="fa-trace-chevron" aria-hidden="true" />
       </button>
       {expanded ? (

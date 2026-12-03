@@ -62,3 +62,11 @@ export function reducePendingShellApprovals(events: AgentEvent[]): PendingShellA
     .sort((left, right) => left.seq - right.seq)
     .reduce(applyShellApprovalEvent, [])
 }
+
+/**
+ * 网关认不出审批编号（重启后内存登记已丢，或 5 分钟超时清掉）时回的 404。
+ * 这类失败说明审批永远不会再有结果，界面应收起卡片，而不是留着让用户反复点。
+ */
+export function isStaleApprovalError(error: unknown): boolean {
+  return /approval request not found/i.test(error instanceof Error ? error.message : String(error))
+}
