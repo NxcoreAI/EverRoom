@@ -1,12 +1,13 @@
 /**
- * 首页“项目”页：全部项目按状态排成看板，一列一种状态。原型见 docs/design/fa-project-board-drag.html。
+ * 首页“项目”页：全部项目按状态排成看板，横着排：一行一种状态，卡片在行里从左往右。原型见 docs/design/fa-project-board-drag.html。
  *
- * 卡片可以拖：拖起来一张浮起的副本跟着指针走，原地留一个浅色槽位，滑到别的列时那一列微微染色、卡片就近吸附，
- * 放下时有一下轻微的落位回弹。指针贴着看板左右边缘时看板自动横滚，贴着列上下边缘时这一列自动滚动。
- * 换列就在网关上改状态（规则照旧检查；暂停、不接要先写原因时在这里问一句，标为丢失先选原因），同一列只记排位。
- * 键盘也能拖：Tab 聚焦卡片，空格拿起，方向键换列和换位，回车放下，Esc 取消。
+ * 卡片可以拖：拖起来一张浮起的副本跟着指针走，原地留一个浅色槽位，滑到别的行时那一行微微染色、卡片就近吸附，
+ * 放下时有一下轻微的落位回弹。指针贴着看板上下边缘时看板自动竖滚，贴着行左右边缘时这一行自动横滚。
+ * 换行就在网关上改状态（规则照旧检查；暂停、不接要先写原因时在这里问一句，标为丢失先选原因），同一行只记排位。
+ * 键盘也能拖：Tab 聚焦卡片，空格拿起，方向键换行和换位，回车放下，Esc 取消。
  *
- * 卡片只放三样：项目名和第几天、正在做的工作、要人处理的一件事。没有要处理的事就不写那一行。
+ * 卡片放得下就都写：项目名和第几天、一句话简介、融资轮次、正在做的工作、负责人、要人处理的一件事。
+ * 没有的信息不画那一行，卡片高度不变。
  */
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react'
 import { useLocale } from '@/i18n/LocaleContext'
@@ -15,7 +16,7 @@ import { FA_STATUS, FA_LIFE_ORDER, type FaLife, type FaLifeKind } from '../model
 import { FaFace } from '../../avatar'
 import { whoOf } from '../../roster'
 import type { FaListedProject } from '../FaProjectList'
-import { useFaLibrary, useFaWrite } from '../FaLibrary'
+import { useFaLibrary, useFaWrite, isPerson, personName } from '../FaLibrary'
 import { FaButton, FaReasons, FaTextarea } from '../atoms'
 import { FaGeneralBody } from './FaGeneralBody'
 import './projects-board.css'
@@ -135,17 +136,17 @@ export function ProjectsBoard({
       const board = boardRef.current
       if (!current || current.offsetX < 0 || !board) return
       const br = board.getBoundingClientRect()
-      // 指针贴着看板左右边缘：看板自己横滚。
+      // 指针贴着看板上下边缘：看板自己竖滚。
       const edge = 64
-      if (current.target.x < br.left + edge) board.scrollLeft -= (1 - Math.max(0, current.target.x - br.left) / edge) * 13
-      else if (current.target.x > br.right - edge) board.scrollLeft += (1 - Math.max(0, br.right - current.target.x) / edge) * 13
-      // 指针贴着目标列的上下边缘：这一列自己滚动。
+      if (current.target.y < br.top + edge) board.scrollTop -= (1 - Math.max(0, current.target.y - br.top) / edge) * 13
+      else if (current.target.y > br.bottom - edge) board.scrollTop += (1 - Math.max(0, br.bottom - current.target.y) / edge) * 13
+      // 指针贴着目标行的左右边缘：这一行自己横滚。
       const col = board.querySelector<HTMLElement>(`[data-col="${current.toCol}"]`)
       const body = col?.querySelector<HTMLElement>('.fa-board-cards')
       if (col && body) {
-        const cr = col.getBoundingClientRect()
-        if (current.target.y < cr.top + 52) body.scrollTop -= (1 - Math.max(0, current.target.y - cr.top) / 52) * 11
-        else if (current.target.y > cr.bottom - 52) body.scrollTop += (1 - Math.max(0, cr.bottom - current.target.y) / 52) * 11
+        const cr = body.getBoundingClientRect()
+        if (current.target.x < cr.left + 52) body.scrollLeft -= (1 - Math.max(0, current.target.x - cr.left) / 52) * 11
+        else if (current.target.x > cr.right - 52) body.scrollLeft += (1 - Math.max(0, cr.right - current.target.x) / 52) * 11
       }
       setDrag((value) => {
         if (!value) return value
@@ -163,14 +164,14 @@ export function ProjectsBoard({
     return () => { cancelAnimationFrame(frame) }
   }, [drag !== null && drag.offsetX >= 0, drag?.project.dealId])
 
-  /** 指针落在哪一列、哪一位：在卡片中线以上算排在它前面。 */
+  /** 指针落在哪一行、哪一位：在卡片中线以左算排在它前面。 */
   const aim = (state: DragState, x: number, y: number): DragState => {
     const board = boardRef.current
     if (!board) return state
     let life: FaLife = state.toCol
     for (const section of board.querySelectorAll<HTMLElement>('.fa-board-col')) {
       const r = section.getBoundingClientRect()
-      if (x >= r.left - 8 && x <= r.right + 8) { life = section.dataset.col as FaLife; break }
+      if (y >= r.top - 8 && y <= r.bottom + 8) { life = section.dataset.col as FaLife; break }
     }
     const section = board.querySelector<HTMLElement>(`[data-col="${life}"]`)
     // 被拖的那一张在列表里画成槽位，不算在卡片里，所以数出来的位置就是“去掉自己以后”的位置。
@@ -181,7 +182,7 @@ export function ProjectsBoard({
     let index = cards.length
     for (let i = 0; i < cards.length; i += 1) {
       const r = cards[i]!.getBoundingClientRect()
-      if (y < r.top + r.height / 2) { index = i; break }
+      if (x < r.left + r.width / 2) { index = i; break }
     }
     return { ...state, toCol: life, toIndex: index, target: { x, y } }
   }
@@ -277,18 +278,18 @@ export function ProjectsBoard({
     setOrder(null)
   }
 
-  /** 键盘拖：空格拿起，方向键换列换位，回车放下，Esc 取消。 */
+  /** 键盘拖：空格拿起，方向键换行换位，回车放下，Esc 取消。上下换行，左右换位。 */
   const keyDrag = (event: KeyboardEvent<HTMLElement>) => {
     if (!drag || drag.offsetX >= 0) return
     let handled = true
     const countIn = (life: FaLife) => othersOf(byLife.get(life)!).length
-    if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
-      const index = Math.max(0, Math.min(FA_LIFE_ORDER.length - 1, FA_LIFE_ORDER.indexOf(drag.toCol) + (event.key === 'ArrowLeft' ? -1 : 1)))
+    if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
+      const index = Math.max(0, Math.min(FA_LIFE_ORDER.length - 1, FA_LIFE_ORDER.indexOf(drag.toCol) + (event.key === 'ArrowUp' ? -1 : 1)))
       const toCol = FA_LIFE_ORDER[index]!
       setDrag({ ...drag, toCol, toIndex: Math.min(drag.toIndex, countIn(toCol)) })
       boardRef.current?.querySelector(`[data-col="${toCol}"]`)?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
-    } else if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
-      const toIndex = Math.max(0, Math.min(countIn(drag.toCol), drag.toIndex + (event.key === 'ArrowUp' ? -1 : 1)))
+    } else if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+      const toIndex = Math.max(0, Math.min(countIn(drag.toCol), drag.toIndex + (event.key === 'ArrowLeft' ? -1 : 1)))
       setDrag({ ...drag, toIndex })
     } else if (event.key === 'Enter') {
       void settle(drag)
@@ -313,7 +314,7 @@ export function ProjectsBoard({
   }
 
   return (
-    <FaGeneralBody>
+    <FaGeneralBody tab="projects">
       {() => (
         <div className="fa-board" ref={boardRef} onKeyDown={keyDrag}>
           {notice ? <p className="fa-board-notice" role="alert">{notice}</p> : null}
@@ -326,8 +327,10 @@ export function ProjectsBoard({
             return (
               <section key={life} className="fa-board-col" data-col={life} data-kind={kindOf(life)} data-target={target ? 'yes' : undefined} aria-label={FA_STATUS[life]}>
                 <div className="fa-board-head">
-                  <span className="fa-board-dot" style={{ background: LIFE_TONE[life] }} aria-hidden="true" />
-                  <span className="fa-board-name">{FA_STATUS[life]}</span>
+                  <span className="fa-board-head-line">
+                    <span className="fa-board-dot" style={{ background: LIFE_TONE[life] }} aria-hidden="true" />
+                    <span className="fa-board-name">{FA_STATUS[life]}</span>
+                  </span>
                   <span className="fa-board-n">{count}</span>
                 </div>
                 <div className="fa-board-cards">
@@ -438,7 +441,9 @@ function Ghost({ drag, days }: { drag: DragState; days: number | null }) {
 }
 
 function CardBody({ project, days, t }: { project: FaListedProject; days: number | null; t: ReturnType<typeof useLocale>['t'] }) {
+  const { rows } = useFaLibrary()
   const attn = project.kind === 'ended' ? '' : project.attention
+  const owner = personName(rows, project.deal.deal_owner, t)
   return (
     <>
       <span className="fa-board-top">
@@ -448,7 +453,14 @@ function CardBody({ project, days, t }: { project: FaListedProject; days: number
           {days ? <span className="fa-board-day">{t('faWorkbench:step.day', { n: days })}</span> : null}
         </span>
       </span>
+      {/* 一句话简介：名称下面第一句，两行截断；没写过的项目不占这一行。 */}
+      {project.deal.highlights ? <span className="fa-board-blurb">{project.deal.highlights}</span> : null}
+      {/* 轮次：档案里还没填轮次的项目不写这一行。 */}
+      {project.deal.funding_round ? <span className="fa-board-sub">{project.deal.funding_round}</span> : null}
+      {/* 正在做的工作：名单身份行里那一段，和看板按状态分的列是两回事。 */}
       {project.detail ? <span className="fa-board-sub">{project.detail}</span> : null}
+      {/* 负责人：没填、占位的 N 不算人，不写这一行。 */}
+      {owner ? <span className="fa-board-owner">{owner}</span> : null}
       {/* 没有要处理的事就不写一行：“暂无需要你处理的事项”放在每张卡上只是噪声。 */}
       {attn && attn !== t('faWorkbench:presence.calm') ? <span className="fa-board-attn">{attn}</span> : null}
     </>

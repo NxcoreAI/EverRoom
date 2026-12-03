@@ -1,15 +1,18 @@
 /*
- * 首页“项目”页：全部项目按八种状态排成看板。原型见 docs/design/fa-project-board-drag.html。
- * 列按内容区的宽度分，宽一点时几列就把一屏占满；窄了每列守住下限，放不下时看板横向滚动，列里竖向滚动。
+ * 首页“项目”页：全部项目按八种状态排成看板，横着排：一行一个状态，卡片在行里从左往右。
+ * 每行守住内容区的宽度，卡多了在行里横向滚动；状态行多了看板整体上下滚动。原型见 docs/design/fa-project-board-drag.html。
  * 卡片拖动时的两样：浮起的副本（.fa-board-ghost）、列表里被拿起那一张自己变成的浅色空位。
  */
 
-/* 看板撑满内容区；内容区那一列的宽度上限对它不生效（八列要的是整块宽度）。 */
+/* 看板撑满内容区；内容区那一列的宽度上限对它不生效（八列要的是整块宽度）。
+   父层给直接子元素的 width:100% 会把宽度锁死在内容盒里，负外边距只挪位置拉不宽——
+   宽度自己加上两侧的补白，灰行才真正排到内容区的右缘（2026-12-03 用户提的）。 */
 .fa-g-body:has(.fa-board) { padding-bottom: 0; }
 /* 看板这一页固定占满内容区的高度：列里的卡片区自己上下滚，超出的高度不会把内容区撑长、带出整页滚动。 */
 .fa-g-body:has(.fa-board) .fa-board {
   flex: none;
   height: calc(100% - 16px);
+  width: calc(100% + var(--fa-cx-pad) * 2);
   max-width: none;
   margin: 8px 0 0;
   padding-right: var(--fa-cx-pad);
@@ -17,34 +20,34 @@
   margin-right: calc(-1 * var(--fa-cx-pad));
   margin-left: calc(-1 * var(--fa-cx-pad));
 }
-/* 看板这一页自己管上下：列里的卡片区内部滚动，横向由看板自己横滚；内容区这一层不再整页上下滚，免得两个方向打起来。 */
+/* 看板这一页自己管上下：状态行整体上下滚，每行里的卡片区横向滚；内容区这一层不再整页上下滚，免得两个方向打起来。 */
 .fa-g-body:has(.fa-board) { overflow-y: hidden; }
 .fa-board {
   display: flex;
-  gap: 12px;
+  flex-direction: column;
+  gap: 10px;
   min-height: 0;
   margin-top: 8px;
   padding-bottom: 18px;
-  overflow-x: auto;
-  overflow-y: hidden;
+  overflow-y: auto;
+  overflow-x: hidden;
   scrollbar-width: none;
-  /* 横向和纵向手势都给浏览器处理：触控板、触屏、滚轮的左右滑动才能真的横滚。 */
+  /* 横向和纵向手势都给浏览器处理：触控板、触屏、滚轮的上下滑动才能真的滚动。 */
   touch-action: pan-x pan-y;
 }
 .fa-board::-webkit-scrollbar { display: none; }
 .fa-board-dragging { cursor: grabbing; user-select: none; }
 .fa-board-dragging .fa-board-card { cursor: grabbing; }
 
-/* 一列：浅灰底、大圆角；拖到这一列时空位用列的颜色浅浅染一下。 */
+/* 一行状态：浅灰底、大圆角；拖到这一行时空位用行的颜色浅浅染一下。 */
 .fa-board-col {
   --tone: #9c9ca6;
   display: flex;
-  flex: 1 1 236px;
-  flex-direction: column;
-  min-width: 236px;
-  max-width: 300px;
+  flex: none;
+  flex-direction: row;
+  align-items: stretch;
   min-height: 0;
-  padding: 4px 8px 10px;
+  padding: 4px 8px 8px;
   border-radius: var(--fa-radius);
   background: var(--fa-well);
   transition: background 220ms cubic-bezier(.22, 1, .36, 1);
@@ -53,19 +56,23 @@
 .fa-board-col[data-kind='ended'] .fa-board-card { opacity: .8; }
 .fa-board-col[data-kind='ended'] .fa-board-card:hover { opacity: 1; }
 
+/* 行头固定在左边：色点、状态名在上，数量在下面。 */
 .fa-board-head {
   display: flex;
   flex: none;
-  align-items: center;
-  gap: 8px;
-  padding: 10px 6px 12px;
+  flex-direction: column;
+  justify-content: center;
+  gap: 7px;
+  width: 92px;
+  padding: 8px 10px 8px 8px;
 }
+.fa-board-head-line { display: flex; align-items: center; gap: 8px; }
 .fa-board-dot { width: 8px; height: 8px; flex: none; border-radius: 50%; transition: transform 220ms cubic-bezier(.22, 1, .36, 1); }
 .fa-board-col[data-target='yes'] .fa-board-dot { transform: scale(1.25); }
 .fa-board-name { font-size: 13px; font-weight: 600; }
 .fa-board-n {
   min-width: 22px;
-  margin-left: auto;
+  align-self: flex-start;
   padding: 1px 7px;
   border-radius: 999px;
   background: rgba(10, 10, 11, .055);
@@ -77,24 +84,33 @@
 .fa-board-cards {
   display: flex;
   flex: 1;
-  flex-direction: column;
+  flex-direction: row;
   gap: 8px;
-  min-height: 0;
-  padding: 0 2px 4px;
-  overflow-x: hidden;
-  overflow-y: auto;
-  /* 滚到头要交给看板：contain 会把横向的手势一起拦住，列的灰色区域就滚不动了。 */
-  overscroll-behavior-y: auto;
-  touch-action: pan-y;
-  scrollbar-width: none;
+  min-width: 0;
+  padding: 2px 2px 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  /* 滚到头要交给看板：contain 会把纵向的手势一起拦住，行的灰色区域就滚不动了。 */
+  overscroll-behavior-x: auto;
+  touch-action: pan-x;
 }
-.fa-board-cards::-webkit-scrollbar { display: none; }
+/* 卡多了被截断时要有滚动条看得到（2026-12-03 用户提的）：细条、圆角、压在行的灰底上。 */
+.fa-board-cards::-webkit-scrollbar { height: 10px; }
+.fa-board-cards::-webkit-scrollbar-track { background: transparent; }
+.fa-board-cards::-webkit-scrollbar-thumb {
+  min-width: 36px;
+  border: 3px solid transparent;
+  border-radius: 999px;
+  background: rgba(10, 10, 11, .16) content-box;
+}
+.fa-board-cards::-webkit-scrollbar-thumb:hover { background: rgba(10, 10, 11, .28) content-box; }
 .fa-board-slot { position: relative; flex: none; }
 
-/* 卡片：白底、浅线、拖的时候整张能拿起来。 */
+/* 卡片：白底、浅线、拖的时候整张能拿起来；宽度固定、高度翻倍（2026-12-03 用户提的），行里多了横向滚。 */
 .fa-board-card {
   display: flex;
-  width: 100%;
+  width: 224px;
+  min-height: 152px;
   flex: none;
   flex-direction: column;
   gap: 7px;
@@ -141,6 +157,17 @@
 .fa-board-pname { overflow: hidden; font-size: 13.5px; font-weight: 500; white-space: nowrap; text-overflow: ellipsis; }
 .fa-board-day { flex: none; color: var(--fa-ink-3); font: 400 11.5px/1 var(--fa-mono); white-space: nowrap; }
 .fa-board-sub { overflow: hidden; color: var(--fa-ink-2); font-size: 12.5px; line-height: 1.45; white-space: nowrap; text-overflow: ellipsis; }
+/* 一句话简介：卡片的主文字，最多两行，行里竖着省略。 */
+.fa-board-blurb {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  color: var(--fa-ink);
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+.fa-board-owner { color: var(--fa-ink-3); font-size: 12px; line-height: 1.45; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .fa-board-attn {
   align-self: flex-start;
   max-width: 100%;

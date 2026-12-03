@@ -517,7 +517,7 @@ function CalendarBody({ rows, onOpenProject }: { rows: FaLibraryRows; onOpenProj
 }
 
 export function CalendarPage({ onOpenProject }: { onOpenProject: (roomId: string) => void }) {
-  return <FaGeneralBody>{(rows) => <CalendarBody rows={rows} onOpenProject={onOpenProject} />}</FaGeneralBody>
+  return <FaGeneralBody tab="calendar">{(rows) => <CalendarBody rows={rows} onOpenProject={onOpenProject} />}</FaGeneralBody>
 }
 
 // 搜索结果点了某一场：月历翻到那个月、选中那一天，开着表单的收掉。

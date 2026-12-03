@@ -89,5 +89,5 @@ function ContactsList({ rows }: { rows: FaLibraryRows }) {
 }
 
 export function ContactsPage() {
-  return <FaGeneralBody>{(rows) => <ContactsList rows={rows} />}</FaGeneralBody>
+  return <FaGeneralBody tab="contacts">{(rows) => <ContactsList rows={rows} />}</FaGeneralBody>
 }
