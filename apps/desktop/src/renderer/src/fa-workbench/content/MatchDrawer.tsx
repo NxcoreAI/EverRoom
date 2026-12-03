@@ -1,7 +1,7 @@
 /**
  * 项目「投资人」页的「智能匹配机构」抽屉：按团队机构库给这个项目算一份一对多名单。
  *
- * 名单分三档：推荐、待核、出局。档内按分数降序，分数显示成「78 分」。
+ * 名单分三档：推荐、待核、出局。档内按分数降序，分数是这一行最主要的数。
  * 每家的理由只用后端返回的结构化字段：分数项、资料缺口、跟进状态、联系人，
  * 不拼自然语言句子。出局档只给理由分类和总数。
  * 选中几家以后一次写进项目清单，跟进状态是「待推荐」。
@@ -9,7 +9,7 @@
  * 计算在网关的 fa-data/project-match；这里只读名单和写回清单。
  */
 import { useEffect, useMemo, useState } from 'react'
-import { Sparkles } from 'lucide-react'
+import { Lightbulb, Search, Sparkles } from 'lucide-react'
 import { useLocale } from '@/i18n/LocaleContext'
 import { showToast } from '@/state/toast'
 import type { FaProjectMatchView, FaMatchCandidateView, FaMatchTier } from '../../../../shared/fa-workbench'
@@ -48,10 +48,10 @@ export function MatchDrawer({
   const [selected, setSelected] = useState<ReadonlySet<string>>(() => new Set())
   const [added, setAdded] = useState<ReadonlySet<string>>(() => new Set())
 
-  const load = async (input?: { round?: string; tracks?: string[] }): Promise<void> => {
+  const load = async (): Promise<void> => {
     setState('loading')
     try {
-      const result = await client.match(project.roomId, input)
+      const result = await client.match(project.roomId)
       setMatch(result.match)
       setState('ready')
     } catch {
@@ -67,25 +67,9 @@ export function MatchDrawer({
     setTier('all')
     setHideExisting(false)
     setOnlyContact(false)
-    setDraftRound('')
-    setDraftTracks('')
     void load()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, project.roomId])
-
-  /** 匹配依据：默认用项目档案里的轮次和赛道；界面上改了以后按改的算。 */
-  const [draftRound, setDraftRound] = useState('')
-  const [draftTracks, setDraftTracks] = useState('')
-  const criteria = match?.project
-  const criteriaRound = draftRound || criteria?.round || ''
-  const criteriaTracks = draftTracks || criteria?.tracks.join('、') || ''
-  const recalculate = (): void => {
-    const tracks = criteriaTracks.split(/[、,，|]/u).map((track) => track.trim()).filter(Boolean)
-    void load({
-      ...(criteriaRound ? { round: criteriaRound } : {}),
-      ...(tracks.length > 0 ? { tracks } : {}),
-    })
-  }
 
   const engagedFirms = useMemo(() => new Map(project.tracklog.map((row) => [row.firm_id, row.follow_status])), [project.tracklog])
   const isInList = (candidate: FaMatchCandidateView): boolean =>
@@ -159,6 +143,13 @@ export function MatchDrawer({
   const scoreClass = (score: number): string =>
     score >= 85 ? ' fa-is-high' : score >= 70 ? ' fa-is-mid' : ' fa-is-low'
 
+  /** 一句话说清这次名单：多少家、推荐多少、从哪来。 */
+  const facts = [
+    t('faWorkbench:match.factTotal', { n: counts.total }),
+    t('faWorkbench:match.factRecommend', { n: counts.recommend }),
+    reviewRest > 0 ? t('faWorkbench:match.factRest', { n: reviewRest }) : null,
+  ].filter((item): item is string => Boolean(item))
+
   return (
     <FaDrawer
       open={open}
@@ -169,7 +160,7 @@ export function MatchDrawer({
           {t('faWorkbench:match.title')}
         </span>
       )}
-      subtitle={t('faWorkbench:match.subtitle', { title: project.title, n: counts.total })}
+      subtitle={t('faWorkbench:match.subtitle', { title: project.title })}
       onClose={onClose}
       footer={(
         <>
@@ -183,29 +174,8 @@ export function MatchDrawer({
         </>
       )}
     >
-      <div className="fa-mm-criteria">
-        <span className="fa-mm-criteria-label">{t('faWorkbench:match.criteria')}</span>
-        <label className="fa-mm-field">
-          <span>{t('faWorkbench:match.round')}</span>
-          <FaInput
-            aria-label={t('faWorkbench:match.round')}
-            value={criteriaRound}
-            placeholder={t('faWorkbench:match.roundEmpty')}
-            onChange={(event) => { setDraftRound(event.currentTarget.value) }}
-          />
-        </label>
-        <label className="fa-mm-field fa-is-wide">
-          <span>{t('faWorkbench:match.tracks')}</span>
-          <FaInput
-            aria-label={t('faWorkbench:match.tracks')}
-            value={criteriaTracks}
-            onChange={(event) => { setDraftTracks(event.currentTarget.value) }}
-          />
-        </label>
-        <FaButton size="sm" disabled={state === 'loading'} onClick={recalculate}>{t('faWorkbench:match.recalculate')}</FaButton>
-      </div>
-
-      <div className="fa-mm-tools">
+      <div className="fa-mm-searchbar">
+        <Search size={14} aria-hidden="true" />
         <FaInput
           type="search"
           className="fa-mm-search"
@@ -214,11 +184,11 @@ export function MatchDrawer({
           value={query}
           onChange={(event) => { setQuery(event.currentTarget.value) }}
         />
-        <label className="fa-cx-chk-line">
+        <label className="fa-mm-check">
           <FaCheck checked={hideExisting} onChange={(event) => { setHideExisting(event.currentTarget.checked) }} />
           {t('faWorkbench:match.hideExisting', { n: existingCount })}
         </label>
-        <label className="fa-cx-chk-line">
+        <label className="fa-mm-check">
           <FaCheck checked={onlyContact} onChange={(event) => { setOnlyContact(event.currentTarget.checked) }} />
           {t('faWorkbench:match.onlyContact')}
         </label>
@@ -226,7 +196,7 @@ export function MatchDrawer({
 
       <div className="fa-mm-filters" role="group" aria-label={t('faWorkbench:match.tier')}>
         <FaPill on={tier === 'all'} onClick={() => { setTier('all') }}>{t('faWorkbench:match.tierAll', { n: counts.recommend + counts.review })}</FaPill>
-        <FaPill on={tier === 'recommend'} onClick={() => { setTier('recommend') }}>{t('faWorkbench:match.tierRecommend', { n: counts.recommend })}</FaPill>
+        <FaPill on={tier === 'recommend'} className="fa-mm-pill-recommend" onClick={() => { setTier('recommend') }}>{t('faWorkbench:match.tierRecommend', { n: counts.recommend })}</FaPill>
         <FaPill on={tier === 'review'} onClick={() => { setTier('review') }}>{t('faWorkbench:match.tierReview', { n: counts.review })}</FaPill>
         <FaPill on={tier === 'excluded'} onClick={() => { setTier('excluded') }}>{t('faWorkbench:match.tierExcluded', { n: counts.excluded })}</FaPill>
       </div>
@@ -237,8 +207,20 @@ export function MatchDrawer({
       {state === 'ready' && !match ? <p className="fa-mm-note">{t('faWorkbench:match.noDeal')}</p> : null}
       {state === 'ready' && match ? (
         <>
+          {/* 名单说明：像概览里的助手总结一样框起来，和下面的机构列表分开。 */}
+          <div className="fa-mm-brief">
+            <p className="fa-mm-brief-head">
+              <Lightbulb size={13} aria-hidden="true" />
+              {facts.join(' · ')}
+            </p>
+            {match.notes.map((note) => <p key={note} className="fa-mm-brief-p">{note}</p>)}
+            {reviewRest > 0 ? (
+              <p className="fa-mm-brief-p">{t('faWorkbench:match.listTruncated', { n: reviewShown + counts.recommend, rest: reviewRest })}</p>
+            ) : null}
+          </div>
+
           {addable.length > 0 && !readOnly ? (
-            <label className="fa-cx-chk-line fa-mm-selectall">
+            <label className="fa-mm-check fa-mm-selectall">
               <FaCheck
                 checked={allPicked}
                 onChange={() => {
@@ -249,18 +231,13 @@ export function MatchDrawer({
             </label>
           ) : null}
 
-          {match.notes.map((note) => <p key={note} className="fa-mm-note">{note}</p>)}
-          {reviewRest > 0 ? (
-            <p className="fa-mm-note">{t('faWorkbench:match.listTruncated', { n: reviewShown + counts.recommend, rest: reviewRest })}</p>
-          ) : null}
-
           {sections.length === 0 ? <p className="fa-empty">{t('faWorkbench:match.empty')}</p> : null}
 
           {sections.map(([key, rows]) => (
             <section key={key} className="fa-mm-sec">
               <h3 className="fa-mm-sec-title">
                 {t(`faWorkbench:match.sec.${key}`)}
-                <span className="fa-fu-n">{rows.length}</span>
+                <span className="fa-mm-sec-n">{rows.length}</span>
               </h3>
               {key === 'excluded' ? (
                 <ul className="fa-mm-reasons">
@@ -274,8 +251,9 @@ export function MatchDrawer({
               ) : rows.map((candidate) => {
                 const inList = isInList(candidate)
                 const picked = selected.has(candidate.firmId)
+                const scoreItems = candidate.breakdown.filter((item) => item.points > 0)
                 return (
-                  <article key={candidate.firmId} className={`fa-mm-row${picked ? ' fa-is-picked' : ''}`}>
+                  <article key={candidate.firmId} className={`fa-mm-row${picked ? ' fa-is-picked' : ''}${inList ? ' fa-in-list' : ''}`}>
                     {readOnly ? <span className="fa-mm-pick-space" /> : (
                       <FaCheck
                         checked={picked || inList}
@@ -287,24 +265,24 @@ export function MatchDrawer({
                     <div className="fa-mm-main">
                       <div className="fa-mm-line">
                         <b className="fa-mm-name">{candidate.firmName}</b>
-                        <span className={`fa-mm-score${scoreClass(candidate.score)}`}>{t('faWorkbench:match.score', { n: candidate.score })}</span>
                         {inList ? (
                           <span className="fa-mm-badge fa-mm-badge-in">
                             {t('faWorkbench:match.inList', { status: listStatus(candidate) })}
                           </span>
                         ) : null}
+                        {candidate.lastFeedback ? <p className="fa-mm-feedback">{candidate.lastFeedback}</p> : null}
                       </div>
-                      <div className="fa-mm-tags">
-                        {candidate.breakdown.filter((item) => item.points > 0).map((item) => (
-                          <span key={`${item.factor}-${item.points}`} className="fa-mm-tag fa-mm-tag-score" title={item.basis}>
-                            {item.factor} {item.points}
+                      <div className="fa-mm-meta">
+                        {scoreItems.map((item) => (
+                          <span key={`${item.factor}-${item.points}`} className="fa-mm-meta-item" title={item.basis}>
+                            {item.factor}
+                            <b>{item.points}</b>
                           </span>
                         ))}
                         {candidate.gaps.map((gap) => (
-                          <span key={gap} className="fa-mm-tag fa-mm-tag-gap">{gap}</span>
+                          <span key={gap} className="fa-mm-gap">{gap}</span>
                         ))}
                       </div>
-                      {candidate.lastFeedback ? <p className="fa-mm-feedback">{candidate.lastFeedback}</p> : null}
                     </div>
                     <div className="fa-mm-side">
                       {candidate.contacts.length > 0 ? candidate.contacts.map((contact) => (
@@ -312,6 +290,9 @@ export function MatchDrawer({
                           {contact.name}{contact.title ? ` · ${contact.title}` : ''}
                         </span>
                       )) : <span className="fa-mm-muted">{t('faWorkbench:match.noContact')}</span>}
+                      <span className={`fa-mm-score${scoreClass(candidate.score)}`}>
+                        {t('faWorkbench:match.score', { n: candidate.score })}
+                      </span>
                     </div>
                   </article>
                 )
