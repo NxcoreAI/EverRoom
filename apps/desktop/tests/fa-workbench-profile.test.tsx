@@ -121,7 +121,7 @@ describe('新项目补行的空字段（网关只写一部分列，读回来可�
   })
 })
 
-describe('档案块：一处只写一次、缺什么写清楚', () => {
+describe('档案块：一处只写一次', () => {
   it('预计融资读项目上的两个数，显示成亿，不露出 150000000 这样的原数', async () => {
     const { renderer } = await mountProfile(rowsOf())
     const page = textOf(renderer.root)
@@ -171,27 +171,6 @@ describe('档案块：一处只写一次、缺什么写清楚', () => {
     expect(textOf(notes[0]!)).toContain('创始人 82 年的')
     expect(textOf(notes[0]!)).not.toContain('<p>')
     expect(evalText('<p></p>')).toBe('')
-  })
-
-  it('还缺什么：没签协议、负责人没定、手机号没填，一条一条写清楚；都有的时候不出现这一段', async () => {
-    const { renderer } = await mountProfile(rowsOf({ deals: [deal({ fa_signing_date: null, deal_owner: null, founder_contact: null })] , deal_call_reports: [report()] }))
-    const missing = byClass(renderer, 'fa-cx-ov-missing')[0]
-    expect(missing).toBeDefined()
-    const text = textOf(missing!)
-    expect(text).toContain('还没签协议')
-    expect(text).toContain('负责人没定')
-    expect(text).toContain('创始人的手机号没填')
-
-    const full = await mountProfile(rowsOf({ deal_call_reports: [report()] }))
-    expect(byClass(full.renderer, 'fa-cx-ov-missing')).toHaveLength(0)
-  })
-
-  it('已经结束的项目不再催签约和负责人', async () => {
-    const { renderer } = await mountProfile(rowsOf({
-      deals: [deal({ status: 'Pass', fa_signing_date: null, deal_owner: null })],
-      deal_state_changes: [{ id: 'sc-1', deal_id: 'd1', from_status: '执行中', to_status: 'Pass', reason: null, actor_id: 'user-1', created_at: at(2) } as never],
-    }))
-    expect(byClass(renderer, 'fa-cx-ov-missing')).toHaveLength(0)
   })
 
   it('离职的人（in_directory 为 false）不进人员下拉框；已经选中的人照样显示、不出现在选项里', async () => {

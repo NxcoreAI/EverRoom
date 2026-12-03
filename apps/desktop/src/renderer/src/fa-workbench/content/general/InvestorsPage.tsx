@@ -5,6 +5,7 @@
  * 数据是数据底座里的 investment_firms、investor_contacts；写入走同一份底座，别处立刻跟着变。
  */
 import { useMemo, useState } from 'react'
+import { faInitials } from '../../roster'
 import { Plus } from 'lucide-react'
 import { useLocale } from '@/i18n/LocaleContext'
 import { showToast } from '@/state/toast'
@@ -65,8 +66,8 @@ function FilterSelect({ label, value, options, onChange }: { label: string; valu
   )
 }
 
-function GTags({ values, line = false }: { values: readonly string[]; line?: boolean }) {
-  return <>{values.map((value) => <span key={value} className={line ? 'fa-g-tag fa-g-is-line' : 'fa-g-tag'}>{value}</span>)}</>
+function GTags({ values, line = false, kind = false }: { values: readonly string[]; line?: boolean; kind?: boolean }) {
+  return <>{values.map((value) => <span key={value} className={kind ? 'fa-g-tag fa-g-inv-kind' : line ? 'fa-g-tag fa-g-is-line' : 'fa-g-tag'}>{value}</span>)}</>
 }
 
 function InvestorsList({ rows }: { rows: FaLibraryRows }) {
@@ -105,6 +106,11 @@ function InvestorsList({ rows }: { rows: FaLibraryRows }) {
     reload()
     showToast({ title: t('faWorkbench:common.saved') })
   }
+  const personCount = useMemo(() => {
+    const counts = new Map<string, number>()
+    for (const person of people) if (person.firm) counts.set(person.firm.row.id, (counts.get(person.firm.row.id) ?? 0) + 1)
+    return counts
+  }, [people])
   const firmNames = firms.map((firm) => ({ key: firm.key, name: firm.name, en: firm.en }))
   const personNames = people.map((person) => ({ key: person.key, name: person.name, en: person.en }))
 
@@ -143,14 +149,19 @@ function InvestorsList({ rows }: { rows: FaLibraryRows }) {
               type="button"
               className="fa-g-row"
               data-key={firm.key}
+              data-initials={faInitials(firm.name)}
               onClick={() => { openFirm(firm) }}
             >
               <span className="fa-g-row-main">
                 <span className="fa-g-row-title">{firm.name}</span>
                 {firm.en ? <span className="fa-g-row-sub">{firm.en}</span> : null}
                 <span className="fa-g-row-tags">
-                  <GTags values={firm.kinds} line /><GTags values={firm.stages} line /><GTags values={firm.tracks} />
+                  <GTags values={firm.kinds} kind /><GTags values={firm.stages} line /><GTags values={firm.tracks} />
                 </span>
+              </span>
+              <span className="fa-g-row-side">
+                {t('faWorkbench:g.inv.count.people', { n: personCount.get(firm.row.id) ?? 0 })}
+                <span className="fa-g-inv-chev" aria-hidden="true">›</span>
               </span>
             </button>
           )) : personRows.map((person) => (
@@ -159,16 +170,21 @@ function InvestorsList({ rows }: { rows: FaLibraryRows }) {
               type="button"
               className="fa-g-row"
               data-key={person.key}
+              data-kind="people"
+              data-initials={faInitials(person.name)}
               onClick={() => { openPerson(person.row.id) }}
             >
               <span className="fa-g-row-main">
                 <span className="fa-g-row-title">{person.name}</span>
                 <span className="fa-g-row-sub">{[person.en, person.firm?.name ?? '', person.title].filter(Boolean).join(' · ')}</span>
                 <span className="fa-g-row-tags">
-                  {person.firm ? <GTags values={person.firm.kinds} line /> : null}
+                  {person.firm ? <GTags values={person.firm.kinds} kind /> : null}
                   <GTags values={person.stages} line />
                   <GTags values={person.tracks} />
                 </span>
+              </span>
+              <span className="fa-g-row-side">
+                <span className="fa-g-inv-chev" aria-hidden="true">›</span>
               </span>
             </button>
           ))}

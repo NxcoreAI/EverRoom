@@ -4,11 +4,11 @@
  * 摆法（2026-11-28 改）：
  * - 同一件事只在一处写。预计融资读项目的两个数（立项评估里的数只是一处来源），金额按元记、显示成万和亿，
  *   不再直接露出 150000000 这样的原数；一句话简介只留一份（档案里这份就是概览上显示的那份）。
- * - 没填的地方在“还缺什么”里说清楚，不摆一列短横。立项评估的构成（评分 70、纪要、本机构参会人）搬进这一张卡。
+ * - 没填的地方不单独列块提醒，空着就空着。立项评估的构成（评分 70、纪要、本机构参会人）搬进这一张卡。
  * - 立项评估的分项分数、纪要在档案里直接改；纪要存的是线上导进来的网页格式，显示时去掉标签，空段不算填过。
  */
 import { useState } from 'react'
-import { useLocale, type Translate } from '@/i18n/LocaleContext'
+import { useLocale } from '@/i18n/LocaleContext'
 import type { FaDealCallReport, FaDealClosing, FaProfile } from '../../../../shared/fa-data'
 import type { FaListedProject } from './FaProjectList'
 import type { FaLibraryRows } from './FaLibrary'
@@ -173,8 +173,6 @@ export function ProfileBlock({ project }: { project: FaListedProject }) {
       setLogoBusy(false)
     }
   }
-
-  const missing = missingOf(project, rows, t)
 
   return (
     <>
@@ -351,47 +349,11 @@ export function ProfileBlock({ project }: { project: FaListedProject }) {
         </div>
       </FaSection>
 
-      {missing.length ? (
-        <FaSection title={t('faWorkbench:prof.missing')}>
-          <div className="fa-sheet fa-cx-fgroup">
-            <div className="fa-cx-ov-missing">
-              {missing.map((line) => (
-                <span key={line} className="fa-cx-ov-missing-item">{line}</span>
-              ))}
-            </div>
-          </div>
-        </FaSection>
-      ) : null}
-
       <EvalSection project={project} options={options} />
       {project.life === 'won' ? <ClosingSection project={project} /> : null}
       {write.error ? <FaCxError>{write.error.message}</FaCxError> : null}
     </>
   )
-}
-
-/**
- * 还缺什么：按档案里的分组写清楚，不摆一列短横。
- * 只写有下判断价值的几样：签没签协议、协议还剩几天、负责人在不在、评估做没做完、联系方式。
- */
-function missingOf(project: FaListedProject, rows: FaLibraryRows | null, t: Translate): string[] {
-  // 已经结束的项目（丢掉、Pass）不再催它签协议、定负责人
-  if (project.kind === 'ended') return []
-  const deal = project.deal
-  const out: string[] = []
-  const report = rows?.deal_call_reports.find((row) => row.deal_id === project.dealId) ?? null
-  const scored = report ? SCORES.filter((score) => report[score.key as keyof FaDealCallReport] !== null || report[score.na as keyof FaDealCallReport]).length : 0
-  if (!deal.fa_signing_date) out.push(t('faWorkbench:prof.missingAgreement'))
-  else if (deal.fa_expiry_date) {
-    const left = Math.round((new Date(`${deal.fa_expiry_date}T00:00:00`).getTime() - Date.now()) / 86_400_000)
-    if (left < 0) out.push(t('faWorkbench:prof.missingExpired', { n: -left }))
-    else if (left <= 60) out.push(t('faWorkbench:prof.missingExpiring', { n: left }))
-  }
-  if (!isPerson(deal.deal_owner)) out.push(t('faWorkbench:prof.missingOwner'))
-  if (!deal.founder_contact?.trim()) out.push(t('faWorkbench:prof.missingPhone'))
-  if (!report) out.push(t('faWorkbench:prof.missingEval'))
-  else if (scored < SCORES.length) out.push(t('faWorkbench:prof.missingScores', { n: SCORES.length - scored }))
-  return out
 }
 
 /** 立项评估：一个项目一份，填完才能从 Leads 往下走。会议信息、核心老股东、五项评分、四段纪要。 */

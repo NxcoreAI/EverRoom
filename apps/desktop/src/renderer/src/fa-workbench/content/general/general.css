@@ -23,8 +23,6 @@ button.fa-g-row, button.fa-g-cal-proj { font: inherit; color: inherit; }
 /* 给读屏的一句话：看不见，读得到 */
 .fa-g-sr { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; border: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 /* 机构页顶上的“返回” */
-.fa-g-back { display: flex; align-items: center; gap: 12px; margin: 0 0 10px; }
-.fa-g-back-link { display: inline-flex; align-items: center; gap: 6px; color: var(--fa-ink); font-weight: 500; }
 /* 机构页的匹配条件：一条灰卡里三样，名目在前、值在后 */
 .fa-inst-match { display: flex; flex-wrap: wrap; gap: 4px 24px; padding: 10px 18px; border-radius: var(--fa-radius); background: var(--fa-well); font-size: 13.5px; line-height: 1.6; }
 .fa-inst-match b { margin-right: 4px; color: var(--fa-ink-2); font-size: 12.5px; font-weight: 500; }
@@ -57,12 +55,19 @@ button.fa-g-row, button.fa-g-cal-proj { font: inherit; color: inherit; }
   .fa-g-detail .fa-cx-acts { justify-content: flex-start; }
 /* ---------- 首页：投资人标签 ---------- */
   /* 工具行离内容区顶边远一点：顶边有 14 像素的渐隐，贴着放会把药丸和输入框的上沿淡掉 */
-  .fa-g-inv-tool { margin-top: 10px; }
-  /* 页内切换和“新增”一样高。窄窗口里搜索框让一点宽度出来，“新增”不掉到第二行 */
-  .fa-g-inv-tool .fa-cx-pill { height: 30px; }
-  .fa-g-inv-tool .fa-cx-inp.fa-g-search { flex-basis: 110px; }
-  /* 选了值的筛选框：底色和按下的药丸一样 */
-  .fa-cx-inp.fa-g-inv-sel.fa-g-is-on { background: var(--fa-ink); border-color: var(--fa-ink); color: #fff; }
+  .fa-g-inv-tool { gap: 10px; margin-top: 10px; }
+  /* 页内切换照原型：灰底分段，选中一段深色 */
+  .fa-g-inv-tool .fa-cx-pill { height: 32px; padding: 0 12px; border: 1px solid transparent; border-radius: 8px; font-size: 12.5px; font-weight: 500; }
+  .fa-g-inv-tool .fa-cx-pill[aria-pressed="true"] { background: #23262b; box-shadow: 0 1px 2px rgba(15, 23, 42, 0.16); }
+  /* 没选中的一段也铺在一块浅灰底上，两段拼成一条分段控件 */
+  .fa-g-inv-tool .fa-cx-pill[aria-pressed="false"] { background: var(--fa-well-2); }
+  .fa-g-inv-tool .fa-cx-inp.fa-g-search { flex-basis: 110px; height: 32px; border-color: #e5e7eb; border-radius: 8px; font-size: 12.5px; }
+  .fa-g-inv-tool .fa-cx-btn { border-radius: 999px; }
+  /* 筛选框照原型：白底细框，选了值深框深字 */
+  .fa-g-filters { gap: 8px; }
+  .fa-cx-inp.fa-g-sel { height: 32px; border-color: #e5e7eb; border-radius: 8px; font-size: 12.5px; font-weight: 500; }
+  /* 选了值的筛选框：细深框、浅底 */
+  .fa-cx-inp.fa-g-inv-sel.fa-g-is-on { background: #f8fafc; border-color: var(--fa-ink); color: var(--fa-ink); }
   .fa-g-inv-clear { color: var(--fa-ink-2); }
   .fa-g-inv-n { margin-left: auto; color: var(--fa-ink-3); font-size: 12.5px; white-space: nowrap; }
 
@@ -109,8 +114,32 @@ button.fa-g-row, button.fa-g-cal-proj { font: inherit; color: inherit; }
   .fa-g-inv-g3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   /* 表单长过一屏时，取消和保存停在内容区的底边 */
   .fa-g-inv-form .fa-cx-acts { position: sticky; bottom: 0; z-index: 2; justify-content: flex-end; padding: 10px 0 2px; background: var(--fa-paper); box-shadow: 0 -10px 8px -6px var(--fa-paper); }
+  /* 清单照原型：白底、上下细线，行与行之间一条浅线 */
+  .fa-g-inv-list .fa-sheet { overflow: visible; border-top: 1px solid var(--fa-rule); border-bottom: 1px solid var(--fa-rule); border-radius: 0; background: var(--fa-paper); }
+  .fa-g-inv-list .fa-g-row { gap: 4px 14px; padding: 14px 12px; border-radius: 0; }
+  .fa-g-inv-list .fa-g-row:hover { background: #f9fafb; }
+  .fa-g-inv-list .fa-g-row:focus-visible { outline: 2px solid var(--fa-live); outline-offset: -2px; border-radius: 10px; }
+  /* 行的左边是圆角首字徽章：机构方形，人圆形 */
+  .fa-g-inv-list .fa-g-row { padding-left: 62px; }
+  /* 行与行之间一条浅线，左边从内容处起 */
+  .fa-g-inv-list .fa-g-row + .fa-g-row { border-top: 1px solid #f1f3f5; }
+  /* 最下面那一行按下的样子不再带圆角 */
+  .fa-g-inv-list .fa-g-row.fa-g-is-open:first-child, .fa-g-inv-list .fa-g-row.fa-g-is-open:last-child { border-radius: 0; }
+  .fa-g-inv-list .fa-g-row-main { display: flex; flex-direction: column; }
+  .fa-g-inv-list .fa-g-row::before { content: attr(data-initials); position: absolute; left: 12px; top: 50%; display: grid; width: 38px; height: 38px; margin-top: -19px; place-items: center; border-radius: 10px; background: var(--fa-side-badge); color: var(--fa-side-ink); font-size: 13px; font-weight: 600; letter-spacing: -0.02em; }
+  .fa-g-inv-list .fa-g-row[data-kind="people"]::before { border-radius: 50%; }
+  .fa-g-inv-list .fa-g-row { position: relative; }
+  .fa-g-inv-list .fa-g-row-title { font-size: 14.5px; }
+  .fa-g-inv-list .fa-g-row-sub { margin-top: 1px; font-size: 11.5px; letter-spacing: 0.02em; }
+  .fa-g-inv-list .fa-g-row-tags { gap: 4px; margin-top: 4px; }
+  /* 三层标签照原型：性质淡蓝、阶段白底细框、赛道浅灰 */
+  .fa-g-inv-list .fa-g-tag { height: 20px; padding: 0 6px; border-radius: 5px; background: #f3f4f6; color: #4b5563; box-shadow: none; }
+  .fa-g-inv-list .fa-g-tag.fa-g-is-line { background: #fff; color: #374151; box-shadow: inset 0 0 0 1px #d8dee6; }
+  .fa-g-inv-list .fa-g-tag.fa-g-inv-kind { background: #ebf3fa; color: #2b5b84; box-shadow: inset 0 0 0 1px rgba(43, 91, 132, 0.08); }
+  /* 机构行右边：投资人数和箭头 */
+  .fa-g-inv-list .fa-g-row-side { gap: 6px; font-size: 11.5px; }
+  .fa-g-inv-chev { color: #cbd5e1; font-size: 15px; line-height: 1; }
   /* 清单这一层不横向滚动：否则展开块里的表单停不到内容区底边。圆角改由第一行和最后一块自己带 */
-  .fa-g-inv-list .fa-sheet { overflow: visible; }
   .fa-g-inv-list .fa-g-row.fa-g-is-open:first-child { border-radius: var(--fa-radius) var(--fa-radius) 0 0; }
   .fa-g-inv-list .fa-g-row.fa-g-is-open:last-child { border-radius: var(--fa-radius); }
   .fa-g-inv-list .fa-g-detail:last-child { border-radius: 0 0 var(--fa-radius) var(--fa-radius); }

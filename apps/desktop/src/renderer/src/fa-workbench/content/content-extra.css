@@ -567,23 +567,6 @@
   text-underline-offset: 3px;
 }
 
-/* 档案里“还缺什么”：没填的事一条一条写清楚，不摆一列短横 */
-.fa-cx-ov-missing {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 18px;
-  padding: 10px 0;
-  color: var(--fa-alert-ink);
-  font-size: 13px;
-  line-height: 1.6;
-}
-
-.fa-cx-ov-missing-item::before {
-  content: "·";
-  margin-right: 6px;
-  color: var(--fa-ink-4);
-}
-
 /* 档案里预计融资的两个数：显示成万、亿，点开改还是按元填 */
 .fa-cx-ov-ask {
   display: inline-flex;
