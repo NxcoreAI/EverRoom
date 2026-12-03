@@ -4411,3 +4411,15 @@ export const agentAccessEvents = sqliteTable(
   },
   (table) => [index("agent_access_events_recent_idx").on(table.connectionId, table.createdAt)],
 );
+
+export const projectCloudMounts = sqliteTable(
+  "project_cloud_mounts",
+  {
+    /** FA 项目编号（fa_projects.id）：一个项目一条挂载，改挂即覆盖。 */
+    projectId: text("project_id").primaryKey(),
+    drivePath: text("drive_path").notNull(),
+    mountedAt: integer("mounted_at", { mode: "timestamp_ms" })
+      .notNull()
+      .$defaultFn(() => new Date()),
+  },
+);

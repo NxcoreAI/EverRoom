@@ -162,6 +162,10 @@ import { faAccountRoutes } from "../modules/fa-data/account-routes.js";
 import { FaDataMcpHost } from "../modules/fa-data-mcp/host.js";
 import { faDataMcpRoutes } from "../modules/fa-data-mcp/mcp-routes.js";
 import { createFaDataPiTools } from "../modules/fa-data-mcp/pi-tools.js";
+import { CloudDriveService } from "../modules/cloud-drive/service.js";
+import { cloudDriveRoutes } from "../modules/cloud-drive/routes.js";
+import { cloudDriveMcpRoutes } from "../modules/cloud-drive/mcp-routes.js";
+import { createCloudDrivePiTools } from "../modules/cloud-drive/pi-tools.js";
 import { FaDataService } from "../modules/fa-data/service.js";
 import { FaDataError } from "../modules/fa-data/errors.js";
 import { faDataRoutes } from "../modules/fa-data/routes.js";
@@ -1321,6 +1325,16 @@ export async function createServer(config: GatewayConfig, overrides: ServerOverr
     // faDraftScheduler 在下面装配；写入时再取，避免这里依赖它的声明顺序。
     draftKick: (dealId, reason) => faDraftSchedulerNow?.kick(dealId, reason),
   });
+  // 云盘（坚果云，经 SaaS）：凭证走 fa-sync 的云端登录态，客户端零配置；
+  // faCloudSession 在下面才创建，这里用引用晚绑定。界面挂载流和助手工具共用这一个服务。
+  let faCloudSessionForCloudDrive: import("../modules/fa-sync/session.js").FaCloudSession | null = null;
+  // 本机文字识别在函数后半段才建，云盘读文件时要它识别扫描页，用引用晚绑定。
+  const localOcrRef: { current: LocalOcr | null } = { current: null };
+  const cloudDriveService = new CloudDriveService(db, {
+    session: () => faCloudSessionForCloudDrive?.currentSession() ?? null,
+    // 读文件时把 PDF/Office 这类二进制解析成文字（readDocument），纯文本原样读。
+    extract: { dataDir: config.dataDir, ocr: () => localOcrRef.current },
+  });
   const primaryIntegrations: AgentRuntimeIntegrationOptions = {
     externalCalls,
     tools: [
@@ -1466,6 +1480,7 @@ export async function createServer(config: GatewayConfig, overrides: ServerOverr
         : []),
       ...createNotificationPiTools(notificationMcpHost),
       ...createFaDataPiTools(faDataMcpHost),
+      ...createCloudDrivePiTools(cloudDriveService),
       ...createLocalAgentDispatchTools({
         registry: localAgentRuntimeRegistry,
         store: localAgentDispatchStore,
@@ -1778,6 +1793,7 @@ export async function createServer(config: GatewayConfig, overrides: ServerOverr
   await clipperService.initialize();
   // 随包的本机文字识别：扫描页、图片、文档里的图靠它读字，不联网。
   const localOcr = config.visionOcrExecutable ? new LocalOcr(config.visionOcrExecutable) : null;
+  localOcrRef.current = localOcr;
   const documentUnderstandingService = new DocumentUnderstandingService(
     db,
     filesService,
@@ -2034,6 +2050,9 @@ export async function createServer(config: GatewayConfig, overrides: ServerOverr
   await app.register(notificationMcpRoutes(notificationMcpHost));
   // FA 数据 MCP 端点：走全局网关令牌，不另开口子。
   await app.register(faDataMcpRoutes(faDataMcpHost));
+  // 云盘：界面的浏览/挂载接口 + 助手的 MCP 端点，都走全局网关令牌。
+  await app.register(cloudDriveRoutes(cloudDriveService));
+  await app.register(cloudDriveMcpRoutes(cloudDriveService));
   // 版本概览 worker：保存（document.changed）后异步判定重要性。重要变更
   // （标题变更/小节增删/变更块 ≥3/首版）直接生成 AI 概览；不重要变更先把
   // 本地规则摘要落库占位，等历史面板打开时懒加载升级为 AI 概览。
@@ -2526,6 +2545,7 @@ export async function createServer(config: GatewayConfig, overrides: ServerOverr
   // 云端同步：设置页的同步状态、立即同步。云端登录态由桌面端主进程推进来（它持有登录令牌）；
   // 写入观察点挂在同一个服务实例上，人工和助手的写入进箱。
   const faCloudSession = new FaCloudSession();
+  faCloudSessionForCloudDrive = faCloudSession;
   // 账号归属：登录、恢复会话、登出时由桌面端主进程推来；设置页和内容区看状态也用它。
   await app.register(faAccountRoutes(db, {
     afterAccount: () => {

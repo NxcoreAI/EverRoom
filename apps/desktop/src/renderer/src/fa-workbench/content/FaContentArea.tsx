@@ -9,7 +9,7 @@ import { FaGeneralContent } from './FaGeneralContent'
 import { FaContentBoundary } from './FaContentBoundary'
 import { FaProjectContent, type FaContentBlock, type FaContentJump } from './FaProjectContent'
 import { useFaLibrary } from './FaLibrary'
-import { FaCxError } from './atoms'
+import { FaContentSkeleton, FaCxError } from './atoms'
 import { useLocale } from '@/i18n/LocaleContext'
 
 export interface FaContentAreaProps {
@@ -47,7 +47,7 @@ export function FaContentArea(props: FaContentAreaProps) {
     return <div className="fa-cx fa-cx-cbody"><FaCxError>{t('faWorkbench:content.loadFailed', { message: error })}</FaCxError></div>
   }
   if (!rows) {
-    return <div className="fa-cx fa-cx-cbody"><p className="fa-empty">{t('faWorkbench:content.loading')}</p></div>
+    return <div className="fa-cx fa-cx-cbody"><FaContentSkeleton sections={3} /></div>
   }
   if (props.view.kind === 'project') {
     const view = props.view

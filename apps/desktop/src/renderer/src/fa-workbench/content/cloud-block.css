@@ -1,0 +1,142 @@
+/* 云盘区块。
+   行语言照二级页原型（docs/design/fa-secondary-pages.html .sheet/.row/.cell-*）：
+   白色圆角卡 + 细描边，行内标题 13.5px 半粗、副行 12px 弱色。
+   图标统一 14px：按钮和链接里的 lucide 默认 24px，跟行里的 16px 行图标混在一起会一大一小。
+   滚动只有外层项目内容区（FaProjectContent 的 .fa-cx-cbody）那一根滚轴：
+   本页根元素靠内容撑高（overflow: visible + height: auto），卡片一律不设 max-height，
+   不再有第二层滚动，鼠标悬在任何地方滚轮都滚同一根轴。 */
+
+.fa-cloud.fa-cx-cbody {
+  flex: none;
+  height: auto;
+  min-height: 0;
+  overflow: visible;
+  overscroll-behavior: auto;
+}
+
+.fa-cloud .fa-cx-btn svg,
+.fa-cloud .fa-cx-link svg,
+.fa-cloud .fa-cx-crumb svg,
+.fa-cloud .fa-cloud-seg svg {
+  width: 14px;
+  height: 14px;
+  flex: 0 0 auto;
+}
+
+/* 清单：白卡套行，行间细线；跟二级页原型的 sheet 一致。 */
+.fa-cloud-card {
+  overflow: hidden;
+  border-radius: 14px;
+  background: var(--fa-paper);
+  box-shadow: inset 0 0 0 1px var(--fa-rule);
+}
+
+.fa-cloud-card > .fa-cx-pfrow {
+  padding: 11px 14px;
+}
+
+.fa-cloud-card > * + * {
+  border-top: 1px solid var(--fa-rule);
+}
+
+.fa-cloud-card .fa-cx-pf-name {
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+.fa-cloud-card .fa-cx-c-sub {
+  margin-top: 2px;
+  font-size: 12px;
+}
+
+.fa-cloud-card .fa-cx-ico {
+  color: var(--fa-ink-3);
+}
+
+/* 挂载行：路径可能很长，名字列吃掉剩余宽度并允许任意处换行，操作列固定不挤压。 */
+.fa-cloud-card > .fa-cx-pfrow {
+  grid-template-columns: 22px minmax(0, 1fr) max-content;
+  gap: 4px 12px;
+}
+
+.fa-cloud-card .fa-cx-pf-main {
+  min-width: 0;
+}
+
+.fa-cloud-card .fa-cx-pf-name {
+  overflow-wrap: anywhere;
+}
+
+.fa-cloud-crumbs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px;
+  padding: 2px 0 9px;
+  font-size: 12px;
+  color: var(--fa-ink-3);
+}
+
+.fa-cloud-crumb {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.fa-cloud-crumb button {
+  padding: 2px 6px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.fa-cloud-crumb button:hover {
+  background: var(--fa-well-2);
+  color: var(--fa-ink);
+}
+
+/* 挂载后的当前位置：挂载路径固定一段，后面的子目录段只是位置指示，不可点。 */
+.fa-cloud-where {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 0 9px;
+  font-size: 12px;
+  color: var(--fa-ink-2);
+}
+
+.fa-cloud-where > span:first-child {
+  color: var(--fa-ink);
+  font-weight: 600;
+}
+
+.fa-cloud-seg {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  color: var(--fa-ink);
+}
+
+.fa-cloud-dir {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+
+.fa-cloud-dir:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.fa-cloud .fa-cx-btn {
+  height: 30px;
+}

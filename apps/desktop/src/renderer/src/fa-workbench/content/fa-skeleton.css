@@ -1,0 +1,59 @@
+/* FA 工作台的骨架屏：数据还在取（整表拉取半路、云盘目录读取中）时按最终布局摆灰块。 */
+
+.fa-skel {
+  display: grid;
+  gap: 16px;
+  padding: 2px 0;
+}
+
+.fa-skel-sec {
+  display: grid;
+  gap: 10px;
+}
+
+.fa-skel-bar {
+  display: block;
+  height: 12px;
+  border-radius: 6px;
+  background: linear-gradient(90deg, var(--border) 25%, var(--surface-alt) 40%, var(--border) 55%);
+  background-size: 300% 100%;
+  animation: fa-skel-shimmer 1.4s ease infinite;
+}
+
+.fa-skel-title {
+  width: 88px;
+  height: 14px;
+}
+
+.fa-skel-rows {
+  display: grid;
+  gap: 10px;
+}
+
+/* 一行：名称长条 + 元信息短条 + 右侧小方块，按内容区清单行的样子摆。 */
+.fa-skel-row {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) 44px;
+  gap: 12px;
+  align-items: center;
+  min-height: 36px;
+}
+
+.fa-skel-row .fa-skel-bar:nth-child(1) {
+  width: 46%;
+}
+
+.fa-skel-row .fa-skel-bar:nth-child(2) {
+  width: 32%;
+}
+
+.fa-skel-row .fa-skel-bar:nth-child(3) {
+  width: 100%;
+  height: 20px;
+  border-radius: 8px;
+}
+
+@keyframes fa-skel-shimmer {
+  from { background-position: 100% 0; }
+  to { background-position: -100% 0; }
+}

@@ -17,6 +17,7 @@ import {
 import { ChevronDown } from 'lucide-react'
 import { useLocale } from '@/i18n/LocaleContext'
 import { FaDash, FaLabel } from '../primitives'
+import './fa-skeleton.css'
 
 // 内容区各块从这一处取竖线的短横，免得各自去引。
 export { FaDash }
@@ -318,5 +319,34 @@ export function FaFold({
       <span className="fa-cx-spacer" />
       <span className="fa-cx-ico" aria-hidden="true"><ChevronDown size={14} strokeWidth={1.8} /></span>
     </button>
+  )
+}
+
+/** 骨架屏：数据还在取（整表拉取半路、云盘目录读取中）时按最终布局摆灰块。 */
+export function FaRowsSkeleton({ rows = 4 }: { rows?: number }) {
+  return (
+    <div className="fa-skel-rows" aria-hidden="true">
+      {Array.from({ length: rows }).map((_value, index) => (
+        <div className="fa-skel-row" key={index}>
+          <span className="fa-skel-bar" />
+          <span className="fa-skel-bar" />
+          <span className="fa-skel-bar" />
+        </div>
+      ))}
+    </div>
+  )
+}
+
+/** 内容区的骨架：几段区块，每段一条标题加几行。 */
+export function FaContentSkeleton({ sections = 3, rowsPerSection = 3 }: { sections?: number; rowsPerSection?: number }) {
+  return (
+    <div className="fa-skel" aria-hidden="true">
+      {Array.from({ length: sections }).map((_value, index) => (
+        <div className="fa-skel-sec" key={index}>
+          <span className="fa-skel-bar fa-skel-title" />
+          <FaRowsSkeleton rows={index === 0 ? rowsPerSection : Math.max(1, rowsPerSection - 1)} />
+        </div>
+      ))}
+    </div>
   )
 }

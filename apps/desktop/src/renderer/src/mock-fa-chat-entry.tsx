@@ -320,6 +320,56 @@ const client: FaWorkbenchClient = {
   registerProject: async () => undefined,
 }
 
+// 数据底座 mock：一份项目、一张业务表都是空的；只为了让项目内容区（云盘页）能渲染。
+const mockDeal = { id: 'deal-xingxi', room_id: XINGXI, short_name: '星析科技', status: 'Leads', funding_round: 'Pitch', created_at: AT, updated_at: AT, board_rank: null, deal_owner: 'u1', team_members: ['u1'], highlights: null }
+const mockTables: Record<string, unknown[]> = {
+  deals: [mockDeal], profiles: [{ id: 'u1', user_id: 'u1', chinese_name: '刘安麒' }],
+  actor: [{ id: 'u1', name: '刘安麒', super_admin: true, role: 'super_admin', can_delete: true }],
+  custom_options: [], track_categories: [],
+  deal_progress: [], deal_tracklog: [], deal_call_reports: [], deal_closings: [], deal_todos: [],
+  calendar_events: [], deal_documents: [], watermark_logs: [], deal_roadshow_summaries: [],
+  investment_firms: [], investor_contacts: [], investment_events: [], investment_event_rounds: [],
+  deal_state_changes: [], activity_log: [], deal_insights: [],
+}
+const faDataMock = {
+  list: async (resource: string) => ({ items: mockTables[resource] ?? [], total: (mockTables[resource] ?? []).length, page: 1, pageSize: 2000 }),
+  get: async () => null, create: async () => { throw new Error('mock') }, update: async () => { throw new Error('mock') },
+  remove: async () => { throw new Error('mock') }, save: async () => { throw new Error('mock') },
+  confirmInbox: async () => false, confirmWithEdits: async () => false, registerRoom: async () => undefined,
+  moveOnBoard: async () => undefined, pickImportBackup: async () => null,
+  runImport: async () => { throw new Error('mock') }, lastImport: async () => null,
+} as never
+
+// 云盘 mock：一棵固定的目录树，挂载点放在 1. Live Deal。
+let cloudMounted: string | null = '/谦恒资本/1. Live Deal'
+const cloudTree: Record<string, Array<{ name: string; isDir: boolean; size: number; modified: string | null }>> = {
+  '/': [{ name: '谦恒资本', isDir: true, size: 0, modified: '2026-02-06T15:11:24.000Z' }],
+  '/谦恒资本': [
+    { name: '0. Library', isDir: true, size: 0, modified: null },
+    { name: '1. Live Deal', isDir: true, size: 0, modified: null },
+    { name: '2. Pitch 项目', isDir: true, size: 0, modified: null },
+  ],
+  '/谦恒资本/1. Live Deal': [
+    { name: '闪电兔—C轮', isDir: true, size: 0, modified: null },
+    { name: '箭元科技', isDir: true, size: 0, modified: null },
+    { name: 'BP 汇总.pdf', isDir: false, size: 2411724, modified: '2026-12-01T10:00:00.000Z' },
+    { name: '条款清单 v3.docx', isDir: false, size: 182400, modified: '2026-11-28T09:00:00.000Z' },
+  ],
+  '/谦恒资本/1. Live Deal/闪电兔—C轮': [
+    { name: 'TS 2026 C轮.pdf', isDir: false, size: 1024000, modified: '2026-12-02T10:00:00.000Z' },
+  ],
+}
+const cloudDriveMock = {
+  status: async () => ({ configured: true, baseUrl: 'https://api.perago.vyitec.com/api/v1', reachable: true, username: 'HZ@hkilin.cn', error: null }),
+  saveConfig: async () => ({ configured: true, baseUrl: '', reachable: true, username: '', error: null }),
+  list: async (path?: string) => ({ path: path ?? '/', entries: cloudTree[path ?? '/'] ?? [] }),
+  suggest: async () => ({ suggestions: [{ drivePath: '/谦恒资本/1. Live Deal/闪电兔—C轮', dirName: '闪电兔—C轮', matchedOn: '闪电兔智能' }] }),
+  getMount: async () => cloudMounted ? { dealId: 'deal-xingxi', drivePath: cloudMounted, mountedAt: '2026-12-03T13:00:13.000Z' } : null,
+  setMount: async (_id: string, path: string) => { cloudMounted = path; return { dealId: 'deal-xingxi', drivePath: path, mountedAt: new Date().toISOString() } },
+  removeMount: async () => { cloudMounted = null },
+  upload: async () => [],
+}
+
 const nxcore = (window.nxcore ?? {}) as Record<string, unknown>
 // 应用自带的开发服务上没有验证用的那层 mock，语言和平台在这里补上最小的。
 window.nxcore = {
@@ -327,6 +377,7 @@ window.nxcore = {
   platform: 'darwin',
   locale: { system: 'zh-CN', getSystem: async () => 'zh-CN', set: () => undefined },
   agent,
+  cloudDrive: cloudDriveMock,
   office: { onAgentFile: (next: (payload: unknown) => void) => { fileListener = next; return () => { fileListener = null } } },
   documents: {
     get: async (id: string) => ({
@@ -422,7 +473,7 @@ createRoot(document.getElementById('mock-root')!).render(
   <LocaleProvider>
     <ContextRoomStateProvider>
       <FaOwnershipProvider>
-      <FaWorkbenchProvider client={client}>
+      <FaWorkbenchProvider client={client} data={faDataMock}>
         <Shell>
           <main className="workspace-main">
             {FRAME_ONLY ? <FrameOnly /> : <Page />}

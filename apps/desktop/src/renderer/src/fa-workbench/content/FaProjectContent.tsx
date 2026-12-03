@@ -27,11 +27,12 @@ import { InvestorsBlock } from './InvestorsBlock'
 import { ProfileBlock } from './ProfileBlock'
 import { ActivityBlock } from './ActivityBlock'
 import { WikiBlock } from './WikiBlock'
-import { FaCxError } from './atoms'
+import { CloudBlock } from './CloudBlock'
+import { FaContentSkeleton, FaCxError } from './atoms'
 import { FaMeetingBriefView } from '../meeting/FaMeetingBriefView'
 import { useBriefOpener } from '../meeting/hooks'
 
-export type FaContentBlock = 'overview' | 'progress' | 'investors' | 'resources' | 'activity' | 'wiki'
+export type FaContentBlock = 'overview' | 'progress' | 'investors' | 'resources' | 'activity' | 'wiki' | 'cloud'
 export const FA_CONTENT_BLOCKS: ReadonlyArray<{ id: FaContentBlock; label: string }> = [
   { id: 'overview', label: 'faWorkbench:content.tab.overview' },
   { id: 'progress', label: 'faWorkbench:content.tab.progress' },
@@ -39,6 +40,7 @@ export const FA_CONTENT_BLOCKS: ReadonlyArray<{ id: FaContentBlock; label: strin
   { id: 'resources', label: 'faWorkbench:content.tab.resources' },
   { id: 'activity', label: 'faWorkbench:content.tab.activity' },
   { id: 'wiki', label: 'faWorkbench:content.tab.wiki' },
+  { id: 'cloud', label: 'faWorkbench:content.tab.cloud' },
 ]
 
 /** 身份行里的状态能点：点了滚到内容区里对应的那一段。 */
@@ -129,13 +131,19 @@ export function FaProjectContent({
     return <div className="fa-cx fa-cx-cbody" data-content-data="unavailable"><FaCxError>{t('faWorkbench:content.loadFailed', { message: error })}</FaCxError></div>
   }
   if (!rows) {
-    return <div className="fa-cx fa-cx-cbody" data-content-data="loading"><p className="fa-empty">{t('faWorkbench:content.loading')}</p></div>
+    return (
+      <div className="fa-cx fa-cx-cbody" data-content-data="loading">
+        <FaContentSkeleton sections={3} />
+      </div>
+    )
   }
   if (!project) {
     // 数据通道通了、但这一行还没建好（刚打开或刚登记）：wiki 只认房间号，照常能看；资料里的文档和文件也能看、能打开。
     return (
       <div className="fa-cx fa-cx-cbody" data-content-data="pending">
-        {block === 'wiki' ? <WikiBlock roomId={roomId} /> : (
+        {block === 'wiki' ? <WikiBlock roomId={roomId} /> : block === 'cloud' ? (
+          <p className="fa-empty">{t('faWorkbench:content.loading')}</p>
+        ) : (
           <FaMaterialsList roomId={roomId} filter="all" onFilterChange={() => undefined} onOpenDocument={onOpenDocument} />
         )}
       </div>
@@ -198,8 +206,8 @@ export function FaProjectContent({
       ) : null}
       {block === 'resources' ? (
         <>
-          <div id={RESOURCE_SECTIONS.profile} tabIndex={-1}><ProfileBlock project={project} /></div>
           <MaterialsBlock project={project} onOpenDocument={onOpenDocument} />
+          <div id={RESOURCE_SECTIONS.profile} tabIndex={-1}><ProfileBlock project={project} /></div>
         </>
       ) : null}
       {block === 'activity' ? (
@@ -214,6 +222,7 @@ export function FaProjectContent({
         </div>
       ) : null}
       {block === 'wiki' ? <WikiBlock roomId={roomId} /> : null}
+      {block === 'cloud' ? <CloudBlock project={project} /> : null}
     </div>
   )
 }

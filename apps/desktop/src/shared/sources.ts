@@ -1285,6 +1285,7 @@ export interface NxcoreDesktopApi {
     pageImagesStatus(documentId: string): Promise<import('./slides').SlidesPageImagesStatus | null>
   }
   faWorkbench: import('./fa-workbench').FaWorkbenchApi
+  cloudDrive: import('./cloud-drive').CloudDriveApi
   faData: import('./fa-data').FaDataApi
   faSync: import('./fa-sync').FaSyncApi
   faTeam: import('./fa-team').FaTeamApi

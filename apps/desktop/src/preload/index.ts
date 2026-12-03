@@ -48,6 +48,13 @@ import type { McpServersSnapshot } from '../shared/mcp'
 import type { OfficeAgentAskEvent, OfficeAgentFileEvent, OfficeAskAnchor, OfficeAskQueueActionEvent } from '../shared/office'
 import type { OfficePreviewKind } from '../shared/sources'
 import type { SlidesPageImagesStatus } from '../shared/slides'
+import type {
+  CloudDriveEntryDto,
+  CloudDriveMountDto,
+  CloudDriveStatusDto,
+  CloudDriveSuggestionDto,
+  CloudDriveUploadResultDto,
+} from '../shared/cloud-drive'
 import { OFFICE_PREVIEW_REQUEST_CHANNEL, OIDC_LOGIN_CANCELLED_MESSAGE, type AiRelayKeeperEventType, type AsrResult, type CloudAccountStatus, type DesktopRequestError, type NxcoreDesktopApi, type OfficePreviewRequest, type RoomAgentSelectionRewriteInput } from '../shared/sources'
 import type { BrowserExtensionMessage, BrowserExtensionStatus } from '../shared/browser-extension'
 import { isCursorCompletionAgentErrorPayload } from '../shared/cursor-completion'
@@ -598,6 +605,19 @@ const api: NxcoreDesktopApi = {
     pageImagesStatus: (documentId: string) =>
       invokeQuietly<SlidesPageImagesStatus | null>('slides:page-images-status', documentId),
   },
+  cloudDrive: {
+    status: () => invoke<CloudDriveStatusDto>('cloud-drive:status'),
+    saveConfig: (input: { baseUrl: string; token: string }) =>
+      invoke<CloudDriveStatusDto>('cloud-drive:config:save', input),
+    list: (path?: string) => invoke<{ path: string; entries: CloudDriveEntryDto[] }>('cloud-drive:list', path),
+    suggest: (dealId: string) => invoke<{ suggestions: CloudDriveSuggestionDto[] }>('cloud-drive:suggest', dealId),
+    getMount: (dealId: string) => invoke<CloudDriveMountDto | null>('cloud-drive:mount:get', dealId),
+    setMount: (dealId: string, drivePath: string) =>
+      invoke<CloudDriveMountDto>('cloud-drive:mount:set', dealId, drivePath),
+    removeMount: (dealId: string) => invoke<void>('cloud-drive:mount:remove', dealId),
+    upload: (dealId: string, localPaths: string[], subPath?: string) =>
+      invoke<CloudDriveUploadResultDto[]>('cloud-drive:files:upload', dealId, localPaths, subPath),
+  },
   faWorkbench: {
     sidebar: (timezone?: string) => invoke<FaSidebarView>('fa-workbench:sidebar', timezone),
     today: (timezone?: string) => invoke<FaTodayView>('fa-workbench:today', timezone),
@@ -645,6 +665,10 @@ const api: NxcoreDesktopApi = {
   faSync: {
     status: () => invoke<import('../shared/fa-sync').FaSyncStatus>('fa-sync:status'),
     run: () => invoke<{ pushed: number; failed: number; pulled: number }>('fa-sync:run'),
+    onLibraryChanged: (listener: () => void) => {
+      ipcRenderer.on('fa:library-changed', listener)
+      return () => { ipcRenderer.removeListener('fa:library-changed', listener) }
+    },
     materializeDocument: (documentId: string, roomId?: string) =>
       invokeFaData<{ fileId: string; cached: boolean }>('fa-sync:materialize-document', documentId, roomId),
     materializeLogo: (objectKey: string) =>

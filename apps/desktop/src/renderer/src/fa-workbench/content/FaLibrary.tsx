@@ -133,6 +133,13 @@ export function FaLibraryProvider({ data, children }: { data: FaDataApi; childre
     return () => { reloadListeners.delete(reload) }
   }, [reload])
 
+  // 云端同步拉回了变更（fa:library-changed）：数据底座重取一遍。解锁时的快照
+  // 可能取在整表拉取半路，只带回来一部分表；不重取屏幕就一直停在旧样子。
+  useEffect(() => {
+    const off = window.nxcore?.faSync?.onLibraryChanged?.(() => notifyFaLibraryChanged())
+    return () => { off?.() }
+  }, [])
+
   const apply = useCallback(<K extends FaResourceName>(resource: K, row: FaRow<K>) => {
     setResult((current) => {
       if (!current?.rows) return current

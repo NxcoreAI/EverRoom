@@ -66,6 +66,7 @@ import type {
 } from '../shared/memory'
 import { DocumentGatewayBridge } from './gateway/document-gateway-bridge'
 import { KnowledgeGatewayBridge } from './gateway/knowledge-gateway-bridge'
+import { CloudDriveGatewayBridge } from './gateway/cloud-drive-gateway-bridge'
 import { McpGatewayBridge } from './gateway/mcp-gateway-bridge'
 import { ExternalCallsGatewayBridge } from './gateway/external-calls-gateway-bridge'
 import { cleanupLegacyGatewaySecretKey } from './security/gateway-secret-key'
@@ -651,6 +652,17 @@ const KNOWLEDGE_CHANNELS = {
   openFile: 'knowledge:files:open',
 } as const
 
+const CLOUD_DRIVE_CHANNELS = {
+  status: 'cloud-drive:status',
+  saveConfig: 'cloud-drive:config:save',
+  list: 'cloud-drive:list',
+  suggest: 'cloud-drive:suggest',
+  getMount: 'cloud-drive:mount:get',
+  setMount: 'cloud-drive:mount:set',
+  removeMount: 'cloud-drive:mount:remove',
+  upload: 'cloud-drive:files:upload',
+} as const
+
 const FILES_CHANNELS = {
   list: 'files:list',
   catalogEntry: 'files:catalog-entry',
@@ -918,6 +930,7 @@ function installIpcRouters(): void {
     FA_SYNC_CHANNELS,
     FA_TEAM_CHANNELS,
     FA_MEETING_CHANNELS,
+    CLOUD_DRIVE_CHANNELS,
     AGENT_SCHEDULER_CHANNELS,
     AGENT_ACCESS_CHANNELS,
     WRITING_STYLE_CHANNELS,
@@ -2791,6 +2804,18 @@ function registerExternalCallHandlers(bridge: ExternalCallsGatewayBridge): void 
   handle(EXTERNAL_CALL_CHANNELS.listAudits, (_event, query?: ExternalCallQuery) => bridge.listAudits(query))
 }
 
+function registerCloudDriveHandlers(bridge: CloudDriveGatewayBridge): void {
+  handle(CLOUD_DRIVE_CHANNELS.status, () => bridge.status())
+  handle(CLOUD_DRIVE_CHANNELS.saveConfig, (_event, input) => bridge.saveConfig(input))
+  handle(CLOUD_DRIVE_CHANNELS.list, (_event, path?: string) => bridge.list(path))
+  handle(CLOUD_DRIVE_CHANNELS.suggest, (_event, dealId: string) => bridge.suggest(dealId))
+  handle(CLOUD_DRIVE_CHANNELS.getMount, (_event, dealId: string) => bridge.getMount(dealId))
+  handle(CLOUD_DRIVE_CHANNELS.setMount, (_event, dealId: string, drivePath: string) => bridge.setMount(dealId, drivePath))
+  handle(CLOUD_DRIVE_CHANNELS.removeMount, (_event, dealId: string) => bridge.removeMount(dealId))
+  handle(CLOUD_DRIVE_CHANNELS.upload, (_event, dealId: string, localPaths: string[], subPath?: string) =>
+    bridge.upload(dealId, localPaths, subPath))
+}
+
 function registerKnowledgeHandlers(bridge: KnowledgeGatewayBridge): void {
   handle(KNOWLEDGE_CHANNELS.listRooms, (_event, origin?: 'user' | 'auto') => bridge.listRooms(origin))
   handle(KNOWLEDGE_CHANNELS.getRoomContext, (_event, roomId: string) => bridge.getRoomContext(roomId))
@@ -4249,7 +4274,14 @@ function startFaSyncLoop(): void {
       // 账号变了或者网关重启丢了记录：先把账号交给网关，再同步。
       if (lastPushedAccountId !== session.userId) await pushFaAccountWithRetry(session.userId)
       await bridge.setSession(cloudSessionWithLogos(session))
-      await bridge.run()
+      const summary = await bridge.run()
+      // 整表拉取动了行就广播：渲染层的数据底座是登录解锁时取的快照，云端拉回新行不重取，
+      // 屏幕会一直停在拉取前的样子（清空数据重新登录时整页内容都这样丢）。
+      if (summary && summary.pulled > 0) {
+        for (const window of BrowserWindow.getAllWindows()) {
+          if (!window.isDestroyed()) window.webContents.send('fa:library-changed')
+        }
+      }
     } catch (error) {
       // 网关重启时登录态会丢一次，下一轮补；网络错误同样下一轮重试。
       console.warn('FA cloud sync failed; it retries on the next tick.', error)
@@ -5345,6 +5377,7 @@ if (hasSingleInstanceLock) app.whenReady().then(async () => {
     registerExternalDocumentHandlers(new ExternalDocumentsGatewayBridge(gatewaySupervisor))
     registerDocumentPdfExportHandler()
     registerKnowledgeHandlers(new KnowledgeGatewayBridge(gatewaySupervisor))
+    registerCloudDriveHandlers(new CloudDriveGatewayBridge(gatewaySupervisor))
     registerMcpHandlers(new McpGatewayBridge(gatewaySupervisor))
     registerExternalCallHandlers(new ExternalCallsGatewayBridge(gatewaySupervisor))
     const highRiskImports = new HighRiskImportCoordinator(join(dataDirectory, 'high-risk-imports.json'), join(dataDirectory, 'backups'))
