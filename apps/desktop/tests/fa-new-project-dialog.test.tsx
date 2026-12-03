@@ -48,7 +48,7 @@ const sidebar: FaSidebarView = {
   steps: [],
   institutions: [],
   projects: [{
-    projectRoomId: XINGXI, title: '星析科技', summary: null, dealId: null, dealType: null, round: null, askAmount: null, askCurrency: null,
+    projectRoomId: XINGXI, title: '星析科技', summary: null, dealId: null, dealType: null, round: null, fundingRound: null, askAmount: null, askCurrency: null,
     step: { n: 11, name: '会后反馈与跟进', gate: null, enteredAt: new Date().toISOString(), days: 38 },
     presence: { mood: 'calm', rank: 3, pendingInbox: 0, overdueTasks: 0, owed: 0, soonTasks: 0 },
   }],
@@ -73,6 +73,7 @@ const client: FaWorkbenchClient = {
   materials: async () => ({ items: [] }),
   institution: async () => { throw new Error('not mounted') },
   summary: async () => ({ summary: null }),
+  match: async () => ({ match: null }),
   registerProject,
 }
 

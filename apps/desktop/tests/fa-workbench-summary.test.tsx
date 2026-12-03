@@ -36,6 +36,7 @@ const clientOf = (result: FaProjectSummaryView | null): FaWorkbenchClient => ({
   materials: async () => ({ items: [] }),
   institution: async () => { throw new Error('not used') },
   summary: async () => ({ summary: result }),
+  match: async () => ({ match: null }),
   registerProject: async () => undefined,
 }) as unknown as FaWorkbenchClient
 

@@ -176,7 +176,7 @@ async function mountProject(roomId = ROOM) {
 const GENERAL = 'FA 首页'
 const OTHER = 'room-yaotu'
 const projectOf = (id: string, title: string, presence: Partial<FaPresence> = {}): FaSidebarProject => ({
-  projectRoomId: id, title, summary: null, dealId: null, dealType: null, round: null, askAmount: null, askCurrency: null,
+  projectRoomId: id, title, summary: null, dealId: null, dealType: null, round: null, fundingRound: null, askAmount: null, askCurrency: null,
   step: { n: 3, name: '尽职调查', gate: null, enteredAt: AT, days: 12 },
   presence: { mood: 'calm', rank: 3, pendingInbox: 0, overdueTasks: 0, owed: 0, soonTasks: 0, ...presence },
 })

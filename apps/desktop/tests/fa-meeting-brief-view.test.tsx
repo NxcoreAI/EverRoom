@@ -31,6 +31,7 @@ const client: FaWorkbenchClient = {
   materials: async () => ({ items: [] }),
   institution: async () => { throw new Error('not used') },
   summary: async () => { throw new Error('not used') },
+  match: async () => ({ match: null }),
   registerProject: async () => undefined,
 }
 

@@ -79,7 +79,7 @@ const stringsOf = (node: ReactTestInstance): string[] => node.children.flatMap((
   typeof child === 'string' ? [child] : stringsOf(child)))
 
 const project: FaSidebarProject = {
-  projectRoomId: ROOM, title: '星析科技', summary: null, dealId: null, dealType: null, round: null, askAmount: null, askCurrency: null,
+  projectRoomId: ROOM, title: '星析科技', summary: null, dealId: null, dealType: null, round: null, fundingRound: null, askAmount: null, askCurrency: null,
   step: { n: 3, name: '尽职调查', gate: null, enteredAt: AT, days: 12 },
   presence: { mood: 'calm', rank: 3, pendingInbox: 0, overdueTasks: 0, owed: 0, soonTasks: 0 },
 }

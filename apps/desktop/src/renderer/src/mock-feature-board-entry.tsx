@@ -31,6 +31,7 @@ const client: FaWorkbenchClient = {
   materials: async () => ({ items: [] }),
   institution: async () => { throw new Error('看板验证页不用机构档案') },
   summary: async () => ({ summary: null }),
+  match: async () => ({ match: null }),
   registerProject: async () => ({}),
 }
 

@@ -266,7 +266,7 @@ const project = (
   projectRoomId: string, title: string, n: number, name: string, days: number,
   presence: Partial<FaSidebarView['projects'][number]['presence']> = {},
 ): FaSidebarView['projects'][number] => ({
-  projectRoomId, title, summary: null, dealId: null, dealType: null, round: null, askAmount: null, askCurrency: null,
+  projectRoomId, title, summary: null, dealId: null, dealType: null, round: null, fundingRound: null, askAmount: null, askCurrency: null,
   step: { n, name, gate: null, enteredAt: AT, days },
   presence: { mood: 'calm', rank: 3, pendingInbox: 0, overdueTasks: 0, owed: 0, soonTasks: 0, ...presence },
 })
@@ -316,6 +316,7 @@ const client: FaWorkbenchClient = {
   materials: async () => ({ items: [] }),
   institution: async () => { throw new Error('验证页没有机构档案') },
   summary: async () => ({ summary: null }),
+  match: async () => ({ match: null }),
   registerProject: async () => undefined,
 }
 

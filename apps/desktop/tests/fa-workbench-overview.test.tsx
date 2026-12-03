@@ -74,6 +74,7 @@ function clientOf(summaryResult: FaProjectSummaryView | null): FaWorkbenchClient
     materials: async () => ({ items: [] }),
     institution: async () => { throw new Error('not used') },
     summary: async () => ({ summary: summaryResult }),
+    match: async () => ({ match: null }),
     registerProject: async () => undefined,
   }
 }

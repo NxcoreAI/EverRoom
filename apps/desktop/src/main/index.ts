@@ -745,6 +745,7 @@ const FA_WORKBENCH_CHANNELS = {
   materials: 'fa-workbench:materials',
   institution: 'fa-workbench:institution',
   summary: 'fa-workbench:summary',
+  match: 'fa-workbench:match',
 } as const
 
 /** FA 内容区的数据通道：项目、工作项、对接记录等每张表一套列出、取一条、新增、修改、删除。 */
@@ -3959,6 +3960,17 @@ function registerWritingStyleHandlers(): void {
   })
 }
 
+/** 匹配的依据覆盖：轮次一个、赛道几个；格式不对时当作没给。 */
+function matchInputOf(input: unknown): { round?: string; tracks?: string[] } {
+  if (!input || typeof input !== 'object') return {}
+  const record = input as Record<string, unknown>
+  const round = typeof record.round === 'string' && record.round.trim() ? record.round.trim().slice(0, 40) : undefined
+  const tracks = Array.isArray(record.tracks)
+    ? record.tracks.filter((track): track is string => typeof track === 'string' && track.trim().length > 0).map((track) => track.trim().slice(0, 60))
+    : undefined
+  return { ...(round ? { round } : {}), ...(tracks && tracks.length > 0 ? { tracks } : {}) }
+}
+
 function registerFaWorkbenchHandlers(): void {
   const bridge = (): FaWorkbenchGatewayBridge => {
     if (!faWorkbenchGatewayBridge) throw new Error('FA 工作台服务尚未就绪。')
@@ -3980,6 +3992,10 @@ function registerFaWorkbenchHandlers(): void {
     summary: (_event, roomId: unknown) => {
       if (!isFaWorkbenchRoomId(roomId)) throw new Error('FA 工作台项目编号参数无效。')
       return bridge().summary(roomId)
+    },
+    match: (_event, roomId: unknown, input: unknown) => {
+      if (!isFaWorkbenchRoomId(roomId)) throw new Error('FA 工作台项目编号参数无效。')
+      return bridge().match(roomId, matchInputOf(input))
     },
     materials: (_event, roomId: unknown) => {
       if (!isFaWorkbenchRoomId(roomId)) throw new Error('FA 工作台项目编号参数无效。')

@@ -94,6 +94,7 @@ const workbenchClient = {
   materials: async () => ({ items: [] }),
   institution: async () => { throw new Error('not used') },
   summary: async () => ({ summary: null }),
+  match: async () => ({ match: null }),
   registerProject: async () => undefined,
 }
 
@@ -103,7 +104,7 @@ const fullClient: FaWorkbenchClient = {
   sidebar: async () => ({
     pendingCount: 0, steps: [],
     projects: [{
-      projectRoomId: 'proj-xingxi', title: '星析科技', summary: 'AI 视觉质检', dealId: null, dealType: null, round: null, askAmount: null, askCurrency: null,
+      projectRoomId: 'proj-xingxi', title: '星析科技', summary: 'AI 视觉质检', dealId: null, dealType: null, round: null, fundingRound: null, askAmount: null, askCurrency: null,
       step: { n: 11, name: '会后反馈与跟进', gate: null, enteredAt: at(-38), days: 38 },
       presence: { mood: 'calm', rank: 3, pendingInbox: 0, overdueTasks: 0, owed: 0, soonTasks: 0 },
     }],
@@ -788,7 +789,7 @@ describe('首页“通讯录”页、标签栏、档案页的进出', () => {
     ;(globalThis as { document?: unknown }).document = {}
     stubWindow()
     const many = Array.from({ length: 9 }, (_, index) => ({
-      projectRoomId: `proj-${String(index)}`, title: `项目${String(index)}`, summary: '', dealId: null, dealType: null, round: null, askAmount: null, askCurrency: null,
+      projectRoomId: `proj-${String(index)}`, title: `项目${String(index)}`, summary: '', dealId: null, dealType: null, round: null, fundingRound: null, askAmount: null, askCurrency: null,
       step: { n: 1, name: '', gate: null, enteredAt: at(0), days: 1 },
       presence: { mood: 'calm', rank: 3, pendingInbox: 0, overdueTasks: 0, owed: 0, soonTasks: 0 },
     }))
@@ -826,7 +827,7 @@ describe('首页“通讯录”页、标签栏、档案页的进出', () => {
     await act(async () => {
       renderer = TestRenderer.create(
         <m.FaOwnershipProvider>
-          <m.FaWorkbenchProvider client={fullClient} data={apiOf({ ...invRows, deals: [dealOf('d-xingxi', { status: '执行中', room_id: 'proj-xingxi', short_name: '星析科技' })] })}>
+          <m.FaWorkbenchProvider client={fullClient} data={apiOf({ ...invRows, deals: [dealOf('d-xingxi', { status: '执行中', room_id: 'proj-xingxi', short_name: '星析科技', funding_round: '天使轮' })] })}>
             <m.FaSidebarNav activePage="home" onNavigate={vi.fn()} />
             <m.FaWorkbenchPage onOpenDocument={vi.fn()} />
           </m.FaWorkbenchProvider>
@@ -854,6 +855,8 @@ describe('首页“通讯录”页、标签栏、档案页的进出', () => {
     await clickNode(sideTabs()[1], '侧栏的“项目”标签')
     expect(selected()).toEqual([false, true, false, false, false, false])
     expect(boardCards().map(textOf)).toEqual([expect.stringContaining('星析科技')])
+    // 卡片名称下面写真实融资轮次，不写环节。
+    expect(byClass(renderer, 'fa-board-sub').map(textOf)).toEqual(['天使轮'])
     await clickNode(boardCards()[0], '看板上的项目卡片')
     await flush()
     await flush()

@@ -4,6 +4,7 @@
  * 读写的规则都在网关；这里只管发请求和重取。
  */
 import { useMemo, useState } from 'react'
+import { Sparkles } from 'lucide-react'
 import { useLocale } from '@/i18n/LocaleContext'
 import { showToast } from '@/state/toast'
 import type { FaInvestorContact } from '../../../../shared/fa-data'
@@ -26,6 +27,7 @@ import { faClock } from '../format'
 import { FOLLOW_TONE, dayOf, firmNameOf } from './investor-shared'
 import { WeeklySection } from './InvestorWeekly'
 import { DistributionLog, DistributeDrawer, ImportDrawer, AddFirmsDrawer } from './investorDrawers'
+import { MatchDrawer } from './MatchDrawer'
 
 type DrawerKind = 'add' | 'import' | 'dist' | null
 
@@ -42,6 +44,7 @@ export function ProjectInvestorsList({
   const { data, rows, reload } = useFaLibrary()
   const [filter, setFilter] = useState('all')
   const [drawer, setDrawer] = useState<DrawerKind>(null)
+  const [matchOpen, setMatchOpen] = useState(false)
   const [exporting, setExporting] = useState(false)
 
   const options = optionsOf(rows)
@@ -112,6 +115,9 @@ export function ProjectInvestorsList({
           <h3>{t('faWorkbench:inv.list')}</h3>
           <span className="fa-fu-n">{engagements.length}</span>
           <span className="fa-cx-spacer" />
+          <FaButton size="sm" variant="primary" icon={<Sparkles size={14} aria-hidden="true" />} onClick={() => { setMatchOpen(true) }}>
+            {t('faWorkbench:match.open')}
+          </FaButton>
           {readOnly ? <span className="fa-cx-item-meta">{t('faWorkbench:inv.readOnly')}</span> : (
             <>
               <FaButton size="sm" onClick={() => { setDrawer('add') }}>{t('faWorkbench:inv.add')}</FaButton>
@@ -181,6 +187,7 @@ export function ProjectInvestorsList({
 
       <AddFirmsDrawer open={drawer === 'add'} project={project} firms={firms} contacts={contacts} onClose={() => { setDrawer(null) }} onDone={done} />
       <ImportDrawer open={drawer === 'import'} project={project} firms={firms} contacts={contacts} onClose={() => { setDrawer(null) }} onDone={done} />
+      <MatchDrawer open={matchOpen} project={project} readOnly={readOnly} onClose={() => { setMatchOpen(false) }} onAdded={reload} />
       {distributable.length ? (
         <DistributeDrawer
           open={drawer === 'dist'}

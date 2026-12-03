@@ -61,6 +61,7 @@ const client: FaWorkbenchClient = {
   ] }),
   institution: async () => { throw new Error('这里用不到机构档案') },
   summary: async () => ({ summary: null }),
+  match: async () => ({ match: null }),
   registerProject: async () => undefined,
 }
 

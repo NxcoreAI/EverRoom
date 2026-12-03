@@ -446,3 +446,45 @@ button.fa-gantt-plan:hover { background: var(--fa-well-2); color: var(--fa-ink);
 @media (max-width: 1180px) {
   .fa-gantt { --fa-gantt-plan: 68px; --fa-gantt-pick: 44px; --fa-gantt-pad: 14px; }
 }
+
+/* ===== 智能匹配抽屉 ===== */
+.fa-mm-title { display: inline-flex; align-items: center; gap: 7px; }
+.fa-mm-title svg { color: var(--fa-live); }
+.fa-mm-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 12px 0 8px; }
+.fa-mm-search { flex: 1 1 200px; min-width: 160px; }
+.fa-mm-filters { display: flex; flex-wrap: wrap; gap: 6px; padding: 4px 0 10px; border-bottom: 1px solid var(--fa-rule); }
+.fa-mm-note { margin: 8px 0 0; color: var(--fa-ink-2); font-size: 12.5px; overflow-wrap: anywhere; }
+.fa-mm-selectall { padding: 10px 0 2px; }
+.fa-mm-sec { padding-top: 12px; }
+.fa-mm-sec-title { display: flex; align-items: baseline; gap: 6px; margin: 0 0 4px; font-size: 13px; font-weight: 650; }
+.fa-mm-row { display: grid; grid-template-columns: 18px minmax(0, 1fr) auto; align-items: start; gap: 10px 12px; padding: 11px 8px; border-radius: 10px; }
+.fa-mm-row + .fa-mm-row { border-top: 1px solid var(--fa-rule); }
+.fa-mm-row.fa-is-picked { background: var(--fa-well); }
+.fa-mm-pick-space { width: 18px; }
+.fa-mm-main { min-width: 0; }
+.fa-mm-line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.fa-mm-name { font-size: 14px; font-weight: 600; overflow-wrap: anywhere; }
+.fa-mm-score { padding: 1px 7px; border-radius: 999px; background: var(--fa-well-2); color: var(--fa-ink-2); font: 500 11.5px/1.6 var(--fa-mono); white-space: nowrap; }
+.fa-mm-score.fa-is-high { background: rgba(5, 150, 105, .1); color: #047857; }
+.fa-mm-score.fa-is-mid { background: rgba(3, 105, 161, .1); color: #0369a1; }
+.fa-mm-badge { padding: 1px 7px; border-radius: 999px; font-size: 11.5px; white-space: nowrap; }
+.fa-mm-badge-in { background: var(--fa-well-2); color: var(--fa-ink-2); }
+.fa-mm-tags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 5px; }
+.fa-mm-tag { padding: 1px 7px; border-radius: 6px; font-size: 11.5px; line-height: 1.6; }
+.fa-mm-tag-score { background: rgba(3, 105, 161, .08); color: #0c4a6e; }
+.fa-mm-tag-gap { background: rgba(217, 119, 6, .1); color: #9a5b00; }
+.fa-mm-feedback { margin: 6px 0 0; color: var(--fa-ink-2); font-size: 12.5px; line-height: 1.5; overflow-wrap: anywhere; }
+.fa-mm-side { display: flex; flex-direction: column; align-items: flex-end; gap: 3px; min-width: 0; }
+.fa-mm-contact { color: var(--fa-ink-2); font-size: 12px; white-space: nowrap; }
+.fa-mm-muted { color: var(--fa-ink-3); font-size: 12px; }
+.fa-mm-reasons { margin: 4px 0 0; padding: 0; list-style: none; }
+.fa-mm-reasons li { display: flex; justify-content: space-between; gap: 12px; padding: 7px 8px; border-top: 1px solid var(--fa-rule); color: var(--fa-ink-2); font-size: 13px; }
+.fa-mm-reasons li:first-child { border-top: 0; }
+.fa-mm-reasons b { color: var(--fa-ink); font: 500 12.5px/1.6 var(--fa-mono); }
+.fa-mm-criteria { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px 12px; padding: 12px 0 4px; }
+.fa-mm-criteria-label { align-self: center; color: var(--fa-ink-3); font-size: 12px; }
+.fa-mm-field { display: flex; flex-direction: column; gap: 4px; color: var(--fa-ink-2); font-size: 12px; }
+.fa-mm-field.fa-is-wide { flex: 1 1 220px; min-width: 160px; }
+.fa-mm-field .fa-cx-inp { width: 100%; height: 32px; }
+/* 清单表头：标题和计数靠左，操作靠右。操作多的时候换行，不把标题挤成一列。 */
+.fa-fu-head .fa-cx-spacer { flex: 1 1 16px; }

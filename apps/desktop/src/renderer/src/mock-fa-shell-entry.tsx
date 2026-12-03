@@ -38,7 +38,7 @@ const projects: FaSidebarView['projects'] = [
   ['拓行低空', '投资人筛选与匹配', 8, 6, 'live'], ['曜途科技', 'BP 与融资材料制作', 7, 21, 'alert'], ['青芜农业', '材料收集与核验', 5, 12, 'calm'],
   ['衡微传感', '评估与内部立项', 3, 3, 'calm'],
 ].map(([title, stepName, n, days, mood], index) => ({
-  projectRoomId: `proj-${String(index)}`, title: title as string, summary: null, dealId: null, dealType: null, round: null, askAmount: null, askCurrency: null,
+  projectRoomId: `proj-${String(index)}`, title: title as string, summary: null, dealId: null, dealType: null, round: null, fundingRound: null, askAmount: null, askCurrency: null,
   step: { n: n as number, name: stepName as string, gate: null, enteredAt: at(days as number), days: days as number },
   presence: { mood: mood as 'need' | 'live' | 'alert' | 'calm', rank: 3, pendingInbox: 0, overdueTasks: 0, owed: 0, soonTasks: 0 },
 }))
@@ -66,13 +66,14 @@ const client: FaWorkbenchClient = {
   materials: async () => ({ items: [] }),
   institution: async () => { throw new Error('mock: not mounted') },
   summary: async () => ({ summary: null }),
+  match: async () => ({ match: null }),
   registerProject: async ({ id, title }) => {
     // 地址带 create=fail 时登记总是失败：看来出错时弹窗怎么表现。
     if (params.get('create') === 'fail') throw new Error('网关忙')
     const existing = sidebar.projects.find((item) => item.projectRoomId === id)
     if (existing) existing.title = title
     else sidebar.projects.push({
-      projectRoomId: id, title, summary: null, dealId: null, dealType: null, round: null, askAmount: null, askCurrency: null,
+      projectRoomId: id, title, summary: null, dealId: null, dealType: null, round: null, fundingRound: null, askAmount: null, askCurrency: null,
       step: { n: 1, name: '项目获取与登记', gate: null, enteredAt: new Date().toISOString(), days: 1 },
       presence: { mood: 'calm', rank: 3, pendingInbox: 0, overdueTasks: 0, owed: 0, soonTasks: 0 },
     })

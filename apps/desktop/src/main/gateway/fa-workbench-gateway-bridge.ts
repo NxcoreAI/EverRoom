@@ -1,6 +1,7 @@
 import type {
   FaInstitutionProfileView,
   FaMaterialItem,
+  FaProjectMatchView,
   FaProjectSummaryView,
   FaProjectWorkbenchView,
   FaSidebarView,
@@ -52,6 +53,14 @@ export class FaWorkbenchGatewayBridge {
 
   summary(roomId: string): Promise<{ summary: FaProjectSummaryView | null }> {
     return this.request(`/v1/fa-workbench/projects/${encodeURIComponent(roomId)}/summary`)
+  }
+
+  match(roomId: string, input: { round?: string; tracks?: string[] } = {}): Promise<{ match: FaProjectMatchView | null }> {
+    const query = new URLSearchParams()
+    if (input.round) query.set('round', input.round)
+    if (input.tracks && input.tracks.length > 0) query.set('tracks', input.tracks.join('|'))
+    const suffix = query.size > 0 ? `?${query.toString()}` : ''
+    return this.request(`/v1/fa-workbench/projects/${encodeURIComponent(roomId)}/match${suffix}`)
   }
 
   private async request<T>(path: string): Promise<T> {

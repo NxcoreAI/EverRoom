@@ -24,6 +24,7 @@ import { FaSidebar } from './fa-workbench/FaSidebar'
 import { FaDialogs, openFaDialog } from './fa-workbench/dialogs/FaDialogs'
 import { withSettingsMocks } from './mock-nxcore-settings'
 import { mockFaData, mockSummary } from './mock-fa-data'
+import { mockMatch } from './mock-fa-match'
 import { addMeetingsToCalendar, mockMeetings, type MockMeetingScenario } from './mock-fa-meeting'
 import { FaWorkbenchPage } from './fa-workbench/FaWorkbenchPage'
 import { FaWorkbenchProvider, useFaWorkbench } from './fa-workbench/FaWorkbenchContext'
@@ -159,43 +160,43 @@ const items: FaInboxItemView[] = [
 const pending = items.filter((item) => item.status === 'pending')
 
 const projects: FaSidebarView['projects'] = [
-  { projectRoomId: XINGXI, title: '星析科技', summary: 'AI 视觉质检', dealId: 'deal-1', dealType: 'equity', round: 'B 轮', askAmount: 200_000_000, askCurrency: 'CNY',
+  { projectRoomId: XINGXI, title: '星析科技', summary: 'AI 视觉质检', dealId: 'deal-1', dealType: 'equity', round: 'B 轮', fundingRound: 'B 轮', askAmount: 200_000_000, askCurrency: 'CNY',
     step: { n: 11, name: '会后反馈与跟进', gate: '会后回写', enteredAt: at(38), days: 38 },
     presence: { mood: 'need', rank: 0, pendingInbox: 3, overdueTasks: 1, owed: 1, soonTasks: 1 } },
-  { projectRoomId: 'proj-chengshi', title: '澄石储能', summary: '工商业储能系统', dealId: 'deal-2', dealType: 'equity', round: 'A+ 轮', askAmount: 100_000_000, askCurrency: 'CNY',
+  { projectRoomId: 'proj-chengshi', title: '澄石储能', summary: '工商业储能系统', dealId: 'deal-2', dealType: 'equity', round: 'A+ 轮', fundingRound: 'A+ 轮', askAmount: 100_000_000, askCurrency: 'CNY',
     step: { n: 13, name: '条款与谈判准备', gate: '条款底线', enteredAt: at(9), days: 9 },
     presence: { mood: 'live', rank: 2, pendingInbox: 0, overdueTasks: 0, owed: 0, soonTasks: 2 } },
-  { projectRoomId: 'proj-jianshan', title: '见山智造', summary: '协作机器人', dealId: null, dealType: null, round: null, askAmount: null, askCurrency: null,
+  { projectRoomId: 'proj-jianshan', title: '见山智造', summary: '协作机器人', dealId: null, dealType: null, round: null, fundingRound: null, askAmount: null, askCurrency: null,
     step: { n: 12, name: '尽调与问答', gate: '对外发送与披露', enteredAt: at(17), days: 17 },
     presence: { mood: 'alert', rank: 1, pendingInbox: 0, overdueTasks: 1, owed: 1, soonTasks: 0 } },
-  { projectRoomId: 'proj-tuoxing', title: '拓行低空', summary: '低空巡检', dealId: null, dealType: null, round: null, askAmount: null, askCurrency: null,
+  { projectRoomId: 'proj-tuoxing', title: '拓行低空', summary: '低空巡检', dealId: null, dealType: null, round: null, fundingRound: null, askAmount: null, askCurrency: null,
     step: { n: 8, name: '投资人筛选与匹配', gate: '名单与时机', enteredAt: at(6), days: 6 },
     presence: { mood: 'live', rank: 2, pendingInbox: 0, overdueTasks: 0, owed: 0, soonTasks: 1 } },
-  { projectRoomId: 'proj-yaotu', title: '曜途科技', summary: '企业服务', dealId: null, dealType: null, round: null, askAmount: null, askCurrency: null,
+  { projectRoomId: 'proj-yaotu', title: '曜途科技', summary: '企业服务', dealId: null, dealType: null, round: null, fundingRound: null, askAmount: null, askCurrency: null,
     step: { n: 7, name: 'BP 与融资材料制作', gate: '对外材料批准', enteredAt: at(21), days: 21 },
     presence: { mood: 'alert', rank: 1, pendingInbox: 0, overdueTasks: 1, owed: 0, soonTasks: 0 } },
-  { projectRoomId: 'proj-qingwu', title: '青芜农业', summary: '智慧农业', dealId: null, dealType: null, round: null, askAmount: null, askCurrency: null,
+  { projectRoomId: 'proj-qingwu', title: '青芜农业', summary: '智慧农业', dealId: null, dealType: null, round: null, fundingRound: null, askAmount: null, askCurrency: null,
     step: { n: 5, name: '材料收集与核验', gate: null, enteredAt: at(12), days: 12 },
     presence: { mood: 'calm', rank: 3, pendingInbox: 0, overdueTasks: 0, owed: 0, soonTasks: 0 } },
-  { projectRoomId: 'proj-hengwei', title: '衡微传感', summary: 'MEMS 传感器', dealId: null, dealType: null, round: null, askAmount: null, askCurrency: null,
+  { projectRoomId: 'proj-hengwei', title: '衡微传感', summary: 'MEMS 传感器', dealId: null, dealType: null, round: null, fundingRound: null, askAmount: null, askCurrency: null,
     step: { n: 3, name: '评估与内部立项', gate: '立项', enteredAt: at(3), days: 3 },
     presence: { mood: 'calm', rank: 3, pendingInbox: 0, overdueTasks: 0, owed: 0, soonTasks: 0 } },
-  { projectRoomId: 'proj-yunfan', title: '沄帆生物', summary: '合成生物制造', dealId: null, dealType: null, round: null, askAmount: null, askCurrency: null,
+  { projectRoomId: 'proj-yunfan', title: '沄帆生物', summary: '合成生物制造', dealId: null, dealType: null, round: null, fundingRound: null, askAmount: null, askCurrency: null,
     step: { n: 1, name: '项目获取与登记', gate: null, enteredAt: at(2), days: 2 },
     presence: { mood: 'calm', rank: 3, pendingInbox: 0, overdueTasks: 0, owed: 0, soonTasks: 0 } },
-  { projectRoomId: 'proj-chongling', title: '崇岭导航', summary: '高精定位', dealId: null, dealType: null, round: null, askAmount: null, askCurrency: null,
+  { projectRoomId: 'proj-chongling', title: '崇岭导航', summary: '高精定位', dealId: null, dealType: null, round: null, fundingRound: null, askAmount: null, askCurrency: null,
     step: { n: 14, name: '签约交割与收费', gate: '交割与复盘结论', enteredAt: at(8), days: 8 },
     presence: { mood: 'calm', rank: 3, pendingInbox: 0, overdueTasks: 0, owed: 0, soonTasks: 1 } },
-  { projectRoomId: 'proj-luming', title: '鹿鸣出行', summary: '网约车队调度', dealId: null, dealType: null, round: null, askAmount: null, askCurrency: null,
+  { projectRoomId: 'proj-luming', title: '鹿鸣出行', summary: '网约车队调度', dealId: null, dealType: null, round: null, fundingRound: null, askAmount: null, askCurrency: null,
     step: { n: 5, name: '材料收集与核验', gate: null, enteredAt: at(15), days: 15 },
     presence: { mood: 'calm', rank: 3, pendingInbox: 0, overdueTasks: 0, owed: 0, soonTasks: 0 } },
-  { projectRoomId: 'proj-nanwan', title: '南湾智联', summary: '工业网关', dealId: null, dealType: null, round: null, askAmount: null, askCurrency: null,
+  { projectRoomId: 'proj-nanwan', title: '南湾智联', summary: '工业网关', dealId: null, dealType: null, round: null, fundingRound: null, askAmount: null, askCurrency: null,
     step: { n: 19, name: '交割收款', gate: '交割与复盘结论', enteredAt: at(7), days: 7 },
     presence: { mood: 'calm', rank: 3, pendingInbox: 0, overdueTasks: 0, owed: 0, soonTasks: 0 } },
-  { projectRoomId: 'proj-sanjing', title: '三径新材料', summary: '可降解材料', dealId: null, dealType: null, round: null, askAmount: null, askCurrency: null,
+  { projectRoomId: 'proj-sanjing', title: '三径新材料', summary: '可降解材料', dealId: null, dealType: null, round: null, fundingRound: null, askAmount: null, askCurrency: null,
     step: { n: 13, name: '条款与谈判准备', gate: '条款底线', enteredAt: at(19), days: 19 },
     presence: { mood: 'calm', rank: 3, pendingInbox: 0, overdueTasks: 0, owed: 0, soonTasks: 0 } },
-  { projectRoomId: 'proj-shixing', title: '拾星教育', summary: '素质教育', dealId: null, dealType: null, round: null, askAmount: null, askCurrency: null,
+  { projectRoomId: 'proj-shixing', title: '拾星教育', summary: '素质教育', dealId: null, dealType: null, round: null, fundingRound: null, askAmount: null, askCurrency: null,
     step: { n: 2, name: '初筛与创始人访谈', gate: null, enteredAt: at(22), days: 22 },
     presence: { mood: 'calm', rank: 3, pendingInbox: 0, overdueTasks: 0, owed: 0, soonTasks: 0 } },
 ]
@@ -380,13 +381,14 @@ const client: FaWorkbenchClient = {
   materials: async (roomId) => ({ items: roomId === XINGXI ? xingxiMaterials : [] }),
   institution: async (roomId) => (roomId === LANFENG ? lanfengProfile : emptyProfile(roomId)),
   summary: async (roomId) => ({ summary: mockSummary(roomId) }),
+  match: async (roomId) => ({ match: mockMatch(roomId) }),
   // 登记（新建和改名）：名单夹具跟着变，刷新后侧栏能看到新项目。
   registerProject: async ({ id, title }) => {
     registered.add(id)
     const existing = sidebar.projects.find((item) => item.projectRoomId === id)
     if (existing) existing.title = title
     else sidebar.projects.push({
-      projectRoomId: id, title, summary: null, dealId: null, dealType: null, round: null, askAmount: null, askCurrency: null,
+      projectRoomId: id, title, summary: null, dealId: null, dealType: null, round: null, fundingRound: null, askAmount: null, askCurrency: null,
       step: { n: 1, name: '项目获取与登记', gate: null, enteredAt: at(0), days: 1 },
       presence: { mood: 'calm', rank: 3, pendingInbox: 0, overdueTasks: 0, owed: 0, soonTasks: 0 },
     })

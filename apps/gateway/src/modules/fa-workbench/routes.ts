@@ -16,6 +16,8 @@ import { FaInboxService, type FaFeedbackConfirmEdits } from "./inbox.js";
 import { asRecord, engagementFieldsOf, taskOf } from "./inbox-payload.js";
 import { buildInstitutionProfile } from "./view-institution.js";
 import { buildProjectMaterials, type FaRoomFileLister } from "./view-materials.js";
+import { matchProject } from "../fa-data/project-match.js";
+import type { FaDataService } from "../fa-data/service.js";
 import { buildProjectTimeline, buildProjectWorkbench } from "./view-project.js";
 import { buildSidebar } from "./view-sidebar.js";
 import { buildToday, type FaMeetingStatesOf } from "./view-today.js";
@@ -43,11 +45,23 @@ export interface FaWorkbenchRouteOptions {
     kick: (dealId: string, reason: string) => void;
     canGenerate: () => boolean;
   };
+  /** 项目对投资人的批量匹配：界面上的匹配抽屉读这里。计算本身在 fa-data/project-match。 */
+  match?: {
+    service: FaDataService;
+  };
 }
 
 const RoomIdParams = Type.Object({ roomId: Type.String({ minLength: 1, maxLength: 128 }) });
+
+/** 匹配名单一次带回来的上限：推荐档全给，待核补到这么多家。 */
+const MATCH_CANDIDATE_LIMIT = 150;
 const InboxIdParams = Type.Object({ id: Type.String({ minLength: 1, maxLength: 128 }) });
 const TimezoneQuery = Type.Object({ timezone: Type.Optional(Type.String({ minLength: 1, maxLength: 64 })) });
+/** 匹配的匹配依据覆盖：轮次一个，赛道用竖线分隔（赛道名里可能有逗号）。 */
+const MatchQuery = Type.Object({
+  round: Type.Optional(Type.String({ minLength: 1, maxLength: 40 })),
+  tracks: Type.Optional(Type.String({ minLength: 1, maxLength: 600 })),
+});
 const ReadOnlyResponse = { 200: Type.Unknown() };
 const Tag = ["fa-workbench"];
 const TEXT_EDITS = ["projectUpdates", "personSignals", "institutionSignals", "reopenConditions"] as const;
@@ -184,6 +198,31 @@ export function faWorkbenchRoutes(
           if (dealId) options.draft.kick(dealId, "page-open");
         }
         return { draft };
+      } catch (error) {
+        sendError(reply, error);
+      }
+    });
+
+    // 项目对投资人的批量匹配：一次返回三档名单、每条的分数依据和资料缺口。
+    // round 和 tracks 不给时用项目档案里的；给了就按给的算，界面上改匹配依据时走这两个参数。
+    app.get("/v1/fa-workbench/projects/:roomId/match", {
+      schema: { tags: Tag, params: RoomIdParams, querystring: MatchQuery, response: ReadOnlyResponse },
+    }, async (request, reply) => {
+      try {
+        const dealId = dealIdOfRoom(db, request.params.roomId);
+        if (!dealId) return { match: null };
+        if (!options.match) return { match: null };
+        const deal = options.match.service.list("deals", { id: dealId }).items[0];
+        if (!deal) return { match: null };
+        const round = request.query.round?.trim();
+        const tracks = request.query.tracks?.split("|").map((track) => track.trim()).filter(Boolean);
+        const result = matchProject({ db, service: options.match.service }, deal, {
+          ...(round ? { round } : {}),
+          ...(tracks && tracks.length > 0 ? { tracks } : {}),
+        });
+        // 界面一次最多带 150 家：按推荐在前、待核在后的顺序取前 150。推荐档超过 150 时也截到这里，
+        // 用户要看完整名单去项目对话用 Agent 工具。出局档只给汇总，本来就不在名单里。
+        return { match: { ...result, candidates: result.candidates.slice(0, MATCH_CANDIDATE_LIMIT) } };
       } catch (error) {
         sendError(reply, error);
       }

@@ -5,6 +5,7 @@ import { contextBridge, ipcRenderer, webUtils } from 'electron'
 import type { KnowledgeAttachInput, KnowledgeEntityStatus } from '../shared/knowledge'
 import type {
   FaInstitutionProfileView,
+  FaProjectMatchView,
   FaProjectSummaryView,
   FaMaterialItem,
   FaProjectWorkbenchView,
@@ -610,6 +611,8 @@ const api: NxcoreDesktopApi = {
       invoke<FaInstitutionProfileView>('fa-workbench:institution', roomId, timezone),
     summary: (roomId: string) =>
       invoke<{ summary: FaProjectSummaryView | null }>('fa-workbench:summary', roomId),
+    match: (roomId: string, input?: { round?: string; tracks?: string[] }) =>
+      invoke<{ match: FaProjectMatchView | null }>('fa-workbench:match', roomId, input),
   },
   faData: {
     list: <K extends FaResourceName>(resource: K, query?: FaListQuery) =>

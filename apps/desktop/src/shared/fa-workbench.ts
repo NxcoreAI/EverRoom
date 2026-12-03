@@ -34,6 +34,8 @@ export interface FaSidebarProject {
   dealId: string | null
   dealType: FaDealType | null
   round: string | null
+  /** 项目档案里的融资轮次，例如“天使轮”；名单名称下面显示的就是它。 */
+  fundingRound: string | null
   askAmount: number | null
   askCurrency: string | null
   step: FaStepView
@@ -352,6 +354,64 @@ export interface FaWorkbenchApi {
   institution(roomId: string, timezone?: string): Promise<FaInstitutionProfileView>
   /** 项目概览的自动总结：助手按项目资料写的，不靠用户先聊天。没写过时 summary 里有一句说明。 */
   summary(roomId: string): Promise<{ summary: FaProjectSummaryView | null }>
+  /** 项目对投资人的批量匹配：三档名单，每档按分数降序。项目还没有新表那一行时 match 是 null。 */
+  match(roomId: string, input?: FaProjectMatchInput): Promise<{ match: FaProjectMatchView | null }>
+}
+
+export type FaMatchTier = 'recommend' | 'review' | 'excluded'
+
+/** 界面上改匹配依据时带上：不给就用项目档案里的。 */
+export interface FaProjectMatchInput {
+  round?: string
+  tracks?: string[]
+}
+
+export interface FaMatchScoreItem {
+  /** 分数项名称，例如「赛道」「阶段」「历史对接」。 */
+  factor: string
+  points: number
+  /** 这一项为什么得分或不得分。 */
+  basis: string
+}
+
+export interface FaMatchContact {
+  id: string
+  name: string
+  title: string
+  /** 联系人为什么被选中。 */
+  why: string
+}
+
+export interface FaMatchCandidateView {
+  firmId: string
+  firmName: string
+  /** 0 到 100。 */
+  score: number
+  tier: FaMatchTier
+  breakdown: FaMatchScoreItem[]
+  /** 硬筛出局的理由（只有出局档有）。 */
+  reasons: string[]
+  /** 本项目的跟进状态；没对接过是 null，表示「未接触」。 */
+  followStatus: string | null
+  lastFeedback: string | null
+  contacts: FaMatchContact[]
+  /** 投过的公司，最多 6 家。 */
+  portfolio: string[]
+  /** 资料缺什么。只提示，不影响分数和分档。 */
+  gaps: string[]
+  /** 被上限压住：阶段没填，或者没有投资记录也没有本项目对接记录。这类最高只到待核。 */
+  capped: boolean
+}
+
+export interface FaProjectMatchView {
+  project: { dealId: string; title: string; round: string; tracks: string[] }
+  counts: { recommend: number; review: number; excluded: number; total: number }
+  /** 赛道认知来源：调用方给的、按项目赛道从投资记录里找的、没有。 */
+  comparableSource: 'input' | 'portfolio' | 'none'
+  /** 出局按理由归类计数。出局者不逐家列出。 */
+  excludedSummary: Array<{ reason: string; count: number }>
+  candidates: FaMatchCandidateView[]
+  notes: string[]
 }
 
 /** 项目概览的自动总结。 */

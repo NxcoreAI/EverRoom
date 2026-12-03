@@ -2604,6 +2604,7 @@ export async function createServer(config: GatewayConfig, overrides: ServerOverr
       kick: kickDraft,
       canGenerate: () => faDraftScheduler.ready,
     },
+    match: { service: faDataService },
   }));
 
   return app;

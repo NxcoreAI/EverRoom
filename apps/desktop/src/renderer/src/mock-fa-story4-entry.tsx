@@ -168,7 +168,7 @@ const client: FaWorkbenchClient = {
       pendingCount: 0,
       steps: Array.from({ length: 15 }, (_, index) => ({ n: index + 1, name: `环节 ${String(index + 1)}`, gate: null })),
       projects: deals.map((row) => ({
-        projectRoomId: row.room_id, title: row.short_name, summary: row.highlights, dealId: row.id, dealType: "equity", round: row.funding_round,
+        projectRoomId: row.room_id, title: row.short_name, summary: row.highlights, dealId: row.id, dealType: "equity", round: row.funding_round, fundingRound: row.funding_round,
         askAmount: null, askCurrency: null, step: { n: 9, name: '定向触达与约见', gate: null, enteredAt: at(6), days: 6 },
         presence: { mood: 'calm', rank: 3, pendingInbox: 0, overdueTasks: 0, owed: 0, soonTasks: 0 },
       })),
@@ -192,6 +192,7 @@ const client: FaWorkbenchClient = {
   materials: async () => ({ items: [] }),
   institution: async () => { throw new Error('验证页没有机构档案') },
   summary: async (roomId) => ({ summary: mockSummary(roomId) }),
+  match: async () => ({ match: null }),
   registerProject: async ({ id, title }) => {
     const existing = (await data.list('deals')).items.find((row) => row.room_id === id)
     if (!existing) await data.create('deals', { room_id: id, short_name: title, status: 'Leads' } as never)

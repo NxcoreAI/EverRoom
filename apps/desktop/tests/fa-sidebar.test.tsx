@@ -30,7 +30,7 @@ const sidebar: FaSidebarView = {
   pendingCount: 1,
   steps: [],
   projects: [{
-    projectRoomId: 'proj-xingxi', title: '星析科技', summary: null, dealId: null, dealType: null, round: null, askAmount: null, askCurrency: null,
+    projectRoomId: 'proj-xingxi', title: '星析科技', summary: null, dealId: null, dealType: null, round: null, fundingRound: '天使轮', askAmount: null, askCurrency: null,
     step: { n: 11, name: '会后反馈与跟进', gate: null, enteredAt: at(-38), days: 38 },
     presence: { mood: 'need', rank: 0, pendingInbox: 1, overdueTasks: 0, owed: 0, soonTasks: 0 },
   }],
@@ -44,6 +44,7 @@ const client: FaWorkbenchClient = {
   materials: async () => ({ items: [] }),
   institution: async () => { throw new Error('not mounted') },
   summary: async () => ({ summary: null }),
+  match: async () => ({ match: null }),
   registerProject: async () => undefined,
 }
 
@@ -177,6 +178,9 @@ describe('FA 名单一栏', () => {
     expect(onOpenSearch).toHaveBeenCalledTimes(1)
     // 没收起时没有分隔线；标签显示文字，不另加 aria-label。
     expect(expanded.root.findAll((node) => node.props.className === 'fa-side-rule')).toHaveLength(0)
+    // 名称下面写真实融资轮次，不写环节。
+    const subs = expanded.root.findAll((node) => node.props.className === 'fa-row-sub')
+    expect(subs.map(textOf)).toEqual(['天使轮'])
     const expandedTabs = expanded.root.findAll((node) => node.type === 'button' && node.props.className === 'fa-side-tab')
     expect(expandedTabs.map((node) => node.props['aria-label'])).toEqual([undefined, undefined, undefined, undefined, undefined, undefined])
   })

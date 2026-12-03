@@ -109,7 +109,7 @@ async function boot(): Promise<void> {
   const sidebar: FaSidebarView = {
     pendingCount: 2, steps: [],
     projects: deals.map((deal) => ({
-      projectRoomId: deal.room_id, title: deal.short_name, summary: null, dealId: deal.id, dealType: null, round: deal.funding_round,
+      projectRoomId: deal.room_id, title: deal.short_name, summary: null, dealId: deal.id, dealType: null, round: deal.funding_round, fundingRound: deal.funding_round,
       askAmount: null, askCurrency: null, step: STEP, presence: PRESENCE,
     })),
     institutions: [],
@@ -126,9 +126,10 @@ async function boot(): Promise<void> {
     materials: async (roomId) => ({ items: roomId === XINGXI ? materials : [] }),
     institution: async (roomId) => emptyProfile(roomId),
     summary: async () => ({ summary: null }),
+    match: async () => ({ match: null }),
     registerProject: async ({ id, title }) => {
       if (!sidebar.projects.some((item) => item.projectRoomId === id)) {
-        sidebar.projects.push({ projectRoomId: id, title, summary: null, dealId: null, dealType: null, round: null, askAmount: null, askCurrency: null, step: STEP, presence: PRESENCE })
+        sidebar.projects.push({ projectRoomId: id, title, summary: null, dealId: null, dealType: null, round: null, fundingRound: null, askAmount: null, askCurrency: null, step: STEP, presence: PRESENCE })
       }
       return { id, title, kind: '项目' }
     },
