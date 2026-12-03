@@ -26,7 +26,30 @@
   display: grid;
   height: 100%;
   min-height: 0;
+  /* 内容区和对话区中间空出 --fa-split-gap，那条竖线画在 gap 正中（见下面的 ::before）。 */
+  column-gap: var(--fa-split-gap);
   grid-template-columns: minmax(0, 1fr) var(--fa-chat);
+}
+
+/* 内容区和对话区之间的分隔线：悬在 gap 正中，上下留出 gap，不和窗口或栏的边界相连。
+   只在对话区展开时画；收起时那一栏只剩一条窄边，不画。 */
+.fa-overlay {
+  position: relative;
+}
+.fa-overlay::before {
+  content: "";
+  position: absolute;
+  z-index: 1;
+  top: var(--fa-split-gap);
+  bottom: var(--fa-split-gap);
+  /* 对话区宽 --fa-chat，gap 宽 --fa-split-gap：线落在 gap 的中点 */
+  right: calc(var(--fa-chat) + var(--fa-split-gap) / 2);
+  width: 1px;
+  background: var(--fa-line);
+  pointer-events: none;
+}
+.fa-wb[data-chat='closed'] > .fa-stage > .fa-st-level:last-child .fa-overlay::before {
+  content: none;
 }
 
 .fa-wb[data-chat='closed'] > .fa-stage > .fa-st-level:last-child .fa-overlay {
@@ -72,10 +95,8 @@
   transition: transform 240ms cubic-bezier(.22, 1, .36, 1), opacity 180ms ease;
 }
 
-/* 一级页：首页和项目页。不被压住时不画右边线（右边那一栏本来就不是它的一部分）。 */
-.fa-st-general {
-  border-right: 1px solid var(--fa-line);
-}
+/* 一级页：首页和项目页。与对话区之间的线由 .fa-overlay 的 ::before 画，这里不再单独画右线，
+   免得收起对话区、滑层进出时多出一条贴边或叠在一起的线。 */
 
 /* 被压住的一级页：往左让开一点，看起来在下面。它只在进出的那 240ms 里画，滑完就藏起来。 */
 .fa-st-level.fa-st-below {
@@ -143,23 +164,26 @@
   background: var(--fa-paper);
 }
 
+/* 和一级页顶上的「返回」（.fa-return-link）同一个样子：无底色文字链，悬停才铺底。 */
 .fa-obj-back {
   display: inline-flex;
   flex: none;
   align-items: center;
-  gap: 2px;
-  height: 32px;
-  padding: 0 10px 0 6px;
+  gap: 4px;
+  height: 26px;
+  margin-left: -6px;
+  padding: 0 8px 0 6px;
   border: 0;
-  border-radius: 9px;
-  background: var(--fa-well);
-  color: var(--fa-ink);
+  border-radius: 8px;
+  background: none;
+  color: var(--fa-ink-2);
   font: 500 12.5px/1 var(--fa-font);
   cursor: pointer;
 }
 
 .fa-obj-back:hover {
-  background: var(--fa-well-2);
+  background: var(--fa-well);
+  color: var(--fa-ink);
 }
 
 .fa-objhead-face {

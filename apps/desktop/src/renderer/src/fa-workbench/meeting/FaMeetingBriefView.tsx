@@ -197,7 +197,7 @@ export function FaMeetingBriefView({ eventId, onBack }: { eventId: string; onBac
     <div className="fa-cx fa-cx-cbody fa-mt-brief" data-brief={eventId}>
       <div className="fa-mt-reader">
         <button ref={backRef} type="button" className="fa-mt-back" onClick={onBack}>
-          <ArrowLeft size={15} strokeWidth={1.8} aria-hidden="true" />
+          <ArrowLeft size={15} strokeWidth={1.9} aria-hidden="true" />
           <span>{t('faWorkbench:mtg.back')}</span>
         </button>
       </div>

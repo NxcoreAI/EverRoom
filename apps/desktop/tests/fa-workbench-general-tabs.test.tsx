@@ -40,7 +40,7 @@ async function load() {
   // 内容区那一栏在载入时就碰 window：测试环境先给一个最小的。
   stubWindow()
   vi.resetModules()
-  const [library, body, model, calendar, contacts, state, tabs, back, context, investors, calPage, views, page, roster, eventsPage, eventsModel, ownership, eventArchive] = await Promise.all([
+  const [library, body, model, calendar, contacts, state, tabs, context, investors, calPage, views, page, roster, eventsPage, eventsModel, ownership, eventArchive] = await Promise.all([
     import('../src/renderer/src/fa-workbench/content/FaLibrary'),
     import('../src/renderer/src/fa-workbench/content/general/FaGeneralBody'),
     import('../src/renderer/src/fa-workbench/content/general/investorsModel'),
@@ -48,7 +48,6 @@ async function load() {
     import('../src/renderer/src/fa-workbench/content/general/ContactsPage'),
     import('../src/renderer/src/fa-workbench/content/general/generalState'),
     import('../src/renderer/src/fa-workbench/content/general/FaGeneralTabs'),
-    import('../src/renderer/src/fa-workbench/content/general/FaInstitutionBack'),
     import('../src/renderer/src/fa-workbench/FaWorkbenchContext'),
     import('../src/renderer/src/fa-workbench/content/general/InvestorsPage'),
     import('../src/renderer/src/fa-workbench/content/general/CalendarPage'),
@@ -64,7 +63,7 @@ async function load() {
     ...library, ...body, ...model, ...calendar, ...state, ...tabs, ...views,
     stateModule: state,
     ContactsPage: contacts.ContactsPage, teammatesOf: contacts.teammatesOf,
-    FaInstitutionBack: back.FaInstitutionBack, FaWorkbenchProvider: context.FaWorkbenchProvider, useFaWorkbench: context.useFaWorkbench,
+    FaWorkbenchProvider: context.FaWorkbenchProvider, useFaWorkbench: context.useFaWorkbench,
     InvestorsPage: investors.InvestorsPage, CalendarPage: calPage.CalendarPage,
     FaWorkbenchPage: page.FaWorkbenchPage, FaSidebarNav: roster.FaSidebarNav, EventsPage: eventsPage.EventsPage, EventArchivePage: eventArchive.EventArchivePage, ...eventsModel,
     FaOwnershipProvider: ownership.FaOwnershipProvider,
@@ -584,13 +583,22 @@ describe('首页标签页：通讯录的顺序、联系方式的查看记录、�
     expect([...m.contactViewsToday()]).toEqual(['c-wang', 'c-chen'])
   })
 
-  it('来处只给那一家机构取一次，取过就清掉', async () => {
+  it('首页停在哪一页，打开二级页时来处就是那一页；打开另一层时重记；Esc 回去以后来处跟着换', async () => {
     const m = await load()
-    m.setFaGeneralBack('inst-1', 'investors')
-    expect(m.takeFaGeneralBack('inst-2')).toBeNull()
-    expect(m.takeFaGeneralBack('inst-1')).toBe('investors')
-    m.clearFaGeneralBack()
-    expect(m.takeFaGeneralBack('inst-1')).toBeNull()
+    m.setFaGeneralTab('investors')
+    m.rememberFromTab()
+    // 来处是投资人那一页
+    m.rememberEntry({ kind: 'institution', roomId: 'inst-1' }, { homeLaidOut: true, root: null })
+    expect(m.stateModule.faReturnNow()).toEqual({ kind: 'general', tab: 'investors' })
+    // 在机构档案里点进它的投资人、再换一家机构：来处不变
+    m.rememberEntry({ kind: 'person', personId: 'p-1' }, { homeLaidOut: false, root: null }, 'investors')
+    m.rememberEntry({ kind: 'institution', roomId: 'inst-2' }, { homeLaidOut: false, root: null }, 'investors')
+    expect(m.stateModule.faReturnNow()).toEqual({ kind: 'general', tab: 'investors' })
+    // Esc 回到首页那一层：来处就是首页那一页
+    m.rememberEntry(null, { homeLaidOut: true, root: null })
+    expect(m.stateModule.faReturnNow()).toEqual({ kind: 'general', tab: 'investors' })
+    m.clearFaReturn()
+    expect(m.stateModule.faReturnNow()).toBeNull()
   })
 })
 
@@ -776,8 +784,8 @@ describe('首页“通讯录”页、标签栏、档案页的进出', () => {
     render()
     act(() => { m.setFaGeneralTab('calendar') })
     render()
-    // 从机构页回来：回到走以前那一页
-    act(() => { m.returnToFaGeneralTab('investors'); m.enterFaGeneralView() })
+    // 从机构页打开别的一页、回来：标签停在上次那一页，不拨回概览
+    act(() => { m.setFaGeneralTab('investors') })
     render()
     // 读的时候同一帧里的几次渲染都算：只看每次挂上来第一次读到的值
     const firsts = saw.filter((tab, index) => index === 0 || tab !== saw[index - 1])
@@ -811,11 +819,16 @@ describe('首页“通讯录”页、标签栏、档案页的进出', () => {
     expect(textOf(byClass(renderer, 'fa-label-n')[0]!)).toBe('9')
   })
 
-  it('机构页的“返回”：来处记着是哪一家机构、哪一页；来处不是这家机构时不带', async () => {
+  it('打开二级页时记来处：从应用的别的页进来就是那一页；打开另一层时重记', async () => {
     const m = await load()
-    m.setFaGeneralBack('inst-1', 'investors')
-    expect(m.takeFaGeneralBack('inst-1')).toBe('investors')
-    expect(m.takeFaGeneralBack('inst-9')).toBeNull()
+    m.setFaGeneralTab('events')
+    m.rememberEntry({ kind: 'event', eventId: 'e-1' }, { homeLaidOut: true, root: null })
+    expect(m.faReturnNow()).toEqual({ kind: 'general', tab: 'events' })
+    // 首页没挂着、从应用的别的页进来：来处是那一页
+    m.rememberEntry({ kind: 'institution', roomId: 'inst-1' }, { homeLaidOut: false, root: null, away: 'files' })
+    expect(m.faReturnNow()).toEqual({ kind: 'page', page: 'files' })
+    m.clearFaReturn()
+    expect(m.faReturnNow()).toBeNull()
   })
 
   it('走真的工作台页面：标签竖排在侧栏，打开在概览；点“项目”出看板，点卡片进项目页；投资人页里点“机构页”进了真的机构页，页首的返回回到投资人那一页，那一家还展开着', async () => {
@@ -878,10 +891,10 @@ describe('首页“通讯录”页、标签栏、档案页的进出', () => {
     const back = renderer.root.findAll((node) => node.type === 'button' && hasClass(node, 'fa-obj-back'))
     expect(back).toHaveLength(1)
 
-    // 点返回：回到首页。档案页是从项目那一页点进来的，退回来落在一级页（首页），不再停在投资人那一页，
-    // 那一行也不再展开着。
+    // 点返回：回到打开档案以前的那一页（投资人），那一行还在这份清单里。
     await clickNode(back[0], '机构页的“返回”')
-    expect(rowOf(renderer, 'f:firm-lanfeng')).toBeUndefined()
+    expect(selected()).toEqual([false, false, true, false, false, false])
+    expect(rowOf(renderer, 'f:firm-lanfeng')).toBeDefined()
 
     // 已经在首页里，侧栏里再点一次“概览”：回到概览。各页自己的状态还在，切回去还展开着
     await clickNode(sideTabs()[0], '侧栏的“概览”标签')

@@ -1120,7 +1120,7 @@ export function App() {
         openRoomOnboardingRef.current = openRoomOnboarding
         return (
       <>
-      <FaWorkbenchProvider>
+      <FaWorkbenchProvider activePage={activePage} onNavigate={navigate}>
       <div
       className="app-shell"
       data-shell="fa"

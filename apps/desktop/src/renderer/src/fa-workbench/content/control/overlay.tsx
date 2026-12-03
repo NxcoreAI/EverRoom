@@ -9,8 +9,9 @@
  * 第三级（从二级页再进去）的返回回到第二级，字号比第二级小一号。
  */
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
-import { ChevronLeft, X } from 'lucide-react'
+import { ArrowLeft, X } from 'lucide-react'
 import { useLocale } from '@/i18n/LocaleContext'
+import { faReturnLabel, useFaReturn } from '../general/generalState'
 
 export const FA_SLIDE_MS = 240
 const REDUCED = '(prefers-reduced-motion: reduce)'
@@ -120,12 +121,13 @@ export function FaDrawer({
 
 /* ── 二级页的对象头 ── */
 
-export function FaBackButton({ onClick }: { onClick: () => void }) {
+export function FaBackButton({ onClick, label }: { onClick: () => void; label?: string }) {
   const { t } = useLocale()
+  const text = label ?? t('faWorkbench:obj.back')
   return (
-    <button type="button" className="fa-obj-back" aria-label={t('faWorkbench:obj.back')} onClick={onClick}>
-      <ChevronLeft size={15} strokeWidth={1.9} aria-hidden="true" />
-      <span>{t('faWorkbench:obj.back')}</span>
+    <button type="button" className="fa-obj-back" aria-label={text} onClick={onClick}>
+      <ArrowLeft size={15} strokeWidth={1.9} aria-hidden="true" />
+      <span>{text}</span>
     </button>
   )
 }
@@ -141,6 +143,7 @@ export function FaObjectHeader({
   actions,
   onBack,
   level = 2,
+  backLabel,
 }: {
   face: ReactNode
   name: ReactNode
@@ -148,8 +151,12 @@ export function FaObjectHeader({
   actions?: ReactNode
   onBack: () => void
   level?: 2 | 3
+  /** 「返回」上写来处。不写就是「返回」。 */
+  backLabel?: string
 }) {
+  const { t } = useLocale()
   const titleRef = useRef<HTMLHeadingElement>(null)
+  const back = useFaReturn()
   const first = useRef(true)
   useEffect(() => {
     if (!first.current) return
@@ -159,7 +166,7 @@ export function FaObjectHeader({
   }, [])
   return (
     <header className="fa-objhead" data-level={level}>
-      <FaBackButton onClick={onBack} />
+      <FaBackButton onClick={onBack} label={backLabel ?? faReturnLabel(back, t)} />
       <span className="fa-objhead-face" aria-hidden="true">{face}</span>
       <div className="fa-objhead-who">
         <h1 ref={titleRef} tabIndex={-1}>{name}</h1>

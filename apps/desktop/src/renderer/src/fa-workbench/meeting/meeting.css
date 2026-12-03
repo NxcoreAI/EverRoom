@@ -14,26 +14,30 @@
   padding-top: 14px;
 }
 
+/* 和一级页顶上的「返回」（.fa-return-link）同一个样子：无底色文字链，悬停才铺底。 */
 .fa-mt-back {
   display: inline-flex;
+  flex: none;
   align-items: center;
-  gap: 6px;
-  padding: 0;
+  gap: 4px;
+  height: 26px;
+  margin-left: -6px;
+  padding: 0 8px 0 6px;
   border: 0;
+  border-radius: 8px;
   background: none;
-  color: var(--fa-ink);
-  font-size: 13px;
-  font-weight: 500;
+  color: var(--fa-ink-2);
+  font: 500 12.5px/1 var(--fa-font);
   cursor: pointer;
 }
 
 .fa-mt-back:hover {
-  text-decoration: underline;
-  text-underline-offset: 3px;
+  background: var(--fa-well);
+  color: var(--fa-ink);
 }
 
 .fa-mt-back svg {
-  color: var(--fa-ink-2);
+  flex: none;
 }
 
 .fa-mt-title {

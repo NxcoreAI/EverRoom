@@ -15,7 +15,8 @@ import type {
 import { useEffect, useRef, useState, type RefObject } from 'react'
 import { FaContentArea } from '../content/FaContentArea'
 import { useFaInboxSettle } from '../FaWorkbenchContext'
-import { FaGeneralTabIcon, FaGeneralTabPage, useFaGeneralEntry } from '../content/general/FaGeneralTabs'
+import { FaGeneralTabIcon, FaGeneralTabPage } from '../content/general/FaGeneralTabs'
+import { FaReturnLink } from '../content/general/FaReturnLink'
 import { FA_GENERAL_TABS, useFaGeneralTab } from '../content/general/generalState'
 import { FA_CONTENT_BLOCKS, type FaContentBlock, type FaContentJump } from '../content/FaProjectContent'
 
@@ -149,7 +150,6 @@ export function FaGeneralRail({
   innerRef?: RefObject<HTMLElement>
 }) {
   const { t } = useLocale()
-  useFaGeneralEntry()
   const tab = useFaGeneralTab()
   const listed = useFaProjectList()
   const [busy, setBusy] = useState<string | null>(null)
@@ -172,6 +172,7 @@ export function FaGeneralRail({
   const label = FA_GENERAL_TABS.find((option) => option.id === tab)?.label ?? 'faWorkbench:g.tab.overview'
   return (
     <RailShell innerRef={innerRef}>
+      <FaReturnLink />
       <RailHeader
         avatar={tab === 'overview' ? <FaGeneralFace size="lg" /> : <span className="fa-g-tab-face"><FaGeneralTabIcon tab={tab} /></span>}
         name={t(label)}
@@ -292,10 +293,13 @@ export function FaProjectRail({
     setJumped(target.to)
     window.dispatchEvent(new CustomEvent('FA_JUMP', { detail: { target: `#${JUMP_IDS[target.to]}`, block: target.block } }))
   }
-  const note = jumpedTitle ?? (view?.step && current?.life !== 'leads' ? t('faWorkbench:step.label', { n: view.step.n, name: view.step.name }) : current?.note ?? '')
+  // 身份行的说明写项目真实融资轮次（Pitch、Pre-A 轮这种）；没填轮次才落回旧的环节/近况文案。
+  const round = current?.deal.funding_round?.trim() ? current.deal.funding_round : null
+  const note = jumpedTitle ?? round ?? (view?.step && current?.life !== 'leads' ? t('faWorkbench:step.label', { n: view.step.n, name: view.step.name }) : current?.note ?? '')
 
   return (
     <RailShell innerRef={innerRef}>
+      <FaReturnLink />
       <RailHeader
         avatar={<FaFace who={whoOf(project.projectRoomId, project.title)} mood={presence.mood} large />}
         name={project.title}

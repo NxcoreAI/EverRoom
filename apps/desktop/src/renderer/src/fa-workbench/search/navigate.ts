@@ -7,7 +7,7 @@ import type { PageId } from '@/data/navigation'
 import type { SearchHitDto } from '../../../../shared/search'
 import { toggleFaChatPanel } from '../chat/chatPanel'
 import { requestFaBlock } from '../content/blockRequest'
-import { returnToFaGeneralTab, setFaGeneralTab, type FaGeneralTab } from '../content/general/generalState'
+import { clearFaReturn, setFaGeneralTab, type FaGeneralTab } from '../content/general/generalState'
 import { useFaWorkbench } from '../FaWorkbenchContext'
 import { touchFaRecent } from './recent'
 import { requestFaReveal, revealNode, whenDrawn } from './reveal'
@@ -38,6 +38,8 @@ export function useFaSearchOpen(deps: FaSearchOpenDeps): (hit: FaSearchHit) => v
     switch (target.kind) {
       case 'project': {
         if (target.block) requestFaBlock(target.roomId, target.block)
+        // 搜索结果打开的项目不在来处那一摞里：以前记的来处不算数。
+        clearFaReturn()
         openProject(target.roomId)
         onNavigate('home')
         if (target.reveal) requestFaReveal(target.reveal)
@@ -54,14 +56,13 @@ export function useFaSearchOpen(deps: FaSearchOpenDeps): (hit: FaSearchHit) => v
       }
       case 'general': {
         const tab = target.tab as FaGeneralTab
-        // 首页的内容区已经挂着：直接切页。还没挂（在项目里、机构页里，或者不在工作台页上）：
-        // 先记下“从这一页来”，它挂上来时会回到记下的那一页，不然会回到概览。
+        // 首页的内容区已经挂着：直接切页。还没挂（在项目里、机构页里，或者在应用的别的页上）：
+        // 整摞换成首页，再切到这一页。
         const drawn = typeof document !== 'undefined' && document.querySelector('.fa-rail') !== null
         onNavigate('home')
         if (view.kind === 'general' && drawn) {
           setFaGeneralTab(tab)
         } else {
-          returnToFaGeneralTab(tab)
           openGeneral()
           setFaGeneralTab(tab)
         }
@@ -70,6 +71,7 @@ export function useFaSearchOpen(deps: FaSearchOpenDeps): (hit: FaSearchHit) => v
         return
       }
       case 'institution':
+        clearFaReturn()
         openInstitution(target.roomId)
         onNavigate('home')
         return

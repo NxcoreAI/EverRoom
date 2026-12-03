@@ -3,36 +3,14 @@
  * 标签竖排在侧栏里（见 FaSidebarNav），内容区跟着现在选中的那一页画。
  * 概览那一段还是原来的 FaContentArea，这里不动它；项目是看板；另外四页各是一个组件，都在这个目录里。
  */
-import { useEffect, useLayoutEffect, useRef } from 'react'
-import { useLocale } from '@/i18n/LocaleContext'
-import { useFaWorkbench } from '../../FaWorkbenchContext'
 import type { FaListedProject } from '../FaProjectList'
 import { CalendarPage } from './CalendarPage'
 import { ContactsPage } from './ContactsPage'
 import { EventsPage } from './EventsPage'
 import { InvestorsPage } from './InvestorsPage'
 import { ProjectsBoard } from './ProjectsBoard'
-import { enterFaGeneralView, useFaGeneralTab, type FaGeneralTab } from './generalState'
+import type { FaGeneralTab } from './generalState'
 import './general.css'
-
-/** 侧栏标签按下以后跳到首页：从项目页或机构页切回首页，内容区换成选中的那一页。 */
-export function useFaGeneralEntry(): void {
-  // 开发模式下 React 会把挂载的副作用跑两遍：用 ref 挡住第二遍，不然从机构页返回时又被拨回概览。
-  const entered = useRef(false)
-  useLayoutEffect(() => {
-    if (entered.current) return
-    entered.current = true
-    enterFaGeneralView()
-  }, [])
-  // 已经在首页里时又点了一次侧栏的标签：回到概览。名单每点一次都换一个新的视图对象，栏没有重新挂上，只能靠这个认出来。
-  const { view } = useFaWorkbench()
-  const openedWith = useRef(view)
-  useEffect(() => {
-    if (openedWith.current === view) return
-    openedWith.current = view
-    enterFaGeneralView()
-  }, [view])
-}
 
 /** 侧栏每个标签前面画的小图标。没有图片资源，用简单的形状区分。 */
 export function FaGeneralTabIcon({ tab }: { tab: FaGeneralTab }) {

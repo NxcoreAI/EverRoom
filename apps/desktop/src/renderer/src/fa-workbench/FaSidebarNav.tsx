@@ -1,4 +1,4 @@
-import { PanelLeft, Plus, Search } from 'lucide-react'
+import { ArrowLeftFromLine, PanelLeft, Plus, Search } from 'lucide-react'
 import { useState, type KeyboardEvent } from 'react'
 import type { PageId } from '@/data/navigation'
 import { useLocale } from '@/i18n/LocaleContext'
@@ -6,12 +6,12 @@ import type { FaSidebarProject } from '../../../shared/fa-workbench'
 import { FaFace } from './avatar'
 import { openFaDialog } from './dialogs/store'
 import { FaGeneralTabIcon } from './content/general/FaGeneralTabs'
-import { FA_GENERAL_TABS, returnToFaGeneralTab, setFaGeneralTab, useFaGeneralTab, type FaGeneralTab } from './content/general/generalState'
+import { FA_GENERAL_TABS, setFaGeneralTab, useFaGeneralTab, useFaReturn, type FaGeneralTab } from './content/general/generalState'
 import { faNavTargetOf, useFaWorkbench } from './FaWorkbenchContext'
 import { useFaRecentProjects } from './search/recent'
 import { whoOf } from './roster'
 
-/** 名单里的一行：名字下面是状态加正在做的工作。 */
+/** 名单里的一行：名字下面是项目的真实融资轮次，例如“天使轮”。 */
 function ProjectRow({
   project, current, collapsed, tabIndex, onOpen, onKeyDown,
 }: {
@@ -23,7 +23,8 @@ function ProjectRow({
   onKeyDown: (event: KeyboardEvent<HTMLButtonElement>) => void
 }) {
   const { t } = useLocale()
-  const sub = project.summary || t('faWorkbench:step.label', { n: project.step.n, name: project.step.name })
+  // 名称下面写真实融资轮次；档案里还没填轮次的项目不写这一行。
+  const sub = project.fundingRound || null
   return (
     <button
       type="button"
@@ -31,7 +32,7 @@ function ProjectRow({
       data-roster-key={project.projectRoomId}
       data-current={String(current)}
       tabIndex={tabIndex}
-      title={collapsed ? project.title : sub}
+      title={collapsed ? project.title : sub ?? undefined}
       aria-label={collapsed ? project.title : undefined}
       onClick={onOpen}
       onKeyDown={onKeyDown}
@@ -39,7 +40,7 @@ function ProjectRow({
       <FaFace who={whoOf(project.projectRoomId, project.title)} mood={project.presence.mood} />
       <span className="fa-row-text">
         <span className="fa-row-name">{project.title}</span>
-        <span className="fa-row-sub">{sub}</span>
+        {sub ? <span className="fa-row-sub">{sub}</span> : null}
       </span>
       <span className="fa-row-n">{t('faWorkbench:step.day', { n: project.step.days })}</span>
     </button>
@@ -60,7 +61,12 @@ export function FaSidebarNav({ activePage, onNavigate, collapsed = false, onTogg
   onOpenSearch?: () => void
 }) {
   const { t } = useLocale()
-  const { view, sidebar, sidebarError, actionError, openGeneral, openProject } = useFaWorkbench()
+  const { view, sidebar, sidebarError, actionError, openGeneral, openProject, goBack } = useFaWorkbench()
+  // 打开着的二级页（或者从别处点开的项目）可以退回打开它的地方：按钮跟在收放、搜索两个圆按钮后面。
+  const back = useFaReturn()
+  // 项目页有自己的「返回」行；从别处打开、底下还压着一层时，侧栏这里也放一个。
+  const canReturn = view.kind === 'institution' || view.kind === 'person' || view.kind === 'event'
+    || (view.kind === 'project' && (view.followup !== undefined || back !== null))
   const recentRooms = useFaRecentProjects()
   const tab = useFaGeneralTab()
   const onHome = activePage === 'home'
@@ -111,8 +117,8 @@ export function FaSidebarNav({ activePage, onNavigate, collapsed = false, onTogg
   // 标签：已经在首页里就直接换页；从项目页或机构页回来时先记下来处，首页挂上来会回到这一页（照搜索结果打开首页的做法）。
   const pickGeneralTab = (next: FaGeneralTab): void => {
     if (onHome && view.kind === 'general') { setFaGeneralTab(next); return }
-    returnToFaGeneralTab(next)
     openGeneral()
+    setFaGeneralTab(next)
     onNavigate('home')
   }
 
@@ -141,6 +147,17 @@ export function FaSidebarNav({ activePage, onNavigate, collapsed = false, onTogg
                 onClick={onOpenSearch}
               >
                 <Search strokeWidth={1.8} aria-hidden="true" />
+              </button>
+            ) : null}
+            {canReturn ? (
+              <button
+                type="button"
+                className="fa-side-btn"
+                title={t('faWorkbench:obj.back')}
+                aria-label={t('faWorkbench:obj.back')}
+                onClick={() => { goBack() }}
+              >
+                <ArrowLeftFromLine strokeWidth={1.8} aria-hidden="true" />
               </button>
             ) : null}
             <button
