@@ -60,11 +60,11 @@ export interface FaStepView {
   name: string;
   gate: string | null;
   enteredAt: string;
-  /** 在这个环节的第几天，从 1 起。 */
+  /** 项目的第几天，自建档日起，从 1 起；不随环节推进重置。 */
   days: number;
 }
 
-/** 项目当前环节的展示信息。没有交易记录时按环节一、自项目建档时算起。 */
+/** 项目当前环节的展示信息。没有交易记录时按环节一；天数始终自项目建档日起算。 */
 export function faStepView(
   deal: { currentStep: number; stepEnteredAt: Date } | null,
   projectCreatedAt: Date,
@@ -78,6 +78,6 @@ export function faStepView(
     name: step.name,
     gate: step.gate,
     enteredAt: enteredAt.toISOString(),
-    days: today.dayNumber - dayNumber(enteredAt, timezone) + 1,
+    days: today.dayNumber - dayNumber(projectCreatedAt, timezone) + 1,
   };
 }

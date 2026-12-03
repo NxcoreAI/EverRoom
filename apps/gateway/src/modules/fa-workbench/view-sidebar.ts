@@ -6,6 +6,7 @@ import type { GatewayDatabase } from "../../infrastructure/database/client.js";
 import {
   faInvestments,
   faPositions,
+  faProjects,
   type faFunds,
 } from "../../infrastructure/database/schema.js";
 import { FaDealService, type FaDealType } from "./deals.js";
@@ -28,6 +29,8 @@ export interface FaSidebarProject {
   dealId: string | null;
   dealType: FaDealType | null;
   round: string | null;
+  /** 项目档案里的融资轮次，例如“天使轮”；名单名称下面显示的就是它。 */
+  fundingRound: string | null;
   askAmount: number | null;
   askCurrency: string | null;
   step: FaStepView;
@@ -76,6 +79,11 @@ export function buildSidebar(db: GatewayDatabase, env: FaWorkbenchEnv): FaSideba
 
   const projects = listRoomsByKind(db, "项目");
   const deals = new FaDealService(db, env.now).activeByProject();
+  const rounds = new Map(
+    db.select({ roomId: faProjects.roomId, fundingRound: faProjects.fundingRound })
+      .from(faProjects).all()
+      .map((row) => [row.roomId, row.fundingRound]),
+  );
   const tasks = openTasksByRoom(db, projects.map((project) => project.id));
   const pending = pendingInboxCounts(db);
   const owed = owedCountsByProject(db, projects.map((project) => project.id));
@@ -90,6 +98,7 @@ export function buildSidebar(db: GatewayDatabase, env: FaWorkbenchEnv): FaSideba
       dealId: deal?.id ?? null,
       dealType: deal?.dealType ?? null,
       round: deal?.round ?? null,
+      fundingRound: rounds.get(project.id) || null,
       askAmount: deal?.askAmount ?? null,
       askCurrency: deal?.askCurrency ?? null,
       step: faStepView(deal, project.createdAt, today, env.timezone),

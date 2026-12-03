@@ -191,6 +191,9 @@ describe("数据迁移：从线上库的备份导入", () => {
     const rooms = test.db.all(sql`select kind, count(*) c from rooms group by kind order by kind`) as Array<{ kind: string; c: number }>;
     expect(rooms.map((row) => `${row.kind}:${String(row.c)}`)).toContain("项目:1");
     expect(rooms.map((row) => `${row.kind}:${String(row.c)}`)).toContain("机构:1");
+    // 项目房间的建档时间照源库抄（备份里是 2026-01-01 +08），不写成导入那一刻：侧栏的“第 N 天”从它算。
+    const projectRoom = test.db.get(sql`select created_at from rooms where kind = '项目'`) as { created_at: string };
+    expect(new Date(projectRoom.created_at).toISOString()).toBe("2025-12-31T16:00:00.000Z");
   });
 
   it("同事：账号编号照抄备份，没填姓名的也导进来；重导时已有的行跟着更新", async () => {

@@ -23,7 +23,7 @@ export interface FaStepView {
   /** 这个环节里需要人做决定的关口；没有则为 null。 */
   gate: string | null
   enteredAt: string
-  /** 在这个环节的第几天，从 1 起。 */
+  /** 项目的第几天，自建档日起，从 1 起；不随环节推进重置。 */
   days: number
 }
 

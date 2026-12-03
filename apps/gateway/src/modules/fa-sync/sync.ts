@@ -285,9 +285,11 @@ function mergeCloudRow(runner: FaDb, resource: string, row: FaRow): void {
   // 项目必须有房间：云端没有 room_id。新项目给一个稳定的房间编号，启动补数据会补上房间那一行。
   if (resource === "deals" && !values.room_id) values.room_id = `fa-deal-${String(row.id)}`;
   const nowIso = new Date().toISOString();
+  // 房间的建档时间用云端那一行的创建日期：侧栏的“第 N 天”从它算，写成同步时刻会全部回到第 1 天。
+  const roomAt = typeof row.created_at === "string" && row.created_at ? row.created_at : nowIso;
   if (selectById(runner, def, String(row.id))) {
     updateRow(runner, def, String(row.id), values);
-    if (resource === "deals") ensureProjectRooms(runner, String(row.id), values.room_id as string, typeof row.short_name === "string" ? row.short_name : "", nowIso);
+    if (resource === "deals") ensureProjectRooms(runner, String(row.id), values.room_id as string, typeof row.short_name === "string" ? row.short_name : "", roomAt);
     return;
   }
   const base: FaRow = { ...values, id: String(row.id) };
@@ -298,7 +300,7 @@ function mergeCloudRow(runner: FaDb, resource: string, row: FaRow): void {
     if (column.required) base[column.name] = defaultFor(column.kind, nowIso);
   }
   insertRow(runner, def, base);
-  if (resource === "deals") ensureProjectRooms(runner, String(row.id), values.room_id as string, typeof row.short_name === "string" ? row.short_name : "", nowIso);
+  if (resource === "deals") ensureProjectRooms(runner, String(row.id), values.room_id as string, typeof row.short_name === "string" ? row.short_name : "", roomAt);
 }
 
 /**

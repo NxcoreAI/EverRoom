@@ -336,7 +336,8 @@ export class FaSourceImportService {
           dealTitles.set(id, title)
           const exists = db.get(sql`select id from fa_projects where id = ${id}`)
           if (exists) continue
-          const roomId = this.room(db, id, title, "项目", iso)
+          // 房间的建档时间照源库抄：侧栏的“第 N 天”从它算，写成导入时刻会全部回到第 1 天。
+          const roomId = this.room(db, id, title, "项目", asDate(get(row, "created_at")) ?? iso)
           const status = STATUS_MAP[asTrim(get(row, "status"))] ?? "Leads"
           const team = asList(get(row, "team_members"))
           const owner = asText(get(row, "deal_owner"))

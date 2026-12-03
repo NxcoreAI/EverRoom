@@ -40,7 +40,7 @@ const I3 = "inst-qilin";
 const PERSON = "person-wang";
 const TZ = FA_TEST_ENV.timezone;
 const shanghai = (date: string, time: string) => zonedTimeToUtc(date, time, TZ);
-/** 推进到环节十一的时刻：固定时钟的一分钟之后，仍在同一天。 */
+/** 推进到环节十一的时刻：固定时钟的一分钟之后。天数按建档时间算，与它无关。 */
 const STEP_ENTERED_AT = new Date(FA_TEST_NOW.getTime() + 60_000);
 const DAY = 86_400_000;
 
@@ -208,6 +208,8 @@ function seedNewTables(db: FaTestDb["db"]): void {
   // 已丢失的项目不再有会，它的待办也不列。
   todo("todo-lost", P3, "丢失项目里的待办", new Date(FA_TEST_NOW.getTime() - DAY));
   db.run(sql`update fa_projects set status = 'Lose' where room_id = ${P3}`);
+  // 名单名称下面显示的是项目档案里的融资轮次：星析填了，曜途没填。
+  db.run(sql`update fa_projects set funding_round = 'B轮' where room_id = ${P1}`);
 }
 
 afterAll(() => {
@@ -223,9 +225,11 @@ describe("FA 工作台：名单", () => {
     const [xingxi, yaotu] = sidebar.projects;
     expect(xingxi?.presence).toMatchObject({ mood: "need", rank: 0, pendingInbox: 2, overdueTasks: 1, owed: 1 });
     expect(xingxi?.step).toMatchObject({
-      n: 11, name: "会后反馈与跟进", gate: "会后回写", days: 1, enteredAt: STEP_ENTERED_AT.toISOString(),
+      n: 11, name: "会后反馈与跟进", gate: "会后回写", days: 11, enteredAt: STEP_ENTERED_AT.toISOString(),
     });
     expect(xingxi?.dealId).not.toBeNull();
+    expect(xingxi?.fundingRound).toBe("B轮");
+    expect(yaotu?.fundingRound).toBeNull();
     expect(yaotu?.presence).toMatchObject({ mood: "alert", rank: 1, pendingInbox: 0, overdueTasks: 1 });
     expect(yaotu?.step).toMatchObject({ n: 1, name: "项目获取与登记", gate: null, days: 11 });
     expect(yaotu?.dealId).toBeNull();
@@ -341,7 +345,7 @@ describe("FA 工作台：项目页", () => {
   it("进展卡的数据：环节、计数、接触记录和待办", () => {
     const view = buildProjectWorkbench(testDb.db, P1, FA_TEST_ENV);
     expect(view.project).toMatchObject({ roomId: P1, title: "星析科技" });
-    expect(view.step).toMatchObject({ n: 11, days: 1 });
+    expect(view.step).toMatchObject({ n: 11, days: 11 });
     expect(view.presence.mood).toBe("need");
     expect(view.counts).toEqual({
       engagements: 1, pendingFeedback: 1, pendingInbox: 2, openTasks: 4, overdueTasks: 1, owed: 1,
