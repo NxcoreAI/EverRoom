@@ -5,9 +5,10 @@
  * Agent 以前只能逐页列表、逐家查投资事件，一个问题跑几百次调用。这里一次算完；落库和缓存由调用方决定。
  *
  * 口径（2026-12-03 用户定稿，见 docs/design/fa-project-investor-match.zh-CN.md）：
- * 1. 硬筛：已是本项目股东；对接记录停在 Pass/Hold 且反馈里没有重启信号；
- *    阶段填了但与项目轮次完全不重合。缺字段不出局，只记资料缺口。
- * 2. 分数 100：赛道 40（稀有度加权）、阶段 25、历史对接 20（按推进深度）、
+ * 1. 硬筛：已是本项目股东；对接记录停在 Pass/Hold 且反馈里没有重启信号。
+ *    没有投资记录、也没有本项目对接记录的机构，最高只到待核。
+ *    阶段不再一刀切：按错配方向给分（见 4.1.1），阶段没填的留在待核。
+ * 2. 分数 100：赛道 40（稀有度加权）、阶段 25（按错配方向）、历史对接 20（按推进深度）、
  *    投资人偏好 10、文字证据 5（只读机构的简介、最近会议记录、投委会机制）。
  *    资料完整度不再加分。
  * 3. 推荐档：分数 ≥ 55，且取硬筛通过者里分数最高的前 5%（最少 5 家）。同分不截断。
@@ -24,8 +25,8 @@ export interface MatchSettings {
   weights: {
     /** 赛道：满分；投过同赛道被投公司取满；只命中偏好赛道按稀有度加权；同一级赛道给相邻分。 */
     track: { max: number; adjacent: number };
-    /** 阶段：覆盖项目轮次所在档给满分；相邻一档给 partial。 */
-    stage: { max: number; partial: number };
+    /** 阶段：覆盖或相邻给满分；向下兼容跨两档给 partial；跨三档或向上跨级 0。 */
+    stage: { max: number; partial: number; twoAway: number };
     /** 历史对接：按推进深度。 */
     history: { deep: number; roadshow: number; linked: number; hold: number; untouched: number };
     /** 投资人偏好：该机构下联系人偏好命中项目赛道的加分上限。 */
@@ -43,7 +44,7 @@ export interface MatchSettings {
 
 export const MATCH_WEIGHTS: MatchSettings["weights"] = {
   track: { max: 40, adjacent: 15 },
-  stage: { max: 25, partial: 15 },
+  stage: { max: 25, partial: 15, twoAway: 10 },
   history: { deep: 20, roadshow: 15, linked: 8, hold: 15, untouched: 5 },
   contact: { max: 10 },
   evidence: { max: 5 },
@@ -206,6 +207,8 @@ export interface MatchCandidate {
   portfolio: string[];
   /** 资料缺什么。只提示，不影响分数和分档。 */
   gaps: string[];
+  /** 被上限压住：阶段没填，或者没有投资记录也没有本项目对接记录。这类最高只到待核。 */
+  capped: boolean;
 }
 
 export interface MatchResult {
@@ -395,8 +398,6 @@ export function matchProject(deps: MatchDeps, deal: FaRow, input: MatchInput = {
     }
     const firmStages = [...new Set([...firm.stages, ...contacts.flatMap((c) => c.stages)])]
       .map((stage) => stageBandOf(stage) ?? stage);
-    const stageJump = stageGapOf(firmStages, roundBand);
-    if (reasons.length === 0 && stageJump) reasons.push(stageJump);
 
     // ── 适配分 ──
     const breakdown: MatchCandidate["breakdown"] = [];
@@ -423,14 +424,13 @@ export function matchProject(deps: MatchDeps, deal: FaRow, input: MatchInput = {
       }
     }
 
-    // 阶段 25：填了的阶段覆盖项目轮次所在档；差一档给 15。
-    const stageLevel = stageLevelOf(firmStages, roundBand);
-    if (stageLevel === 2) {
-      score += weights.stage.max;
-      breakdown.push({ factor: "阶段", points: weights.stage.max, basis: `偏好${roundBand}，与${round}吻合` });
-    } else if (stageLevel === 1) {
-      score += weights.stage.partial;
-      breakdown.push({ factor: "阶段", points: weights.stage.partial, basis: `偏好阶段与${round}相邻` });
+    // 阶段 25：按错配方向。向下兼容（机构偏好比项目晚）相隔 0/1 档满分、2 档部分分、3 档 0；
+    // 向上跨级（偏好比项目早）0 分；阶段没填 0 分，并且最高只到待核。
+    const stage = stagePointsOf(firmStages, roundBand, weights.stage);
+    if (stage) {
+      score += stage.points;
+      if (stage.points > 0) breakdown.push({ factor: "阶段", points: stage.points, basis: stage.basis });
+      else breakdown.push({ factor: "阶段", points: 0, basis: stage.basis });
     }
 
     // 历史对接 20：按推进深度。已推荐、已路演、持续跟进、三方尽调、已交割都算推进到了深处。
@@ -463,6 +463,15 @@ export function matchProject(deps: MatchDeps, deal: FaRow, input: MatchInput = {
     }
 
     score = Math.min(100, score);
+    // 上限：没有投资记录也没有本项目对接记录、或阶段没填的，最高只到待核。分数照常算，只压档位。
+    const noStage = firmStages.length === 0;
+    const noCaseAndNoTouch = portfolio.length === 0 && !tracklog;
+    const capped = noStage || noCaseAndNoTouch;
+    if (capped) {
+      // 分数够也进不了推荐；原因写进依据，免得人以为算法漏了。
+      if (noCaseAndNoTouch) breakdown.push({ factor: "缺案例", points: 0, basis: "没有投资记录、也没对接过，最高到待核" });
+      if (noStage) breakdown.push({ factor: "缺阶段", points: 0, basis: "没填偏好阶段，最高到待核" });
+    }
     const candidate: MatchCandidate = {
       firmId: firm.id,
       firmName: firm.orgName,
@@ -475,6 +484,7 @@ export function matchProject(deps: MatchDeps, deal: FaRow, input: MatchInput = {
       contacts: ranked.slice(0, 2).map((c) => ({ id: c.contact.id, name: c.contact.name, title: c.contact.title, why: c.why })),
       portfolio: portfolio.slice(0, 6),
       gaps,
+      capped,
     };
     if (reasons.length > 0) {
       candidate.tier = "excluded";
@@ -484,14 +494,16 @@ export function matchProject(deps: MatchDeps, deal: FaRow, input: MatchInput = {
     }
   }
 
-  // 推荐档：过线的，取硬筛通过者里分数最高的前 5%，最少 5 家。同分不截断。
-  const passing = scored.length;
-  const floor = Math.min(settings.recommendMin, passing);
-  const byShare = Math.max(floor, Math.ceil(passing * settings.recommendShare));
+  // 推荐档：在「有资格进推荐」的机构里（过推荐线、没有被上限压住）取分数最高的前 5%，最少 5 家。
+  // 基数不算被压住的机构：否则它们会把切分线抬高，挤掉本来有案例、有对接的机构。
   scored.sort((a, b) => b.score - a.score || a.firmName.localeCompare(b.firmName));
-  const cutScore = byShare > 0 && scored.length >= byShare ? scored[byShare - 1]!.score : Number.NEGATIVE_INFINITY;
+  const eligible = scored.filter((candidate) => !candidate.capped && candidate.score >= settings.recommendLine);
+  const floor = Math.min(settings.recommendMin, eligible.length);
+  const byShare = Math.max(floor, Math.ceil(eligible.length * settings.recommendShare));
+  const cutScore = byShare > 0 && eligible.length >= byShare ? eligible[byShare - 1]!.score : Number.NEGATIVE_INFINITY;
   for (const candidate of scored) {
-    candidate.tier = candidate.score >= settings.recommendLine && candidate.score >= cutScore ? "recommend" : "review";
+    const overLine = !candidate.capped && candidate.score >= settings.recommendLine && candidate.score >= cutScore;
+    candidate.tier = overLine ? "recommend" : "review";
   }
   excluded.sort((a, b) => b.score - a.score || a.firmName.localeCompare(b.firmName));
 
@@ -625,31 +637,28 @@ const TRACK_PARENTS: Readonly<Record<string, readonly string[]>> = {
 };
 
 /**
- * 阶段完全不重合：机构或联系人填了阶段，没有任何一个和项目轮次同档或相邻。
- * 只看前后：机构偏好全部比项目更晚（比如只看 C 轮看天使轮），或者全部更早（只看天使轮看 B 轮）。
+ * 阶段分（4.1.1）：向下兼容（机构偏好比项目晚）相隔 0/1 档满分、2 档部分分、3 档 0；
+ * 向上跨级（偏好比项目早）0 分；阶段没填不给分（由调用方压到待核）。
+ * 机构填了好几个档时取最好的一个。
  */
-function stageGapOf(stages: readonly string[], roundBand: string | null): string | null {
+function stagePointsOf(
+  stages: readonly string[],
+  roundBand: string | null,
+  weights: MatchSettings["weights"]["stage"],
+): { points: number; basis: string } | null {
   if (!roundBand || stages.length === 0) return null;
   const target = bandIndex(roundBand);
   if (target < 0) return null;
-  const indexes = stages.map(bandIndex).filter((index) => index >= 0);
-  if (indexes.length === 0) return null;
-  if (indexes.some((index) => Math.abs(index - target) <= 1)) return null;
-  return indexes.every((index) => index > target) ? "偏好阶段比项目晚太多" : "偏好阶段比项目早太多";
-}
-
-/** 阶段贴合程度：同档 2，相邻一档 1，超过一档或没填 0。 */
-function stageLevelOf(stages: readonly string[], roundBand: string | null): 0 | 1 | 2 {
-  if (!roundBand) return 0;
-  const target = bandIndex(roundBand);
-  if (target < 0) return 0;
-  let best: 0 | 1 | 2 = 0;
+  let best: { points: number; basis: string } = { points: 0, basis: `偏好阶段比${roundBand}早，投不起这一轮` };
   for (const stage of stages) {
     const index = bandIndex(stage);
     if (index < 0) continue;
-    const gap = Math.abs(index - target);
-    if (gap === 0) return 2;
-    if (gap === 1) best = 1;
+    const gap = index - target;
+    if (gap < 0) continue; // 向上跨级：不扣也不加
+    if (gap === 0) return { points: weights.max, basis: `偏好${stage}，覆盖${roundBand}` };
+    if (gap === 1) best = { points: weights.partial, basis: `偏好的${stage}比${roundBand}晚一档，相邻半轮记部分分` };
+    if (gap === 2) best = { points: weights.twoAway, basis: `偏好的${stage}比${roundBand}晚两档，扣 15 分` };
+    // 晚三档以上仍留在名单里，阶段分 0。
   }
   return best;
 }

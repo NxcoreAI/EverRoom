@@ -80,29 +80,81 @@ describe("项目对投资人的批量匹配：定稿口径", () => {
     expect(points("没接触资本")).toBe(5);
   });
 
-  it("阶段填了但与项目轮次完全不重合，出局；阶段没填不出局只记缺口", () => {
+  it("阶段按错配方向：向下兼容跨两档给部分分，跨三档 0 分，都不出局", () => {
     const deps = fakeDeps({
       investment_firms: [
-        firm("f1", "只看并购资本", { preferred_tracks: ["人工智能"], investment_stages: ["并购"] }),
-        firm("f2", "没填阶段资本", { preferred_tracks: ["人工智能"] }),
+        firm("f1", "偏并购一级资本", { preferred_tracks: ["人工智能"], investment_stages: ["并购"] }),
+        firm("f2", "偏中后期资本", { preferred_tracks: ["人工智能"], investment_stages: ["中后期"] }),
       ],
     });
-    const result = matchProject(deps, deal());
-    const late = result.candidates.find((c) => c.firmName === "只看并购资本")!;
-    expect(late.tier).toBe("excluded");
-    expect(late.reasons[0]).toContain("偏好阶段");
-    expect(result.candidates.find((c) => c.firmName === "没填阶段资本")!.tier).not.toBe("excluded");
-    expect(result.excludedSummary[0]?.reason).toContain("偏好阶段");
+    const result = matchProject(deps, deal()); // 项目 A 轮 → 成长期
+    // 项目 A 轮在成长期；中后期比它晚一档，属相邻半轮，给部分分 15。
+    const twoAway = result.candidates.find((c) => c.firmName === "偏中后期资本")!;
+    expect(twoAway.tier).not.toBe("excluded");
+    expect(twoAway.breakdown.find((b) => b.factor === "阶段")?.points).toBe(15);
+    // 并购在成长期之后两档：向下兼容跨两档，部分分 10。
+    const threeAway = result.candidates.find((c) => c.firmName === "偏并购一级资本")!;
+    expect(threeAway.tier).not.toBe("excluded");
+    expect(threeAway.breakdown.find((b) => b.factor === "阶段")?.points).toBe(10);
+    expect(result.counts.excluded).toBe(0);
   });
 
-  it("阶段相邻一档给部分分，不出局", () => {
+  it("阶段覆盖这一档给满分；向上跨级（偏好比项目早）0 分", () => {
     const deps = fakeDeps({
-      investment_firms: [firm("f1", "偏中后期资本", { preferred_tracks: ["人工智能"], investment_stages: ["中后期"] })],
+      investment_firms: [
+        firm("f1", "同档资本", { preferred_tracks: ["人工智能"], investment_stages: ["成长期"] }),
+        firm("f2", "偏早期资本", { preferred_tracks: ["人工智能"], investment_stages: ["早期"] }),
+      ],
     });
-    const result = matchProject(deps, deal());
+    const result = matchProject(deps, deal()); // 项目 A 轮，成长期
+    expect(result.candidates.find((c) => c.firmName === "同档资本")!.breakdown.find((b) => b.factor === "阶段")?.points).toBe(25);
+    expect(result.candidates.find((c) => c.firmName === "偏早期资本")!.breakdown.find((b) => b.factor === "阶段")?.points).toBe(0);
+  });
+
+  it("向上跨级（机构偏好比项目早）阶段分 0，不出局", () => {
+    const deps = fakeDeps({
+      investment_firms: [firm("f1", "只投早期资本", { preferred_tracks: ["人工智能"], investment_stages: ["早期"] })],
+    });
+    const result = matchProject(deps, deal({ funding_round: "C轮" }));
     const candidate = result.candidates[0]!;
     expect(candidate.tier).not.toBe("excluded");
-    expect(candidate.breakdown.find((b) => b.factor === "阶段")?.points).toBe(15);
+    expect(candidate.breakdown.find((b) => b.factor === "阶段")?.points).toBe(0);
+  });
+
+  it("没有投资记录、也没有对接记录，分数再高也最高到待核；有对接记录的可以进推荐", () => {
+    const deps = fakeDeps({
+      investment_firms: [
+        firm("f1", "没案例资本", { preferred_tracks: ["人工智能"], investment_stages: ["成长期"], org_description: "关注人工智能。" }),
+        firm("f2", "对接过资本", { preferred_tracks: ["人工智能"], investment_stages: ["成长期"] }),
+      ],
+      // 投资记录只记在对接过的资本名下，没案例资本确实没有任何案例。
+      investment_events: [{ id: "e1", short_name: "可比公司丙", primary_track: "人工智能", secondary_track: "" }],
+      investment_event_rounds: [{ id: "r1", event_id: "e1", firm_ids: ["f2"] }],
+      deal_tracklog: [{ id: "t1", deal_id: "deal-1", firm_id: "f2", follow_status: "待推荐", investor_feedback: "" }],
+    });
+    // 推荐线调到 40：没案例的也过线了，但被上限压回待核。
+    const result = matchProject(deps, deal(), { comparables: ["可比公司丙"], settings: { ...DEFAULT_MATCH_SETTINGS, recommendLine: 40 } });
+    const noCase = result.candidates.find((c) => c.firmName === "没案例资本")!;
+    expect(noCase.score).toBeGreaterThanOrEqual(40);
+    expect(noCase.tier).toBe("review");
+    expect(noCase.capped).toBe(true);
+    // 对接过的资本有投资记录也有对接，可以进推荐；但前 5% 的基数不含被压住的机构，
+    // 所以只有它一家有资格时它自己就进推荐。
+    expect(result.candidates.find((c) => c.firmName === "对接过资本")!.tier).toBe("recommend");
+  });
+
+  it("阶段没填的机构分数再高也最高到待核", () => {
+    const deps = fakeDeps({
+      investment_firms: [firm("f1", "没填阶段资本", { preferred_tracks: ["人工智能"], org_description: "关注人工智能。" })],
+      investment_events: [{ id: "e1", short_name: "可比公司丁", primary_track: "人工智能", secondary_track: "" }],
+      investment_event_rounds: [{ id: "r1", event_id: "e1", firm_ids: ["f1"] }],
+      deal_tracklog: [{ id: "t1", deal_id: "deal-1", firm_id: "f1", follow_status: "持续跟进中", investor_feedback: "" }],
+    });
+    const result = matchProject(deps, deal(), { comparables: ["可比公司丁"] });
+    const candidate = result.candidates[0]!;
+    expect(candidate.score).toBeGreaterThanOrEqual(55);
+    expect(candidate.tier).toBe("review");
+    expect(candidate.breakdown.some((b) => b.factor === "缺阶段")).toBe(true);
   });
 
   it("资料完整度不再加分：资料全但不合适的机构，分不因资料全变高", () => {
@@ -117,16 +169,33 @@ describe("项目对投资人的批量匹配：定稿口径", () => {
     expect(candidate.score).toBe(30);
   });
 
-  it("推荐档取硬筛通过者的前 5%，最少 5 家；同分不截断", () => {
+  it("跨三档（并购看 A 轮）阶段 0 分，分数靠赛道和对接", () => {
+    const deps = fakeDeps({
+      investment_firms: [firm("f1", "偏并购资本", { preferred_tracks: ["人工智能"], investment_stages: ["并购"] })],
+      investment_events: [{ id: "e1", short_name: "可比公司戊", primary_track: "人工智能", secondary_track: "" }],
+      investment_event_rounds: [{ id: "r1", event_id: "e1", firm_ids: ["f1"] }],
+      deal_tracklog: [{ id: "t1", deal_id: "deal-1", firm_id: "f1", follow_status: "已推荐", investor_feedback: "" }],
+    });
+    const result = matchProject(deps, deal({ funding_round: "天使轮" }), { comparables: ["可比公司戊"] });
+    const candidate = result.candidates[0]!;
+    // 40 赛道 + 0 阶段（早期与并购差三档）+ 20 历史 = 60
+    expect(candidate.score).toBe(60);
+    expect(candidate.tier).toBe("recommend");
+  });
+
+  it("推荐档取有资格的机构前 5%，最少 5 家；同分不截断", () => {
+    // 每家都投过同一家可比公司：有案例，不被「缺案例」压住。
     const firms = Array.from({ length: 200 }, (_, i) => firm(`f${String(i)}`, `资本${String(i).padStart(3, "0")}`, { preferred_tracks: ["人工智能"], investment_stages: ["成长期"] }));
-    const deps = fakeDeps({ investment_firms: firms });
-    const result = matchProject(deps, deal());
-    // 200 家全部同分（30 分），低于推荐线 55，所以推荐 0 家。
-    expect(result.counts.recommend).toBe(0);
-    // 把推荐线放宽到 25：前 5% 是 10 家，同分不截断仍是 10 家（所有分数相同的都会过后面的同分检查）。
-    const loose = matchProject(deps, deal(), { settings: { ...DEFAULT_MATCH_SETTINGS, recommendLine: 25 } });
-    expect(loose.counts.recommend).toBeGreaterThanOrEqual(10);
-    expect(loose.counts.recommend).toBe(200);
+    const deps = fakeDeps({
+      investment_firms: firms,
+      investment_events: [{ id: "e1", short_name: "可比公司己", primary_track: "人工智能", secondary_track: "" }],
+      investment_event_rounds: [{ id: "r1", event_id: "e1", firm_ids: firms.map((row) => String(row.id)) }],
+    });
+    const result = matchProject(deps, deal(), { comparables: ["可比公司己"] });
+    // 200 家全部同分（70 分），都过推荐线 55；前 5% 是 10 家，同分不截断，所以全部进推荐。
+    expect(result.counts.recommend).toBe(200);
+    const strict = matchProject(deps, deal(), { comparables: ["可比公司己"], settings: { ...DEFAULT_MATCH_SETTINGS, recommendLine: 80 } });
+    expect(strict.counts.recommend).toBe(0);
   });
 
   it("最少 5 家的下限：通过者不足 5 家时全部进推荐（过线的话）", () => {
