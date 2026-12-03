@@ -784,7 +784,7 @@ describe('FA 首页对话', () => {
 })
 
 describe('对话区收起', () => {
-  it('点右上角的收起按钮，记下“收了”；展开按钮放回来', async () => {
+  it('没记过的页默认收起；点展开记下“开了”，再点收起记下“收了”', async () => {
     const { windowStub } = setup()
     const store = new Map<string, string>()
     Object.assign(windowStub, {
@@ -795,11 +795,12 @@ describe('对话区收起', () => {
       },
     })
     const view = await show(<ProjectSurface />)
-    expect(view.button('收起对话')).toBeDefined()
-    await view.click(view.button('收起对话'))
-    expect(store.get('everroom:fa:chat-open:v1')).toBe('closed')
-    // 收起以后按钮还在同一个地方，只是换成了展开。
     expect(view.button('展开对话')).toBeDefined()
+    await view.click(view.button('展开对话'))
+    // 按页记（v3）：存的是“页面记号 → 开合”的映射。
+    expect(store.get('everroom:fa:chat-open:v3')).toBe('{"general:overview":"open"}')
+    // 收起以后按钮还在同一个地方，只是换成了收起。
+    expect(view.button('收起对话')).toBeDefined()
 
     const onState = vi.fn()
     function Probe() {
@@ -808,15 +809,17 @@ describe('对话区收起', () => {
       return null
     }
     await show(<Probe />)
-    expect(onState).toHaveBeenLastCalledWith(expect.objectContaining({ open: false }))
-    await act(async () => { (onState.mock.lastCall![0] as ReturnType<typeof useFaChatOpen>).setOpen(true) })
-    expect(store.get('everroom:fa:chat-open:v1')).toBe('open')
     expect(onState).toHaveBeenLastCalledWith(expect.objectContaining({ open: true }))
+    await act(async () => { (onState.mock.lastCall![0] as ReturnType<typeof useFaChatOpen>).setOpen(false) })
+    expect(store.get('everroom:fa:chat-open:v3')).toBe('{"general:overview":"closed"}')
+    expect(onState).toHaveBeenLastCalledWith(expect.objectContaining({ open: false }))
   })
 
-  it('首页的身份行里也有收起按钮', async () => {
+  it('首页的身份行里也有收放按钮', async () => {
     setup()
     const view = await show(<GeneralSurface />)
+    expect(view.button('展开对话')).toBeDefined()
+    await view.click(view.button('展开对话'))
     expect(view.button('收起对话')).toBeDefined()
   })
 })
@@ -846,21 +849,22 @@ describe('工作台框架：对话区收起和展开', () => {
   it('收起后那一栏不占位，对话还在；收起和展开是同一个位置上的一个钮', async () => {
     setup()
     const view = await show(<ProjectSurface />)
-    expect(frameOf(view).props['data-chat']).toBe('open')
-    expect(view.button('收起对话')).toBeDefined()
-    expect(view.button('展开对话')).toBeUndefined()
-
-    await view.click(view.button('收起对话'))
+    // 没记过的页默认收起：一开始按钮是展开。
     expect(frameOf(view).props['data-chat']).toBe('closed')
-    // 同一个位置上换成了展开。
     expect(view.button('展开对话')).toBeDefined()
     expect(view.button('收起对话')).toBeUndefined()
-    // 对话区只是藏起来：会话还在，助手正在写的回复不会断。
-    expect(view.root().findAll((node) => node.type === 'textarea')).toHaveLength(1)
 
     await view.click(view.button('展开对话'))
     expect(frameOf(view).props['data-chat']).toBe('open')
+    expect(view.button('收起对话')).toBeDefined()
     expect(view.button('展开对话')).toBeUndefined()
+    // 对话区只是藏起来：会话还在，助手正在写的回复不会断。
+    expect(view.root().findAll((node) => node.type === 'textarea')).toHaveLength(1)
+
+    await view.click(view.button('收起对话'))
+    expect(frameOf(view).props['data-chat']).toBe('closed')
+    expect(view.button('展开对话')).toBeDefined()
+    expect(view.button('收起对话')).toBeUndefined()
   })
 
   it('换到另一页还记着收起；没有对话区的页面（机构页）照常整页显示', async () => {
