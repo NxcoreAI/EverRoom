@@ -66,10 +66,10 @@ const sidebar: FaSidebarView = {
   pendingCount: 2,
   steps,
   projects: [
-    { projectRoomId: XINGXI, title: '星析科技', summary: 'AI 视觉质检', dealId: 'deal-1', dealType: 'equity', round: 'B 轮', askAmount: 200_000_000, askCurrency: 'CNY',
+    { projectRoomId: XINGXI, title: '星析科技', summary: 'AI 视觉质检', dealId: 'deal-1', dealType: 'equity', round: 'B 轮', fundingRound: 'B 轮', askAmount: 200_000_000, askCurrency: 'CNY',
       step: { n: 11, name: '会后反馈与跟进', gate: '会后回写', enteredAt: at(-38), days: 38 },
       presence: { mood: 'need', rank: 0, pendingInbox: 2, overdueTasks: 1, owed: 1, soonTasks: 0 } },
-    { projectRoomId: 'proj-yaotu', title: '曜途科技', summary: null, dealId: null, dealType: null, round: null, askAmount: null, askCurrency: null,
+    { projectRoomId: 'proj-yaotu', title: '曜途科技', summary: null, dealId: null, dealType: null, round: null, fundingRound: null, askAmount: null, askCurrency: null,
       step: { n: 7, name: 'BP 与融资材料制作', gate: '对外材料批准', enteredAt: at(-21), days: 21 },
       presence: { mood: 'calm', rank: 3, pendingInbox: 0, overdueTasks: 0, owed: 0, soonTasks: 0 } },
   ],
@@ -276,10 +276,10 @@ describe('FA 工作台：名单', () => {
   it('列出首页和项目，没有录音和设置的入口，不列投资人；点一行就切到对应的视图', async () => {
     const { renderer, click, onNavigate } = await mount(clientOf())
     const rows = renderer.root.findAll((node) => node.type === 'button' && node.props.className === 'fa-row')
-    // 行首是头像：没有 logo 的项目放名字的缩写；行下面是状态和正在做的工作。
+    // 行首是头像：没有 logo 的项目放名字的缩写；行下面是项目的真实融资轮次，没填轮次的不写这一行。
     expect(rows.map(textOf)).toEqual([
-      '星析星析科技AI 视觉质检第 38 天',
-      '曜途曜途科技环节 7 · BP 与融资材料制作第 21 天',
+      '星析星析科技B 轮第 38 天',
+      '曜途曜途科技第 21 天',
     ])
 
     // 侧栏里是首页的六个标签和近期项目；机构不再单列一栏，投资人由「投资人」那一页去看。
@@ -415,7 +415,7 @@ describe('FA 工作台：项目', () => {
 describe('FA 工作台：新建项目', () => {
   type Register = FaWorkbenchClient['registerProject']
   const newProjectRow = (id: string, title: string): FaSidebarView['projects'][number] => ({
-    projectRoomId: id, title, summary: null, dealId: null, dealType: null, round: null, askAmount: null, askCurrency: null,
+    projectRoomId: id, title, summary: null, dealId: null, dealType: null, round: null, fundingRound: null, askAmount: null, askCurrency: null,
     step: { n: 1, name: '项目获取与登记', gate: null, enteredAt: at(0), days: 1 },
     presence: { mood: 'calm', rank: 3, pendingInbox: 0, overdueTasks: 0, owed: 0, soonTasks: 0 },
   })
