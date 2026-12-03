@@ -97,7 +97,7 @@ export function FaGeneralTabPage({
 }) {
   if (tab === 'projects') return <ProjectsBoard projects={listed} onOpenProject={onOpenProject} />
   if (tab === 'investors') return <InvestorsPage />
-  if (tab === 'events') return <EventsPage onOpenInstitution={onOpenInstitution} />
+  if (tab === 'events') return <EventsPage />
   if (tab === 'calendar') return <CalendarPage onOpenProject={onOpenProject} />
   return <ContactsPage />
 }

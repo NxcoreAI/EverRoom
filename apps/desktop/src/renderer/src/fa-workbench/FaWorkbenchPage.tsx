@@ -20,6 +20,7 @@ import { FaGeneralRail, FaProjectRail } from './rail/FaRail'
 import { useStage, stageClass, useStageScroll, type FaStageItem } from './rail/FaStage'
 import { FaFollowupPage } from './rail/FaFollowupPage'
 import { FirmArchivePage, PersonArchivePage } from './content/general/FaArchives'
+import { EventArchivePage } from './content/general/FaEventArchive'
 import { useFaProjectList } from './content/FaProjectList'
 import { FaGeneralView } from './views/FaGeneralView'
 import { FaProjectView } from './views/FaProjectView'
@@ -184,7 +185,7 @@ function OverlayPage({ page, roomId, onOpenProject, onOpenDocument, onOpenInstit
  * Esc 退一级：抽屉自己先吃掉；已经在一级页就不动。
  */
 export function FaWorkbenchPage({ onOpenDocument, onOpenSettings, ...noteDrafts }: { onOpenDocument: OpenDocument; onOpenSettings: () => void } & NoteDrafts) {
-  const { view, chatRoomId, goBack, canGoBack, openInstitution, openPerson, openFollowup, openProject } = useFaWorkbench()
+  const { view, chatRoomId, goBack, canGoBack, openInstitution, openPerson, openEvent, openFollowup, openProject } = useFaWorkbench()
   const { ownership } = useFaOwnership()
   const listed = useFaProjectList()
   const { open: chatOpen } = useFaChatOpen()
@@ -244,6 +245,12 @@ export function FaWorkbenchPage({ onOpenDocument, onOpenSettings, ...noteDrafts 
     entries.push({
       key: `person:${view.personId}`,
       node: <OverlayPage {...overlayProps} page={<PersonArchivePage personId={view.personId} />} />,
+    })
+  }
+  if (view.kind === 'event') {
+    entries.push({
+      key: `event:${view.eventId}`,
+      node: <OverlayPage {...overlayProps} page={<EventArchivePage eventId={view.eventId} />} />,
     })
   }
   // 右侧的对话区收放：这一摞里每一层右边都有一份，收起时整块让开、只在最右边留一条放展开按钮。

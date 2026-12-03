@@ -281,3 +281,8 @@ button.fa-g-row, button.fa-g-cal-proj { font: inherit; color: inherit; }
 .fa-g-mat-marks > span > svg { color: var(--fa-ink-3); }
 .fa-g-mat-marks > span[data-tone='warn'] { color: var(--fa-alert-ink); }
 .fa-g-mat-marks > span[data-tone='warn'] > svg { color: var(--fa-alert-ink); }
+
+/* 事件表单在抽屉里的字段名：上面一行小字，下面是输入框；和投资人表单同一套观感。 */
+.fa-g-ev-field { display: grid; gap: 6px; color: var(--fa-ink-2); font-size: 12.5px; }
+.fa-g-ev-field > span { line-height: 1.3; }
+.fa-g-ev-field .fa-cx-inp { width: 100%; }

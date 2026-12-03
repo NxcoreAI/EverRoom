@@ -33,17 +33,19 @@ export type FaView =
   | { kind: 'project'; roomId: string; followup?: string }
   | { kind: 'institution'; roomId: string }
   | { kind: 'person'; personId: string }
+  | { kind: 'event'; eventId: string }
 
-/** 左侧栏现在跟哪一块：一级页和项目里的跟进跟项目，档案页跟投资人。 */
-export type FaNavTarget = { kind: 'project'; roomId: string } | { kind: 'investors' }
+/** 左侧栏现在跟哪一块：一级页和项目里的跟进跟项目，档案页跟投资人，事件档案跟事件。 */
+export type FaNavTarget = { kind: 'project'; roomId: string } | { kind: 'investors' } | { kind: 'events' }
 
 /**
- * 左侧栏现在跟哪一块。项目里的跟进页属于项目分区；首页的机构和投资人档案属于投资人分区；
- * 从项目里打开一家机构的档案，左侧栏切到投资人，返回时跟着视图换回项目。
+ * 左侧栏现在跟哪一块。项目里的跟进页属于项目分区；首页的机构和投资人档案属于投资人分区，
+ * 事件档案属于事件分区；从项目里打开一家机构的档案，左侧栏切到投资人，返回时跟着视图换回项目。
  */
 export function faNavTargetOf(view: FaView): FaNavTarget | null {
   if (view.kind === 'project') return { kind: 'project', roomId: view.roomId }
   if (view.kind === 'institution' || view.kind === 'person') return { kind: 'investors' }
+  if (view.kind === 'event') return { kind: 'events' }
   return null
 }
 
@@ -61,6 +63,8 @@ interface FaWorkbenchContextValue {
   openFollowup: (roomId: string, tracklogId: string) => void
   openInstitution: (roomId: string) => void
   openPerson: (personId: string) => void
+  /** 打开一家公司的投资事件档案（二级页）：返回回到事件那一页。 */
+  openEvent: (eventId: string) => void
   /** 是不是还能往上退一级。二级页的「返回」和 Esc 用它决定有没有入口。 */
   canGoBack: boolean
   /** 现在压着几层：一级页是 1。切换动画按它判断是进一层还是退一层。 */
@@ -258,6 +262,16 @@ function FaWorkbenchStateProvider({ client, children }: { client: FaWorkbenchCli
       return [...current, { kind: 'person', personId }]
     })
   }, [])
+  /** 打开一家公司的投资事件档案。已经在这家上就原地不动，其余情况压一层。 */
+  const openEvent = useCallback((eventId: string) => {
+    // 事件档案是事件分区的一页：进来先记下「事件」，退回首页时那一页还在。
+    returnToFaGeneralTab('events')
+    setStack((current) => {
+      const top = current[current.length - 1]
+      if (top?.kind === 'event' && top.eventId === eventId) return current
+      return [...current, { kind: 'event', eventId }]
+    })
+  }, [])
   const goBack = useCallback(() => { setStack((current) => (current.length > 1 ? current.slice(0, -1) : current)) }, [])
 
   // 新建项目照挂载本地目录的做法：界面生成编号、类别定为"项目"，房间状态提供方把它同步到
@@ -360,6 +374,7 @@ function FaWorkbenchStateProvider({ client, children }: { client: FaWorkbenchCli
     openInstitution,
     openFollowup,
     openPerson,
+    openEvent,
     canGoBack,
     depth: stack.length,
     root: stack[0] ?? { kind: 'general' },
@@ -375,7 +390,7 @@ function FaWorkbenchStateProvider({ client, children }: { client: FaWorkbenchCli
     settleInbox,
     todayVersion,
   }), [
-    actionError, cancelNaming, canGoBack, client, confirmInbox, createProject, goBack, namingProjectId, openGeneral,
+    actionError, cancelNaming, canGoBack, client, confirmInbox, createProject, goBack, namingProjectId, openEvent, openGeneral,
     openFollowup, openInstitution, openPerson, openProject, refreshSidebar, renameProject, settleInbox, sidebar, todayVersion, view,
   ])
 
