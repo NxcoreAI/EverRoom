@@ -693,3 +693,468 @@
 .fa-cx-sum-wait {
   font-size: 13px;
 }
+
+/* ===== 智能匹配抽屉（content/MatchDrawer.tsx）=====
+ * 沿用工作台投资人页和概览页的画法：
+ * 顶部灰底分段切换 + 搜索框；总结放进带左侧紫线的浅底卡（默认折叠细节）；
+ * 机构列表用白底外框分隔，左边首字徽章，中间机构名与五维分值条，右边分数与联系人。
+ */
+.fa-mm-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.fa-mm-title svg {
+  color: var(--fa-live);
+}
+
+.fa-mm-head {
+  display: grid;
+  gap: 10px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--fa-rule);
+}
+
+.fa-mm-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+}
+
+/* 分段档位：照投资人页（general.css .fa-g-inv-tool），浅灰底槽加暗色选中块。 */
+.fa-mm-seg {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 3px;
+  border-radius: 10px;
+  background: var(--fa-well);
+}
+
+.fa-mm-seg .fa-cx-pill {
+  height: 28px;
+  padding: 0 11px;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--fa-ink-2);
+  font-size: 12.5px;
+  font-weight: 500;
+}
+
+.fa-mm-seg .fa-cx-pill:hover {
+  color: var(--fa-ink);
+}
+
+.fa-mm-seg .fa-cx-pill[aria-pressed="true"] {
+  background: var(--fa-side-active);
+  color: #fff;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, .16);
+}
+
+.fa-mm-searchbox {
+  position: relative;
+  display: flex;
+  flex: 1 1 200px;
+  min-width: 170px;
+  max-width: 280px;
+  align-items: center;
+}
+
+.fa-mm-searchbox > svg {
+  position: absolute;
+  left: 10px;
+  color: var(--fa-ink-3);
+  pointer-events: none;
+}
+
+.fa-mm-searchbox .fa-cx-inp.fa-mm-search {
+  max-width: none;
+  height: 34px;
+  padding-left: 30px;
+  border-color: var(--fa-rule);
+  border-radius: 9px;
+  font-size: 12.5px;
+}
+
+.fa-mm-subbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+}
+
+.fa-mm-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--fa-ink-2);
+  font-size: 12.5px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.fa-mm-selectall {
+  margin-left: auto;
+  color: var(--fa-ink);
+  font-weight: 500;
+}
+
+.fa-mm-note {
+  margin: 12px 0 0;
+  color: var(--fa-ink-2);
+  font-size: 12.5px;
+  overflow-wrap: anywhere;
+}
+
+/* 说明卡：带左侧紫线的浅底卡片，第一行总结数量，细节默认折叠。 */
+.fa-mm-brief {
+  position: relative;
+  overflow: hidden;
+  margin: 12px 0 4px;
+  border: 1px solid var(--fa-rule);
+  border-radius: 10px;
+  background: var(--fa-well);
+  box-shadow: inset 3px 0 0 var(--fa-live);
+}
+
+.fa-mm-brief-toggle {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 14px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--fa-ink);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 550;
+  text-align: left;
+  cursor: pointer;
+}
+
+.fa-mm-brief-toggle.fa-is-plain {
+  cursor: default;
+}
+
+.fa-mm-brief-toggle:not(.fa-is-plain):hover {
+  background: var(--fa-well-2);
+}
+
+.fa-mm-brief-toggle:focus-visible {
+  outline: 2px solid var(--fa-live);
+  outline-offset: -2px;
+}
+
+.fa-mm-brief-toggle > svg {
+  flex: none;
+  color: var(--fa-live);
+}
+
+.fa-mm-brief-head {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.fa-mm-brief-more {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+  color: var(--fa-ink-2);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.fa-mm-brief-body {
+  display: grid;
+  gap: 5px;
+  padding: 0 14px 12px 36px;
+}
+
+.fa-mm-brief-p {
+  margin: 0;
+  color: var(--fa-ink-2);
+  font-size: 12.5px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+/* 每一档的标题行和白底列表框。 */
+.fa-mm-sec {
+  padding-top: 16px;
+}
+
+.fa-mm-sec-head {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  margin: 0 2px 8px;
+}
+
+.fa-mm-sec-title {
+  margin: 0;
+  color: var(--fa-ink-2);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.fa-mm-sec-n {
+  color: var(--fa-ink-3);
+  font: 500 12px/1.4 var(--fa-mono);
+}
+
+.fa-mm-list {
+  overflow: hidden;
+  border: 1px solid var(--fa-rule);
+  border-radius: 14px;
+  background: var(--fa-paper);
+}
+
+/* 一行一家机构：左边勾选和首字徽章，中间机构名与维度分值，右边分数和联系人。 */
+.fa-mm-row {
+  display: grid;
+  grid-template-columns: 20px 36px minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 12px;
+  padding: 14px 16px;
+  transition: background 120ms ease;
+}
+
+.fa-mm-row + .fa-mm-row {
+  border-top: 1px solid var(--fa-line);
+}
+
+.fa-mm-row.fa-is-pickable {
+  cursor: pointer;
+}
+
+.fa-mm-row.fa-is-pickable:hover {
+  background: #fafafa;
+}
+
+.fa-mm-row.fa-is-picked {
+  background: rgba(124, 108, 240, .06);
+  box-shadow: inset 3px 0 0 var(--fa-live);
+}
+
+.fa-mm-row.fa-in-list {
+  background: var(--fa-well);
+}
+
+.fa-mm-pick {
+  display: flex;
+  align-items: center;
+  margin-top: 9px;
+}
+
+.fa-mm-avatar {
+  display: grid;
+  width: 36px;
+  height: 36px;
+  place-items: center;
+  border-radius: 10px;
+  background: var(--fa-side-badge);
+  color: var(--fa-side-ink);
+  font-size: 12.5px;
+  font-weight: 600;
+  letter-spacing: -.02em;
+}
+
+.fa-mm-main {
+  min-width: 0;
+}
+
+.fa-mm-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px 8px;
+  min-height: 22px;
+}
+
+.fa-mm-name {
+  color: var(--fa-ink);
+  font-size: 14.5px;
+  font-weight: 600;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.fa-mm-badge {
+  padding: 1px 8px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+
+.fa-mm-badge-in {
+  background: var(--fa-well-2);
+  color: var(--fa-ink-2);
+}
+
+.fa-mm-gap {
+  padding: 1px 7px;
+  border-radius: 6px;
+  background: rgba(232, 137, 28, .12);
+  color: var(--fa-need-ink);
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+
+/* 得分拆解：紧凑的带框小条，分值加深。 */
+.fa-mm-factors {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px 6px;
+  margin-top: 7px;
+}
+
+.fa-mm-factor {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+  padding: 2px 8px;
+  border: 1px solid var(--fa-line);
+  border-radius: 6px;
+  background: var(--fa-well);
+  color: var(--fa-ink-2);
+  font-size: 12px;
+  line-height: 1.5;
+  white-space: nowrap;
+}
+
+.fa-mm-factor b {
+  color: var(--fa-ink);
+  font: 600 12px/1.4 var(--fa-mono);
+}
+
+.fa-mm-feedback {
+  margin: 7px 0 0;
+  padding-left: 9px;
+  border-left: 2px solid var(--fa-rule);
+  color: var(--fa-ink-2);
+  font-size: 12.5px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+
+/* 右列：分数放最上面做这一行的重点数字，下面是对口联系人。 */
+.fa-mm-right {
+  display: flex;
+  min-width: 120px;
+  max-width: 210px;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+}
+
+.fa-mm-score {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 2px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: var(--fa-well-2);
+  color: var(--fa-ink-2);
+  white-space: nowrap;
+}
+
+.fa-mm-score strong {
+  font: 700 16px/1.2 var(--fa-mono);
+  letter-spacing: -.02em;
+}
+
+.fa-mm-score span {
+  font-size: 11.5px;
+  font-weight: 500;
+}
+
+.fa-mm-score.fa-is-high {
+  background: rgba(21, 128, 75, .1);
+  color: var(--fa-good-ink);
+}
+
+.fa-mm-score.fa-is-mid {
+  background: rgba(91, 75, 217, .1);
+  color: var(--fa-live-ink);
+}
+
+.fa-mm-score.fa-is-low {
+  background: var(--fa-well-2);
+  color: var(--fa-ink-3);
+}
+
+.fa-mm-contacts {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+  max-width: 100%;
+}
+
+.fa-mm-contact {
+  max-width: 100%;
+  color: var(--fa-ink-2);
+  font-size: 12px;
+  line-height: 1.45;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.fa-mm-muted {
+  color: var(--fa-ink-3);
+  font-size: 12px;
+}
+
+/* 出局：只列理由和数量。 */
+.fa-mm-reasons {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  overflow: hidden;
+  border: 1px solid var(--fa-rule);
+  border-radius: 14px;
+  background: var(--fa-paper);
+}
+
+.fa-mm-reasons li {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 11px 16px;
+  color: var(--fa-ink-2);
+  font-size: 13px;
+}
+
+.fa-mm-reasons li + li {
+  border-top: 1px solid var(--fa-line);
+}
+
+.fa-mm-reasons b {
+  color: var(--fa-ink);
+  font: 600 13px/1.5 var(--fa-mono);
+}
+
+@media (max-width: 680px) {
+  .fa-mm-row {
+    grid-template-columns: 20px 36px minmax(0, 1fr);
+  }
+  .fa-mm-right {
+    grid-column: 3 / -1;
+    max-width: none;
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .fa-mm-contacts {
+    align-items: flex-start;
+  }
+}

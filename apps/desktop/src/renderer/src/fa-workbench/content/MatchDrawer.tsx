@@ -1,19 +1,21 @@
 /**
  * 项目「投资人」页的「智能匹配机构」抽屉：按团队机构库给这个项目算一份一对多名单。
  *
- * 名单分三档：推荐、待核、出局。档内按分数降序，分数是这一行最主要的数。
- * 每家的理由只用后端返回的结构化字段：分数项、资料缺口、跟进状态、联系人，
- * 不拼自然语言句子。出局档只给理由分类和总数。
- * 选中几家以后一次写进项目清单，跟进状态是「待推荐」。
+ * 布局沿用工作台的画法（投资人列表 + 概览总结卡）：
+ * 1. 顶部工具栏：搜索框、分段式档位切换（灰底圆角槽 + 深色选中块）、次要筛选项与一键全选；
+ * 2. 概览卡：像概览页总结一样放进带左侧紫线的浅底卡片，一行总数加两句要点；
+ * 3. 机构列表：一张白底外框（fa-sheet 风格）里按行分隔，每行带首字徽章、机构名和分数、
+ *    五个维度的紧凑分条（看得出为什么拿这些分）、右栏联系人、整行点击就能选进清单。
  *
  * 计算在网关的 fa-data/project-match；这里只读名单和写回清单。
  */
 import { useEffect, useMemo, useState } from 'react'
-import { Lightbulb, Search, Sparkles } from 'lucide-react'
+import { ChevronDown, ChevronRight, Lightbulb, Search, Sparkles } from 'lucide-react'
 import { useLocale } from '@/i18n/LocaleContext'
 import { showToast } from '@/state/toast'
 import type { FaProjectMatchView, FaMatchCandidateView, FaMatchTier } from '../../../../shared/fa-workbench'
 import type { FaListedProject } from './FaProjectList'
+import { faInitials } from '../roster'
 import { useFaLibrary, useFaWrite } from './FaLibrary'
 import { FaButton, FaCheck, FaCxError, FaInput, FaPill } from './atoms'
 import { FaDrawer } from './control/overlay'
@@ -36,7 +38,7 @@ export function MatchDrawer({
   onAdded: () => void
 }) {
   const { t } = useLocale()
-  const { data } = useFaLibrary()
+  useFaLibrary()
   const { client } = useFaWorkbench()
   const write = useFaWrite()
   const [match, setMatch] = useState<FaProjectMatchView | null>(null)
@@ -47,6 +49,7 @@ export function MatchDrawer({
   const [onlyContact, setOnlyContact] = useState(false)
   const [selected, setSelected] = useState<ReadonlySet<string>>(() => new Set())
   const [added, setAdded] = useState<ReadonlySet<string>>(() => new Set())
+  const [briefOpen, setBriefOpen] = useState(false)
 
   const load = async (): Promise<void> => {
     setState('loading')
@@ -67,6 +70,7 @@ export function MatchDrawer({
     setTier('all')
     setHideExisting(false)
     setOnlyContact(false)
+    setBriefOpen(false)
     void load()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, project.roomId])
@@ -140,23 +144,27 @@ export function MatchDrawer({
     showToast({ title: t('faWorkbench:match.addedToast', { n: picked.length }) })
   }
 
-  const scoreClass = (score: number): string =>
+  const scoreTone = (score: number): string =>
     score >= 85 ? ' fa-is-high' : score >= 70 ? ' fa-is-mid' : ' fa-is-low'
 
-  /** 一句话说清这次名单：多少家、推荐多少、从哪来。 */
   const facts = [
     t('faWorkbench:match.factTotal', { n: counts.total }),
     t('faWorkbench:match.factRecommend', { n: counts.recommend }),
     reviewRest > 0 ? t('faWorkbench:match.factRest', { n: reviewRest }) : null,
   ].filter((item): item is string => Boolean(item))
 
+  const briefDetails = [
+    ...(match?.notes ?? []),
+    ...(reviewRest > 0 ? [t('faWorkbench:match.listTruncated', { n: reviewShown + counts.recommend, rest: reviewRest })] : []),
+  ]
+
   return (
     <FaDrawer
       open={open}
-      width="min(780px, 94vw)"
+      width="min(820px, 94vw)"
       title={(
         <span className="fa-mm-title">
-          <Sparkles size={15} aria-hidden="true" />
+          <Sparkles size={15} strokeWidth={1.8} aria-hidden="true" />
           {t('faWorkbench:match.title')}
         </span>
       )}
@@ -174,52 +182,38 @@ export function MatchDrawer({
         </>
       )}
     >
-      <div className="fa-mm-searchbar">
-        <Search size={14} aria-hidden="true" />
-        <FaInput
-          type="search"
-          className="fa-mm-search"
-          placeholder={t('faWorkbench:match.search')}
-          aria-label={t('faWorkbench:match.search')}
-          value={query}
-          onChange={(event) => { setQuery(event.currentTarget.value) }}
-        />
-        <label className="fa-mm-check">
-          <FaCheck checked={hideExisting} onChange={(event) => { setHideExisting(event.currentTarget.checked) }} />
-          {t('faWorkbench:match.hideExisting', { n: existingCount })}
-        </label>
-        <label className="fa-mm-check">
-          <FaCheck checked={onlyContact} onChange={(event) => { setOnlyContact(event.currentTarget.checked) }} />
-          {t('faWorkbench:match.onlyContact')}
-        </label>
-      </div>
-
-      <div className="fa-mm-filters" role="group" aria-label={t('faWorkbench:match.tier')}>
-        <FaPill on={tier === 'all'} onClick={() => { setTier('all') }}>{t('faWorkbench:match.tierAll', { n: counts.recommend + counts.review })}</FaPill>
-        <FaPill on={tier === 'recommend'} className="fa-mm-pill-recommend" onClick={() => { setTier('recommend') }}>{t('faWorkbench:match.tierRecommend', { n: counts.recommend })}</FaPill>
-        <FaPill on={tier === 'review'} onClick={() => { setTier('review') }}>{t('faWorkbench:match.tierReview', { n: counts.review })}</FaPill>
-        <FaPill on={tier === 'excluded'} onClick={() => { setTier('excluded') }}>{t('faWorkbench:match.tierExcluded', { n: counts.excluded })}</FaPill>
-      </div>
-
-      {state === 'loading' ? <p className="fa-mm-note">{t('faWorkbench:match.loading')}</p> : null}
-      {state === 'failed' ? <FaCxError>{t('faWorkbench:match.failed')}</FaCxError> : null}
-      {write.error ? <FaCxError>{write.error.message}</FaCxError> : null}
-      {state === 'ready' && !match ? <p className="fa-mm-note">{t('faWorkbench:match.noDeal')}</p> : null}
-      {state === 'ready' && match ? (
-        <>
-          {/* 名单说明：像概览里的助手总结一样框起来，和下面的机构列表分开。 */}
-          <div className="fa-mm-brief">
-            <p className="fa-mm-brief-head">
-              <Lightbulb size={13} aria-hidden="true" />
-              {facts.join(' · ')}
-            </p>
-            {match.notes.map((note) => <p key={note} className="fa-mm-brief-p">{note}</p>)}
-            {reviewRest > 0 ? (
-              <p className="fa-mm-brief-p">{t('faWorkbench:match.listTruncated', { n: reviewShown + counts.recommend, rest: reviewRest })}</p>
-            ) : null}
+      {/* 顶部控制区：分段档位 + 搜索框，下面一行小筛选项和全选。 */}
+      <div className="fa-mm-head">
+        <div className="fa-mm-top">
+          <div className="fa-mm-seg" role="group" aria-label={t('faWorkbench:match.tier')}>
+            <FaPill on={tier === 'all'} onClick={() => { setTier('all') }}>{t('faWorkbench:match.tierAll', { n: counts.recommend + counts.review })}</FaPill>
+            <FaPill on={tier === 'recommend'} onClick={() => { setTier('recommend') }}>{t('faWorkbench:match.tierRecommend', { n: counts.recommend })}</FaPill>
+            <FaPill on={tier === 'review'} onClick={() => { setTier('review') }}>{t('faWorkbench:match.tierReview', { n: counts.review })}</FaPill>
+            <FaPill on={tier === 'excluded'} onClick={() => { setTier('excluded') }}>{t('faWorkbench:match.tierExcluded', { n: counts.excluded })}</FaPill>
           </div>
+          <label className="fa-mm-searchbox">
+            <Search size={14} strokeWidth={1.8} aria-hidden="true" />
+            <FaInput
+              type="search"
+              className="fa-mm-search"
+              placeholder={t('faWorkbench:match.search')}
+              aria-label={t('faWorkbench:match.search')}
+              value={query}
+              onChange={(event) => { setQuery(event.currentTarget.value) }}
+            />
+          </label>
+        </div>
 
-          {addable.length > 0 && !readOnly ? (
+        <div className="fa-mm-subbar">
+          <label className="fa-mm-check">
+            <FaCheck checked={hideExisting} onChange={(event) => { setHideExisting(event.currentTarget.checked) }} />
+            {t('faWorkbench:match.hideExisting', { n: existingCount })}
+          </label>
+          <label className="fa-mm-check">
+            <FaCheck checked={onlyContact} onChange={(event) => { setOnlyContact(event.currentTarget.checked) }} />
+            {t('faWorkbench:match.onlyContact')}
+          </label>
+          {state === 'ready' && match && addable.length > 0 && !readOnly ? (
             <label className="fa-mm-check fa-mm-selectall">
               <FaCheck
                 checked={allPicked}
@@ -230,15 +224,53 @@ export function MatchDrawer({
               {t('faWorkbench:match.selectPage')}
             </label>
           ) : null}
+        </div>
+      </div>
+
+      {state === 'loading' ? <p className="fa-mm-note">{t('faWorkbench:match.loading')}</p> : null}
+      {state === 'failed' ? <FaCxError>{t('faWorkbench:match.failed')}</FaCxError> : null}
+      {write.error ? <FaCxError>{write.error.message}</FaCxError> : null}
+      {state === 'ready' && !match ? <p className="fa-mm-note">{t('faWorkbench:match.noDeal')}</p> : null}
+      {state === 'ready' && match ? (
+        <>
+          {/* 总结卡：第一行是核心计数；细节默认收起来，点一下展开，不占列表第一屏。 */}
+          <div className="fa-mm-brief">
+            {briefDetails.length > 0 ? (
+              <button
+                type="button"
+                className="fa-mm-brief-toggle"
+                aria-expanded={briefOpen}
+                onClick={() => { setBriefOpen((openNow) => !openNow) }}
+              >
+                <Lightbulb size={14} strokeWidth={1.8} aria-hidden="true" />
+                <span className="fa-mm-brief-head">{facts.join(' · ')}</span>
+                <span className="fa-mm-brief-more">
+                  {t(briefOpen ? 'faWorkbench:match.briefLess' : 'faWorkbench:match.briefMore')}
+                  {briefOpen ? <ChevronDown size={14} strokeWidth={1.8} aria-hidden="true" /> : <ChevronRight size={14} strokeWidth={1.8} aria-hidden="true" />}
+                </span>
+              </button>
+            ) : (
+              <div className="fa-mm-brief-toggle fa-is-plain">
+                <Lightbulb size={14} strokeWidth={1.8} aria-hidden="true" />
+                <span className="fa-mm-brief-head">{facts.join(' · ')}</span>
+              </div>
+            )}
+            {briefOpen && briefDetails.length > 0 ? (
+              <div className="fa-mm-brief-body">
+                {briefDetails.map((note) => <p key={note} className="fa-mm-brief-p">{note}</p>)}
+              </div>
+            ) : null}
+          </div>
 
           {sections.length === 0 ? <p className="fa-empty">{t('faWorkbench:match.empty')}</p> : null}
 
           {sections.map(([key, rows]) => (
             <section key={key} className="fa-mm-sec">
-              <h3 className="fa-mm-sec-title">
-                {t(`faWorkbench:match.sec.${key}`)}
+              <div className="fa-mm-sec-head">
+                <h3 className="fa-mm-sec-title">{t(`faWorkbench:match.sec.${key}`)}</h3>
                 <span className="fa-mm-sec-n">{rows.length}</span>
-              </h3>
+              </div>
+
               {key === 'excluded' ? (
                 <ul className="fa-mm-reasons">
                   {match.excludedSummary.map((entry) => (
@@ -248,55 +280,79 @@ export function MatchDrawer({
                     </li>
                   ))}
                 </ul>
-              ) : rows.map((candidate) => {
-                const inList = isInList(candidate)
-                const picked = selected.has(candidate.firmId)
-                const scoreItems = candidate.breakdown.filter((item) => item.points > 0)
-                return (
-                  <article key={candidate.firmId} className={`fa-mm-row${picked ? ' fa-is-picked' : ''}${inList ? ' fa-in-list' : ''}`}>
-                    {readOnly ? <span className="fa-mm-pick-space" /> : (
-                      <FaCheck
-                        checked={picked || inList}
-                        disabled={inList}
-                        aria-label={t('faWorkbench:match.pick', { name: candidate.firmName })}
-                        onChange={() => { toggle(candidate.firmId) }}
-                      />
-                    )}
-                    <div className="fa-mm-main">
-                      <div className="fa-mm-line">
-                        <b className="fa-mm-name">{candidate.firmName}</b>
-                        {inList ? (
-                          <span className="fa-mm-badge fa-mm-badge-in">
-                            {t('faWorkbench:match.inList', { status: listStatus(candidate) })}
-                          </span>
-                        ) : null}
-                        {candidate.lastFeedback ? <p className="fa-mm-feedback">{candidate.lastFeedback}</p> : null}
+              ) : (
+                <div className="fa-mm-list">
+                  {rows.map((candidate) => {
+                    const inList = isInList(candidate)
+                    const picked = selected.has(candidate.firmId)
+                    const canPick = !readOnly && !inList
+                    const scoreItems = candidate.breakdown.filter((item) => item.points > 0)
+                    return (
+                      <div
+                        key={candidate.firmId}
+                        className={`fa-mm-row${picked ? ' fa-is-picked' : ''}${inList ? ' fa-in-list' : ''}${canPick ? ' fa-is-pickable' : ''}`}
+                        onClick={canPick ? (event) => {
+                          if ((event.target as HTMLElement).closest('input, button, a, label')) return
+                          toggle(candidate.firmId)
+                        } : undefined}
+                      >
+                        <div className="fa-mm-pick">
+                          {readOnly ? null : (
+                            <FaCheck
+                              checked={picked || inList}
+                              disabled={inList}
+                              aria-label={t('faWorkbench:match.pick', { name: candidate.firmName })}
+                              onChange={() => { toggle(candidate.firmId) }}
+                            />
+                          )}
+                        </div>
+                        <span className="fa-mm-avatar" aria-hidden="true">{faInitials(candidate.firmName)}</span>
+                        <div className="fa-mm-main">
+                          <div className="fa-mm-line">
+                            <span className="fa-mm-name">{candidate.firmName}</span>
+                            {inList ? (
+                              <span className="fa-mm-badge fa-mm-badge-in">
+                                {t('faWorkbench:match.inList', { status: listStatus(candidate) })}
+                              </span>
+                            ) : null}
+                            {candidate.gaps.map((gap) => (
+                              <span key={gap} className="fa-mm-gap">{gap}</span>
+                            ))}
+                          </div>
+                          {scoreItems.length > 0 ? (
+                            <div className="fa-mm-factors">
+                              {scoreItems.map((item) => (
+                                <span key={`${item.factor}-${item.points}`} className="fa-mm-factor" title={item.basis}>
+                                  <span>{item.factor}</span>
+                                  <b>{item.points}</b>
+                                </span>
+                              ))}
+                            </div>
+                          ) : null}
+                          {candidate.lastFeedback ? <p className="fa-mm-feedback">{candidate.lastFeedback}</p> : null}
+                        </div>
+                        <div className="fa-mm-right">
+                          <div className={`fa-mm-score${scoreTone(candidate.score)}`}>
+                            <strong>{candidate.score}</strong>
+                            <span>{t('faWorkbench:match.scoreUnit')}</span>
+                          </div>
+                          {candidate.contacts.length > 0 ? (
+                            <div className="fa-mm-contacts">
+                              {candidate.contacts.map((contact) => (
+                                <span key={contact.id} className="fa-mm-contact" title={contact.why}>
+                                  {contact.name}{contact.title ? ` · ${contact.title}` : ''}
+                                </span>
+                              ))}
+                            </div>
+                          ) : (
+                            <span className="fa-mm-muted">{t('faWorkbench:match.noContact')}</span>
+                          )}
+                        </div>
                       </div>
-                      <div className="fa-mm-meta">
-                        {scoreItems.map((item) => (
-                          <span key={`${item.factor}-${item.points}`} className="fa-mm-meta-item" title={item.basis}>
-                            {item.factor}
-                            <b>{item.points}</b>
-                          </span>
-                        ))}
-                        {candidate.gaps.map((gap) => (
-                          <span key={gap} className="fa-mm-gap">{gap}</span>
-                        ))}
-                      </div>
-                    </div>
-                    <div className="fa-mm-side">
-                      {candidate.contacts.length > 0 ? candidate.contacts.map((contact) => (
-                        <span key={contact.id} className="fa-mm-contact" title={contact.why}>
-                          {contact.name}{contact.title ? ` · ${contact.title}` : ''}
-                        </span>
-                      )) : <span className="fa-mm-muted">{t('faWorkbench:match.noContact')}</span>}
-                      <span className={`fa-mm-score${scoreClass(candidate.score)}`}>
-                        {t('faWorkbench:match.score', { n: candidate.score })}
-                      </span>
-                    </div>
-                  </article>
-                )
-              })}
+                    )
+                  })}
+                </div>
+              )}
             </section>
           ))}
         </>

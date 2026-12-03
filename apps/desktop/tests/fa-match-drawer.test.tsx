@@ -149,23 +149,27 @@ async function mount(options: { rows: FaLibraryRows; match: FaProjectMatchView |
 }
 
 describe('项目投资人页：智能匹配抽屉', () => {
-  it('三档分段，档内按分数，分数写成「78 分」，理由用小标签不用整句', async () => {
-    const { renderer } = await mount({ rows: rowsOf(), match: matchOf() })
+  it('三档分段，档内按分数，分数和分值条分开显示，细节说明默认折叠', async () => {
+    const { renderer } = await mount({ rows: rowsOf(), match: matchOf({ notes: ['725 家机构没有投资记录。'] }) })
     const text = textOf(renderer.root)
     expect(text).toContain('推荐')
     expect(text).toContain('待核')
     expect(text).toContain('出局')
     expect(text).toContain('认知资本')
-    expect(text).toContain('78 分')
-    // 分数项的标签，只显示名称和分数。
-    expect(text).toContain('赛道 40')
-    expect(text).toContain('阶段 25')
+    expect(text).toContain('78分')
+    expect(text).toContain('赛道40')
+    expect(text).toContain('阶段25')
     // 资料缺口是标签。
     expect(text).toContain('没填偏好阶段')
     // 出局档只给理由分类和总数。
     expect(text).toContain('已 Pass 且无重启信号')
     // 联系人按结构化的名字和职位。
     expect(text).toContain('张三 · 合伙人')
+    // 说明默认收起，点一下才展开。
+    expect(text).not.toContain('725 家机构没有投资记录。')
+    const toggle = renderer.root.findByProps({ className: 'fa-mm-brief-toggle' })
+    await act(async () => { toggle.props.onClick() })
+    expect(textOf(renderer.root)).toContain('725 家机构没有投资记录。')
   })
 
   it('已在清单的机构标出来，不能重复加入', async () => {
