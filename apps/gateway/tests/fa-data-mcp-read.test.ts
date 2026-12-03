@@ -29,7 +29,7 @@ describe("FA 数据 MCP：读", () => {
   it("不带主题读指南，返回目录。目录里的每一篇都读得到，名字写错时把目录给回去", async () => {
     const catalog = await test.call("fa_guide", {});
     expect(catalog.status).toBe("ok");
-    for (const topic of ["start", "project", "work_items", "tracklog", "todos", "meetings", "documents", "investors", "writing", "sync"]) {
+    for (const topic of ["start", "project", "work_items", "tracklog", "todos", "meetings", "documents", "investors", "match", "writing", "sync"]) {
       const guide = await test.call("fa_guide", { topic });
       expect(guide.status, topic).toBe("ok");
       expect(guide.text, topic).toContain("【");

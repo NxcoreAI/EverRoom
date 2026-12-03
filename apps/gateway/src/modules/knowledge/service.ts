@@ -933,6 +933,20 @@ export class KnowledgeService {
   }
 
   /**
+   * 项目工作底稿的写入口：按文件名覆盖写进项目 Room 的 wiki，等构建结束再返回。
+   * 与导入的资料走同一条 raw/write → ingest 链路，文件名由调用方固定（前缀区分底稿）。
+   * 同一份底稿重写时同名覆盖，引擎会把旧版本换掉。
+   */
+  async writeRoomWikiSource(roomId: string, filename: string, markdown: string): Promise<{ knowledgeId: string }> {
+    if (!this.config.roomWikisEnabled) throw new Error("room wiki is disabled");
+    const knowledgeId = await this.registry.ensureWikiForRoom(roomId);
+    await this.ks.rawWrite(knowledgeId, [{ filename, content: markdown }]);
+    await this.ks.ingest(knowledgeId);
+    await this.waitUntilSettled(knowledgeId);
+    return { knowledgeId };
+  }
+
+  /**
    * Room wiki 的内链图谱（页面=节点、md 内链=边）：逐页 readPage 后在网关侧
    * 派生。无 wiki / KS 不可达返回空图（图谱是增强视图，不阻塞浏览）。
    */

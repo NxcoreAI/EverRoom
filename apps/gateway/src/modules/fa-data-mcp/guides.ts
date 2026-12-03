@@ -7,7 +7,7 @@ import { FA_RESOURCES, type FaResourceName } from "../fa-data/resources.js";
 import { FA_DISCLOSURE_ITEMS, FA_RESOURCE_LABELS } from "./dictionary.js";
 
 export const FA_GUIDE_TOPICS = [
-  "start", "project", "work_items", "tracklog", "todos", "meetings", "documents", "investors", "writing", "sync",
+  "start", "project", "work_items", "tracklog", "todos", "meetings", "documents", "investors", "match", "writing", "sync",
 ] as const;
 export type FaGuideTopic = (typeof FA_GUIDE_TOPICS)[number];
 
@@ -20,6 +20,7 @@ const TOPIC_LABELS: Readonly<Record<FaGuideTopic, string>> = {
   meetings: "日程",
   documents: "项目文件和分发",
   investors: "机构、投资人、投资事件",
+  match: "给项目找投资人候选",
   writing: "写入规则、被拦下怎么办、删除确认",
   sync: "数据在哪里、和云端的关系",
 };
@@ -203,6 +204,17 @@ function documents(): string {
   ].join("\n");
 }
 
+function match(): string {
+  return [
+    "【什么时候用】用户问「给这个项目找投资人」「还有哪些机构适合推」「谁还没接触过」，一律用 fa_investor_match，一次调用出整个项目的名单。",
+    "【不要怎么做】不要用 fa_list 逐页翻 investment_firms 或 investor_contacts 再自己筛。机构库有七百多家，逐条查又慢又不统一，名单口径会和上次对不上。fa_list 只用来看某一家机构或某一位投资人的详情。",
+    "【结果怎么读】四档：已接触（本项目沟通过）、推荐（分数到线）、待核（分数不够或资料缺）、出局（已 Pass、已暂停且没有重启信号、已是股东）。每条带分数依据和资料缺口。",
+    "【可比公司】用户给了可比公司就传 comparables；没给时按项目赛道自动从投资记录里找同赛道被投公司当认知依据。想让某些机构加分，就传用户点的公司名。",
+    "【改权重】用户对档位或分数有意见时，用 weights 改对应几项，并写清楚改了什么；不要改代码。用户要看某一档用 tier，要重算用 refresh=true。",
+    "【回答口径】回复里说清各档几家、推荐里最值得先推的几家、各自的依据；出局的说一句为什么。不要编造库里没有的机构或投资记录。",
+  ].join("\n");
+}
+
 function investors(): string {
   return [
     "【机构】investment_firms。新增用 fa_create，必须给 org_name。改用 fa_update。",
@@ -254,6 +266,7 @@ export function guideText(topic: FaGuideTopic, data: FaGuideData): string {
     case "meetings": return meetings();
     case "documents": return documents();
     case "investors": return investors();
+    case "match": return match();
     case "writing": return writing();
     case "sync": return sync();
   }

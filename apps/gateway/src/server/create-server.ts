@@ -174,6 +174,7 @@ import { watermarkRoutes } from "../modules/fa-data/watermark-routes.js";
 import { FaInboxService } from "../modules/fa-workbench/inbox.js";
 import { faWorkbenchRoutes } from "../modules/fa-workbench/routes.js";
 import { FaSummaryScheduler, FaSummaryService } from "../modules/fa-summary/service.js";
+import { FaDraftScheduler, FaDraftService } from "../modules/fa-draft/service.js";
 import { invokeAgent } from "../modules/agent/invoke.js";
 import { createFaMeetingModule } from "../modules/fa-meeting/mount.js";
 import { KnowledgeService } from "../modules/knowledge/service.js";
@@ -1283,6 +1284,8 @@ export async function createServer(config: GatewayConfig, overrides: ServerOverr
   await app.register(faMeeting.plugin);
   // 内容区和助手工具共用一个 FA 数据服务：写入观察点（云同步的出站箱）才盖得住两边。
   const faDataService = new FaDataService(db, undefined, { retireRoom: retireFaRoom });
+  // 工作底稿的调度器在下面装配：这里的写入只留一个按按钮，装配后指向真调度器。
+  let faDraftSchedulerNow: FaDraftScheduler | null = null;
   const faDataMcpHost = new FaDataMcpHost({
     db,
     service: faDataService,
@@ -1315,6 +1318,8 @@ export async function createServer(config: GatewayConfig, overrides: ServerOverr
     backup: new FaSourceImportService(db, sqlite),
     inbox: new FaInboxService(db, undefined, undefined, faMeeting.inboxHandlers),
     meetingBrief: { meeting: () => faMeeting.service },
+    // faDraftScheduler 在下面装配；写入时再取，避免这里依赖它的声明顺序。
+    draftKick: (dealId, reason) => faDraftSchedulerNow?.kick(dealId, reason),
   });
   const primaryIntegrations: AgentRuntimeIntegrationOptions = {
     externalCalls,
@@ -2566,6 +2571,26 @@ export async function createServer(config: GatewayConfig, overrides: ServerOverr
   const summaryTimer = setInterval(sweepSummaries, 10 * 60_000);
   summaryTimer.unref();
   app.addHook("onClose", async () => { clearInterval(summaryTimer); faSummaryScheduler.dispose(); });
+  // 项目工作底稿：把项目档案、进展、对接、日程、动态、待办写成几页 Markdown，写进项目 Room 的 wiki。
+  // 确定性模板，不花模型调用；资料指纹没变就不重写。知识库没开时调度器不排任务。
+  const faDraftService = new FaDraftService(db, faDataService, () => new Date());
+  const faDraftScheduler = new FaDraftScheduler({
+    info: (bindings, message) => app.log.info(bindings, message),
+    warn: (bindings, message) => app.log.warn(bindings, message),
+  });
+  faDraftScheduler.attach(faDraftService, {
+    available: () => knowledgeService.enabled,
+    write: async (roomId, filename, markdown) => {
+      await knowledgeService.writeRoomWikiSource(roomId, filename, markdown);
+    },
+  });
+  const kickDraft = (dealId: string, reason: string): void => faDraftScheduler.kick(dealId, reason);
+  faDraftSchedulerNow = faDraftScheduler;
+  // 启动时给没写过、或资料变过的项目补一次，之后每 30 分钟看一次。
+  setTimeout(() => faDraftScheduler.sweep(), 20_000).unref();
+  const draftTimer = setInterval(() => faDraftScheduler.sweep(), 30 * 60_000);
+  draftTimer.unref();
+  app.addHook("onClose", async () => { clearInterval(draftTimer); faDraftScheduler.dispose(); });
   // FA 工作台：侧栏名单、今日、项目详情、时间线、资料、机构档案（另有概览总结的读接口）。只有只读接口。
   // 资料清单里的文件取自 knowledge 模块的本地表，不依赖外部 knowledge 服务，不做门控。
   await app.register(faWorkbenchRoutes(db, {
@@ -2574,6 +2599,11 @@ export async function createServer(config: GatewayConfig, overrides: ServerOverr
     inboxHandlers: [...faMeeting.inboxHandlers],
     meetingStates: faMeeting.service.statesOf,
     summary: { service: faSummaryService, kick: kickSummary, canGenerate: () => faSummaryReady },
+    draft: {
+      stateOf: (roomId) => faDraftService.stateOf(roomId),
+      kick: kickDraft,
+      canGenerate: () => faDraftScheduler.ready,
+    },
   }));
 
   return app;

@@ -56,6 +56,16 @@ function stale(before: FaRow, expected: unknown): boolean {
   return current !== expected && new Date(current).getTime() !== new Date(expected as string).getTime();
 }
 
+/** 写入改了项目资料，工作底稿要重算：按写入碰到的每个项目各按一次。 */
+function kickDrafts(deps: FaDataMcpDeps, resource: FaResource, row: FaRow | null, patch: Record<string, unknown>): void {
+  if (!deps.draftKick) return;
+  try {
+    for (const dealId of projectsTouched(deps, resource, row, patch)) deps.draftKick(dealId, "write");
+  } catch {
+    // 底稿晚一点重写没关系，写入本身不能因为这件事失败。
+  }
+}
+
 /** 这次写入碰到的项目：记录原来归的项目、这次要挂上去的项目。都不归项目时是空数组。 */
 function projectsTouched(deps: FaDataMcpDeps, resource: FaResource, row: FaRow | null, patch: Record<string, unknown>): string[] {
   const dealIds = new Set<string>();
@@ -165,6 +175,7 @@ export async function createRecord(
         documentId: String(row.id),
       });
     }
+    kickDrafts(deps, resource, row, fields);
     return saved(resource, row, `已新增${FA_RESOURCE_LABELS[resource.name]}。`);
   } catch (error) {
     if (error instanceof FaDataError && error.code === "duplicate") {
@@ -201,6 +212,7 @@ export async function updateRecord(
   try {
     const row = deps.service.update(resource.name, id, input.fields, writeContextOf(caller));
     if (renamed && deps.rooms) syncProjectTitle(deps.rooms, String(before.room_id), String(row.short_name));
+    kickDrafts(deps, resource, row, input.fields);
     return saved(resource, row, `已修改${FA_RESOURCE_LABELS[resource.name]}。`);
   } catch (error) {
     return failOf(error, resource);

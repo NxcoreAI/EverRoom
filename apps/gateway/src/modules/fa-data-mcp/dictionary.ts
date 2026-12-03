@@ -101,6 +101,7 @@ const NOTES: Readonly<Record<FaResourceName, Readonly<Record<string, string>>>> 
     lose_reason: "丢失的原因。转丢失时必须给",
     investment_logic: "投资逻辑",
     rejection_reason: "不接的原因。转不接时必须给",
+    board_rank: "看板里同一列内的排位。只在本机用，不同步云端",
   },
   deal_progress: {
     id: "编号",

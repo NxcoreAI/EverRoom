@@ -37,6 +37,12 @@ export interface FaWorkbenchRouteOptions {
     /** 配了后台模型才写；没配时只返回现有的总结。 */
     canGenerate: () => boolean;
   };
+  /** 项目工作底稿：底稿写进项目 Room 的 wiki。打开项目时顺带排一次没写过的。 */
+  draft?: {
+    stateOf: (roomId: string) => { state: "writing" | "ready" | "failed"; generatedAt: string | null; pages: number; error: string | null } | null;
+    kick: (dealId: string, reason: string) => void;
+    canGenerate: () => boolean;
+  };
 }
 
 const RoomIdParams = Type.Object({ roomId: Type.String({ minLength: 1, maxLength: 128 }) });
@@ -162,6 +168,22 @@ export function faWorkbenchRoutes(
           if (dealId) options.summary.kick(dealId, "page-open");
         }
         return { summary };
+      } catch (error) {
+        sendError(reply, error);
+      }
+    });
+
+    app.get("/v1/fa-workbench/projects/:roomId/draft", {
+      schema: { tags: Tag, params: RoomIdParams, response: ReadOnlyResponse },
+    }, async (request, reply) => {
+      try {
+        const draft = options.draft ? options.draft.stateOf(request.params.roomId) : null;
+        // 没写过、或者资料变过、或者上次失败了：顺带排一次后台写入。
+        if (draft && draft.state !== "ready" && options.draft?.canGenerate()) {
+          const dealId = dealIdOfRoom(db, request.params.roomId);
+          if (dealId) options.draft.kick(dealId, "page-open");
+        }
+        return { draft };
       } catch (error) {
         sendError(reply, error);
       }

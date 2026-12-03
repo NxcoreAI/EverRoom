@@ -33,8 +33,8 @@ const BUDGET = {
   toolDescription: 90,
   toolDescriptionsTotal: 1200,
   paramDescription: 160,
-  /** 模型看到的工具定义（名字、说明、参数）合计的字数。合并进概览自动总结的 fa_project_summary 后多一个工具，放一点余量。 */
-  toolDefinitionsTotal: 11_000,
+  /** 模型看到的工具定义（名字、说明、参数）合计的字数。2026-12-03 加投资人批量匹配工具后上调一次，留了余量。 */
+  toolDefinitionsTotal: 13_000,
   guide: 1200,
   schema: 4500,
 } as const;
@@ -181,6 +181,6 @@ describe("FA 数据 MCP：方案文档和代码对得上", () => {
     }
     const names = tools.map((tool) => tool.name);
     for (const name of names) expect(document).toContain(`\`${name}\``);
-    expect(names).toHaveLength(23);
+    expect(names).toHaveLength(24);
   });
 });

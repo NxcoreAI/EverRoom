@@ -2887,6 +2887,34 @@ export const faExtDealSummaries = sqliteTable(
   },
 );
 
+/**
+ * 项目对投资人的批量匹配结果：一个项目一行。
+ * 资料或权重变了，指纹就对不上，下次调用时重算。payload 是完整的名单 JSON。
+ */
+export const faExtDealMatches = sqliteTable("fa_ext_deal_matches", {
+  dealId: text("deal_id").primaryKey(),
+  /** 算法版本：算法改了以后旧缓存自动作废。 */
+  algorithm: text("algorithm").notNull().default("v1"),
+  fingerprint: text("fingerprint").notNull(),
+  payload: text("payload").notNull(),
+  generatedAt: faAt("generated_at").notNull().$defaultFn(() => new Date()),
+});
+
+/**
+ * 项目工作底稿的本地账：哪些项目写过底稿、写时读的资料指纹是什么。
+ * 底稿本身存在项目 Room 的 wiki 里，表里只存指纹和写入结果，供页面显示“什么时候写过”。
+ */
+export const faExtDraftRuns = sqliteTable("fa_ext_draft_runs", {
+  dealId: text("deal_id").primaryKey(),
+  roomId: text("room_id").notNull(),
+  fingerprint: text("fingerprint").notNull(),
+  /** 写了哪几页（文件名）。 */
+  files: faObject<string[]>("files").notNull().default([]),
+  state: text("state", { enum: ["writing", "ready", "failed"] }).notNull().default("writing"),
+  error: text("error"),
+  generatedAt: faAt("generated_at").notNull().$defaultFn(() => new Date()),
+});
+
 /** 旧编号到新编号的对照。抄数据时写，旧的待确认项里还记着旧的接触记录编号。 */
 export const faExtIdMap = sqliteTable(
   "fa_ext_id_map",
