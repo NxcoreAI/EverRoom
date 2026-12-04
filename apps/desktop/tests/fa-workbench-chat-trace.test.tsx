@@ -22,9 +22,13 @@ const ROOM = 'proj-xingxi'
 const SESSION = 'session-1'
 const AT = '2026-11-28T08:30:28.000Z'
 const now = () => new Date().toISOString()
+/** 打开页面时已经存在的会话、网关快照和回放事件；默认没有，靠发消息新建。 */
+const initialSessions: { value?: AgentSession[] } = {}
+const initialSnapshot: { value?: AgentSessionSnapshot } = {}
+const initialEvents: { value?: Record<string, AgentEvent[]> } = {}
 
 function setup() {
-  let sessions: AgentSession[] = []
+  let sessions: AgentSession[] = initialSessions.value ? [...initialSessions.value] : []
   const agent = {
     listSessions: vi.fn(async () => sessions),
     createSession: vi.fn(async (input: { pageLabel: string; roomId?: string | null }) => {
@@ -35,10 +39,10 @@ function setup() {
       sessions = [created]
       return created
     }),
-    getSession: vi.fn(async (): Promise<AgentSessionSnapshot> => ({
+    getSession: vi.fn(async (): Promise<AgentSessionSnapshot> => initialSnapshot.value ?? ({
       session: sessions[0]!, participants: [], activeRun: null, messages: [], lastEventSeq: 0,
     })),
-    getEvents: vi.fn(async () => []),
+    getEvents: vi.fn(async (_sessionId: string, runId: string) => initialEvents.value?.[runId] ?? []),
     listSessionLinks: vi.fn(async () => []),
     getPermissionMode: vi.fn(async () => { throw new Error('unsupported') }),
     subscribe: vi.fn(async () => undefined),
@@ -71,6 +75,9 @@ afterEach(() => {
   resetHandOffs()
   resetDismissedRequests()
   resetFaChatOpenForTests()
+  initialSessions.value = undefined
+  initialSnapshot.value = undefined
+  initialEvents.value = undefined
   vi.unstubAllGlobals()
 })
 
@@ -89,8 +96,8 @@ const project: FaSidebarProject = {
   presence: { mood: 'calm', rank: 3, pendingInbox: 0, overdueTasks: 0, owed: 0, soonTasks: 0 },
 }
 
-const event = (seq: number, type: AgentEvent['type'], payload: unknown = {}): AgentEvent => ({
-  id: `event-${String(seq)}`, sessionId: SESSION, runId: 'run-1', seq, type, occurredAt: now(), payload,
+const event = (seq: number, type: AgentEvent['type'], payload: unknown = {}, runId = 'run-1'): AgentEvent => ({
+  id: `event-${String(seq)}`, sessionId: SESSION, runId, seq, type, occurredAt: now(), payload,
 })
 
 async function send(element: React.ReactElement) {
@@ -226,6 +233,112 @@ describe.each([
     const source = sourceOf(renderer)
     expect(source).toContain('我先查一下。')
     expect(source).toContain('执行了 1 步')
+  })
+
+  it('第二轮的轨迹跟着第二轮那条回复，不堆到第一轮下面', async () => {
+    const { rows, renderer, emit } = await send(element())
+    // 第一轮：调过工具，回复很短——轨迹如果还排在对话最末尾，就会掉到第二轮下面去。
+    await emit(
+      event(1, 'run.started'),
+      event(2, 'tool.started', { toolCallId: 't1', name: 'context_room_document_list', args: {} }),
+      event(3, 'tool.completed', { toolCallId: 't1', name: 'context_room_document_list', result: {} }),
+      event(4, 'message.started', { role: 'assistant' }),
+      event(5, 'message.delta', { delta: '第一轮查完了。' }),
+      event(6, 'message.completed', { role: 'assistant', content: '第一轮查完了。' }),
+      event(7, 'run.completed'),
+    )
+    // 第二轮：也调过工具。
+    await emit(
+      event(8, 'run.accepted', { prompt: '再查一次' }, 'run-2'),
+      event(9, 'run.started', {}, 'run-2'),
+      event(10, 'tool.started', { toolCallId: 't2', name: 'wiki_search', args: { query: '财务' } }, 'run-2'),
+      event(11, 'tool.failed', { toolCallId: 't2', name: 'wiki_search', message: '知识库还没建好。' }, 'run-2'),
+      event(12, 'tool.started', { toolCallId: 't3', name: 'wiki_search', args: { query: '报表' } }, 'run-2'),
+      event(13, 'tool.completed', { toolCallId: 't3', name: 'wiki_search', result: {} }, 'run-2'),
+      event(14, 'message.started', { role: 'assistant' }, 'run-2'),
+      event(15, 'message.delta', { delta: '第二轮也查完了。' }, 'run-2'),
+      event(16, 'message.completed', { role: 'assistant', content: '第二轮也查完了。' }, 'run-2'),
+      event(17, 'run.completed', {}, 'run-2'),
+    )
+    expect(rows()).toHaveLength(2)
+    const sections = renderer.root.findAll((node) => node.type === 'section' && node.props.className === 'fa-trace')
+    expect(sections).toHaveLength(2)
+    const summaryOf = (node: ReactTestInstance) => stringsOf(node.findByType('button')).join('')
+    expect(summaryOf(sections[0]!)).toContain('执行了 1 步')
+    expect(summaryOf(sections[1]!)).toContain('执行了 2 步，1 步未成功')
+    // 第一轮的轨迹紧跟在第一轮回复后面，第二轮的在第二轮后面：对话流里第二条回复排在第一条轨迹之前。
+    const text = renderer.root.findAll(() => true)
+      .map((node) => (typeof node.props.children === 'string' ? node.props.children : ''))
+      .join('|')
+    expect(text.indexOf('第一轮查完了')).toBeLessThan(text.indexOf('第二轮也查完了'))
+    expect(text.indexOf('执行了 1 步')).toBeLessThan(text.indexOf('第二轮也查完了'))
+    expect(text.indexOf('执行了 2 步')).toBeGreaterThan(text.indexOf('第二轮也查完了'))
+  })
+
+  // 首页只有空对话时才显示开场建议；带历史的消息流只在项目对话里验就够了。
+  it.skipIf(_name === '首页')('重新打开对话时，每一轮的轨迹也各归各的回复，不堆到最后一轮下面', async () => {
+    // 照着锥光创新那次：网关里存着四轮，最早一轮调过 29 步、有一个步骤失败；后面几轮各调过若干步。
+    // 助手消息都已经落库，事件靠 getEvents 回放。
+    const session: AgentSession = {
+      id: SESSION, roomId: ROOM, pageLabel: 'FA 项目', runtimeId: 'pi', activeAgentId: 'main',
+      title: '锥光创新', status: 'idle', createdAt: AT, updatedAt: AT,
+    }
+    const runs = [
+      { runId: 'run-1', prompt: '你对这个项目有什么了解', answer: '项目档案读完了。', steps: 29, failedAt: 1 },
+      { runId: 'run-2', prompt: '云盘中的资料呢', answer: '云盘里有三个文件夹。', steps: 15 },
+      { runId: 'run-3', prompt: '帮我看看高管访谈吧', answer: '访谈纪要都读过了。', steps: 5 },
+      { runId: 'run-4', prompt: '帮我做个财务报表', answer: '报表做好了。', steps: 4 },
+    ]
+    const events: Record<string, AgentEvent[]> = {}
+    const messages: AgentSessionSnapshot['messages'] = []
+    let seq = 0
+    for (const run of runs) {
+      const list: AgentEvent[] = [event(++seq, 'run.started', {}, run.runId)]
+      for (let index = 0; index < run.steps; index += 1) {
+        const toolCallId = `${run.runId}-t${String(index)}`
+        list.push(event(++seq, 'tool.started', { toolCallId, name: 'cloud_drive_list', args: {} }, run.runId))
+        if (run.failedAt === index) {
+          list.push(event(++seq, 'tool.failed', { toolCallId, name: 'fa_get', message: '参数不对。' }, run.runId))
+        } else {
+          list.push(event(++seq, 'tool.completed', { toolCallId, name: 'cloud_drive_list', result: {} }, run.runId))
+        }
+      }
+      list.push(event(++seq, 'message.started', { role: 'assistant' }, run.runId))
+      list.push(event(++seq, 'message.delta', { delta: run.answer }, run.runId))
+      list.push(event(++seq, 'message.completed', { role: 'assistant', content: run.answer }, run.runId))
+      list.push(event(++seq, 'run.completed', {}, run.runId))
+      events[run.runId] = list
+      messages.push(
+        { id: `u-${run.runId}`, sessionId: SESSION, runId: run.runId, role: 'user', authorAgentId: null, content: run.prompt, createdAt: AT },
+        { id: `a-${run.runId}`, sessionId: SESSION, runId: run.runId, role: 'assistant', authorAgentId: 'main', content: run.answer, createdAt: AT },
+      )
+    }
+    initialSessions.value = [session]
+    initialSnapshot.value = { session, participants: [], activeRun: null, lastEventSeq: seq, messages }
+    initialEvents.value = events
+    setup()
+    let renderer!: Renderer
+    await act(async () => { renderer = TestRenderer.create(element()) })
+    renderers.push(renderer)
+    await settle()
+    const sections = renderer.root.findAll((node) => node.type === 'section' && node.props.className === 'fa-trace')
+    expect(sections).toHaveLength(4)
+    const summaryOf = (node: ReactTestInstance) => stringsOf(node.findByType('button')).join('')
+    expect(summaryOf(sections[0]!)).toContain('执行了 29 步，1 步未成功')
+    expect(summaryOf(sections[3]!)).toContain('执行了 4 步')
+    // 每一条轨迹都排在自己那一轮回复的后面，最后一轮下面没有堆着前面几轮的轨迹。
+    const text = renderer.root.findAll(() => true)
+      .map((node) => (typeof node.props.children === 'string' ? node.props.children : ''))
+      .join('|')
+    const order = ['项目档案读完了', '执行了 29 步', '云盘里有三个文件夹', '执行了 15 步',
+      '访谈纪要都读过了', '执行了 5 步', '报表做好了', '执行了 4 步'].map((item) => {
+      const at = text.indexOf(item)
+      expect(at).toBeGreaterThanOrEqual(0)
+      return at
+    })
+    expect([...order].sort((left, right) => left - right)).toEqual(order)
+    // 没有卡在“正在想”的占位行。
+    expect(renderer.root.findAll((node) => node.type === 'span' && node.props.className === 'fa-typing')).toHaveLength(0)
   })
 
 })

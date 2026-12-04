@@ -461,17 +461,22 @@ export function FaChat({
             const hasSteps = Boolean(activity?.steps.length)
             const reply = hasSteps ? activity!.finalAnswer || activity!.pendingAnswer : message.content
             return (
-              <FaMessage key={key} avatar={avatar(live)} messageId={message.id}>
-                {reply.trim()
-                  ? <FaMarkdown markdown={reply} onLink={onLink} />
-                  : live && !hasSteps ? <FaTyping /> : null}
-                {outputs.length ? <FaMarkdown markdown={outputsMarkdown(outputs, t)} onLink={onLink} /> : null}
-                {cancelledRunIds.has(message.runId) ? <p className="fa-chat-note">{t('faWorkbench:chat.stopped')}</p> : null}
-                {interruptedRunIds.has(message.runId) ? <p className="fa-chat-note">{t('faWorkbench:chat.interrupted')}</p> : null}
-                {failedRunErrors.has(message.runId)
-                  ? <p className="fa-chat-note">{t('faWorkbench:chat.failedRun', { reason: friendlyRunError(failedRunErrors.get(message.runId) ?? '', t) })}</p>
-                  : null}
-              </FaMessage>
+              <Fragment key={key}>
+                <FaMessage avatar={avatar(live)} messageId={message.id}>
+                  {reply.trim()
+                    ? <FaMarkdown markdown={reply} onLink={onLink} />
+                    : live && !hasSteps ? <FaTyping /> : null}
+                  {outputs.length ? <FaMarkdown markdown={outputsMarkdown(outputs, t)} onLink={onLink} /> : null}
+                  {cancelledRunIds.has(message.runId) ? <p className="fa-chat-note">{t('faWorkbench:chat.stopped')}</p> : null}
+                  {interruptedRunIds.has(message.runId) ? <p className="fa-chat-note">{t('faWorkbench:chat.interrupted')}</p> : null}
+                  {failedRunErrors.has(message.runId)
+                    ? <p className="fa-chat-note">{t('faWorkbench:chat.failedRun', { reason: friendlyRunError(failedRunErrors.get(message.runId) ?? '', t) })}</p>
+                    : null}
+                </FaMessage>
+                {/* 跑完的那一轮：轨迹留在这一轮回复的下面，跟着自己那条回复走。
+                    以前统一排在对话最末尾，前面一轮的回复一长，轨迹就被挤到后面几轮底下，看着像别人的。 */}
+                {message.runId !== activeRunId ? traceAt(message.runId, false, 'done') : null}
+              </Fragment>
             )
           })}
           {orphans.length ? (
@@ -496,14 +501,6 @@ export function FaChat({
             </FaMessage>
           ) : null}
           {answer && answer.runId === activeRunId ? traceAt(answer.runId, true, 'answer') : null}
-          {/* 跑完的那一轮：轨迹留在对话里（重新打开会话也一样），和回复下面的一样收起。 */}
-          {messages
-            .filter((message) => message.role === 'assistant' && message.runId !== activeRunId)
-            .map((message) => (
-              <Fragment key={`trace:${message.runId}`}>
-                {traceAt(message.runId, false, 'done')}
-              </Fragment>
-            ))}
           {pendingApprovals.map((approval) => (
             <div key={approval.approvalId} className="fa-approve" role="group" aria-label={t('faWorkbench:chat.approval')}>
               <div className="fa-approve-label">{t('faWorkbench:chat.approval')}</div>
