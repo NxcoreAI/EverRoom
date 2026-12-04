@@ -554,7 +554,37 @@ const WIKI_GRAPH = {
   ],
 }
 const wikiRoomOf = (roomId: string): string => (roomId.startsWith('proj') && roomId !== XINGXI ? 'none' : 'ready')
+// 云盘：一棵固定的目录树，挂载点放在 1. Live Deal，走查云盘页用。
+let cloudMounted: string | null = '/谦恒资本/1. Live Deal'
+const cloudTree: Record<string, Array<{ name: string; isDir: boolean; size: number; modified: string | null }>> = {
+  '/': [{ name: '谦恒资本', isDir: true, size: 0, modified: '2026-02-06T15:11:24.000Z' }],
+  '/谦恒资本': [
+    { name: '0. Library', isDir: true, size: 0, modified: null },
+    { name: '1. Live Deal', isDir: true, size: 0, modified: null },
+    { name: '2. Pitch 项目', isDir: true, size: 0, modified: null },
+  ],
+  '/谦恒资本/1. Live Deal': [
+    { name: '闪电兔—C轮', isDir: true, size: 0, modified: null },
+    { name: '箭元科技', isDir: true, size: 0, modified: null },
+    { name: 'BP 汇总.pdf', isDir: false, size: 2411724, modified: '2026-12-01T10:00:00.000Z' },
+    { name: '条款清单 v3.docx', isDir: false, size: 182400, modified: '2026-11-28T09:00:00.000Z' },
+  ],
+  '/谦恒资本/1. Live Deal/闪电兔—C轮': [
+    { name: 'TS 2026 C轮.pdf', isDir: false, size: 1024000, modified: '2026-12-02T10:00:00.000Z' },
+  ],
+}
+const cloudDriveMock = {
+  status: async () => ({ configured: true, baseUrl: 'https://api.perago.vyitec.com/api/v1', reachable: true, username: 'HZ@hkilin.cn', error: null }),
+  saveConfig: async () => ({ configured: true, baseUrl: '', reachable: true, username: '', error: null }),
+  list: async (path?: string) => ({ path: path ?? '/', entries: cloudTree[path ?? '/'] ?? [] }),
+  suggest: async () => ({ suggestions: [{ drivePath: '/谦恒资本/1. Live Deal/闪电兔—C轮', dirName: '闪电兔—C轮', matchedOn: '闪电兔智能' }] }),
+  getMount: async () => cloudMounted ? { dealId: 'deal-xingxi', drivePath: cloudMounted, mountedAt: '2026-12-03T13:00:13.000Z' } : null,
+  setMount: async (_id: string, path: string) => { cloudMounted = path; return { dealId: 'deal-xingxi', drivePath: path, mountedAt: new Date().toISOString() } },
+  removeMount: async () => { cloudMounted = null },
+  upload: async () => [],
+}
 Object.assign(window.nxcore as unknown as Record<string, unknown>, {
+  cloudDrive: cloudDriveMock,
   knowledge: {
     listWikiPages: async (roomId: string) => ({
       status: wikiRoomOf(roomId),

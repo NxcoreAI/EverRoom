@@ -1,10 +1,6 @@
-/* 云盘区块。
-   行语言照二级页原型（docs/design/fa-secondary-pages.html .sheet/.row/.cell-*）：
-   白色圆角卡 + 细描边，行内标题 13.5px 半粗、副行 12px 弱色。
-   图标统一 14px：按钮和链接里的 lucide 默认 24px，跟行里的 16px 行图标混在一起会一大一小。
-   滚动只有外层项目内容区（FaProjectContent 的 .fa-cx-cbody）那一根滚轴：
-   本页根元素靠内容撑高（overflow: visible + height: auto），卡片一律不设 max-height，
-   不再有第二层滚动，鼠标悬在任何地方滚轮都滚同一根轴。 */
+/* 云盘区块。版式照原型 fa_ui_demo 的优化版：
+   一行挂载状态条 → 工具栏（路径 + 搜索/返回上级/上传）→ 紧凑文件表格（复选框、名称、修改时间、大小、悬停操作）。
+   滚动只有外层项目内容区（.fa-cx-cbody）那一根滚轴：本页根元素靠内容撑高。 */
 
 .fa-cloud.fa-cx-cbody {
   flex: none;
@@ -14,129 +10,538 @@
   overscroll-behavior: auto;
 }
 
+.fa-cloud .fa-cx-btn {
+  height: 30px;
+}
+
 .fa-cloud .fa-cx-btn svg,
-.fa-cloud .fa-cx-link svg,
-.fa-cloud .fa-cx-crumb svg,
-.fa-cloud .fa-cloud-seg svg {
+.fa-cloud .fa-cloud-search > svg,
+.fa-cloud .fa-cloud-stripbtn svg,
+.fa-cloud .fa-cloud-read svg,
+.fa-cloud .fa-cloud-clear svg {
   width: 14px;
   height: 14px;
   flex: 0 0 auto;
 }
 
-/* 清单：白卡套行，行间细线；跟二级页原型的 sheet 一致。 */
-.fa-cloud-card {
-  overflow: hidden;
-  border-radius: 14px;
-  background: var(--fa-paper);
+/* ===== 一行挂载状态条 ===== */
+
+.fa-cloud-strip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 36px;
+  margin-top: 4px;
+  padding: 0 12px;
+  border-radius: 10px;
+  background: var(--fa-well);
   box-shadow: inset 0 0 0 1px var(--fa-rule);
-}
-
-.fa-cloud-card > .fa-cx-pfrow {
-  padding: 11px 14px;
-}
-
-.fa-cloud-card > * + * {
-  border-top: 1px solid var(--fa-rule);
-}
-
-.fa-cloud-card .fa-cx-pf-name {
-  font-size: 13.5px;
-  font-weight: 600;
-}
-
-.fa-cloud-card .fa-cx-c-sub {
-  margin-top: 2px;
-  font-size: 12px;
-}
-
-.fa-cloud-card .fa-cx-ico {
-  color: var(--fa-ink-3);
-}
-
-/* 挂载行：路径可能很长，名字列吃掉剩余宽度并允许任意处换行，操作列固定不挤压。 */
-.fa-cloud-card > .fa-cx-pfrow {
-  grid-template-columns: 22px minmax(0, 1fr) max-content;
-  gap: 4px 12px;
-}
-
-.fa-cloud-card .fa-cx-pf-main {
-  min-width: 0;
-}
-
-.fa-cloud-card .fa-cx-pf-name {
-  overflow-wrap: anywhere;
-}
-
-.fa-cloud-crumbs {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 2px;
-  padding: 2px 0 9px;
-  font-size: 12px;
-  color: var(--fa-ink-3);
-}
-
-.fa-cloud-crumb {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-}
-
-.fa-cloud-crumb button {
-  padding: 2px 6px;
-  border: 0;
-  border-radius: 6px;
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  cursor: pointer;
-}
-
-.fa-cloud-crumb button:hover {
-  background: var(--fa-well-2);
-  color: var(--fa-ink);
-}
-
-/* 挂载后的当前位置：挂载路径固定一段，后面的子目录段只是位置指示，不可点。 */
-.fa-cloud-where {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px;
-  padding: 2px 0 9px;
   font-size: 12px;
   color: var(--fa-ink-2);
 }
 
-.fa-cloud-where > span:first-child {
-  color: var(--fa-ink);
-  font-weight: 600;
+.fa-cloud-state {
+  position: relative;
+  width: 7px;
+  height: 7px;
+  flex: 0 0 auto;
+  border-radius: 50%;
+  background: var(--fa-good-ink);
+  box-shadow: 0 0 0 3px rgba(21, 128, 75, 0.14);
 }
 
-.fa-cloud-seg {
+.fa-cloud-strip-label {
+  flex: 0 0 auto;
+  color: var(--fa-ink-3);
+}
+
+.fa-cloud-strip-path {
+  min-width: 0;
+  overflow: hidden;
+  font-family: var(--fa-mono);
+  font-size: 11.5px;
+  font-weight: 550;
+  color: var(--fa-ink);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fa-cloud-strip-date {
+  flex: 0 0 auto;
+  padding-left: 8px;
+  border-left: 1px solid var(--fa-rule);
+  color: var(--fa-ink-3);
+}
+
+.fa-cloud-strip-acts {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: auto;
+  flex: 0 0 auto;
+}
+
+.fa-cloud-stripbtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 26px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--fa-ink-2);
+  font: 500 11.5px/1 inherit;
+  cursor: pointer;
+  transition: background .15s ease, color .15s ease;
+}
+
+.fa-cloud-stripbtn:hover {
+  background: var(--fa-well-2);
+  color: var(--fa-ink);
+}
+
+/* ===== 工具栏 ===== */
+
+.fa-cloud-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  padding: 12px 0 10px;
+}
+
+.fa-cloud-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+/* 路径：收起时只显示当前目录，点开是从盘根到当前的全部层级。 */
+.fa-cloud-crumbs {
+  position: relative;
+  min-width: 0;
+}
+
+.fa-cloud-crumb-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  max-width: 100%;
+  height: 28px;
+  padding: 0 8px 0 5px;
+  border: 0;
+  border-radius: 7px;
+  background: none;
+  color: var(--fa-ink-2);
+  font: 600 12.5px/1 inherit;
+  cursor: pointer;
+}
+
+.fa-cloud-crumb-toggle:hover {
+  background: var(--fa-well);
+  color: var(--fa-ink);
+}
+
+.fa-cloud-crumb-toggle svg {
+  width: 13px;
+  height: 13px;
+  color: var(--fa-ink-3);
+}
+
+.fa-cloud-crumbs-open {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  z-index: 5;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px;
+  width: max-content;
+  max-width: min(520px, 70vw);
+  padding: 6px 8px;
+  border-radius: 10px;
+  background: var(--fa-paper);
+  box-shadow: inset 0 0 0 1px var(--fa-rule), 0 10px 28px rgb(0 0 0 / 10%);
+  font-size: 12.5px;
+  color: var(--fa-ink-3);
+}
+
+.fa-cloud-crumbs-open .fa-cloud-crumb {
   display: inline-flex;
   align-items: center;
   gap: 2px;
-  color: var(--fa-ink);
 }
 
-.fa-cloud-dir {
-  padding: 0;
+.fa-cloud-crumbs-open svg {
+  width: 12px;
+  height: 12px;
+  color: var(--fa-ink-3);
+}
+
+.fa-cloud-crumbs-open button {
+  padding: 2px 6px;
   border: 0;
+  border-radius: 6px;
   background: transparent;
-  color: inherit;
+  color: var(--fa-ink-2);
   font: inherit;
-  font-weight: 600;
   cursor: pointer;
   overflow-wrap: anywhere;
 }
 
-.fa-cloud-dir:hover {
+.fa-cloud-crumbs-open button:hover {
+  background: var(--fa-well-2);
+  color: var(--fa-ink);
+}
+
+/* 挂载目录以上的段只能看，不能点。 */
+.fa-cloud-crumbs-open .fa-cloud-crumb > .fa-cloud-crumb-text {
+  padding: 2px 4px;
+}
+
+/* 搜索：图标压在输入框里，输入框固定宽度。 */
+.fa-cloud-search {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.fa-cloud-search > svg {
+  position: absolute;
+  left: 9px;
+  color: var(--fa-ink-3);
+  pointer-events: none;
+}
+
+.fa-cloud-search .fa-cx-inp {
+  width: 190px;
+  max-width: 190px;
+  height: 30px;
+  padding: 0 26px 0 28px;
+  border-radius: 8px;
+  font-size: 12.5px;
+}
+
+.fa-cloud-clear {
+  position: absolute;
+  right: 4px;
+  display: grid;
+  width: 20px;
+  height: 20px;
+  place-items: center;
+  border: 0;
+  border-radius: 5px;
+  background: none;
+  color: var(--fa-ink-3);
+  cursor: pointer;
+}
+
+.fa-cloud-clear:hover {
+  background: var(--fa-well-2);
+  color: var(--fa-ink);
+}
+
+.fa-cloud-clear svg {
+  width: 12px;
+  height: 12px;
+}
+
+/* ===== 文件表格 ===== */
+
+.fa-cloud-table {
+  overflow: hidden;
+  border-radius: 12px;
+  background: var(--fa-paper);
+  box-shadow: inset 0 0 0 1px var(--fa-rule);
+}
+
+.fa-cloud-table table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+  text-align: left;
+}
+
+.fa-cloud-col-check { width: 40px; }
+.fa-cloud-col-date { width: 96px; }
+.fa-cloud-col-size { width: 84px; }
+.fa-cloud-col-acts { width: 150px; }
+
+.fa-cloud-table thead tr {
+  height: 34px;
+  background: var(--fa-well);
+  box-shadow: inset 0 -1px 0 var(--fa-rule);
+}
+
+.fa-cloud-table th {
+  padding: 0 8px;
+  color: var(--fa-ink-3);
+  font-size: 11.5px;
+  font-weight: 550;
+  white-space: nowrap;
+}
+
+.fa-cloud-cell-check { padding: 0 0 0 14px !important; }
+.fa-cloud-cell-date { color: var(--fa-ink-3); font-size: 12px; }
+.fa-cloud-cell-size { color: var(--fa-ink-3); font-size: 12px; }
+.fa-cloud-cell-acts { text-align: right !important; padding-right: 12px !important; }
+
+.fa-cloud-table tbody tr {
+  height: 40px;
+  border-bottom: 1px solid var(--fa-line);
+  transition: background .12s ease;
+}
+
+.fa-cloud-table tbody tr:last-child {
+  border-bottom: 0;
+}
+
+.fa-cloud-table tbody tr:hover {
+  background: var(--fa-well);
+}
+
+.fa-cloud-table tbody tr.is-picked {
+  background: rgba(124, 108, 240, 0.06);
+}
+
+.fa-cloud-table td {
+  padding: 4px 8px;
+  vertical-align: middle;
+  font-size: 13px;
+  color: var(--fa-ink-2);
+}
+
+/* 名称：图标块 + 文件名。目录可点，文件名过长省略。 */
+.fa-cloud-file {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  max-width: 100%;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: var(--fa-ink);
+  text-align: left;
+  cursor: default;
+}
+
+button.fa-cloud-file {
+  cursor: pointer;
+}
+
+.fa-cloud-fileicon {
+  display: grid;
+  width: 24px;
+  height: 24px;
+  flex: 0 0 auto;
+  place-items: center;
+  border-radius: 6px;
+}
+
+.fa-cloud-fileicon.is-folder {
+  background: #eef2ff;
+  box-shadow: inset 0 0 0 1px #e0e7ff;
+  color: #4f46e5;
+}
+
+.fa-cloud-fileicon.is-pdf {
+  background: #fef2f2;
+  box-shadow: inset 0 0 0 1px #fee2e2;
+  color: #dc2626;
+}
+
+.fa-cloud-filename {
+  overflow: hidden;
+  font-weight: 450;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fa-cloud-filename.is-dir {
+  font-weight: 550;
+}
+
+button.fa-cloud-file:hover .fa-cloud-filename {
   text-decoration: underline;
   text-underline-offset: 3px;
 }
 
-.fa-cloud .fa-cx-btn {
-  height: 30px;
+/* 行尾操作：平时淡出，悬停这一行才出现；键盘 Tab 进来也出现。 */
+.fa-cloud-rowacts {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+  opacity: 0;
+  transition: opacity .12s ease;
+}
+
+.fa-cloud-table tbody tr:hover .fa-cloud-rowacts,
+.fa-cloud-rowacts:focus-within {
+  opacity: 1;
+}
+
+.fa-cloud-read {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 7px;
+  background: var(--fa-ink);
+  color: #fff;
+  font: 500 11px/1 inherit;
+  cursor: pointer;
+  transition: background .15s ease;
+}
+
+.fa-cloud-read:hover {
+  background: var(--fa-live-ink);
+}
+
+.fa-cloud-iconbtn {
+  display: grid;
+  width: 24px;
+  height: 24px;
+  place-items: center;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--fa-ink-2);
+  cursor: pointer;
+}
+
+.fa-cloud-iconbtn:hover {
+  background: var(--fa-well-2);
+  color: var(--fa-ink);
+}
+
+.fa-cloud-iconbtn svg {
+  width: 14px;
+  height: 14px;
+}
+
+.fa-cloud-tablepad {
+  padding: 12px 6px;
+}
+
+.fa-cloud-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 32px 0;
+  color: var(--fa-ink-2);
+  font-size: 12.5px;
+}
+
+.fa-cloud-empty p { margin: 0; }
+
+.fa-cloud-emptyico {
+  display: grid;
+  width: 36px;
+  height: 36px;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--fa-well);
+  color: var(--fa-ink-3);
+}
+
+/* ===== 多选后的操作条 ===== */
+
+.fa-cloud > .fa-cloud-picked {
+  position: sticky;
+  bottom: 12px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: max-content;
+  max-width: 100%;
+  margin: 12px auto 0;
+  padding: 7px 8px 7px 14px;
+  border-radius: 999px;
+  background: var(--fa-ink);
+  color: #fff;
+  box-shadow: 0 12px 28px rgb(0 0 0 / 18%);
+  font-size: 12px;
+}
+
+.fa-cloud-picked-count {
+  font-weight: 600;
+}
+
+.fa-cloud-picked-clear {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 26px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 999px;
+  background: rgb(255 255 255 / 12%);
+  color: #fff;
+  font: 500 11.5px/1 inherit;
+  cursor: pointer;
+}
+
+.fa-cloud-picked-clear:hover {
+  background: rgb(255 255 255 / 20%);
+}
+
+.fa-cloud-picked-clear svg {
+  width: 12px;
+  height: 12px;
+}
+
+/* ===== 未挂载 ===== */
+
+.fa-cloud-say {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 28px 0;
+  text-align: center;
+}
+
+.fa-cloud-suggests {
+  overflow: hidden;
+  margin: 4px 0 2px;
+  border-radius: 12px;
+  background: var(--fa-paper);
+  box-shadow: inset 0 0 0 1px var(--fa-rule);
+}
+
+.fa-cloud-suggest {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 12px;
+}
+
+.fa-cloud-suggest + .fa-cloud-suggest {
+  border-top: 1px solid var(--fa-line);
+}
+
+.fa-cloud-suggest-main {
+  display: grid;
+  gap: 1px;
+  min-width: 0;
+  flex: 1;
+}
+
+.fa-cloud-suggest-path {
+  overflow: hidden;
+  font-family: var(--fa-mono);
+  font-size: 11px;
+  color: var(--fa-ink-3);
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }

@@ -2,18 +2,26 @@
  * 云盘区块：项目挂坚果云的目录。
  * 凭证由云端登录态自动带上（SaaS 把云盘配好），这页不填任何连接信息。
  *
- * 没挂载时：给按项目名匹配的备选目录，外加可自由浏览全盘的面包屑浏览器。
- * 挂载后：浏览被圈在挂载目录之内——只能往子目录下钻、返回上级，面包屑不再可点着跳到别处；
- * 要换挂载目录先取消挂载。上传落在当前浏览的子目录，助手写文件走挂载目录（cloud_drive_write）。
- * 列表不设内层滚动：整页一根滚轴到底，避免内外两层滚。
+ * 版式照原型（/Users/xjwang/Downloads/fa_ui_demo.html 优化版）：
+ * 1. 一行挂载状态条：同步点 + 挂载路径 + 同步日期 + 同步/解除挂载。
+ * 2. 工具栏：路径面包屑在左；搜索、返回上级、上传文件、挂载此目录在右。
+ * 3. 文件表格：复选框列、名称、修改时间、大小、快捷操作；表头常驻，行高紧凑，文件夹置顶。
+ * 4. 行尾按钮平时淡出，悬停到这一行才出现；PDF 的「速读」在悬停后最显眼。
+ * 5. 选了文件，底部浮出多选操作条（下载提示 + 取消）。
+ * 速读：把文件交给项目的对话，对话区展开，助手读完给出要点。
+ * 列表不设内层滚动：整页一根滚轴到底。
  */
-import { useCallback, useEffect, useMemo, useState } from 'react'
-import { ArrowUp, ChevronRight, FileText, Folder, FolderOpen, Link2, RefreshCw, Upload } from 'lucide-react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import {
+  ArrowUp, ChevronRight, Download, FileText, Folder, FolderOpen, Link2, RefreshCw, Search, Sparkles, Unlink, Upload, X,
+} from 'lucide-react'
 import { useLocale } from '@/i18n/LocaleContext'
 import { showToast } from '@/state/toast'
 import { faMonthDay } from '../format'
+import { useFaChatOpen } from '../chat/chatPanel'
+import { handOffToProject } from '../chat/handoff'
 import type { FaListedProject } from './FaProjectList'
-import { FaActs, FaContentSkeleton, FaCxError, FaLink, FaRowsSkeleton, FaSection } from './atoms'
+import { FaButton, FaCheck, FaContentSkeleton, FaCxError, FaInput, FaRowsSkeleton } from './atoms'
 import './cloud-block.css'
 
 interface EntryRow {
@@ -41,20 +49,26 @@ function joinPath(dir: string, name: string): string {
   return dir === '/' ? `/${name}` : `${dir}/${name}`
 }
 
+const isPdf = (name: string): boolean => /\.pdf$/i.test(name)
+
 export function CloudBlock({ project }: { project: FaListedProject }) {
   const { t } = useLocale()
   const cloud = window.nxcore?.cloudDrive
+  // 速读要把对话区放出来：云盘页和对话区在同一页的骨架下，这个钩子拿到的是这一页的开合。
+  const chat = useFaChatOpen()
   const [status, setStatus] = useState<{
     configured: boolean; baseUrl: string | null; reachable: boolean; username: string | null; error: string | null
   } | null>(null)
   const [statusFailed, setStatusFailed] = useState(false)
   const [mount, setMount] = useState<{ drivePath: string; mountedAt: string } | null>(null)
+  const [mountBusy, setMountBusy] = useState(false)
   const [suggestions, setSuggestions] = useState<SuggestionRow[]>([])
   const [browsePath, setBrowsePath] = useState('/')
   const [entries, setEntries] = useState<EntryRow[] | null>(null)
   const [entriesError, setEntriesError] = useState<string | null>(null)
-  const [busyPath, setBusyPath] = useState<string | null>(null)
   const [uploading, setUploading] = useState(false)
+  const [query, setQuery] = useState('')
+  const [picked, setPicked] = useState<ReadonlySet<string>>(new Set())
   const [tick, setTick] = useState(0)
   const [listTick, setListTick] = useState(0)
 
@@ -63,7 +77,10 @@ export function CloudBlock({ project }: { project: FaListedProject }) {
     void cloud.status().then((value) => {
       setStatus(value)
       setStatusFailed(false)
-    }).catch(() => setStatusFailed(true))
+    }).catch(() => {
+      setStatusFailed(true)
+      setStatus(null)
+    })
   }, [cloud])
 
   useEffect(() => { refreshStatus() }, [refreshStatus, tick])
@@ -77,9 +94,11 @@ export function CloudBlock({ project }: { project: FaListedProject }) {
     return () => { cancelled = true }
   }, [cloud, status?.configured, status?.reachable, project.dealId, tick])
 
-  // 挂上以后浏览从挂载目录起步；换项目时清回起点。
+  // 挂上以后从挂载目录起步；换项目、换目录时清掉搜索和勾选。
   useEffect(() => {
     setBrowsePath(mount?.drivePath ?? '/')
+    setQuery('')
+    setPicked(new Set())
   }, [project.dealId, mount?.drivePath])
 
   // 浏览器：跟着路径走。上传完成后借 listTick 重取。
@@ -94,8 +113,8 @@ export function CloudBlock({ project }: { project: FaListedProject }) {
   }, [cloud, status?.configured, status?.reachable, browsePath, listTick])
 
   const applyMount = async (drivePath: string): Promise<void> => {
-    if (!cloud || busyPath) return
-    setBusyPath(drivePath)
+    if (!cloud || mountBusy) return
+    setMountBusy(true)
     try {
       const next = await cloud.setMount(project.dealId, drivePath)
       setMount(next)
@@ -104,13 +123,13 @@ export function CloudBlock({ project }: { project: FaListedProject }) {
     } catch (error) {
       showToast({ title: error instanceof Error ? error.message : String(error), variant: 'error' })
     } finally {
-      setBusyPath(null)
+      setMountBusy(false)
     }
   }
 
   const removeMount = async (): Promise<void> => {
-    if (!cloud || !mount || busyPath) return
-    setBusyPath(mount.drivePath)
+    if (!cloud || !mount || mountBusy) return
+    setMountBusy(true)
     try {
       await cloud.removeMount(project.dealId)
       setMount(null)
@@ -119,20 +138,20 @@ export function CloudBlock({ project }: { project: FaListedProject }) {
     } catch (error) {
       showToast({ title: error instanceof Error ? error.message : String(error), variant: 'error' })
     } finally {
-      setBusyPath(null)
+      setMountBusy(false)
     }
   }
 
   const uploadFiles = async (): Promise<void> => {
     const files = window.nxcore?.files
     if (!cloud || !mount || !files || uploading) return
-    const picked = await files.pickPaths()
-    if (picked.length === 0) return
+    const pickedPaths = await files.pickPaths()
+    if (pickedPaths.length === 0) return
     const root = mount.drivePath.replace(/\/+$/, '')
     const subPath = browsePath === root ? undefined : browsePath.startsWith(`${root}/`) ? browsePath.slice(root.length + 1) : undefined
     setUploading(true)
     try {
-      const results = await cloud.upload(project.dealId, picked, subPath)
+      const results = await cloud.upload(project.dealId, pickedPaths, subPath)
       const failed = results.filter((item) => item.error)
       if (failed.length > 0) {
         showToast({
@@ -153,21 +172,37 @@ export function CloudBlock({ project }: { project: FaListedProject }) {
     }
   }
 
-  // 没挂载时的全盘面包屑（可点）；挂载后只显示挂载目录以内的相对位置（不可点）。
+  const mountRoot = useMemo(() => mount?.drivePath.replace(/\/+$/, '') ?? null, [mount?.drivePath])
+  const atRoot = mountRoot !== null && browsePath === mountRoot
+  const parentOfBrowse = browsePath === '/' ? null : browsePath.slice(0, browsePath.lastIndexOf('/')) || '/'
+
+  /** 速读：把这份文件交给项目的对话，对话区展开。路径按挂载目录写相对路径，助手的 cloud_drive_read 认这个写法。 */
+  const readWithAssistant = (name: string): void => {
+    const root = mountRoot ?? ''
+    const rel = root && browsePath.startsWith(root) ? browsePath.slice(root.length).replace(/^\/+/, '') : ''
+    const fileName = rel ? `${rel}/${name}` : name
+    chat.setOpen(true)
+    handOffToProject({
+      roomId: project.roomId,
+      prompt: `请速读云盘文件「${fileName}」，列出核心要点、关键数字和风险点。`,
+      displayPrompt: `速读「${name}」`,
+    })
+  }
+
+  // 面包屑：从盘根一路列到当前位置；挂载目录以上的段只能看，不能点。
   const crumbs = useMemo(() => {
-    const list = [{ label: '/', path: '/' }]
+    const list: Array<{ label: string; path: string; inMount: boolean }> = [{ label: '/', path: '/', inMount: false }]
     let current = ''
     for (const part of browsePath.split('/').filter(Boolean)) {
       current += `/${part}`
-      list.push({ label: part, path: current })
+      list.push({
+        label: part,
+        path: current,
+        inMount: mountRoot === null ? true : current.length >= mountRoot.length,
+      })
     }
     return list
-  }, [browsePath])
-
-  const mountRoot = mount?.drivePath.replace(/\/+$/, '') ?? null
-  const atMountRoot = mountRoot !== null && browsePath === mountRoot
-  const relativeSegments = mountRoot === null ? [] : browsePath.slice(mountRoot.length).split('/').filter(Boolean)
-  const parentOfBrowse = browsePath === '/' ? null : browsePath.slice(0, browsePath.lastIndexOf('/')) || '/'
+  }, [browsePath, mountRoot])
 
   if (!cloud) {
     return <div className="fa-cx fa-cx-cbody fa-cloud"><p className="fa-empty">{t('faWorkbench:cloud.unavailable')}</p></div>
@@ -178,9 +213,10 @@ export function CloudBlock({ project }: { project: FaListedProject }) {
     return (
       <div className="fa-cx fa-cx-cbody fa-cloud">
         {statusFailed ? (
-          <FaSection title={t('faWorkbench:cloud.mountTitle')}>
+          <div className="fa-cloud-say">
             <FaCxError>{t('faWorkbench:cloud.statusFailed')}</FaCxError>
-          </FaSection>
+            <FaButton size="sm" onClick={() => setTick((value) => value + 1)}>{t('faWorkbench:cloud.refresh')}</FaButton>
+          </div>
         ) : (
           <FaContentSkeleton sections={2} />
         )}
@@ -189,120 +225,214 @@ export function CloudBlock({ project }: { project: FaListedProject }) {
   }
 
   if (!status.configured) {
-    return (
-      <div className="fa-cx fa-cx-cbody fa-cloud">
-        <FaSection title={t('faWorkbench:cloud.mountTitle')}>
-          <p className="fa-empty">{t('faWorkbench:cloud.notConnected')}</p>
-        </FaSection>
-      </div>
-    )
+    return <div className="fa-cx fa-cx-cbody fa-cloud"><p className="fa-empty">{t('faWorkbench:cloud.notConnected')}</p></div>
   }
   if (!status.reachable) {
     return (
       <div className="fa-cx fa-cx-cbody fa-cloud">
-        <FaSection
-          title={t('faWorkbench:cloud.mountTitle')}
-          trailing={(
-            <FaActs>
-              <button type="button" className="fa-cx-btn fa-cx-btn-sm" onClick={() => setTick((value) => value + 1)}>
-                <RefreshCw aria-hidden="true" strokeWidth={1.8} />
-                {t('faWorkbench:cloud.refresh')}
-              </button>
-            </FaActs>
-          )}
-        >
+        <div className="fa-cloud-say">
           {status.error ? <FaCxError>{status.error}</FaCxError> : null}
           <p className="fa-empty">{t('faWorkbench:cloud.unreachable')}</p>
-        </FaSection>
+          <FaButton size="sm" icon={<RefreshCw strokeWidth={1.8} />} onClick={() => setTick((value) => value + 1)}>
+            {t('faWorkbench:cloud.refresh')}
+          </FaButton>
+        </div>
       </div>
     )
   }
 
-  const rows = entries === null
-    ? (entriesError ? null : <FaRowsSkeleton rows={4} />)
-    : entries.length === 0
-      ? <p className="fa-empty">{t('faWorkbench:cloud.emptyDir')}</p>
-      : [...entries]
-        .sort((a, b) => (a.isDir === b.isDir ? a.name.localeCompare(b.name) : a.isDir ? -1 : 1))
-        .map((entry) => (
-          <div className="fa-cx-pfrow" key={entry.name}>
-            <span className="fa-cx-ico" aria-hidden="true">
-              {entry.isDir ? <Folder size={16} strokeWidth={1.8} /> : <FileText size={16} strokeWidth={1.8} />}
+  const sorted = entries === null
+    ? null
+    : [...entries].sort((a, b) => (a.isDir === b.isDir ? a.name.localeCompare(b.name) : a.isDir ? -1 : 1))
+  const needle = query.trim().toLowerCase()
+  const visible = sorted === null ? null : needle ? sorted.filter((entry) => entry.name.toLowerCase().includes(needle)) : sorted
+  const allChecked = Boolean(visible && visible.length > 0 && visible.every((entry) => picked.has(entry.name)))
+  const anyChecked = visible !== null && visible.some((entry) => picked.has(entry.name))
+
+  const toggleOne = (name: string, on: boolean): void => {
+    setPicked((current) => {
+      const next = new Set(current)
+      if (on) next.add(name)
+      else next.delete(name)
+      return next
+    })
+  }
+  const toggleAll = (on: boolean): void => {
+    setPicked(on ? new Set((visible ?? []).map((entry) => entry.name)) : new Set())
+  }
+
+  const row = (entry: EntryRow) => {
+    const checked = picked.has(entry.name)
+    return (
+      <tr key={entry.name} className={checked ? 'is-picked' : undefined}>
+        <td className="fa-cloud-cell-check">
+          <FaCheck checked={checked} onChange={(event) => toggleOne(entry.name, event.currentTarget.checked)} aria-label={entry.name} />
+        </td>
+        <td className="fa-cloud-cell-name">
+          {entry.isDir ? (
+            <button type="button" className="fa-cloud-file" onClick={() => { setQuery(''); setBrowsePath(joinPath(browsePath, entry.name)) }}>
+              <span className="fa-cloud-fileicon is-folder" aria-hidden="true"><Folder size={14} strokeWidth={1.8} /></span>
+              <span className="fa-cloud-filename is-dir">{entry.name}</span>
+            </button>
+          ) : (
+            <span className="fa-cloud-file">
+              <span className="fa-cloud-fileicon is-pdf" aria-hidden="true"><FileText size={14} strokeWidth={1.8} /></span>
+              <span className="fa-cloud-filename">{entry.name}</span>
             </span>
-            <span className="fa-cx-pf-main">
-              <span className="fa-cx-pf-name">
-                {entry.isDir ? (
-                  <button type="button" className="fa-cloud-dir" onClick={() => setBrowsePath(joinPath(browsePath, entry.name))}>
-                    {entry.name}
-                  </button>
-                ) : entry.name}
-              </span>
-              {entry.isDir ? null : (
-                <span className="fa-cx-c-sub">{[formatSize(entry.size), faMonthDay(entry.modified)].filter(Boolean).join(' · ')}</span>
-              )}
-            </span>
-          </div>
-        ))
+          )}
+        </td>
+        <td className="fa-cloud-cell-date">{faMonthDay(entry.modified)}</td>
+        <td className="fa-cloud-cell-size">{entry.isDir ? '' : formatSize(entry.size)}</td>
+        <td className="fa-cloud-cell-acts">
+          <span className="fa-cloud-rowacts">
+            {!entry.isDir && isPdf(entry.name) && mount ? (
+              <button type="button" className="fa-cloud-read" onClick={() => readWithAssistant(entry.name)}>
+                <Sparkles aria-hidden="true" strokeWidth={1.8} />
+                {t('faWorkbench:cloud.readAction')}
+              </button>
+            ) : null}
+            {!entry.isDir ? (
+              <button
+                type="button"
+                className="fa-cloud-iconbtn"
+                title={t('faWorkbench:cloud.downloadAction')}
+                aria-label={t('faWorkbench:cloud.downloadAction')}
+                onClick={() => showToast({ title: t('faWorkbench:cloud.downloadToast', { name: entry.name }) })}
+              >
+                <Download aria-hidden="true" strokeWidth={1.8} />
+              </button>
+            ) : null}
+          </span>
+        </td>
+      </tr>
+    )
+  }
+
+  const table = (
+    <div className="fa-cloud-table">
+      <table>
+        <colgroup>
+          <col className="fa-cloud-col-check" />
+          <col />
+          <col className="fa-cloud-col-date" />
+          <col className="fa-cloud-col-size" />
+          <col className="fa-cloud-col-acts" />
+        </colgroup>
+        <thead>
+          <tr>
+            <th className="fa-cloud-cell-check">
+              <input
+                type="checkbox"
+                className="fa-cx-chk"
+                checked={allChecked}
+                ref={(node) => { if (node) node.indeterminate = anyChecked && !allChecked }}
+                onChange={(event) => toggleAll(event.currentTarget.checked)}
+                aria-label={t('faWorkbench:cloud.selectAll')}
+              />
+            </th>
+            <th>{t('faWorkbench:cloud.colName')}</th>
+            <th className="fa-cloud-cell-date">{t('faWorkbench:cloud.colDate')}</th>
+            <th className="fa-cloud-cell-size">{t('faWorkbench:cloud.colSize')}</th>
+            <th className="fa-cloud-cell-acts">{t('faWorkbench:cloud.colActs')}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {visible === null ? (
+            <tr><td colSpan={5}><div className="fa-cloud-tablepad"><FaRowsSkeleton rows={5} /></div></td></tr>
+          ) : entriesError ? (
+            <tr><td colSpan={5}><div className="fa-cloud-tablepad"><FaCxError>{entriesError}</FaCxError></div></td></tr>
+          ) : visible.length === 0 ? (
+            <tr>
+              <td colSpan={5}>
+                <div className="fa-cloud-empty">
+                  <span className="fa-cloud-emptyico" aria-hidden="true"><FolderOpen size={18} strokeWidth={1.8} /></span>
+                  <p>{sorted && sorted.length > 0 && needle ? t('faWorkbench:cloud.noMatch') : t('faWorkbench:cloud.emptyDir')}</p>
+                </div>
+              </td>
+            </tr>
+          ) : visible.map(row)}
+        </tbody>
+      </table>
+    </div>
+  )
+
+  const toolbar = (
+    <div className="fa-cloud-bar">
+      <PopoverCrumbs
+        crumbs={crumbs}
+        label={t('faWorkbench:cloud.browseTitle')}
+        onNavigate={(path) => { setQuery(''); setBrowsePath(path) }}
+      />
+      <div className="fa-cloud-tools">
+        <label className="fa-cloud-search">
+          <Search aria-hidden="true" strokeWidth={1.8} />
+          <FaInput
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            placeholder={t('faWorkbench:cloud.searchPlaceholder')}
+            aria-label={t('faWorkbench:cloud.searchPlaceholder')}
+          />
+          {query ? (
+            <button type="button" className="fa-cloud-clear" aria-label={t('faWorkbench:cloud.clearSearch')} onClick={() => setQuery('')}>
+              <X aria-hidden="true" strokeWidth={1.8} />
+            </button>
+          ) : null}
+        </label>
+        {mount ? (
+          <>
+            <FaButton size="sm" icon={<ArrowUp strokeWidth={1.8} />} disabled={atRoot} onClick={() => { setQuery(''); setBrowsePath(parentOfBrowse ?? '/') }}>
+              {t('faWorkbench:cloud.goUp')}
+            </FaButton>
+            <FaButton size="sm" icon={<Upload strokeWidth={1.8} />} disabled={uploading} onClick={() => void uploadFiles()}>
+              {t('faWorkbench:cloud.uploadAction')}
+            </FaButton>
+          </>
+        ) : (
+          <FaButton
+            size="sm"
+            icon={<Link2 strokeWidth={1.8} />}
+            disabled={mountBusy || browsePath === '/'}
+            onClick={() => void applyMount(browsePath)}
+          >
+            {t('faWorkbench:cloud.mountThis')}
+          </FaButton>
+        )}
+      </div>
+    </div>
+  )
 
   if (mount) {
     return (
       <div className="fa-cx fa-cx-cbody fa-cloud">
-        <FaSection
-          title={t('faWorkbench:cloud.mountTitle')}
-          trailing={(
-            <FaActs>
-              <button type="button" className="fa-cx-btn fa-cx-btn-sm" onClick={() => setTick((value) => value + 1)}>
-                <RefreshCw aria-hidden="true" strokeWidth={1.8} />
-                {t('faWorkbench:cloud.refresh')}
-              </button>
-            </FaActs>
-          )}
-        >
-          <div className="fa-cloud-card">
-            <div className="fa-cx-pfrow">
-              <span className="fa-cx-ico" aria-hidden="true"><FolderOpen size={16} strokeWidth={1.8} /></span>
-              <span className="fa-cx-pf-main">
-                <span className="fa-cx-pf-name">{mount.drivePath}</span>
-                <span className="fa-cx-c-sub">{t('faWorkbench:cloud.mountedAt')} {faMonthDay(mount.mountedAt)}</span>
-              </span>
-              <span className="fa-cx-pf-acts">
-                <FaLink onClick={() => void removeMount()}>{t('faWorkbench:cloud.unmountAction')}</FaLink>
-              </span>
-            </div>
-          </div>
-        </FaSection>
+        <div className="fa-cloud-strip">
+          <span className="fa-cloud-state" aria-hidden="true" />
+          <span className="fa-cloud-strip-label">{t('faWorkbench:cloud.mountedAt')}</span>
+          <span className="fa-cloud-strip-path">{browsePath}</span>
+          <span className="fa-cloud-strip-date">{faMonthDay(mount.mountedAt)}</span>
+          <span className="fa-cloud-strip-acts">
+            <button type="button" className="fa-cloud-stripbtn" onClick={() => setTick((value) => value + 1)} title={t('faWorkbench:cloud.refresh')}>
+              <RefreshCw aria-hidden="true" strokeWidth={1.8} />
+              {t('faWorkbench:cloud.refresh')}
+            </button>
+            <button type="button" className="fa-cloud-stripbtn" onClick={() => void removeMount()} title={t('faWorkbench:cloud.unmountAction')}>
+              <Unlink aria-hidden="true" strokeWidth={1.8} />
+              {t('faWorkbench:cloud.unmountAction')}
+            </button>
+          </span>
+        </div>
 
-        <FaSection
-          title={t('faWorkbench:cloud.browseTitle')}
-          trailing={(
-            <FaActs>
-              {atMountRoot ? null : (
-                <button type="button" className="fa-cx-btn fa-cx-btn-sm" onClick={() => setBrowsePath(parentOfBrowse ?? '/')}>
-                  <ArrowUp aria-hidden="true" strokeWidth={1.8} />
-                  {t('faWorkbench:cloud.goUp')}
-                </button>
-              )}
-              <button type="button" className="fa-cx-btn fa-cx-btn-sm" onClick={() => void uploadFiles()} disabled={uploading}>
-                <Upload aria-hidden="true" strokeWidth={1.8} />
-                {t('faWorkbench:cloud.uploadAction')}
-              </button>
-            </FaActs>
-          )}
-        >
-          <div className="fa-cloud-where">
-            <span>{mount.drivePath}</span>
-            {relativeSegments.map((segment) => (
-              <span className="fa-cloud-seg" key={segment}>
-                <ChevronRight aria-hidden="true" strokeWidth={1.8} />
-                {segment}
-              </span>
-            ))}
+        {toolbar}
+        {table}
+
+        {picked.size > 0 ? (
+          <div className="fa-cloud-picked">
+            <span className="fa-cloud-picked-count">{t('faWorkbench:cloud.pickedCount', { count: picked.size })}</span>
+            <button type="button" className="fa-cloud-picked-clear" onClick={() => setPicked(new Set())}>
+              <X aria-hidden="true" strokeWidth={1.8} />
+              {t('faWorkbench:cloud.clearPicked')}
+            </button>
           </div>
-          {entriesError ? <FaCxError>{entriesError}</FaCxError> : null}
-          <div className="fa-cloud-card">
-            {rows}
-          </div>
-        </FaSection>
+        ) : null}
       </div>
     )
   }
@@ -310,56 +440,85 @@ export function CloudBlock({ project }: { project: FaListedProject }) {
   return (
     <div className="fa-cx fa-cx-cbody fa-cloud">
       {suggestions.length > 0 ? (
-        <FaSection title={t('faWorkbench:cloud.suggestTitle')} count={suggestions.length}>
-          <div className="fa-cloud-card">
-            {suggestions.map((suggestion) => (
-              <div className="fa-cx-pfrow" key={suggestion.drivePath} title={suggestion.drivePath}>
-                <span className="fa-cx-ico" aria-hidden="true"><Folder size={16} strokeWidth={1.8} /></span>
-                <span className="fa-cx-pf-main">
-                  <span className="fa-cx-pf-name">{suggestion.dirName}</span>
-                  <span className="fa-cx-c-sub">{suggestion.drivePath}</span>
-                </span>
-                <span className="fa-cx-pf-acts">
-                  <FaLink onClick={() => void applyMount(suggestion.drivePath)}>
-                    <Link2 aria-hidden="true" strokeWidth={1.8} />
-                    {t('faWorkbench:cloud.mountAction')}
-                  </FaLink>
-                </span>
-              </div>
-            ))}
-          </div>
-        </FaSection>
+        <div className="fa-cloud-suggests">
+          {suggestions.map((suggestion) => (
+            <div className="fa-cloud-suggest" key={suggestion.drivePath} title={suggestion.drivePath}>
+              <span className="fa-cloud-fileicon is-folder" aria-hidden="true"><Folder size={14} strokeWidth={1.8} /></span>
+              <span className="fa-cloud-suggest-main">
+                <span className="fa-cloud-filename is-dir">{suggestion.dirName}</span>
+                <span className="fa-cloud-suggest-path">{suggestion.drivePath}</span>
+              </span>
+              <FaButton size="sm" icon={<Link2 strokeWidth={1.8} />} disabled={mountBusy} onClick={() => void applyMount(suggestion.drivePath)}>
+                {t('faWorkbench:cloud.mountAction')}
+              </FaButton>
+            </div>
+          ))}
+        </div>
       ) : null}
 
-      <FaSection
-        title={t('faWorkbench:cloud.browseTitle')}
-        trailing={(
-          <FaActs>
-            <button
-              type="button"
-              className="fa-cx-btn fa-cx-btn-sm"
-              onClick={() => void applyMount(browsePath)}
-              disabled={Boolean(busyPath) || browsePath === '/'}
-            >
-              <Link2 aria-hidden="true" strokeWidth={1.8} />
-              {t('faWorkbench:cloud.mountThis')}
-            </button>
-          </FaActs>
-        )}
+      {toolbar}
+      {table}
+    </div>
+  )
+}
+
+/**
+ * 工具栏里的路径：平时只显示末段，点了展开从盘根到当前的全部层级。
+ * 挂载目录以上的段只是位置提示，不能点过去。
+ */
+function PopoverCrumbs({
+  crumbs,
+  label,
+  onNavigate,
+}: {
+  crumbs: ReadonlyArray<{ label: string; path: string; inMount: boolean }>
+  label: string
+  onNavigate: (path: string) => void
+}) {
+  const [open, setOpen] = useState(false)
+  const rootRef = useRef<HTMLDivElement>(null)
+  // 点别处或按 Esc 收起。不用悬停收起：展开后按钮会被替换，鼠标事件会误判成移出。
+  useEffect(() => {
+    if (!open) return undefined
+    const onDown = (event: PointerEvent): void => {
+      if (!rootRef.current?.contains(event.target as Node)) setOpen(false)
+    }
+    const onKey = (event: globalThis.KeyboardEvent): void => { if (event.key === 'Escape') setOpen(false) }
+    document.addEventListener('pointerdown', onDown)
+    document.addEventListener('keydown', onKey)
+    return () => {
+      document.removeEventListener('pointerdown', onDown)
+      document.removeEventListener('keydown', onKey)
+    }
+  }, [open])
+  const current = crumbs[crumbs.length - 1]
+  return (
+    <div className="fa-cloud-crumbs" ref={rootRef}>
+      <button
+        type="button"
+        className="fa-cloud-crumb-toggle"
+        onClick={() => setOpen((value) => !value)}
+        aria-expanded={open}
+        aria-haspopup="menu"
+        title={label}
       >
-        <nav className="fa-cloud-crumbs" aria-label={t('faWorkbench:cloud.browseTitle')}>
+        <ChevronRight aria-hidden="true" strokeWidth={1.8} />
+        <span className="fa-cloud-crumb-text">{current?.label ?? '/'}</span>
+      </button>
+      {open ? (
+        <div className="fa-cloud-crumbs-open" role="menu">
           {crumbs.map((crumb, index) => (
             <span className="fa-cloud-crumb" key={crumb.path}>
               {index > 0 ? <ChevronRight aria-hidden="true" strokeWidth={1.8} /> : null}
-              <button type="button" onClick={() => setBrowsePath(crumb.path)}>{crumb.label}</button>
+              {crumb.inMount ? (
+                <button type="button" role="menuitem" onClick={() => { onNavigate(crumb.path); setOpen(false) }}>{crumb.label}</button>
+              ) : (
+                <span className="fa-cloud-crumb-text">{crumb.label}</span>
+              )}
             </span>
           ))}
-        </nav>
-        {entriesError ? <FaCxError>{entriesError}</FaCxError> : null}
-        <div className="fa-cloud-card">
-          {rows}
         </div>
-      </FaSection>
+      ) : null}
     </div>
   )
 }
