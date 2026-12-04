@@ -947,6 +947,37 @@ button.fa-rowitem:hover {
   color: var(--fa-alert-ink);
 }
 
+/* 资料清单文件行的右键菜单（资料“文档和文件”里的在访达中显示）。 */
+.fa-menu {
+  z-index: 1000;
+  min-width: 168px;
+  padding: 5px;
+  border: 1px solid var(--fa-line);
+  border-radius: 9px;
+  background: var(--fa-paper);
+  box-shadow: 0 10px 30px rgba(10, 10, 11, 0.12);
+}
+
+.fa-menu [role='menuitem'] {
+  display: flex;
+  min-height: 30px;
+  align-items: center;
+  padding: 5px 9px;
+  border-radius: 6px;
+  outline: 0;
+  color: var(--fa-ink);
+  font-size: 13px;
+  cursor: default;
+}
+
+.fa-menu [role='menuitem']:focus {
+  background: var(--fa-well);
+}
+
+.fa-menu [role='menuitem'][data-disabled] {
+  opacity: 0.45;
+}
+
 .fa-ri-text {
   display: block;
   min-width: 0;

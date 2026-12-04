@@ -1,10 +1,11 @@
-import { useEffect, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import type { FaMaterialItem, FaMaterialKind } from '../../../../shared/fa-workbench'
 import { useLocale } from '@/i18n/LocaleContext'
 import { FA_DAY_LABEL, FA_MATERIAL_ICONS, type FaMaterialFilter } from '../config'
 import { faClock, faDayBucket, faMonthDay, type FaDayBucket } from '../format'
 import { useFaMaterials } from '../FaWorkbenchContext'
 import { FaEmpty } from '../primitives'
+import { FaMaterialMenu } from './FaMaterialMenu'
 
 /** 项目的文件变了（助手写完、在编辑器里改完）时发的页面事件，detail 是 { roomId }。 */
 export const FA_MATERIALS_CHANGED_EVENT = 'fa:materials-changed'
@@ -19,7 +20,7 @@ const KINDS: ReadonlyArray<FaMaterialKind> = ['doc', 'web', 'file']
 
 /**
  * 文档和文件沿用现有的打开方式：文档进原有的阅读页，文件走 Office 预览或系统应用。
- * 网页剪藏在这个阶段只能看标题，所以不做可点的行。
+ * 右侧的文件行还能右键，在访达或文件夹里找到文件本体；网页剪藏只能看标题，不做可点的行。
  */
 function openMaterial(
   item: FaMaterialItem,
@@ -48,6 +49,7 @@ export function FaMaterialsList({
 }) {
   const { t, locale } = useLocale()
   const { data, error, refresh } = useFaMaterials(roomId)
+  const [notice, setNotice] = useState<string | null>(null)
   // 本项目的文件变了就重取清单；别的项目的不相干。
   useEffect(() => {
     const onChanged = (event: Event) => {
@@ -106,23 +108,32 @@ export function FaMaterialsList({
               </>
             )
             const key = `${item.id}-${String(index)}`
-            return item.kind === 'web'
-              ? <div key={key} className="fa-rowitem-static" data-fa-material={item.id}>{inner}</div>
-              : (
-                <button
-                  key={key}
-                  type="button"
-                  className="fa-rowitem"
-                  data-fa-material={item.id}
-                  onClick={() => { openMaterial(item, roomId, onOpenDocument) }}
-                >
-                  {inner}
-                </button>
+            if (item.kind === 'web') return <div key={key} className="fa-rowitem-static" data-fa-material={item.id}>{inner}</div>
+            if (item.kind === 'file') {
+              return (
+                <FaMaterialMenu key={key} item={item} onOpened={setNotice}>
+                  <button type="button" className="fa-rowitem" data-fa-material={item.id} onClick={() => { openMaterial(item, roomId, onOpenDocument) }}>
+                    {inner}
+                  </button>
+                </FaMaterialMenu>
               )
+            }
+            return (
+              <button
+                key={key}
+                type="button"
+                className="fa-rowitem"
+                data-fa-material={item.id}
+                onClick={() => { openMaterial(item, roomId, onOpenDocument) }}
+              >
+                {inner}
+              </button>
+            )
           })}
         </div>
       ))}
       {groups.length === 0 && !error ? <FaEmpty>{t('faWorkbench:empty.materials')}</FaEmpty> : null}
+      {notice ? <p className="fa-error" role="status">{notice}</p> : null}
     </div>
   )
 }
