@@ -1,30 +1,26 @@
 /**
- * 档案块：按对象分组，值直接在行里改，改完即存。状态在进展里改；赛道、轮次在概览带上改。
+ * 档案块：资料页后面的“其余基础档案”。状态在进展里改；轮次、拟融资在概览带上改。
  *
- * 摆法（2026-11-28 改）：
- * - 同一件事只在一处写。预计融资读项目的两个数（立项评估里的数只是一处来源），金额按元记、显示成万和亿，
- *   不再直接露出 150000000 这样的原数；一句话简介只留一份（档案里这份就是概览上显示的那份）。
- * - 没填的地方不单独列块提醒，空着就空着。立项评估的构成（评分 70、纪要、本机构参会人）搬进这一张卡。
+ * 摆法（2026-12-04 改）：
+ * - 资料页最上面是摘要带（一句话简介、预计融资、已交割、顾问费），中间是项目资料、
+ *   投资逻辑与立项评估、交割明细、团队与基础档案；这里只留那几段没装下的：
+ *   协议里的其余几项、外部来源、投资逻辑以外的判断（拒绝原因）、立项评估（做了才画）。
+ * - 同一件事只在一处写：一句话简介在摘要带，投资逻辑在“投资逻辑与立项评估”一段，
+ *   负责人、团队、公司全称、创始人、地址在“团队与基础档案”一段，这里不再重复。
  * - 立项评估的分项分数、纪要在档案里直接改；纪要存的是线上导进来的网页格式，显示时去掉标签，空段不算填过。
  */
 import { useState } from 'react'
 import { useLocale } from '@/i18n/LocaleContext'
-import type { FaDealCallReport, FaDealClosing, FaProfile } from '../../../../shared/fa-data'
+import type { FaDealCallReport } from '../../../../shared/fa-data'
 import type { FaListedProject } from './FaProjectList'
-import type { FaLibraryRows } from './FaLibrary'
 import { isPerson, optionsOf, personKey, personName, useFaLibrary, useFaWrite } from './FaLibrary'
-import { faMoney } from '../format'
-import { useFaWorkbench } from '../FaWorkbenchContext'
-import { FaFace } from '../avatar'
-import { faLogoUrl } from '../roster'
 import {
   FaActs,
   FaButton,
-  FaConfirm,
   FaCxError,
   FaCxSub,
-  FaFieldRow,
   FaDash,
+  FaFieldRow,
   FaInline,
   FaItem,
   FaLink,
@@ -32,7 +28,9 @@ import {
   FaSection,
   FaSelect,
 } from './atoms'
+import { PeopleSelect } from './PeopleSelect'
 import { evalText } from './evalText'
+import { shareholdersOf, useCallReport, moneyOf, evalAmountInput } from './LogicSection'
 
 const SCORES: ReadonlyArray<{ key: string; na: string; label: string }> = [
   { key: 'score_industry', na: 'score_industry_na', label: 'faWorkbench:eval.industry' },
@@ -48,93 +46,23 @@ const NOTES: ReadonlyArray<{ key: 'business_details' | 'team_background' | 'fund
   { key: 'meeting_notes', label: 'faWorkbench:eval.notePlan' },
 ]
 
-/** 核心老股东：姓名、持股、这一轮跟不跟。存成一段 JSON。 */
-interface Shareholder {
-  name: string
-  stake: string
-  follow: boolean
-}
+export { useCallReport }
 
-function shareholdersOf(report: FaDealCallReport | null): Shareholder[] {
-  if (!report || !Array.isArray(report.core_shareholders)) return []
-  return report.core_shareholders.filter((item): item is Shareholder =>
-    Boolean(item) && typeof item === 'object' && typeof (item as Shareholder).name === 'string')
-}
-
-/** 档案块用得到的一条立项评估。一个项目只有一份；没有就现建一份空的，边填边存。 */
-export function useCallReport(dealId: string) {
-  const { rows } = useFaLibrary()
-  const write = useFaWrite()
-  const report = rows?.deal_call_reports.find((row) => row.deal_id === dealId) ?? null
-  const save = (fields: Partial<FaDealCallReport>) => write.run(async (data, rowsApi) => {
-    const saved = await data.update('deal_call_reports', report!.id, fields as never)
-    rowsApi.apply('deal_call_reports', saved)
-  })
-  const create = (fields: Record<string, unknown>) => write.run(async (data, rowsApi) => {
-    const saved = await data.create('deal_call_reports', { deal_id: dealId, ...fields } as never)
-    rowsApi.apply('deal_call_reports', saved)
-  })
-  return { report, save, create, busy: write.busy, error: write.error }
-}
-
-/**
- * 选人的下拉。现在记着的这个人不在名单里时也列出来，免得下拉框显示成空的，一看像没填。
- * 选到“—”不算选中一个人：能清空的地方（负责人、内部来源）由 onClear 处理，加人的地方什么都不做。
- */
-function PeopleSelect({ rows, value, label, exclude, onPick, onClear }: {
-  rows: FaLibraryRows | null
-  value: string
-  label: string
-  exclude: readonly string[]
-  onPick: (id: string) => void
-  onClear?: () => void
-}) {
-  const { t } = useLocale()
-  // 离职的人不进下拉框；已经选中的人靠上面那条“名单外的值”也留得住。
-  const people = (rows?.profiles ?? []).filter((profile) => profile.in_directory !== false && !exclude.includes(personKey(profile)))
-  const known = people.some((profile) => personKey(profile) === value)
-  const values = ['', ...(value && !known ? [value] : []), ...people.map(personKey)]
-  return (
-    <FaSelect
-      aria-label={label}
-      value={value}
-      onChange={(event) => {
-        const id = event.currentTarget.value
-        // 设成了名单里没有的值时，下拉框会回到“—”：当作没选
-        if (!values.includes(id)) return
-        if (id) onPick(id)
-        else onClear?.()
-      }}
-    >
-      <option value="">—</option>
-      {value && !known ? <option value={value}>{personName(rows, value, t)}</option> : null}
-      {people.map((profile) => <option key={profile.id} value={personKey(profile)}>{personName(rows, personKey(profile), t)}</option>)}
-    </FaSelect>
-  )
-}
-
-/** 金额：按元记的数，显示成万、亿。没填就是空的。 */
 /** 空值：null 可能不止 null，新补的行字段也可能是 undefined，显示成空而不是字面 undefined。 */
 function isBlank(value: number | null | undefined): boolean {
   return value === null || value === undefined
 }
 
-function moneyOf(value: number | null, locale: Parameters<typeof faMoney>[2], t: Parameters<typeof faMoney>[3]): string {
-  return faMoney(value, '元', locale, t) ?? ''
-}
-
-export function ProfileBlock({ project }: { project: FaListedProject }) {
-  const { t, locale } = useLocale()
-  const { rows, apply } = useFaLibrary()
+export function ProfileBlock({ project, scope = 'legacy' }: { project: FaListedProject; scope?: 'legacy' | 'resources' }) {
+  const { t } = useLocale()
+  const { rows } = useFaLibrary()
   const write = useFaWrite()
-  const { renameProject } = useFaWorkbench()
   const deal = project.deal
   const options = optionsOf(rows)
   const externalSources = ['投资人', '创始人', '其他']
-  // 新项目补行时网关只写一部分列，数组和映射字段可能是 null 或缺失：按空值读，别让这一段把整页带崩。
+  const resources = scope === 'resources'
   const teamMembers = Array.isArray(deal.team_members) ? deal.team_members : []
   const teamRoles = deal.team_member_roles && typeof deal.team_member_roles === 'object' ? deal.team_member_roles : {}
-  // 负责人、内部来源、团队：线上库没填的人记成一位字符 N，在这里当作没填
   const source = isPerson(deal.internal_source) ? deal.internal_source : ''
   const owner = isPerson(deal.deal_owner) ? deal.deal_owner : ''
   const team = teamMembers.filter(isPerson)
@@ -144,129 +72,67 @@ export function ProfileBlock({ project }: { project: FaListedProject }) {
     rowsApi.apply('deals', saved)
   })
 
-  /* 换头像：选一张图存进本地文件库，再推到云端；项目的头像路径改成云端值，所有客户端共用。 */
-  const [logoBusy, setLogoBusy] = useState(false)
-  const [logoError, setLogoError] = useState<string | null>(null)
-  const changeLogo = async (): Promise<void> => {
-    const files = window.nxcore?.files
-    const sync = window.nxcore?.faSync
-    if (!files || !sync?.replaceDealLogo) {
-      setLogoError(t('faWorkbench:content.unavailable'))
-      return
-    }
-    setLogoError(null)
-    setLogoBusy(true)
-    try {
-      const outcome = await files.pickAndImport({ roomId: project.roomId, extensions: ['png', 'jpg', 'jpeg', 'webp', 'gif'] })
-      const picked = outcome.find((item) => item.fileId)
-      if (!picked?.fileId) {
-        const skipped = outcome.find((item) => item.error ?? item.skippedReason)
-        if (skipped) setLogoError(skipped.error ?? String(skipped.skippedReason))
-        return
-      }
-      const result = await sync.replaceDealLogo(deal.id, picked.fileId)
-      /* 云端已改好：界面上马上用云端路径，不用等下一轮同步。 */
-      apply('deals', { ...deal, logo_url: result.objectKey })
-    } catch (error) {
-      setLogoError(error instanceof Error ? error.message : String(error))
-    } finally {
-      setLogoBusy(false)
-    }
-  }
-
   return (
     <>
-      <FaSection title={t('faWorkbench:prof.identity')}>
-        <div className="fa-sheet fa-cx-fgroup">
-          <FaFieldRow name={t('faWorkbench:prof.shortName')}>
-            <FaInline
-              label={t('faWorkbench:prof.shortName')}
-              value={deal.short_name}
-              onSave={async (value) => {
-                if (!value || value === deal.short_name) return
-                const ok = await saveDeal({ short_name: value })
-                if (ok) await renameProject(deal.room_id, value)
-              }}
-            />
-          </FaFieldRow>
-          <FaFieldRow name={t('faWorkbench:prof.code')}>
-            <FaInline label={t('faWorkbench:prof.code')} value={deal.project_code ?? ''} onSave={(value) => saveDeal({ project_code: value || null })} />
-          </FaFieldRow>
-          <FaFieldRow name={t('faWorkbench:prof.fullName')}>
-            <FaInline label={t('faWorkbench:prof.fullName')} value={deal.company_full_name ?? ''} onSave={(value) => saveDeal({ company_full_name: value || null })} />
-          </FaFieldRow>
-          <FaFieldRow name={t('faWorkbench:prof.address')}>
-            <FaInline label={t('faWorkbench:prof.address')} value={deal.company_address} onSave={(value) => saveDeal({ company_address: value })} />
-          </FaFieldRow>
-          <FaFieldRow name={t('faWorkbench:prof.logo')}>
-            <span className="fa-cx-is-logo">
-              {/* 头像存云端，所有客户端共用；点它换一张。没有时是名字的缩写。 */}
-              <button
-                type="button"
-                className="fa-cx-logo-btn"
-                title={t('faWorkbench:prof.logoChange')}
-                aria-label={t('faWorkbench:prof.logoChange')}
-                disabled={logoBusy}
-                onClick={() => { void changeLogo() }}
-              >
-                <FaFace who={{ roomId: deal.room_id, name: deal.short_name, logo: faLogoUrl(deal.logo_url) }} mood="calm" />
-              </button>
-              {logoBusy ? <FaCxSub>{t('faWorkbench:prof.logoSaving')}</FaCxSub> : null}
-            </span>
-          </FaFieldRow>
-        </div>
-      </FaSection>
+      {/* 负责人、团队、内部引荐在资料页的“团队与基础档案”一段。单独画档案块时（测试、别处复用）这里补上，免得改不了。 */}
+      {resources ? null : (
+        <>
+          <FaSection title={t('faWorkbench:prof.source')}>
+            <div className="fa-sheet fa-cx-fgroup">
+              <FaFieldRow name={t('faWorkbench:prof.internal')}>
+                <PeopleSelect rows={rows} value={source} label={t('faWorkbench:prof.internal')} exclude={[]} onPick={(id) => { void saveDeal({ internal_source: id }) }} onClear={() => { void saveDeal({ internal_source: null }) }} />
+              </FaFieldRow>
+              <FaFieldRow name={t('faWorkbench:prof.external')}>
+                <FaInline
+                  label={t('faWorkbench:prof.external')}
+                  value={deal.external_source_type}
+                  kind="select"
+                  options={['', ...externalSources]}
+                  onSave={(value) => { void saveDeal({ external_source_type: value }) }}
+                />
+              </FaFieldRow>
+            </div>
+          </FaSection>
+          <FaSection title={t('faWorkbench:prof.team')} count={(owner ? 1 : 0) + team.length}>
+            <div className="fa-sheet fa-cx-fgroup">
+              <FaFieldRow name={t('faWorkbench:prof.owner')}>
+                <PeopleSelect rows={rows} value={owner} label={t('faWorkbench:prof.owner')} exclude={[]} onPick={(id) => { void saveDeal({ deal_owner: id }) }} onClear={() => { void saveDeal({ deal_owner: null }) }} />
+              </FaFieldRow>
+              {team.map((member) => (
+                <FaFieldRow key={member} name={teamRoles[member] ?? t('faWorkbench:prof.member')}>
+                  <span className="fa-cx-ed-fb">
+                    <span className="fa-cx-ef-text">{personName(rows, member, t)}</span>
+                    <span className="fa-cx-ef-acts">
+                      <FaLink danger onClick={() => { void saveDeal({ team_members: teamMembers.filter((id) => id !== member), team_member_roles: Object.fromEntries(Object.entries(teamRoles).filter(([id]) => id !== member)) }) }}>{t('faWorkbench:content.delete')}</FaLink>
+                    </span>
+                  </span>
+                </FaFieldRow>
+              ))}
+              {(() => {
+                const taken = [owner, ...team]
+                const rest = (rows?.profiles ?? []).filter((profile) => profile.in_directory !== false && !taken.includes(personKey(profile)))
+                return rest.length ? (
+                  <FaFieldRow name={t('faWorkbench:prof.addMember')}>
+                    <PeopleSelect
+                      rows={rows}
+                      value=""
+                      label={t('faWorkbench:prof.addMember')}
+                      exclude={taken}
+                      onPick={(id) => { void saveDeal({ team_members: [...team, id], team_member_roles: { ...teamRoles, [id]: t('faWorkbench:prof.member') } }) }}
+                    />
+                  </FaFieldRow>
+                ) : null
+              })()}
+            </div>
+          </FaSection>
+        </>
+      )}
 
-      <FaSection title={t('faWorkbench:prof.founder')}>
-        <div className="fa-sheet fa-cx-fgroup">
-          <FaFieldRow name={t('faWorkbench:prof.founderName')}>
-            <FaInline label={t('faWorkbench:prof.founderName')} value={deal.founder ?? ''} onSave={(value) => saveDeal({ founder: value || null })} />
-          </FaFieldRow>
-          <FaFieldRow name={t('faWorkbench:prof.founderPhone')}>
-            <FaInline label={t('faWorkbench:prof.founderPhone')} value={deal.founder_contact ?? ''} onSave={(value) => saveDeal({ founder_contact: value || null })} />
-          </FaFieldRow>
-          <FaFieldRow name={t('faWorkbench:prof.round')}>
-            <FaInline
-              label={t('faWorkbench:prof.round')}
-              value={deal.funding_round ?? ''}
-              kind="select"
-              options={['', ...(options.funding_round ?? [])]}
-              onSave={(value) => saveDeal({ funding_round: value || null })}
-            />
-          </FaFieldRow>
-          <FaFieldRow name={t('faWorkbench:prof.fundingAmount')}>
-            <FaInline label={t('faWorkbench:prof.fundingAmount')} value={deal.funding_amount ?? ''} onSave={(value) => saveDeal({ funding_amount: value || null })} />
-          </FaFieldRow>
-        </div>
-      </FaSection>
-
-      <FaSection title={t('faWorkbench:prof.source')}>
-        <div className="fa-sheet fa-cx-fgroup">
-          <FaFieldRow name={t('faWorkbench:prof.internal')}>
-            <PeopleSelect rows={rows} value={source} label={t('faWorkbench:prof.internal')} exclude={[]} onPick={(id) => { void saveDeal({ internal_source: id }) }} onClear={() => { void saveDeal({ internal_source: null }) }} />
-          </FaFieldRow>
-          <FaFieldRow name={t('faWorkbench:prof.external')}>
-            <FaInline
-              label={t('faWorkbench:prof.external')}
-              value={deal.external_source_type}
-              kind="select"
-              options={['', ...externalSources]}
-              onSave={(value) => saveDeal({ external_source_type: value })}
-            />
-          </FaFieldRow>
-        </div>
-      </FaSection>
-
-      <FaSection title={t('faWorkbench:prof.agreement')}>
+      {/* 其余几项在资料页的摘要带和四段里都有自己的位置：轮次、拟融资在概览带上。这里只留协议里没搬走的。 */}
+      <FaSection title={t('faWorkbench:prof.agreement')} className={resources ? 'fa-srch-at-agreement' : undefined}>
         <div className="fa-sheet fa-cx-fgroup">
           <FaFieldRow name={t('faWorkbench:prof.startDate')}>
-            <FaInline label={t('faWorkbench:prof.startDate')} value={deal.launch_date ?? ''} kind="date" onSave={(value) => saveDeal({ launch_date: value || null })} />
-          </FaFieldRow>
-          <FaFieldRow name={t('faWorkbench:prof.signDate')}>
-            <FaInline label={t('faWorkbench:prof.signDate')} value={deal.fa_signing_date ?? ''} kind="date" onSave={(value) => saveDeal({ fa_signing_date: value || null })} />
-          </FaFieldRow>
-          <FaFieldRow name={t('faWorkbench:prof.expiry')}>
-            <FaInline label={t('faWorkbench:prof.expiry')} value={deal.fa_expiry_date ?? ''} kind="date" onSave={(value) => saveDeal({ fa_expiry_date: value || null })} />
+            <FaInline label={t('faWorkbench:prof.startDate')} value={deal.launch_date ?? ''} kind="date" onSave={(value) => { void saveDeal({ launch_date: value || null }) }} />
           </FaFieldRow>
           <FaFieldRow name={t('faWorkbench:prof.exclusive')}>
             <FaInline
@@ -274,89 +140,37 @@ export function ProfileBlock({ project }: { project: FaListedProject }) {
               value={deal.is_exclusive ? t('faWorkbench:prof.yes') : t('faWorkbench:prof.no')}
               kind="select"
               options={[t('faWorkbench:prof.yes'), t('faWorkbench:prof.no')]}
-              onSave={(value) => saveDeal({ is_exclusive: value === t('faWorkbench:prof.yes') })}
+              onSave={(value) => { void saveDeal({ is_exclusive: value === t('faWorkbench:prof.yes') }) }}
             />
           </FaFieldRow>
           <FaFieldRow name={t('faWorkbench:prof.feeRate')}>
-            <FaInline label={t('faWorkbench:prof.feeRate')} value={deal.fa_fee_rate} onSave={(value) => saveDeal({ fa_fee_rate: value })} />
+            <FaInline label={t('faWorkbench:prof.feeRate')} value={deal.fa_fee_rate} onSave={(value) => { void saveDeal({ fa_fee_rate: value }) }} />
           </FaFieldRow>
-          <FaFieldRow name={t('faWorkbench:prof.ask')}>
-            <span className="fa-cx-ov-ask">
-              <FaInline
-                label={t('faWorkbench:prof.askFrom')}
-                value={isBlank(deal.estimated_funding_min) ? '' : String(deal.estimated_funding_min)}
-                display={moneyOf(deal.estimated_funding_min, locale, t) || undefined}
-                kind="number"
-                onSave={(value) => saveDeal({ estimated_funding_min: value ? Number(value) : null })}
-              />
-              <span className="fa-cx-ov-muted">–</span>
-              <FaInline
-                label={t('faWorkbench:prof.askTo')}
-                value={isBlank(deal.estimated_funding_max) ? '' : String(deal.estimated_funding_max)}
-                display={moneyOf(deal.estimated_funding_max, locale, t) || undefined}
-                kind="number"
-                onSave={(value) => saveDeal({ estimated_funding_max: value ? Number(value) : null })}
-              />
-            </span>
-          </FaFieldRow>
-        </div>
-      </FaSection>
-
-      <FaSection title={t('faWorkbench:prof.team')} count={(owner ? 1 : 0) + team.length}>
-        <div className="fa-sheet fa-cx-fgroup">
-          <FaFieldRow name={t('faWorkbench:prof.owner')}>
-            <PeopleSelect rows={rows} value={owner} label={t('faWorkbench:prof.owner')} exclude={[]} onPick={(id) => { void saveDeal({ deal_owner: id }) }} onClear={() => { void saveDeal({ deal_owner: null }) }} />
-          </FaFieldRow>
-          {team.map((member) => (
-            <FaFieldRow key={member} name={teamRoles[member] ?? t('faWorkbench:prof.member')}>
-              <span className="fa-cx-ed-fb">
-                <span className="fa-cx-ef-text">{personName(rows, member, t)}</span>
-                <span className="fa-cx-ef-acts">
-                  <FaLink danger onClick={() => { void saveDeal({ team_members: teamMembers.filter((id) => id !== member), team_member_roles: Object.fromEntries(Object.entries(teamRoles).filter(([id]) => id !== member)) }) }}>{t('faWorkbench:content.delete')}</FaLink>
-                </span>
-              </span>
-            </FaFieldRow>
-          ))}
-          {(() => {
-            const taken = [owner, ...team]
-            const open = (rows?.profiles ?? []).filter((profile: FaProfile) => !taken.includes(personKey(profile)))
-            return open.length ? (
-              <FaFieldRow name={t('faWorkbench:prof.addMember')}>
-                <PeopleSelect
-                  rows={rows}
-                  value=""
-                  label={t('faWorkbench:prof.addMember')}
-                  exclude={taken}
-                  onPick={(id) => { void saveDeal({ team_members: [...team, id], team_member_roles: { ...teamRoles, [id]: t('faWorkbench:prof.member') } }) }}
-                />
-              </FaFieldRow>
-            ) : null
-          })()}
-        </div>
-      </FaSection>
-
-      <FaSection title={t('faWorkbench:prof.logic')}>
-        <div className="fa-sheet fa-cx-fgroup">
-          <FaFieldRow name={t('faWorkbench:prof.blurb')} long>
-            <FaInline label={t('faWorkbench:prof.blurb')} value={deal.highlights ?? ''} kind="textarea" onSave={(value) => saveDeal({ highlights: value || null })} />
-          </FaFieldRow>
-          <FaFieldRow name={t('faWorkbench:prof.thesis')} long>
-            <FaInline label={t('faWorkbench:prof.thesis')} value={deal.investment_logic ?? ''} kind="textarea" onSave={(value) => saveDeal({ investment_logic: value || null })} />
+          <FaFieldRow name={t('faWorkbench:prof.external')}>
+            <FaInline
+              label={t('faWorkbench:prof.external')}
+              value={deal.external_source_type}
+              kind="select"
+              options={['', ...externalSources]}
+              onSave={(value) => { void saveDeal({ external_source_type: value }) }}
+            />
           </FaFieldRow>
           <FaFieldRow name={t('faWorkbench:prof.rejection')} long>
-            <FaInline label={t('faWorkbench:prof.rejection')} value={deal.rejection_reason ?? ''} kind="textarea" onSave={(value) => saveDeal({ rejection_reason: value || null })} />
+            <FaInline label={t('faWorkbench:prof.rejection')} value={deal.rejection_reason ?? ''} kind="textarea" onSave={(value) => { void saveDeal({ rejection_reason: value || null }) }} />
+          </FaFieldRow>
+          <FaFieldRow name={t('faWorkbench:prof.tracklogNote')} long>
+            <FaInline label={t('faWorkbench:prof.tracklogNote')} value={deal.lose_reason ?? ''} kind="textarea" onSave={(value) => { void saveDeal({ lose_reason: value }) }} />
           </FaFieldRow>
         </div>
       </FaSection>
 
-      <EvalSection project={project} options={options} />
-      {project.life === 'won' ? <ClosingSection project={project} /> : null}
+      {resources ? null : <EvalSection project={project} options={options} />}
       {write.error ? <FaCxError>{write.error.message}</FaCxError> : null}
     </>
   )
 }
 
-/** 立项评估：一个项目一份，填完才能从 Leads 往下走。会议信息、核心老股东、五项评分、四段纪要。 */
+/** 立项评估：一个项目一份，填完才能从 Leads 往下走。资料页那一段已经给了入口，资料页上的档案不再重复。 */
 function EvalSection({ project, options }: { project: FaListedProject; options: Record<string, string[]> }) {
   const { t, locale } = useLocale()
   const { rows } = useFaLibrary()
@@ -378,19 +192,25 @@ function EvalSection({ project, options }: { project: FaListedProject; options: 
     if (report) void save(fields as Partial<FaDealCallReport>)
     else void create(fields)
   }
-
-  if (!report) {
-    return (
-      <FaSection className="fa-srch-at-eval" title={t('faWorkbench:eval.title')}>
-        <div className="fa-sheet">
-          <FaItem>
-            <FaCxSub>{t('faWorkbench:eval.empty')}</FaCxSub>
-            <FaActs section><FaButton size="sm" onClick={() => { void create({}) }}>{t('faWorkbench:eval.create')}</FaButton></FaActs>
-          </FaItem>
-        </div>
-      </FaSection>
-    )
+  // 金额格不收的输入：记下是哪一格、停在那格不再存，避免把旧值改写成 0。
+  const [badFields, setBadFields] = useState<ReadonlySet<string>>(new Set())
+  const saveEvalAmount = (key: 'expected_funding_amount' | 'expected_valuation_amount', raw: string): boolean => {
+    const value = evalAmountInput(raw)
+    if (value === undefined) {
+      setBadFields((current) => new Set(current).add(key))
+      return false
+    }
+    setBadFields((current) => {
+      if (!current.has(key)) return current
+      const next = new Set(current)
+      next.delete(key)
+      return next
+    })
+    saveOrCreate({ [key]: value })
+    return true
   }
+
+  if (!report) return null
 
   return (
     <FaSection
@@ -412,7 +232,8 @@ function EvalSection({ project, options }: { project: FaListedProject; options: 
             value={isBlank(report.expected_funding_amount) ? '' : String(report.expected_funding_amount)}
             display={moneyOf(report.expected_funding_amount, locale, t) || undefined}
             kind="number"
-            onSave={(value) => { saveOrCreate({ expected_funding_amount: value ? Number(value) : null }) }}
+            invalid={badFields.has('expected_funding_amount')}
+            onSave={(value) => saveEvalAmount('expected_funding_amount', value)}
           />
         </FaFieldRow>
         <FaFieldRow name={t('faWorkbench:eval.val')}>
@@ -421,7 +242,8 @@ function EvalSection({ project, options }: { project: FaListedProject; options: 
             value={isBlank(report.expected_valuation_amount) ? '' : String(report.expected_valuation_amount)}
             display={moneyOf(report.expected_valuation_amount, locale, t) || undefined}
             kind="number"
-            onSave={(value) => { saveOrCreate({ expected_valuation_amount: value ? Number(value) : null }) }}
+            invalid={badFields.has('expected_valuation_amount')}
+            onSave={(value) => saveEvalAmount('expected_valuation_amount', value)}
           />
         </FaFieldRow>
         <FaFieldRow name={t('faWorkbench:eval.competing')}>
@@ -444,7 +266,7 @@ function EvalSection({ project, options }: { project: FaListedProject; options: 
             {attendees.length ? (
               <span className="fa-cx-ef-acts">
                 {attendees.map((id) => (
-                  <FaLink key={id} danger onClick={() => { void saveOrCreate({ internal_attendees: attendees.filter((one) => one !== id) }) }}>
+                  <FaLink key={id} danger onClick={() => { saveOrCreate({ internal_attendees: attendees.filter((one) => one !== id) }) }}>
                     {t('faWorkbench:eval.oursRemove', { name: personName(rows, id, t) })}
                   </FaLink>
                 ))}
@@ -452,10 +274,7 @@ function EvalSection({ project, options }: { project: FaListedProject; options: 
             ) : null}
           </span>
         </FaFieldRow>
-        <FaFieldRow name={t('faWorkbench:eval.oursAdd')}>
-          <PeopleSelect rows={rows} value="" label={t('faWorkbench:eval.oursAdd')} exclude={attendees} onPick={(id) => { if (!attendees.includes(id)) void saveOrCreate({ internal_attendees: [...attendees, id] }) }} />
-        </FaFieldRow>
-        <FaFieldRow name={t('faWorkbench:eval.holders')}>
+        <FaFieldRow name={t('faWorkbench:eval.holders')} long>
           <span className="fa-cx-ed-fbs">
             {shareholders.length ? shareholders.map((holder, index) => (
               <span key={`${holder.name}-${String(index)}`} className="fa-cx-ed-fb">
@@ -537,87 +356,11 @@ function EvalSection({ project, options }: { project: FaListedProject; options: 
           </FaFieldRow>
         )) : null}
       </div>
+      {badFields.size ? <FaCxError>{t('faWorkbench:eval.invalidAmount')}</FaCxError> : null}
       {error ? <FaCxError>{error.message}</FaCxError> : null}
       {write.error ? <FaCxError>{write.error.message}</FaCxError> : null}
     </FaSection>
   )
 }
 
-/** 交割明细：一行一家机构，记投资额、可收费投资额、费率。顾问费自动算，底下有合计。底下一行挑一家还没记的机构加进来。 */
-function ClosingSection({ project }: { project: FaListedProject }) {
-  const { t } = useLocale()
-  const { rows, reload } = useFaLibrary()
-  const write = useFaWrite()
-  const [deleting, setDeleting] = useState<string | null>(null)
-  const closings = rows?.deal_closings.filter((row) => row.deal_id === project.dealId) ?? []
-  const firmOf = (id: string) => rows?.investment_firms.find((firm) => firm.id === id)?.org_name ?? '—'
-  const sum = (key: 'investment_amount' | 'chargeable_amount' | 'fa_fee') => closings.reduce((total, row) => total + Number(row[key] ?? 0), 0)
-  const open = project.tracklog.filter((row) => !closings.some((closing) => closing.firm_id === row.firm_id))
-
-  const save = (row: FaDealClosing, fields: Record<string, unknown>) => write.run(async (data, rowsApi) => {
-    const saved = await data.update('deal_closings', row.id, fields as never)
-    rowsApi.apply('deal_closings', saved)
-  })
-
-  const add = (firmId: string) => {
-    void write.run(async (data, rowsApi) => {
-      const saved = await data.create('deal_closings', {
-        deal_id: project.dealId, firm_id: firmId, investor_type: '新股东',
-        investment_amount: 0, chargeable_amount: 0, fee_rate: 0,
-      } as never)
-      rowsApi.apply('deal_closings', saved)
-      reload()
-    })
-  }
-
-  return (
-    <FaSection className="fa-srch-at-closing" title={t('faWorkbench:closing.title')} count={closings.length}>
-      <div className="fa-sheet fa-cx-closing">
-        <div className="fa-cx-g fa-cx-head fa-cx-cl" aria-hidden="true">
-          <span>{t('faWorkbench:closing.investor')}</span><span>{t('faWorkbench:closing.type')}</span><span>{t('faWorkbench:closing.amount')}</span>
-          <span>{t('faWorkbench:closing.billable')}</span><span>{t('faWorkbench:closing.rate')}</span><span>{t('faWorkbench:closing.fee')}</span><span />
-        </div>
-        {closings.map((row) => (
-          <div key={row.id} className="fa-cx-g fa-cx-cl">
-            <span className="fa-cx-c-title">{firmOf(row.firm_id)}</span>
-            <span>{row.investor_type}</span>
-            <span><FaInline label={t('faWorkbench:closing.amount')} value={String(row.investment_amount)} kind="number" onSave={(value) => save(row, { investment_amount: Number(value) || 0 })} /></span>
-            <span><FaInline label={t('faWorkbench:closing.billable')} value={String(row.chargeable_amount)} kind="number" onSave={(value) => save(row, { chargeable_amount: Number(value) || 0 })} /></span>
-            <span><FaInline label={t('faWorkbench:closing.rate')} value={String(row.fee_rate)} kind="number" onSave={(value) => save(row, { fee_rate: Number(value) || 0 })} /></span>
-            <span>{row.fa_fee.toLocaleString()}</span>
-            <span>
-              {deleting === row.id ? (
-                <FaConfirm
-                  text={t('faWorkbench:closing.deleteConfirm')}
-                  onOk={() => {
-                    void write.run(async (data, rowsApi) => { await data.remove('deal_closings', row.id); rowsApi.drop('deal_closings', row.id); reload() })
-                    setDeleting(null)
-                  }}
-                  onCancel={() => { setDeleting(null) }}
-                />
-              ) : <FaLink danger onClick={() => { setDeleting(row.id) }}>{t('faWorkbench:content.delete')}</FaLink>}
-            </span>
-          </div>
-        ))}
-        <div className="fa-cx-g fa-cx-cl fa-cx-total-row">
-          <span>{t('faWorkbench:closing.total')}</span><span /><span>{sum('investment_amount').toLocaleString()}</span>
-          <span>{sum('chargeable_amount').toLocaleString()}</span><span /><span>{sum('fa_fee').toLocaleString()}</span>
-          <span>
-            {open.length ? (
-              <select
-                className="fa-cx-inp" aria-label={t('faWorkbench:closing.add')} value=""
-                onChange={(event) => { if (event.currentTarget.value) add(event.currentTarget.value) }}
-              >
-                <option value="">{t('faWorkbench:closing.add')}</option>
-                {open.map((row) => (
-                  <option key={row.id} value={row.firm_id}>{firmOf(row.firm_id)}</option>
-                ))}
-              </select>
-            ) : null}
-          </span>
-        </div>
-      </div>
-      {write.error ? <FaCxError>{write.error.message}</FaCxError> : null}
-    </FaSection>
-  )
-}
+export { FaActs, FaCxSub, FaItem }

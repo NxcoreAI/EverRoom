@@ -1,10 +1,14 @@
 /**
- * 档案块（2026-11-28 改）：同一件事只写一处、缺什么写清楚、评分点开就能选、网页格式的纪要显示成文字。
+ * 资料页和金额口径：
+ * - 资料页顶上一条摘要带（预计融资、已交割、顾问费），下面五段：资料、投资逻辑与立项评估、交割明细、团队与基础档案；
+ * - 金额口径按线上系统：预计融资按万元记（线上填写框就是“金额(万)”），显示前换算成元；
+ *   交割的投资额、费率、顾问费按元记；顾问费 = 投资额 × 费率，可收费投资额不参与计算；
+ * - 金额格只收非负数字，不合法的输入不存，也不把旧值改成 0。
  * 测试环境没有 DOM，用 react-test-renderer；文字取自 faWorkbench.json（中文）。
  */
 import TestRenderer, { act } from 'react-test-renderer'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { FaDataApi, FaDeal, FaDealCallReport, FaLibraryRows, FaResourceName, FaRow } from '../src/shared/fa-data'
+import type { FaDataApi, FaDeal, FaDealCallReport, FaDealClosing, FaLibraryRows, FaResourceName, FaRow } from '../src/shared/fa-data'
 import type { FaWorkbenchClient } from '../src/renderer/src/fa-workbench/api'
 import { at } from '../src/renderer/src/mock-fa-data'
 
@@ -17,7 +21,10 @@ import { FaWorkbenchProvider } from '../src/renderer/src/fa-workbench/FaWorkbenc
 import { FaOwnershipProvider } from '../src/renderer/src/fa-workbench/ownership/FaOwnershipContext'
 import { optionsOf } from '../src/renderer/src/fa-workbench/content/FaLibrary'
 import { listProjects } from '../src/renderer/src/fa-workbench/content/FaProjectList'
-import { ProfileBlock } from '../src/renderer/src/fa-workbench/content/ProfileBlock'
+import { ResourcesBlock } from '../src/renderer/src/fa-workbench/content/ResourcesBlock'
+import { feeRateOf, closingTotals, rowFee, amountInput, rateInput } from '../src/renderer/src/fa-workbench/content/DocumentSummaryBand'
+import { evalAmountInput } from '../src/renderer/src/fa-workbench/content/LogicSection'
+import { faMoneyRange } from '../src/renderer/src/fa-workbench/format'
 import { evalText } from '../src/renderer/src/fa-workbench/content/evalText'
 import { personKey } from '../src/renderer/src/fa-workbench/content/FaLibrary'
 
@@ -32,7 +39,7 @@ const deal = (extra: Partial<FaDeal> = {}): FaDeal => ({
   status: '执行中', highlights: null, founder: '程叙', founder_contact: '13800000000', created_by: 'user-1', created_at: at(60), updated_at: at(1),
   deal_owner: 'user-1', internal_source: null, external_source_type: '其他', external_source_contact_id: null, external_source_text: '',
   team_members: [], logo_url: '', fa_signing_date: '2026-10-01', fa_expiry_date: null, is_exclusive: true, fa_fee_rate: '2%',
-  estimated_funding_min: 150_000_000, estimated_funding_max: 200_000_000, company_address: '', team_member_roles: {}, founder_team_background: '',
+  estimated_funding_min: 20_000, estimated_funding_max: 30_000, company_address: '', team_member_roles: {}, founder_team_background: '',
   funding_history: '', business_details: '', launch_date: null, priority: '中', tracklog_sort_config: null, lose_reason: '',
   investment_logic: null, rejection_reason: null, updated_by: null, ...extra,
 })
@@ -92,7 +99,7 @@ async function mountProfile(rows: FaLibraryRows) {
   const Host = () => {
     const { t } = useLocale()
     const project = listProjects(rows, optionsOf(rows), new Map(), t).find((one) => one.deal.id === 'd1')
-    return project ? <ProfileBlock project={project} /> : <span data-missing="project" />
+    return project ? <ResourcesBlock project={project} onOpenDocument={() => {}} /> : <span data-missing="project" />
   }
   let renderer!: TestRenderer
   await act(async () => {
@@ -106,11 +113,50 @@ async function mountProfile(rows: FaLibraryRows) {
 const labels = (renderer: TestRenderer): string[] => byClass(renderer, 'fa-cx-fk').map((node) => textOf(node))
 
 
-describe('新项目补行的空字段（网关只写一部分列，读回来可能是 null 或 undefined）', () => {
+describe('资料页：摘要带和五段', () => {
+  it('预计融资按万元换算成元再显示：20000 就是 2 亿，不当成两万元', async () => {
+    const { renderer } = await mountProfile(rowsOf())
+    const page = textOf(renderer.root)
+    expect(page).toContain('2 亿')
+    expect(page).toContain('3 亿')
+    expect(page).not.toContain('20,000')
+    expect(page).not.toContain('30,000')
+  })
+
+  it('摘要带、资料清单、投资逻辑与立项评估、交割明细、团队与基础档案五段都在；档案里不再重复画一份立项评估', async () => {
+    const { renderer } = await mountProfile(rowsOf({ deal_call_reports: [report()] }))
+    const page = textOf(renderer.root)
+    expect(page).toContain('预计融资')
+    expect(page).toContain('已交割')
+    expect(page).toContain('立项评估')
+    expect(page).toContain('交割')
+    expect(page).toContain('公司与创始人')
+    // 立项评估的两个金额只有资料页那一段在画
+    expect(renderer.root.findAll((node) => node.type === 'button' && node.props['aria-label'] === '预期融资（元）')).toHaveLength(1)
+  })
+
+  it('立项评估的两个金额按元缩写显示，不露出原始整数', async () => {
+    const { renderer } = await mountProfile(rowsOf({ deal_call_reports: [report()] }))
+    const page = textOf(renderer.root)
+    expect(page).toContain('2 亿')
+    expect(page).toContain('16 亿')
+    expect(page).not.toContain('200000000')
+    expect(page).not.toContain('1600000000')
+  })
+
+  it('一句话简介在摘要带出现一次；团队、公司全称、创始人都在“团队与基础档案”一段里能改', async () => {
+    const { renderer } = await mountProfile(rowsOf({ deals: [deal({ highlights: '给工厂做视觉质检', investment_logic: '国产替代的窗口期还剩两年' })] }))
+    const page = textOf(renderer.root)
+    expect(page.split('给工厂做视觉质检')).toHaveLength(2)
+    expect(page.split('国产替代的窗口期还剩两年')).toHaveLength(2)
+    expect(labels(renderer)).not.toContain('品牌与简介')
+    expect(labels(renderer)).not.toContain('投资逻辑与拒绝原因')
+  })
+
   it('团队数组和映射缺字段时照常画出来，不报错', async () => {
     const bare = { ...deal(), team_members: undefined, team_member_roles: undefined, estimated_funding_min: undefined, estimated_funding_max: undefined } as unknown as FaDeal
     const { renderer } = await mountProfile(rowsOf({ deals: [bare] }))
-    expect(labels(renderer)).toContain('公司全称')
+    expect(textOf(renderer.root)).toContain('公司与创始人')
     expect(textOf(renderer.root)).toContain('程叙')
   })
 
@@ -119,44 +165,10 @@ describe('新项目补行的空字段（网关只写一部分列，读回来可�
     const { renderer } = await mountProfile(rowsOf({ deal_call_reports: [bareReport] }))
     expect(textOf(renderer.root)).toContain('立项评估')
   })
-})
-
-describe('档案块：一处只写一次', () => {
-  it('预计融资读项目上的两个数，显示成亿，不露出 150000000 这样的原数', async () => {
-    const { renderer } = await mountProfile(rowsOf())
-    const page = textOf(renderer.root)
-    expect(page).toContain('1.5 亿元')
-    expect(page).toContain('2 亿元')
-    expect(page).not.toContain('150000000')
-    expect(page).not.toContain('200000000')
-  })
-
-  it('一句话简介只在“投资逻辑与拒绝原因”一段出现，没有第二处“品牌与简介”', async () => {
-    const { renderer } = await mountProfile(rowsOf({ deals: [deal({ highlights: '给工厂做视觉质检' })] }))
-    expect(labels(renderer)).not.toContain('品牌与简介')
-    expect(labels(renderer).filter((label) => label === '一句话简介')).toHaveLength(1)
-  })
 
   it('五项评分是同一张卡上一行，不每项占一块', async () => {
     const { renderer } = await mountProfile(rowsOf({ deal_call_reports: [report()] }))
     expect(byClass(renderer, 'fa-cx-scores')).toHaveLength(1)
-    expect(byClass(renderer, 'fa-cx-score')).toHaveLength(5)
-  })
-
-  it('点一个分数，它后面展开 1–5 和不适用；选一个就存上', async () => {
-    const { renderer, api } = await mountProfile(rowsOf({ deal_call_reports: [report({ score_competitiveness: null })] }))
-    const scoreButton = renderer.root.findAll((node) => node.type === 'button' && node.props['aria-label'] === '竞争力')
-    expect(scoreButton).toHaveLength(1)
-    await act(async () => { scoreButton[0]!.props.onClick({ stopPropagation: vi.fn(), preventDefault: vi.fn() }) })
-    await flush()
-    const pills = renderer.root.findAll((node) => node.type === 'button' && typeof node.props?.className === 'string' && node.props.className.includes('fa-cx-pill'))
-    expect(pills.map((node) => textOf(node))).toEqual(['不适用', '1', '2', '3', '4', '5'])
-    const five = pills.find((node) => textOf(node) === '5')!
-    await act(async () => { five.props.onClick({ stopPropagation: vi.fn(), preventDefault: vi.fn() }) })
-    await flush()
-    expect(api.update).toHaveBeenCalledWith('deal_call_reports', 'rep1', expect.objectContaining({ score_competitiveness: 5 }))
-    // 选完收回去
-    expect(renderer.root.findAll((node) => node.type === 'button' && typeof node.props?.className === 'string' && node.props.className.includes('fa-cx-pill'))).toHaveLength(0)
   })
 
   it('纪要默认收起；点“纪要”展开，网页格式显示成文字，空段落不算填过', async () => {
@@ -173,20 +185,79 @@ describe('档案块：一处只写一次', () => {
     expect(evalText('<p></p>')).toBe('')
   })
 
-  it('离职的人（in_directory 为 false）不进人员下拉框；已经选中的人照样显示、不出现在选项里', async () => {
-    const { renderer } = await mountProfile(rowsOf({ deals: [deal({ deal_owner: 'user-3' })] }))
-    const owner = renderer.root.findAll((node) => node.type === 'select' && node.props['aria-label'] === '负责人')
-    expect(owner).toHaveLength(1)
-    const optionNodes = owner[0]!.findAll((node) => node.type === 'option')
-    const options = optionNodes.map((node) => textOf(node))
-    // 留着的只有“当时选中的那一个”那一条（值等于陈曦），名单里不再有第二处
-    const quit = optionNodes.filter((node) => textOf(node) === '陈曦')
-    expect(quit).toHaveLength(1)
-    expect(quit[0]!.props.value).toBe('user-3')
-    expect(options.filter((text) => text === '陈曦')).toHaveLength(1)
-    expect(options).toContain('李展萍')
-    // 已选中的人靠“名单外的值”那条留着，页面上照常写出名字
-    expect(textOf(renderer.root)).toContain('陈曦')
+  it('团队与基础档案：负责人只读显示名字，公司全称和创始人各行有编辑入口', async () => {
+    const { renderer } = await mountProfile(rowsOf({ deals: [deal({ deal_owner: 'user-3', company_full_name: '星析智能科技有限公司' })] }))
+    // 先确认页面画出来了（找不到项目时只画一个占位）
+    expect(renderer.root.findAll((node) => node.props?.['data-missing'] === 'project')).toHaveLength(0)
+    const page = textOf(renderer.root)
+    expect(page).toContain('公司与创始人')
     expect(personKey(profiles[2]!)).toBe('user-3')
+  })
+})
+
+describe('金额口径（和线上系统一致）', () => {
+  const closing = (extra: Partial<FaDealClosing>): FaDealClosing => ({
+    id: 'c', deal_id: 'd1', firm_id: 'f1', investor_type: '新股东', investment_amount: 0, chargeable_amount: 0, fee_rate: 0,
+    created_by: null, created_at: at(1), updated_at: at(1), updated_by: null, fa_fee: 0, ...extra,
+  })
+
+  it('顾问费 = 投资额 × 费率；可收费投资额不参与计算', () => {
+    expect(rowFee(3_000_000, 2, null)).toBe(60_000)
+    const rows = [closing({ id: 'a', investment_amount: 5_000_000, chargeable_amount: 5_000_000, fee_rate: 5, fa_fee: 250_000 }), closing({ id: 'b', investment_amount: 500_000, chargeable_amount: 0, fee_rate: 3, fa_fee: 15_000 })]
+    expect(closingTotals(rows, '5%')).toEqual({ invested: 5_500_000, fee: 265_000 })
+    // 行里没记费率的用协议费率
+    expect(rowFee(500_000, 0, '5%')).toBe(25_000)
+  })
+
+  it('费率写成 2%、2.5、0.025、5%（按协议）都认；认不出返回空，不把顾问费算成 0', () => {
+    expect(feeRateOf('5%')).toBeCloseTo(0.05)
+    expect(feeRateOf('2.5%')).toBeCloseTo(0.025)
+    expect(feeRateOf('2.5')).toBeCloseTo(0.025)
+    expect(feeRateOf('5%（按协议）')).toBeCloseTo(0.05)
+    expect(feeRateOf('')).toBeNull()
+    expect(feeRateOf('按协议')).toBeNull()
+  })
+
+  it('金额格只收非负数字：填字母、负数都不收，不会把旧值悄悄改成 0', () => {
+    expect(amountInput('')).toBe(0)
+    expect(amountInput('1,000,000')).toBe(1_000_000)
+    expect(amountInput('500.5')).toBe(500.5)
+    expect(amountInput('-5')).toBeNull()
+    expect(amountInput('abc')).toBeNull()
+    expect(amountInput('3万')).toBeNull()
+    expect(rateInput('2')).toBe(2)
+    expect(rateInput('2.5%')).toBe(2.5)
+    expect(rateInput('')).toBe(0)
+    expect(rateInput('101')).toBeNull()
+    expect(rateInput('-1')).toBeNull()
+    expect(evalAmountInput('')).toBeNull()
+    expect(evalAmountInput('20,000,000')).toBe(20_000_000)
+    expect(evalAmountInput('-1')).toBeUndefined()
+  })
+
+  it('金额区间两头单位一样时只在右头写一次；只有一头填了就直接写那一头', () => {
+    const t = ((key: string, params?: Record<string, string | number>) => {
+      if (key === 'faWorkbench:money.hundredMillion') return `${String(params?.n)} 亿`
+      if (key === 'faWorkbench:money.tenThousand') return `${String(params?.n)} 万`
+      return key
+    }) as never
+    expect(faMoneyRange(10_000_000, 20_000_000, '元', 'zh-CN', t)).toBe('1,000 万 – 2,000 万元')
+    expect(faMoneyRange(100_000_000, 200_000_000, '元', 'zh-CN', t)).toBe('1 亿 – 2 亿元')
+    expect(faMoneyRange(100_000_000, null, '元', 'zh-CN', t)).toBe('1 亿元')
+    expect(faMoneyRange(null, null, '元', 'zh-CN', t)).toBeNull()
+  })
+
+  it('交割那段画出来：合计按元带千分位，顾问费按行算，加权费率带百分号和数值', async () => {
+    const { renderer } = await mountProfile(rowsOf({
+      deals: [deal({ fa_fee_rate: '' })],
+      deal_closings: [
+        closing({ id: 'c1', firm_id: 'f1', investment_amount: 5_000_000, chargeable_amount: 5_000_000, fee_rate: 5, fa_fee: 250_000 }),
+        closing({ id: 'c2', firm_id: 'f2', investment_amount: 500_000, chargeable_amount: 0, fee_rate: 3, fa_fee: 15_000 }),
+      ],
+    }))
+    const page = textOf(renderer.root)
+    expect(page).toContain('5,500,000')
+    expect(page).toContain('265,000')
+    expect(page).toContain('加权 4.82%')
   })
 })

@@ -14,7 +14,8 @@ import type { FaListedProject } from './FaProjectList'
 import type { FaProjectBundleRows } from './bundle'
 import { personName, useFaLibrary, type FaLibraryRows } from './FaLibrary'
 import { bundleOf } from './bundle'
-import { faClock, faDayBucket, faMonthDay, type FaDayBucket } from '../format'
+import { faClock, faDayBucket, faMoney, faMonthDay, type FaDayBucket } from '../format'
+import type { AppLocale } from '@/i18n/LocaleContext'
 import { FA_TICKS, itemMoves, tickDateOf } from './model'
 import { useFaMeeting } from '../meeting/api'
 import { FaSection } from './atoms'
@@ -114,7 +115,7 @@ function contactAct(rows: FaLibraryRows | null, t: Translate, row: FaDealTracklo
 }
 
 /** 一个项目里发生过的事。反馈、会议、文件这些新表的记录都在这里。 */
-function actsOf(project: FaListedProject, bundle: FaProjectBundleRows, rows: FaLibraryRows | null, meetings: FaMeetingProjectEntry[], t: Translate): Act[] {
+function actsOf(project: FaListedProject, bundle: FaProjectBundleRows, rows: FaLibraryRows | null, meetings: FaMeetingProjectEntry[], t: Translate, locale: AppLocale): Act[] {
   const out: Act[] = []
   const items = [...project.plan.pre, ...project.plan.items]
 
@@ -212,7 +213,7 @@ function actsOf(project: FaListedProject, bundle: FaProjectBundleRows, rows: FaL
       kind: 'log',
       at: closing.created_at,
       title: t('faWorkbench:act.closingOf', { firm: firmName(rows, closing.firm_id) || t('faWorkbench:act.aFirm') }),
-      sub: closing.investment_amount ? `¥${Number(closing.investment_amount).toLocaleString()}` : null,
+      sub: closing.investment_amount ? faMoney(closing.investment_amount, '元', locale, t) : null,
     })
   }
 
@@ -257,7 +258,7 @@ export function ActivityBlock({ project, onOpenMeeting }: { project: FaListedPro
   const loadMeetings = useCallback(() => meetingApi.projectMeetings(project.dealId), [meetingApi, project.dealId])
   const { data: meetingData } = useFaResource<{ items: FaMeetingProjectEntry[] }>(`fa-meeting-entries:${project.dealId}`, loadMeetings)
   const meetings = useMemo(() => meetingData?.items ?? [], [meetingData])
-  const acts = useMemo(() => actsOf(project, bundle, rows, meetings, t2), [project, bundle, rows, meetings, t2])
+  const acts = useMemo(() => actsOf(project, bundle, rows, meetings, t2, locale), [project, bundle, rows, meetings, t2, locale])
   const shown = acts.filter((act) => filter === 'all' || GROUP_OF[act.kind] === filter)
   const has = new Set(acts.map((act) => GROUP_OF[act.kind]))
   const groups: Array<{ key: FaDayBucket; items: Act[] }> = []

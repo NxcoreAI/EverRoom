@@ -96,3 +96,23 @@ export function faMoney(
   if (!unit) return text
   return /^[A-Za-z]/.test(unit) ? `${text} ${unit}` : `${text}${unit}`
 }
+
+/** 金额区间：0.1 亿 – 0.2 亿元、500 万 – 1,000 万元。两头单位一样时只在右头写单位；有一头没填时直接写那一头。 */
+export function faMoneyRange(
+  min: number | null | undefined,
+  max: number | null | undefined,
+  unit: string | null | undefined,
+  locale: AppLocale,
+  t: Translate,
+): string | null {
+  const ends = [min, max].filter((value): value is number => value !== null && value !== undefined && Number.isFinite(value))
+  if (!ends.length) return null
+  if (ends.length === 1) return faMoney(ends[0], unit, locale, t)
+  const suffix = unit ? (/^[A-Za-z]/.test(unit) ? ` ${unit}` : unit) : ''
+  // 两头缩写以后单位一样（0.1 亿、0.2 亿）就只留右头那一个，左头的单位去掉。
+  const left = faMoney(min, unit, locale, t)
+  const right = faMoney(max, unit, locale, t)
+  if (!left || !right) return null
+  const leftBare = suffix && left.endsWith(suffix) ? left.slice(0, -suffix.length) : left
+  return `${leftBare} – ${right}`
+}

@@ -253,6 +253,8 @@ export interface FaDealDocument {
   file_url: string
   /** 原件在本地的文件库条目编号。云端没有这一列，同步不推也不拉；本地导入过原件才有。 */
   local_file_id: string | null
+  /** 这一版是不是当前版。同一份文件的各版里通常只标一版，历史版留着备查。云端没有这一列，同步不推也不拉。 */
+  is_current: boolean
   uploaded_by: string | null
   created_at: string
 }

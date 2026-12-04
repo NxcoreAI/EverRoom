@@ -212,6 +212,8 @@ export function FaInline({
   kind = 'text',
   options,
   label,
+  ariaLabel,
+  invalid = false,
   onSave,
   disabled = false,
 }: {
@@ -221,6 +223,10 @@ export function FaInline({
   kind?: FaInlineKind
   options?: readonly string[]
   label: string
+  /** 读屏念的名字。有的格子标题很短（合计行的“加权”），单独写一句说清是什么。 */
+  ariaLabel?: string
+  /** 上一次填的值没被收下：输入框先标红一下，外面已经把原因写成一句话。 */
+  invalid?: boolean
   onSave: (value: string) => Promise<boolean | void> | boolean | void
   disabled?: boolean
 }) {
@@ -274,7 +280,7 @@ export function FaInline({
         type="button"
         className="fa-cx-fval"
         title={t('faWorkbench:content.clickToEdit')}
-        aria-label={label}
+        aria-label={ariaLabel ?? label}
         disabled={disabled}
         onClick={() => { setDraft(value); setEditing(true) }}
       >
@@ -282,7 +288,7 @@ export function FaInline({
       </button>
     )
   }
-  const shared = { 'aria-label': label, onKeyDown }
+  const shared = { 'aria-label': ariaLabel ?? label, onKeyDown, ...(invalid ? { 'aria-invalid': true, className: 'fa-cx-is-bad' } : {}) }
   const control = kind === 'textarea'
     ? <FaTextarea {...shared} ref={areaRef} rows={3} value={draft} onChange={(event) => { setDraft(event.currentTarget.value) }} />
     : kind === 'select'

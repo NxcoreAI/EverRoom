@@ -9,6 +9,7 @@ import type { FaDealTodo } from '../../../../shared/fa-data'
 import type { FaListedProject } from './FaProjectList'
 import { meKey, personName, useFaLibrary, useFaWrite } from './FaLibrary'
 import { faDayBucket, faMonthDayTime } from '../format'
+import { rowFee } from './DocumentSummaryBand'
 import { openTodos } from './model'
 import { FaActs, FaButton, FaConfirm, FaCxError, FaField, FaInput, FaItem, FaLink, FaSection } from './atoms'
 
@@ -160,13 +161,15 @@ export function ClosingTotalLine({ project, onOpenProfile }: { project: FaListed
   const { rows } = useFaLibrary()
   const closings = rows?.deal_closings.filter((row) => row.deal_id === project.dealId) ?? []
   if (closings.length === 0) return null
-  const sum = (key: 'investment_amount' | 'fa_fee') => closings.reduce((total, row) => total + Number(row[key] ?? 0), 0)
+  const sum = (key: 'investment_amount') => closings.reduce((total, row) => total + Number(row[key] ?? 0), 0)
+  // 顾问费按投资额 × 费率算（和档案、摘要带共用一处），不读存下来的那一列：交割行改了费率，这里立刻跟上。
+  const fee = closings.reduce((total, row) => total + rowFee(row.investment_amount, row.fee_rate, project.deal.fa_fee_rate), 0)
   return (
     <FaSection title={t('faWorkbench:closing.title')}>
       <div className="fa-sheet">
         <div className="fa-cx-total-row">
           <span>{t('faWorkbench:closing.total')}</span>
-          <span>{sum('investment_amount').toLocaleString()} · {closings.length} {t('faWorkbench:closing.count')} · {t('faWorkbench:closing.fee')} {sum('fa_fee').toLocaleString()}</span>
+          <span>{sum('investment_amount').toLocaleString()} · {closings.length} {t('faWorkbench:closing.count')} · {t('faWorkbench:closing.fee')} {fee.toLocaleString()}</span>
           <FaLink onClick={onOpenProfile}>{t('faWorkbench:closing.detail')}</FaLink>
         </div>
       </div>
