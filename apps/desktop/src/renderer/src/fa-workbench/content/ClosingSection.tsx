@@ -47,7 +47,8 @@ export function ClosingSection({ project }: { project: FaListedProject }) {
       return false
     }
     setInvalid(null)
-    void save(row, { [key]: value })
+    // 一格按万元填，存的是元：500 就是 500 万元。
+    void save(row, { [key]: Math.round(value * 10000) })
     return true
   }
 
@@ -74,6 +75,8 @@ export function ClosingSection({ project }: { project: FaListedProject }) {
   }
 
   const percent = (value: number): string => `${Number(value.toFixed(2))}%`
+  // 元写成万元：最多两位小数（8,000 就是 8,000 万元；2,295.08 就是 2,295.08 万元）。
+  const wan = (amount: number): string => Number((amount / 10000).toFixed(2)).toLocaleString(locale, { maximumFractionDigits: 2 })
 
   return (
     <section className="fa-cx fa-doc-sec" aria-label={t('faWorkbench:closing.title')}>
@@ -99,10 +102,10 @@ export function ClosingSection({ project }: { project: FaListedProject }) {
         <div className="fa-doc-tr fa-doc-th" aria-hidden="true">
           <span>{t('faWorkbench:closing.investor')}</span>
           <span>{t('faWorkbench:closing.type')}</span>
-          <span className="fa-doc-num">{t('faWorkbench:closing.amount')}</span>
-          <span className="fa-doc-num">{t('faWorkbench:closing.billable')}</span>
+          <span className="fa-doc-num">{t('faWorkbench:closing.amountHead')}</span>
+          <span className="fa-doc-num">{t('faWorkbench:closing.billableHead')}</span>
           <span className="fa-doc-num">{t('faWorkbench:res.rate')}</span>
-          <span className="fa-doc-num">{t('faWorkbench:closing.fee')}</span>
+          <span className="fa-doc-num">{t('faWorkbench:closing.feeHead')}</span>
           <span />
         </div>
         {closings.map((row) => (
@@ -112,8 +115,8 @@ export function ClosingSection({ project }: { project: FaListedProject }) {
             <span className="fa-doc-num">
               <FaInline
                 label={t('faWorkbench:closing.amount')}
-                value={String(row.investment_amount)}
-                display={row.investment_amount.toLocaleString(locale)}
+                value={String(row.investment_amount / 10000)}
+                display={wan(row.investment_amount)}
                 kind="number"
                 invalid={invalid?.topic === `${row.id}:investment_amount`}
                 onSave={(value) => saveAmount(row, 'investment_amount', value)}
@@ -122,8 +125,8 @@ export function ClosingSection({ project }: { project: FaListedProject }) {
             <span className="fa-doc-num">
               <FaInline
                 label={t('faWorkbench:closing.billable')}
-                value={String(row.chargeable_amount)}
-                display={row.chargeable_amount.toLocaleString(locale)}
+                value={String(row.chargeable_amount / 10000)}
+                display={wan(row.chargeable_amount)}
                 kind="number"
                 invalid={invalid?.topic === `${row.id}:chargeable_amount`}
                 onSave={(value) => saveAmount(row, 'chargeable_amount', value)}
@@ -136,10 +139,10 @@ export function ClosingSection({ project }: { project: FaListedProject }) {
                 value={String(row.fee_rate)}
                 display={percent(row.fee_rate)}
                 kind="number"
-                onSave={(value) => { void save(row, { fee_rate: Number(value) || 0 }) }}
+                onSave={(value) => saveRate(row, value)}
               />
             </span>
-            <span className="fa-doc-num fa-doc-fee">{rowFee(row.investment_amount, row.fee_rate, deal.fa_fee_rate).toLocaleString(locale)}</span>
+            <span className="fa-doc-num fa-doc-fee">{wan(rowFee(row.investment_amount, row.fee_rate, deal.fa_fee_rate))}</span>
             <span>
               {deleting === row.id ? (
                 <FaConfirm
@@ -160,10 +163,10 @@ export function ClosingSection({ project }: { project: FaListedProject }) {
           <div className="fa-doc-tr fa-doc-total">
             <span>{t('faWorkbench:closing.total')}</span>
             <span className="fa-doc-type">{t('faWorkbench:res.firmCount', { n: new Set(closings.map((row) => row.firm_id)).size })}</span>
-            <span className="fa-doc-num">{sum('investment_amount').toLocaleString(locale)}</span>
-            <span className="fa-doc-num">{sum('chargeable_amount').toLocaleString(locale)}</span>
+            <span className="fa-doc-num">{wan(sum('investment_amount'))}</span>
+            <span className="fa-doc-num">{wan(sum('chargeable_amount'))}</span>
             <span className="fa-doc-num fa-doc-type">{weighted === null ? '—' : `${t('faWorkbench:res.weighted')} ${percent(weighted)}`}</span>
-            <span className="fa-doc-num fa-doc-fee">{feeTotal.toLocaleString(locale)}</span>
+            <span className="fa-doc-num fa-doc-fee">{wan(feeTotal)}</span>
             <span />
           </div>
         ) : null}

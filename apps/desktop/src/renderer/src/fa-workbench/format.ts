@@ -78,26 +78,61 @@ function trimmed(value: number, locale: AppLocale): string {
   return value.toLocaleString(locale, { maximumFractionDigits: 1 })
 }
 
-/** 金额：2 亿 CNY、8,000 万、5,000 万元；中文单位直接跟在后面，字母开头的币种或单位前留一个空格。 */
+/**
+ * 金额的数值部分，全界面同一种写法：中文按“万 / 亿”缩写（2 亿、8,000 万、1,234），英文按千分位。
+ * 单位另写在列标题或标签上一次，不跟在每个数后面。不是数时返回 null。
+ */
+function condensed(amount: number | null | undefined, locale: AppLocale): string | null {
+  if (amount === null || amount === undefined || !Number.isFinite(amount)) return null
+  const abs = Math.abs(amount)
+  if (locale === 'zh-CN' && abs >= 1e8) return trimmed(amount / 1e8, locale)
+  if (locale === 'zh-CN' && abs >= 1e4) return trimmed(amount / 1e4, locale)
+  return amount.toLocaleString(locale)
+}
+
+/** 这个数按缩写以后用的量级单位：亿、万，或者空串。英文不分档。 */
+function amountUnit(amount: number, locale: AppLocale, t: Translate): string {
+  if (locale !== 'zh-CN') return ''
+  const abs = Math.abs(amount)
+  if (abs >= 1e8) return t('faWorkbench:money.hundredMillionUnit')
+  if (abs >= 1e4) return t('faWorkbench:money.tenThousandUnit')
+  return ''
+}
+
+/** 金额：2亿元、8,000万元；中文单位直接跟在后面，字母开头的币种或单位前留一个空格。 */
 export function faMoney(
   amount: number | null | undefined,
   unit: string | null | undefined,
   locale: AppLocale,
   t: Translate,
 ): string | null {
-  if (amount === null || amount === undefined || !Number.isFinite(amount)) return null
-  const abs = Math.abs(amount)
-  // 单位里已经带万或亿（万元、亿元）时，数值本身就是按这个单位记的，不再缩写。
-  const prescaled = unit !== null && unit !== undefined && /[万亿]/.test(unit)
-  let text: string
-  if (!prescaled && locale === 'zh-CN' && abs >= 1e8) text = t('faWorkbench:money.hundredMillion', { n: trimmed(amount / 1e8, locale) })
-  else if (!prescaled && locale === 'zh-CN' && abs >= 1e4) text = t('faWorkbench:money.tenThousand', { n: trimmed(amount / 1e4, locale) })
-  else text = amount.toLocaleString(locale, !prescaled && abs >= 1e4 ? { notation: 'compact', maximumFractionDigits: 1 } : undefined)
+  const text = condensed(amount, locale)
+  if (text === null) return null
+  return withUnit(text, `${amountUnit(amount as number, locale, t)}${unit ?? ''}`)
+}
+
+/** 单位直接跟在数字后面：中文单位不留空格，字母开头的币种或单位前留一个空格。 */
+function withUnit(text: string, unit: string | null | undefined): string {
   if (!unit) return text
   return /^[A-Za-z]/.test(unit) ? `${text} ${unit}` : `${text}${unit}`
 }
 
-/** 金额区间：0.1 亿 – 0.2 亿元、500 万 – 1,000 万元。两头单位一样时只在右头写单位；有一头没填时直接写那一头。 */
+/** 金额的数值部分，全界面同一种写法（写单元格式）。单位另写在列标题或标签上一次。 */
+export function faNumber(amount: number | null | undefined, locale: AppLocale): string {
+  return condensed(amount, locale) ?? '—'
+}
+
+/** 各个数按自己的量级带单位（表格里一列数大小差得多时用）：1,500万、8,000万、1亿。 */
+export function faNumberUnit(amount: number | null | undefined, locale: AppLocale, t: Translate): string {
+  const text = condensed(amount, locale)
+  if (text === null) return '—'
+  return withUnit(text, amountUnit(amount as number, locale, t))
+}
+
+/**
+ * 金额区间：500 – 1,000万元、500万元 – 2亿元。
+ * 两头按各自的量级缩写；量级一样时只在右头写一次单位，量级不同时两头各写。
+ */
 export function faMoneyRange(
   min: number | null | undefined,
   max: number | null | undefined,
@@ -108,11 +143,9 @@ export function faMoneyRange(
   const ends = [min, max].filter((value): value is number => value !== null && value !== undefined && Number.isFinite(value))
   if (!ends.length) return null
   if (ends.length === 1) return faMoney(ends[0], unit, locale, t)
-  const suffix = unit ? (/^[A-Za-z]/.test(unit) ? ` ${unit}` : unit) : ''
-  // 两头缩写以后单位一样（0.1 亿、0.2 亿）就只留右头那一个，左头的单位去掉。
-  const left = faMoney(min, unit, locale, t)
+  const left = condensed(min, locale)
   const right = faMoney(max, unit, locale, t)
-  if (!left || !right) return null
-  const leftBare = suffix && left.endsWith(suffix) ? left.slice(0, -suffix.length) : left
-  return `${leftBare} – ${right}`
+  if (left === null || right === null) return null
+  const sameScale = amountUnit(min as number, locale, t) === amountUnit(max as number, locale, t)
+  return sameScale ? `${left} – ${right}` : `${faMoney(min, unit, locale, t)} – ${right}`
 }

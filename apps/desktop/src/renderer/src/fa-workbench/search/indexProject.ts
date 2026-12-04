@@ -89,7 +89,7 @@ function closingDrafts(ctx: FaIndexContext): FaSearchDraft[] {
       sub: join([
         listed.title,
         row.investor_type,
-        `${t('faWorkbench:closing.amount')} ${row.investment_amount.toLocaleString(locale)} ${t('faWorkbench:closing.unit')}`,
+        `${t('faWorkbench:closing.amount')} ${Number((row.investment_amount / 10000).toFixed(2)).toLocaleString(locale, { maximumFractionDigits: 2 })}`,
       ]),
       avatar: { type: 'face', roomId: listed.roomId, name: listed.title },
       target: { kind: 'project', roomId: listed.roomId, block: 'resources', anchor: '.fa-srch-at-closing' },

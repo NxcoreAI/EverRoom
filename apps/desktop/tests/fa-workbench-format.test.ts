@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import { faInitials, faLogoUrl } from '../src/renderer/src/fa-workbench/roster'
-import { faClock, faDayBucket, faMoney, faMonthDay, faMonthDayTime, faTimeRange } from '../src/renderer/src/fa-workbench/format'
+import { faClock, faDayBucket, faMoney, faMoneyRange, faMonthDay, faMonthDayTime, faNumber, faNumberUnit, faTimeRange } from '../src/renderer/src/fa-workbench/format'
 import { translate } from '../src/renderer/src/i18n/LocaleContext'
 
 // 固定"现在"：2026-11-26 10:30（本机时区），所有判断都按本地日历日。
@@ -34,13 +34,39 @@ describe('FA 工作台：时间格式', () => {
 })
 
 describe('FA 工作台：金额格式', () => {
-  it('中文按亿、万缩写；字母开头的币种前留空格，中文单位直接跟在后面', () => {
-    expect(faMoney(200_000_000, 'CNY', 'zh-CN', t)).toBe('2 亿 CNY')
-    expect(faMoney(80_000_000, null, 'zh-CN', t)).toBe('8,000 万')
+  it('中文按亿、万缩写；单位跟在数字后面，字母开头的币种前留空格', () => {
+    expect(faMoney(200_000_000, 'CNY', 'zh-CN', t)).toBe('2亿CNY')
+    expect(faMoney(80_000_000, null, 'zh-CN', t)).toBe('8,000万')
+    expect(faMoney(2_000_000_000, '元', 'zh-CN', t)).toBe('20亿元')
+    expect(faMoney(10_000_000, '元', 'zh-CN', t)).toBe('1,000万元')
+    expect(faMoney(1500, 'USD', 'zh-CN', t)).toBe('1,500 USD')
+  })
+
+  it('万元已写进单位时，数值本身按万元记，不再按万、亿缩写', () => {
     expect(faMoney(3000, '万元', 'zh-CN', t)).toBe('3,000万元')
     expect(faMoney(5000, '万元', 'zh-CN', t)).toBe('5,000万元')
-    expect(faMoney(2_000_000_000, '元', 'zh-CN', t)).toBe('20 亿元')
-    expect(faMoney(1500, 'USD', 'zh-CN', t)).toBe('1,500 USD')
+  })
+
+  it('单元格式只给数字，单位由列标题写一次', () => {
+    expect(faNumber(10_000_000, 'zh-CN')).toBe('1,000')
+    expect(faNumber(80_000_000, 'zh-CN')).toBe('8,000')
+    expect(faNumber(1_234, 'zh-CN')).toBe('1,234')
+    expect(faNumber(null, 'zh-CN')).toBe('—')
+  })
+
+  it('同一列数大小差得多时，各按自己的量级带单位', () => {
+    expect(faNumberUnit(15_000_000, 'zh-CN', t)).toBe('1,500万')
+    expect(faNumberUnit(80_000_000, 'zh-CN', t)).toBe('8,000万')
+    expect(faNumberUnit(100_000_000, 'zh-CN', t)).toBe('1亿')
+    expect(faNumberUnit(1_234, 'zh-CN', t)).toBe('1,234')
+  })
+
+  it('金额区间：两头量级一样时只在右头写单位，不一样时两头各写', () => {
+    expect(faMoneyRange(5_000_000, 10_000_000, '元', 'zh-CN', t)).toBe('500 – 1,000万元')
+    expect(faMoneyRange(10_000_000, 20_000_000, '元', 'zh-CN', t)).toBe('1,000 – 2,000万元')
+    expect(faMoneyRange(5_000_000, 200_000_000, '元', 'zh-CN', t)).toBe('500万元 – 2亿元')
+    expect(faMoneyRange(10_000_000, null, '元', 'zh-CN', t)).toBe('1,000万元')
+    expect(faMoneyRange(null, null, '元', 'zh-CN', t)).toBeNull()
   })
 
   it('没有金额或不是有限数时返回 null，界面不显示这一行', () => {
@@ -50,7 +76,7 @@ describe('FA 工作台：金额格式', () => {
 
   it('英文用紧凑写法', () => {
     const en = (message: string, values?: Record<string, string | number>) => translate('en-US', message, values)
-    expect(faMoney(200_000_000, 'CNY', 'en-US', en)).toBe('200M CNY')
+    expect(faMoney(200_000_000, 'CNY', 'en-US', en)).toBe('200,000,000 CNY')
   })
 })
 

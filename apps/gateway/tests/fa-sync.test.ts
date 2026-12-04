@@ -193,6 +193,29 @@ describe("FA 云端同步：拉取", () => {
     expect(local.shortName).toBe("本地新名字");
   });
 
+  it("金额过一次云端不变：本地库里万元，推上去万元，拉回来还是万元，接口读出来是元", async () => {
+    const project = createProject(test, "room-sync-money", "金额往返");
+    const dealId = String(project.id);
+    // 先清掉库里其它行等推送的金额改动，这一轮只核对这一条。
+    test.connection.prepare("delete from fa_sync_outbox").run();
+    test.service.observeWrites(observer());
+    test.service.update("deals", dealId, { estimated_funding_min: 10_000_000 });
+    // 云端已经有一行旧版本：这次推送走修改。
+    cloud.seed("deals", { id: dealId, short_name: "金额往返", status: "Leads", estimated_funding_min: 500, updated_at: "2026-01-01T00:00:00.000Z" });
+    const result = await pushOutbox(test.db, cloud);
+    expect(result.failed).toBe(0);
+    // 云端收到的仍是万元。
+    expect(cloud.tables.get("deals")!.get(dealId)?.estimated_funding_min).toBe(1000);
+    // 云端改成 2000 万，拉回来落库还是 2000，接口上是 2000 万元。
+    cloud.tables.get("deals")!.set(dealId, { ...cloud.tables.get("deals")!.get(dealId)!, estimated_funding_min: 2000, updated_at: "2026-12-04T12:00:00.000Z" });
+    const pulled = await pullResource(test.db, cloud, "deals");
+    expect(pulled.error).toBeUndefined();
+    // 拉取按云端为准：云端没有的项目这一轮会删掉，这个项目在云端有，不会被删。
+    const raw = test.connection.prepare("select estimated_funding_min as v from fa_projects where id = ?").get(dealId) as { v: number } | undefined;
+    expect(raw?.v).toBe(2000);
+    expect(test.service.get("deals", dealId).estimated_funding_min).toBe(20_000_000);
+  });
+
   it("在职目录把离职成员标成不在职，档案行留着；一个都对不上时不动", () => {
     const insert = (id: string, userId: string): void => {
       test.connection.prepare("insert into fa_profiles (id, user_id, chinese_name, created_at, updated_at) values (?, ?, '同事', 0, 0)").run(id, userId);

@@ -30,6 +30,7 @@ import {
 } from "./rules.js";
 import { columnOf, identifier, resourceOf, tableName, type FaResource, type FaResourceName } from "./resources.js";
 import { deleteRow, insertRow, selectById, toApiRow, updateRow, type FaDb, type FaRow } from "./rows.js";
+import { validateMoneyValue } from "./money.js";
 import { escapeLike, isUuid, parseFilterValue, toDbValue, validateValue } from "./values.js";
 
 const DEFAULT_PAGE_SIZE = 200;
@@ -157,7 +158,9 @@ export function validateBody(resource: FaResource, body: unknown, mode: "create"
     }
     const ref = columnOf(resource, key);
     if (!ref || ref.column.managed) throw new FaDataError("invalid_value", `没有这一列，或者它不由调用方填：${key}`, key);
-    const error = value === undefined ? null : validateValue(ref.column.kind, value, ref.column.nullable);
+    const error = value === undefined
+      ? null
+      : validateValue(ref.column.kind, value, ref.column.nullable) ?? validateMoneyValue(resource.name, key, value);
     if (error) throw new FaDataError("invalid_value", error, key);
     if (value !== undefined) values[key] = value;
   }

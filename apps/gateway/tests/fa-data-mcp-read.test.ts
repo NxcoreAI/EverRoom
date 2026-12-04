@@ -64,7 +64,7 @@ describe("FA 数据 MCP：读", () => {
 
     const deals = (await test.call("fa_schema", { resource: "deals" })).text ?? "";
     expect(deals).toContain("- status：Leads、Pitch、执行中、Follow、Hold、已交割、Lose、Pass");
-    expect(deals).toContain("预计融资（最低），单位是万元");
+    expect(deals).toContain("预计融资（最低）。按元记，例如 10000000 表示 1000 万元");
 
     const unknown = await test.call("fa_schema", { resource: "nope" });
     expect(unknown.status).toBe("invalid_input");

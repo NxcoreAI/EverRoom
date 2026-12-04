@@ -13,6 +13,7 @@ import { ensureLocalActor, localActorRowOf } from "../fa-data/actor.js";
 import { resourceOf, tableName } from "../fa-data/resources.js";
 import { emptyProjectRoom } from "../fa-data/project-room.js";
 import { insertRow, selectById, updateRow, type FaDb, type FaRow } from "../fa-data/rows.js";
+import { storedInYuan, yuanInStorage } from "../fa-data/money.js";
 import type { FaWriteEvent } from "../fa-data/service.js";
 
 /* ── 资源对照 ── */
@@ -86,12 +87,16 @@ export function pushOrderOf(resource: string): number {
   return index < 0 ? -1 : index + 2;
 }
 
-/** 推给云端的一行：去掉服务端填的、本地独有的、云端不让写的和空值。 */
+/**
+ * 推给云端的一行（调用方给接口上的行）：去掉服务端填的、本地独有的、云端不让写的和空值，
+ * 金额列换回云端存着的记法（预计融资是万元）。云端表照旧线上库建，不跟着本地改。
+ * 云端整表下载走 selectResourceAll：那里给的就是本地存着的记法，正好同一种。
+ */
 export function pushableOf(resource: string, row: FaRow): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(row)) {
     if (CLIENT_SKIP.has(key) || LOCAL_ONLY_COLUMNS.has(key) || CLOUD_PROTECTED.has(key) || value === null || value === undefined) continue;
-    out[key] = value;
+    out[key] = yuanInStorage(resource, key, value);
   }
   return out;
 }
@@ -273,6 +278,16 @@ export interface PullSummary {
   error?: string;
 }
 
+/**
+ * 云端的一行换成接口上的形式：云端的表和旧线上库同结构，金额已是存着的记法。
+ * 拉取写库和推送一样都走接口上的形式，这样金额在来回两趟里各换算一次，净效果不变。
+ */
+function cloudAsApi(resource: string, values: FaRow): FaRow {
+  const out: FaRow = {};
+  for (const [key, value] of Object.entries(values)) out[key] = typeof value === "number" ? storedInYuan(resource, key, value) : value;
+  return out;
+}
+
 /** 拉下来的一行写进本地：直接写库，不进观察点，不联动本地规则。 */
 function mergeCloudRow(runner: FaDb, resource: string, row: FaRow): void {
   const def = resourceOf(resource);
@@ -288,7 +303,7 @@ function mergeCloudRow(runner: FaDb, resource: string, row: FaRow): void {
   // 房间的建档时间用云端那一行的创建日期：侧栏的“第 N 天”从它算，写成同步时刻会全部回到第 1 天。
   const roomAt = typeof row.created_at === "string" && row.created_at ? row.created_at : nowIso;
   if (selectById(runner, def, String(row.id))) {
-    updateRow(runner, def, String(row.id), values);
+    updateRow(runner, def, String(row.id), cloudAsApi(resource, values));
     if (resource === "deals") ensureProjectRooms(runner, String(row.id), values.room_id as string, typeof row.short_name === "string" ? row.short_name : "", roomAt);
     return;
   }
@@ -299,7 +314,7 @@ function mergeCloudRow(runner: FaDb, resource: string, row: FaRow): void {
     if (column.name === "created_at" || column.name === "updated_at") { base[column.name] = nowIso; continue }
     if (column.required) base[column.name] = defaultFor(column.kind, nowIso);
   }
-  insertRow(runner, def, base);
+  insertRow(runner, def, cloudAsApi(resource, base));
   if (resource === "deals") ensureProjectRooms(runner, String(row.id), values.room_id as string, typeof row.short_name === "string" ? row.short_name : "", roomAt);
 }
 

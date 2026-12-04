@@ -3,10 +3,12 @@
  * 照原型（2026-12-04 用户给的 fa.html）的“一句话简介 + 核心财务锚点”。
  *
  * 三个数都从已有的数据算，不另存：
- * - 预计融资读项目的两个数（和档案里同一处来源）。项目表里按万元记（线上系统如此），显示前先换算成元；
+ * - 预计融资读项目的两个数（和档案里同一处来源）。接口上都是元：旧库把预计融资记成万元，网关读出时按登记表换算；
  * - 已交割总额读交割明细里“投资额”的和；
  * - 顾问费按已交割总额乘协议里的费率算，费率没填时按交割明细自己的费率。
  * 一句话简介在行里直接改。
+ *
+ * 金额单位只有一处真源：网关的 modules/fa-data/money.ts（interface 上一律是元）。
  */
 import { useLocale } from '@/i18n/LocaleContext'
 import type { FaDeal, FaDealClosing } from '../../../../shared/fa-data'
@@ -73,12 +75,10 @@ export function ProjectSummaryBand({
   onSave: (fields: Record<string, unknown>) => void
 }) {
   const { t, locale } = useLocale()
-  // 项目表里的预计融资按万元记（线上系统的填写框就是“金额(万)”），换算成元写成区间：0.1 亿 – 0.2 亿元。
-  const ask = faMoneyRange(
-    deal.estimated_funding_min === null ? null : deal.estimated_funding_min * 10_000,
-    deal.estimated_funding_max === null ? null : deal.estimated_funding_max * 10_000,
-    '元', locale, t,
-  )
+  // 接口上的金额一律是元（网关读出时按登记表把万元列换成了元）。
+  // 三个数同一套写法：按万元写，单位挂在标签上（预计融资的标签不挂，区间自己带“万 / 亿”）。
+  const wan = (amount: number): string => Number((amount / 10000).toFixed(2)).toLocaleString(locale, { maximumFractionDigits: 2 })
+  const ask = faMoneyRange(deal.estimated_funding_min, deal.estimated_funding_max, '元', locale, t)
   const { invested, fee } = closingTotals(closings, deal.fa_fee_rate)
   const rate = feeRateOf(deal.fa_fee_rate)
   return (
@@ -101,12 +101,12 @@ export function ProjectSummaryBand({
         <span className="fa-doc-sum-sep" aria-hidden="true" />
         <div>
           <span className="fa-doc-sum-nk">{t('faWorkbench:res.closed')}</span>
-          <span className="fa-doc-sum-nv">{invested.toLocaleString(locale)}</span>
+          <span className="fa-doc-sum-nv">{closings.length ? wan(invested) : '—'}</span>
         </div>
         <span className="fa-doc-sum-sep" aria-hidden="true" />
         <div>
           <span className="fa-doc-sum-nk">{rate === null ? t('faWorkbench:res.fee') : t('faWorkbench:res.feeRate', { rate: String(Number((rate * 100).toFixed(2))) })}</span>
-          <span className="fa-doc-sum-nv fa-doc-sum-accent">{fee.toLocaleString(locale)}</span>
+          <span className="fa-doc-sum-nv fa-doc-sum-accent">{closings.length ? wan(fee) : '—'}</span>
         </div>
       </div>
       {error ? <FaCxError>{error}</FaCxError> : null}

@@ -73,7 +73,7 @@ function isBlank(value: number | null | undefined): boolean {
   return value === null || value === undefined
 }
 
-/** 立项评估里的金额按元记（线上系统如此），显示时缩写。档案块也用这一个。 */
+/** 立项评估里的金额显示成元（接口上都是元；旧库的单位由网关按登记表换算好）。档案块也用这一个。 */
 export function moneyOf(value: number | null, locale: Parameters<typeof faMoney>[2], t: Parameters<typeof faMoney>[3]): string {
   return faMoney(value, '元', locale, t) ?? ''
 }

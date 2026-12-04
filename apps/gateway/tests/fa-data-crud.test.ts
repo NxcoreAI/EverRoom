@@ -30,6 +30,29 @@ const activities = (resource: string, recordId: string): FaRow[] =>
   test.db.all(sql`select * from fa_ext_activity_log where resource = ${resource} and record_id = ${recordId} order by rowid`) as FaRow[];
 
 describe("FA 内容区接口：新增、读取、修改、删除", () => {
+  it("金额按登记表换算：预计融资库里存万元，接口上收和发都是元", () => {
+    const deal = createProject(test, "proj-money", "金额项目");
+    // 接口上用元给：1000 万元
+    const saved = test.service.update("deals", String(deal.id), { estimated_funding_min: 10_000_000 });
+    expect(saved.estimated_funding_min).toBe(10_000_000);
+    // 库里仍按旧库的记法存万元
+    const raw = test.db.get(sql`select estimated_funding_min from fa_projects where id = ${String(deal.id)}`) as { estimated_funding_min: number };
+    expect(raw.estimated_funding_min).toBe(1000);
+    // 读回来是元
+    expect(test.service.get("deals", String(deal.id)).estimated_funding_min).toBe(10_000_000);
+    // 写回去以后再看库，还是 1000
+    test.service.update("deals", String(deal.id), { estimated_funding_min: 20_000_000 });
+    const again = test.db.get(sql`select estimated_funding_min from fa_projects where id = ${String(deal.id)}`) as { estimated_funding_min: number };
+    expect(again.estimated_funding_min).toBe(2000);
+    // 负数拦下；把元当成万元填也会被拦下
+    expect(codeOf(attempt(() => test.service.update("deals", String(deal.id), { estimated_funding_min: -1 })))).toBe("invalid_value");
+    expect(fieldOf(attempt(() => test.service.update("deals", String(deal.id), { estimated_funding_min: -1 })))).toBe("estimated_funding_min");
+    expect(codeOf(attempt(() => test.service.update("deals", String(deal.id), { estimated_funding_min: 1 })))).toBe("invalid_value");
+    // 用例结束时库里仍是整万，没有小数
+    const end = test.db.get(sql`select estimated_funding_min from fa_projects where id = ${String(deal.id)}`) as { estimated_funding_min: number };
+    expect(end.estimated_funding_min).toBe(2000);
+  })
+
   it("新增项目：创建人自动进团队，也是负责人，状态默认是线索；返回的行用接口上的形式", () => {
     const actor = (test.db.get(sql`select id from fa_profiles`) as { id: string }).id;
     seedRoom(test.db, "proj-a", "第一个项目", "项目");

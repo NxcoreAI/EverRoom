@@ -157,7 +157,7 @@ export function TodoSection({ project }: { project: FaListedProject }) {
 
 /** 已交割的项目在进展最下面一行交割合计。明细在档案里改。 */
 export function ClosingTotalLine({ project, onOpenProfile }: { project: FaListedProject; onOpenProfile: () => void }) {
-  const { t } = useLocale()
+  const { t, locale } = useLocale()
   const { rows } = useFaLibrary()
   const closings = rows?.deal_closings.filter((row) => row.deal_id === project.dealId) ?? []
   if (closings.length === 0) return null
@@ -169,7 +169,7 @@ export function ClosingTotalLine({ project, onOpenProfile }: { project: FaListed
       <div className="fa-sheet">
         <div className="fa-cx-total-row">
           <span>{t('faWorkbench:closing.total')}</span>
-          <span>{sum('investment_amount').toLocaleString()} · {closings.length} {t('faWorkbench:closing.count')} · {t('faWorkbench:closing.fee')} {fee.toLocaleString()}</span>
+          <span>{Number((sum('investment_amount') / 10000).toFixed(2)).toLocaleString(locale, { maximumFractionDigits: 2 })}{t('faWorkbench:money.commonUnit')} · {closings.length} {t('faWorkbench:closing.count')} · {t('faWorkbench:closing.fee')} {Number((fee / 10000).toFixed(2)).toLocaleString(locale, { maximumFractionDigits: 2 })}{t('faWorkbench:money.commonUnit')}</span>
           <FaLink onClick={onOpenProfile}>{t('faWorkbench:closing.detail')}</FaLink>
         </div>
       </div>

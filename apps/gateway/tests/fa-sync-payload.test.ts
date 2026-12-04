@@ -55,4 +55,11 @@ describe("FA 云端同步：推送内容过云端的列校验", () => {
     expect(pushOrderOf("deals")).toBeLessThan(pushOrderOf("deal_todos"));
     expect(pushOrderOf("nope")).toBe(-1);
   });
+
+  it("金额列推给云端时换回云端存着的记法：预计融资是万元，其余照原数", () => {
+    // 接口上的行是元；云端表照旧线上库建，预计融资仍按万元存。
+    expect(pushableOf("deals", { id: "x", short_name: "x", estimated_funding_min: 10_000_000 })).toEqual({ id: "x", short_name: "x", estimated_funding_min: 1000 });
+    expect(pushableOf("deal_call_reports", { id: "y", expected_funding_amount: 10_000_000 })).toEqual({ id: "y", expected_funding_amount: 10_000_000 });
+    expect(pushableOf("deal_closings", { id: "z", investment_amount: 5_000_000, chargeable_amount: 0 })).toEqual({ id: "z", investment_amount: 5_000_000, chargeable_amount: 0 });
+  });
 });

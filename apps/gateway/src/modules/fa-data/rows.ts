@@ -5,6 +5,7 @@
 import { sql, type SQL } from "drizzle-orm";
 import { identifier, tableName, type FaColumn, type FaResource } from "./resources.js";
 import { toApiValue, toDbValue } from "./values.js";
+import { storedInYuan, yuanInStorage } from "./money.js";
 
 export type FaRow = Record<string, unknown>;
 type RawRow = Record<string, unknown>;
@@ -24,14 +25,24 @@ export function toApiRow(resource: FaResource, base: RawRow, ext: RawRow | null)
   if (resource.derived.includes("fa_fee")) {
     row.fa_fee = Math.round(((row.investment_amount as number | null) ?? 0) * ((row.fee_rate as number | null) ?? 0)) / 100;
   }
+  // 记为万元的金额列，接口上一律换成元：界面、助手、同步都按元读，不用各自再记一遍单位。
+  for (const column of resource.columns) {
+    const value = row[column.name];
+    if (typeof value !== "number") continue;
+    const inYuan = storedInYuan(resource.name, column.name, value);
+    if (inYuan !== value) row[column.name] = inYuan;
+  }
   return row;
 }
 
-/** 接口上的值转成库里的值，只收这几列里、调用方给了的。 */
-export function dbValuesOf(columns: readonly FaColumn[], values: FaRow): Record<string, unknown> {
+/** 接口上的值转成库里的值，只收这几列里、调用方给了的。金额列按登记表换回旧库的记法。 */
+export function dbValuesOf(columns: readonly FaColumn[], values: FaRow, resource?: string): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   for (const column of columns) {
-    if (Object.hasOwn(values, column.name)) out[column.name] = toDbValue(column.kind, values[column.name]);
+    if (Object.hasOwn(values, column.name)) {
+      const dbValue = toDbValue(column.kind, values[column.name]);
+      out[column.name] = resource ? yuanInStorage(resource, column.name, dbValue) : dbValue;
+    }
   }
   return out;
 }
@@ -96,7 +107,7 @@ function writeExt(db: FaDb, resource: FaResource, id: string, values: FaRow): vo
 
 /** 新增一行。values 是接口上的形式，要包含编号和由服务填的那几列。 */
 export function insertRow(db: FaDb, resource: FaResource, values: FaRow): void {
-  const base = dbValuesOf(resource.columns, values);
+  const base = dbValuesOf(resource.columns, values, resource.name);
   const names = Object.keys(base);
   db.run(sql`insert into ${identifier(tableName(resource.table))} (${sql.join(names.map(identifier), sql`, `)}) values (${sql.join(names.map((name) => sql`${base[name]}`), sql`, `)})`);
   writeExt(db, resource, String(values.id), values);
@@ -104,7 +115,7 @@ export function insertRow(db: FaDb, resource: FaResource, values: FaRow): void {
 
 /** 改一行。patch 是接口上的形式；基础列和扩展列分开改。 */
 export function updateRow(db: FaDb, resource: FaResource, id: string, patch: FaRow): void {
-  const base = dbValuesOf(resource.columns, patch);
+  const base = dbValuesOf(resource.columns, patch, resource.name);
   const names = Object.keys(base);
   if (names.length > 0) {
     db.run(sql`update ${identifier(tableName(resource.table))} set ${sql.join(names.map((name) => sql`${identifier(name)} = ${base[name]}`), sql`, `)} where id = ${id}`);

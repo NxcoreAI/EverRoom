@@ -1,7 +1,7 @@
 /**
  * 资料页和金额口径：
  * - 资料页顶上一条摘要带（预计融资、已交割、顾问费），下面五段：资料、投资逻辑与立项评估、交割明细、团队与基础档案；
- * - 金额口径按线上系统：预计融资按万元记（线上填写框就是“金额(万)”），显示前换算成元；
+ * - 金额口径按线上系统：库里预计融资按万元记（线上填写框就是“金额(万)”），网关读出时按登记表换成元；
  *   交割的投资额、费率、顾问费按元记；顾问费 = 投资额 × 费率，可收费投资额不参与计算；
  * - 金额格只收非负数字，不合法的输入不存，也不把旧值改成 0。
  * 测试环境没有 DOM，用 react-test-renderer；文字取自 faWorkbench.json（中文）。
@@ -39,7 +39,7 @@ const deal = (extra: Partial<FaDeal> = {}): FaDeal => ({
   status: '执行中', highlights: null, founder: '程叙', founder_contact: '13800000000', created_by: 'user-1', created_at: at(60), updated_at: at(1),
   deal_owner: 'user-1', internal_source: null, external_source_type: '其他', external_source_contact_id: null, external_source_text: '',
   team_members: [], logo_url: '', fa_signing_date: '2026-10-01', fa_expiry_date: null, is_exclusive: true, fa_fee_rate: '2%',
-  estimated_funding_min: 20_000, estimated_funding_max: 30_000, company_address: '', team_member_roles: {}, founder_team_background: '',
+  estimated_funding_min: 200_000_000, estimated_funding_max: 300_000_000, company_address: '', team_member_roles: {}, founder_team_background: '',
   funding_history: '', business_details: '', launch_date: null, priority: '中', tracklog_sort_config: null, lose_reason: '',
   investment_logic: null, rejection_reason: null, updated_by: null, ...extra,
 })
@@ -114,11 +114,11 @@ const labels = (renderer: TestRenderer): string[] => byClass(renderer, 'fa-cx-fk
 
 
 describe('资料页：摘要带和五段', () => {
-  it('预计融资按万元换算成元再显示：20000 就是 2 亿，不当成两万元', async () => {
+  it('预计融资按元换算后的区间显示，量级单位由区间自己带', async () => {
     const { renderer } = await mountProfile(rowsOf())
     const page = textOf(renderer.root)
-    expect(page).toContain('2 亿')
-    expect(page).toContain('3 亿')
+    expect(page).toContain('预计融资')
+    expect(page).toContain('2 – 3亿元')
     expect(page).not.toContain('20,000')
     expect(page).not.toContain('30,000')
   })
@@ -138,8 +138,8 @@ describe('资料页：摘要带和五段', () => {
   it('立项评估的两个金额按元缩写显示，不露出原始整数', async () => {
     const { renderer } = await mountProfile(rowsOf({ deal_call_reports: [report()] }))
     const page = textOf(renderer.root)
-    expect(page).toContain('2 亿')
-    expect(page).toContain('16 亿')
+    expect(page).toContain('2亿元')
+    expect(page).toContain('16亿元')
     expect(page).not.toContain('200000000')
     expect(page).not.toContain('1600000000')
   })
@@ -237,17 +237,17 @@ describe('金额口径（和线上系统一致）', () => {
 
   it('金额区间两头单位一样时只在右头写一次；只有一头填了就直接写那一头', () => {
     const t = ((key: string, params?: Record<string, string | number>) => {
-      if (key === 'faWorkbench:money.hundredMillion') return `${String(params?.n)} 亿`
-      if (key === 'faWorkbench:money.tenThousand') return `${String(params?.n)} 万`
+      if (key === 'faWorkbench:money.hundredMillionUnit') return '亿'
+      if (key === 'faWorkbench:money.tenThousandUnit') return '万'
       return key
     }) as never
-    expect(faMoneyRange(10_000_000, 20_000_000, '元', 'zh-CN', t)).toBe('1,000 万 – 2,000 万元')
-    expect(faMoneyRange(100_000_000, 200_000_000, '元', 'zh-CN', t)).toBe('1 亿 – 2 亿元')
-    expect(faMoneyRange(100_000_000, null, '元', 'zh-CN', t)).toBe('1 亿元')
+    expect(faMoneyRange(10_000_000, 20_000_000, '元', 'zh-CN', t)).toBe('1,000 – 2,000万元')
+    expect(faMoneyRange(100_000_000, 200_000_000, '元', 'zh-CN', t)).toBe('1 – 2亿元')
+    expect(faMoneyRange(100_000_000, null, '元', 'zh-CN', t)).toBe('1亿元')
     expect(faMoneyRange(null, null, '元', 'zh-CN', t)).toBeNull()
   })
 
-  it('交割那段画出来：合计按元带千分位，顾问费按行算，加权费率带百分号和数值', async () => {
+  it('交割那段画出来：金额按万元显示（表头写万元），顾问费按行算，加权费率带百分号和数值', async () => {
     const { renderer } = await mountProfile(rowsOf({
       deals: [deal({ fa_fee_rate: '' })],
       deal_closings: [
@@ -256,8 +256,8 @@ describe('金额口径（和线上系统一致）', () => {
       ],
     }))
     const page = textOf(renderer.root)
-    expect(page).toContain('5,500,000')
-    expect(page).toContain('265,000')
+    expect(page).toContain('550')
+    expect(page).toContain('26.5')
     expect(page).toContain('加权 4.82%')
   })
 })

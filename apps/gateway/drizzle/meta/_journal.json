@@ -743,6 +743,13 @@
       "when": 1796461000000,
       "tag": "0108_fa_document_current",
       "breakpoints": true
+    },
+    {
+      "idx": 110,
+      "version": "7",
+      "when": 1796463000000,
+      "tag": "0109_fa_money_canonical",
+      "breakpoints": true
     }
   ]
 }

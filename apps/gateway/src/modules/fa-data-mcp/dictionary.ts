@@ -5,7 +5,7 @@
  * 每一列的含义、列表里默认带哪几列、哪些列的值是选项或同事。
  * 加了列没写含义，fa-data-mcp 的测试会拦下。
  *
- * 说法照界面上的叫法。金额的单位按真实库里的量级核对过（预计融资是万元，其余是元）。
+ * 说法照界面上的叫法。金额一律按元记：网关读出时已经按登记表（fa-data/money.ts）把旧库按万元存的列换成了元。
  */
 import { FA_PRE_SIGNING_ITEMS, FA_WORK_ITEMS } from "../fa-data/work-items.js";
 import type { FaColumnKind, FaResource, FaResourceName } from "../fa-data/resources.js";
@@ -88,8 +88,8 @@ const NOTES: Readonly<Record<FaResourceName, Readonly<Record<string, string>>>> 
     fa_expiry_date: "服务截止日",
     is_exclusive: "是否独家",
     fa_fee_rate: "费率，写成百分数，例如 3%",
-    estimated_funding_min: "预计融资（最低），单位是万元",
-    estimated_funding_max: "预计融资（最高），单位是万元",
+    estimated_funding_min: "预计融资（最低）。按元记，例如 10000000 表示 1000 万元",
+    estimated_funding_max: "预计融资（最高）。按元记，例如 20000000 表示 2000 万元",
     company_address: "公司地址",
     team_member_roles: "团队成员的分工。键是同事编号，值是角色的名字",
     founder_team_background: "团队背景",
