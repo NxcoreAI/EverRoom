@@ -16,7 +16,8 @@ import { importNoticeOf } from './model'
 /** 导入以后过这么久再看一眼文档写出没写出。 */
 const RECHECK_MS = 5_000
 
-export function ImportMeeting({ project, count }: { project: FaListedProject; count: number }) {
+/** bare：外面已经有自己的标题行（资料页的资料清单），只要右边那个按钮，不再画“文档和文件”标题。 */
+export function ImportMeeting({ project, count, bare = false }: { project: FaListedProject; count: number; bare?: boolean }) {
   const { t } = useLocale()
   const meeting = useFaMeeting()
   const recheckDocs = useFaMeetingDocs(project.roomId, project.dealId)
@@ -73,8 +74,9 @@ export function ImportMeeting({ project, count }: { project: FaListedProject; co
   )
 
   return (
-    <div className="fa-mt-docshead">
-      <FaLabel count={count} trailing={trailing}>{t('faWorkbench:mat.docs')}</FaLabel>
+    <div className={bare ? 'fa-mt-docshead fa-mt-docshead-bare' : 'fa-mt-docshead'}>
+      {bare ? null : <FaLabel count={count} trailing={trailing}>{t('faWorkbench:mat.docs')}</FaLabel>}
+      {bare ? trailing : null}
       {error ? <p className="fa-mt-import-note" role="alert">{error}</p> : null}
     </div>
   )

@@ -1,0 +1,651 @@
+/*
+ * 资料页（原型：2026-12-04 用户给的 fa.html）。类名前缀 fa-doc-，两种样式来源：
+ * - 页面骨架（摘要带、清单标题行、年份分组、行、表格、档案两栏）照原型的间距和层级搬；
+ * - 颜色只用应用里的 --fa-* 令牌，另加一组只在资料页里用的陶土强调色（原型的 accent），
+ *   当前版标记、顾问费、立项评估的提示点用它。不改全局令牌。
+ */
+.fa-doc-sec {
+  --fa-doc-accent: #a85232;
+  --fa-doc-accent-soft: #fdf5f2;
+  margin-bottom: 34px;
+}
+/* 资料页里不用区块卡片的白底灰卡：清单、表格自己带横线，照着原型排。 */
+.fa-doc-sec + .fa-doc-sec {
+  padding-top: 2px;
+}
+
+/* ── 摘要带：一句话简介 + 三个钱数 ── */
+.fa-doc-sum {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px 24px;
+  padding: 4px 0 20px;
+  border-bottom: 1px solid var(--fa-rule);
+  margin-bottom: 6px;
+}
+.fa-doc-sum-main {
+  min-width: 0;
+  flex: 1 1 240px;
+}
+.fa-doc-sum-k {
+  display: block;
+  margin-bottom: 4px;
+  color: var(--fa-ink-3);
+  font-size: 11.5px;
+}
+.fa-doc-sum-blurb {
+  display: inline-block;
+  max-width: 100%;
+  color: var(--fa-ink);
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.45;
+}
+.fa-doc-sum-blurb .fa-cx-fval {
+  font: inherit;
+  text-align: left;
+}
+.fa-doc-sum-nums {
+  display: flex;
+  align-items: center;
+  gap: 22px;
+  flex: none;
+}
+.fa-doc-sum-nums > div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.fa-doc-sum-nk {
+  color: var(--fa-ink-3);
+  font-size: 11px;
+  white-space: nowrap;
+}
+.fa-doc-sum-nv {
+  color: var(--fa-ink);
+  font-size: 14.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.fa-doc-sum-accent {
+  color: var(--fa-doc-accent);
+}
+.fa-doc-sum-sep {
+  width: 1px;
+  height: 28px;
+  background: var(--fa-rule);
+}
+.fa-doc-sum-note {
+  flex-basis: 100%;
+  margin: 0;
+}
+
+/* ── 区块标题行：标题 + 计数，右边是操作 ── */
+.fa-doc-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 22px 0 12px;
+}
+.fa-doc-title {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  margin: 0;
+  color: var(--fa-ink);
+  font-size: 14.5px;
+  font-weight: 600;
+}
+.fa-doc-count {
+  color: var(--fa-ink-2);
+  font-size: 12px;
+  font-weight: 400;
+}
+.fa-doc-acts {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.fa-doc-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 11px;
+  border: 1px solid var(--fa-rule);
+  border-radius: 6px;
+  background: #fff;
+  color: var(--fa-ink);
+  font-size: 12px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.fa-doc-btn:hover {
+  background: var(--fa-well);
+}
+.fa-doc-btn-primary {
+  border-color: transparent;
+  background: var(--fa-ink);
+  color: #fff;
+  font-weight: 500;
+}
+.fa-doc-btn-primary:hover {
+  background: #27272b;
+}
+.fa-doc-textlink {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--fa-ink-2);
+  font-size: 12px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.fa-doc-textlink:hover {
+  color: var(--fa-ink);
+}
+.fa-doc-textlink-accent {
+  color: var(--fa-doc-accent);
+  font-weight: 500;
+}
+.fa-doc-danger {
+  color: var(--fa-doc-accent);
+}
+
+/* ── 筛选：一行文字，选中的下划一道 ── */
+.fa-doc-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 16px;
+  margin-bottom: 2px;
+}
+.fa-doc-pill {
+  height: auto;
+  padding: 2px 0;
+  border-radius: 0;
+  background: none;
+  color: var(--fa-ink-2);
+  font-size: 12px;
+}
+.fa-doc-pill:hover {
+  background: none;
+  color: var(--fa-ink);
+}
+.fa-doc-pill[aria-pressed='true'] {
+  background: none;
+  color: var(--fa-ink);
+  font-weight: 500;
+  text-decoration: underline;
+  text-decoration-thickness: 1.5px;
+  text-underline-offset: 4px;
+}
+.fa-doc-year {
+  margin-left: auto;
+}
+.fa-doc-year select {
+  width: auto;
+  max-width: 140px;
+  padding: 2px 6px;
+  border: 0;
+  background: transparent;
+  color: var(--fa-ink-2);
+  font-size: 12px;
+}
+
+/* ── 清单 ── */
+.fa-doc-list {
+  margin-top: 6px;
+}
+.fa-doc-group + .fa-doc-group .fa-doc-yearhead {
+  margin-top: 14px;
+}
+.fa-doc-yearhead {
+  margin: 8px 0 2px;
+  color: var(--fa-ink-3);
+  font-size: 11.5px;
+  font-weight: 500;
+  letter-spacing: .03em;
+}
+.fa-doc-row {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 8px 8px 4px;
+  border-top: 1px solid var(--fa-line);
+  border-radius: 8px;
+}
+.fa-doc-row:first-child {
+  border-top: 0;
+}
+.fa-doc-row:hover {
+  background: var(--fa-well);
+}
+/* 行的操作平时淡，悬停或键盘落在行里才出来。 */
+.fa-doc-acts {
+  opacity: 0;
+  transition: opacity 140ms ease;
+}
+.fa-doc-row:hover .fa-doc-acts,
+.fa-doc-row:focus-within .fa-doc-acts {
+  opacity: 1;
+}
+.fa-doc-ico {
+  display: flex;
+  color: var(--fa-ink-3);
+}
+.fa-doc-text {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 2px;
+}
+.fa-doc-name {
+  color: var(--fa-ink);
+  font-size: 13.5px;
+  font-weight: 500;
+  line-height: 1.4;
+}
+.fa-doc-name .fa-cx-fval {
+  font: inherit;
+  text-align: left;
+}
+.fa-doc-name-btn {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.fa-doc-name-btn:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.fa-doc-name-plain {
+  color: var(--fa-ink-2);
+}
+.fa-doc-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  color: var(--fa-ink-3);
+  font-size: 11.5px;
+}
+.fa-doc-badge {
+  display: inline-block;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--fa-well-2);
+  color: var(--fa-ink-2);
+  font-size: 11px;
+  line-height: 1.5;
+}
+.fa-doc-badge-plain {
+  background: transparent;
+  padding: 0;
+  color: var(--fa-ink-3);
+}
+.fa-doc-cur {
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--fa-doc-accent-soft);
+  color: var(--fa-doc-accent);
+  font-size: 11px;
+  font-weight: 500;
+}
+.fa-doc-old {
+  color: var(--fa-ink-3);
+}
+.fa-doc-date {
+  color: var(--fa-ink-3);
+}
+.fa-doc-acts {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.fa-doc-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--fa-ink-2);
+  font-size: 11.5px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.fa-doc-link:hover {
+  color: var(--fa-ink);
+}
+.fa-doc-recs {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-left: 28px;
+  padding: 4px 0 2px;
+}
+.fa-doc-rec {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px;
+  color: var(--fa-ink-2);
+  font-size: 12px;
+}
+.fa-doc-rec-date {
+  color: var(--fa-ink-3);
+}
+.fa-doc-rec-text {
+  color: var(--fa-ink-3);
+}
+.fa-doc-empty {
+  padding: 28px 16px;
+  border: 1px dashed var(--fa-rule);
+  border-radius: var(--fa-radius);
+  background: #fcfcfb;
+  text-align: center;
+}
+.fa-doc-empty-title {
+  margin: 0;
+  color: var(--fa-ink);
+  font-size: 13px;
+  font-weight: 500;
+}
+.fa-doc-empty-sub {
+  margin: 4px 0 0;
+  color: var(--fa-ink-2);
+  font-size: 12px;
+}
+.fa-doc-empty-acts {
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+/* ── 投资逻辑与立项评估 ── */
+.fa-doc-logic {
+  margin: 0;
+  padding-left: 14px;
+  border-left: 2px solid var(--fa-doc-accent);
+  color: var(--fa-ink);
+  font-size: 13.5px;
+  line-height: 1.75;
+  white-space: pre-wrap;
+}
+.fa-doc-logic-empty {
+  border-left-color: var(--fa-rule);
+  color: var(--fa-ink-3);
+}
+.fa-doc-logic-edit {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.fa-doc-textarea {
+  width: 100%;
+  min-height: 84px;
+  padding: 9px 11px;
+  border: 1px solid var(--fa-rule);
+  border-radius: 8px;
+  background: #fff;
+  color: var(--fa-ink);
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.65;
+  resize: vertical;
+}
+.fa-doc-textarea:focus {
+  outline: none;
+  border-color: var(--fa-ink-3);
+}
+.fa-doc-logic-acts {
+  display: flex;
+  justify-content: flex-end;
+  gap: 12px;
+}
+.fa-doc-eval-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 14px;
+  padding: 8px 12px;
+  border: 1px solid var(--fa-line);
+  border-radius: 8px;
+  background: #fcfcfb;
+  font-size: 12.5px;
+}
+.fa-doc-eval-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--fa-ink-3);
+}
+.fa-doc-eval-text {
+  flex: 1 1 200px;
+  color: var(--fa-ink-2);
+}
+.fa-doc-eval {
+  margin-top: 6px;
+}
+.fa-doc-eval-head {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  margin: 14px 0 8px;
+}
+.fa-doc-eval-title {
+  color: var(--fa-ink);
+  font-size: 13.5px;
+  font-weight: 600;
+}
+.fa-doc-eval-score {
+  color: var(--fa-ink-2);
+  font-size: 12px;
+}
+.fa-doc-eval-updated {
+  margin-left: auto;
+  color: var(--fa-ink-3);
+  font-size: 11.5px;
+}
+
+/* ── 交割明细 ── */
+.fa-doc-table {
+  border-top: 1px solid var(--fa-line);
+  border-bottom: 1px solid var(--fa-line);
+}
+.fa-doc-tr {
+  --fa-doc-cols: minmax(120px, 1.4fr) 72px 110px 110px 64px 104px 40px;
+  display: grid;
+  grid-template-columns: var(--fa-doc-cols);
+  align-items: center;
+  gap: 8px;
+  padding: 8px 0;
+  border-top: 1px solid var(--fa-line);
+  font-size: 13px;
+}
+.fa-doc-tr:first-child {
+  border-top: 0;
+}
+.fa-doc-th {
+  color: var(--fa-ink-3);
+  font-size: 11.5px;
+}
+.fa-doc-num {
+  text-align: right;
+}
+.fa-doc-firm {
+  color: var(--fa-ink);
+  font-weight: 500;
+}
+.fa-doc-type {
+  color: var(--fa-ink-2);
+  font-size: 12px;
+}
+.fa-doc-fee {
+  color: var(--fa-doc-accent);
+  font-weight: 600;
+}
+.fa-doc-total {
+  border-top: 1px solid var(--fa-rule);
+  color: var(--fa-ink);
+  font-weight: 600;
+}
+.fa-doc-add {
+  display: inline-flex;
+  align-items: center;
+}
+.fa-doc-add-select {
+  height: 28px;
+  padding: 0 8px;
+  border: 1px solid var(--fa-rule);
+  border-radius: 6px;
+  background: #fff;
+  color: var(--fa-ink-2);
+  font-size: 12px;
+  cursor: pointer;
+}
+.fa-doc-add-select:hover {
+  color: var(--fa-ink);
+}
+.fa-doc-facts {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px 16px;
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid var(--fa-line);
+}
+.fa-doc-fact-k {
+  display: block;
+  color: var(--fa-ink-3);
+  font-size: 11px;
+}
+.fa-doc-fact-v {
+  display: block;
+  margin-top: 2px;
+  color: var(--fa-ink);
+  font-size: 12.5px;
+  overflow-wrap: anywhere;
+}
+
+/* ── 团队与基础档案 ── */
+.fa-doc-archive {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 40px;
+  margin-top: 4px;
+  padding: 6px 16px 2px;
+  border: 1px solid var(--fa-line);
+  border-radius: var(--fa-radius);
+}
+.fa-doc-archive-k {
+  margin-bottom: 2px;
+  color: var(--fa-ink-3);
+  font-size: 11.5px;
+}
+.fa-doc-archive-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--fa-line);
+  font-size: 13px;
+}
+.fa-doc-archive-col .fa-doc-archive-row:last-child {
+  border-bottom: 0;
+}
+.fa-doc-archive-nk {
+  flex: none;
+  color: var(--fa-ink-2);
+  font-size: 12.5px;
+}
+.fa-doc-archive-nv {
+  min-width: 0;
+  color: var(--fa-ink);
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+.fa-doc-archive-nv .fa-cx-fval {
+  text-align: right;
+}
+.fa-doc-group {
+  margin-top: 14px;
+}
+.fa-doc-archive-extra {
+  margin-top: 10px;
+  padding: 4px 16px;
+  border: 1px solid var(--fa-line);
+  border-radius: var(--fa-radius);
+}
+.fa-doc-archive-extra > .fa-cx-frow + .fa-cx-frow {
+  border-top: 1px solid var(--fa-line);
+}
+.fa-doc-team-edit {
+  margin-top: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--fa-rule);
+  border-radius: 10px;
+  background: #fcfcfb;
+}
+.fa-doc-team-edit-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.fa-doc-team-edit-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  color: var(--fa-ink-2);
+  font-size: 11.5px;
+}
+.fa-doc-team-edit-acts {
+  display: flex;
+  justify-content: flex-end;
+  gap: 12px;
+  margin-top: 10px;
+}
+.fa-doc-team-members {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  margin-top: 10px;
+  color: var(--fa-doc-empty-ink, var(--fa-ink-2));
+  font-size: 12.5px;
+}
+.fa-doc-member {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.fa-doc-member .fa-cx-link {
+  font-size: 11.5px;
+}
+
+@media (max-width: 760px) {
+  .fa-doc-archive,
+  .fa-doc-team-edit-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .fa-doc-facts {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .fa-doc-tr {
+    --fa-doc-cols: minmax(96px, 1.2fr) 60px 84px 84px 54px 84px 36px;
+    gap: 6px;
+    font-size: 12px;
+  }
+}

@@ -1,10 +1,11 @@
 import { ArrowLeftFromLine, PanelLeft, Plus, Search } from 'lucide-react'
-import { useState, type KeyboardEvent } from 'react'
+import { useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
 import type { PageId } from '@/data/navigation'
 import { useLocale } from '@/i18n/LocaleContext'
 import type { FaSidebarProject } from '../../../shared/fa-workbench'
 import { FaFace } from './avatar'
 import { openFaDialog } from './dialogs/store'
+import { startFaRosterMotion, type FaRosterMotion } from './motion'
 import { FaGeneralTabIcon } from './content/general/FaGeneralTabs'
 import { FA_GENERAL_TABS, setFaGeneralTab, useFaGeneralTab, useFaReturn, type FaGeneralTab } from './content/general/generalState'
 import { faNavTargetOf, useFaWorkbench } from './FaWorkbenchContext'
@@ -73,6 +74,23 @@ export function FaSidebarNav({ activePage, onNavigate, collapsed = false, onTogg
   const nav = faNavTargetOf(view)
   const currentRoom = onHome && view.kind === 'project' ? view.roomId : null
   const projects = sidebar?.projects ?? []
+
+  // 项目名单的补间动作：点开项目会把那一行挪到第一行，这里让行从旧位置滑过去，不瞬间跳。
+  // 旧位置必须在顺序改变之前记下：点击一发生就记，而不是等新顺序画完再记。
+  const roster = useRef<HTMLDivElement | null>(null)
+  const rosterMotion = useRef<FaRosterMotion | null>(null)
+  useLayoutEffect(() => {
+    const node = roster.current
+    if (!node) return
+    const motion = startFaRosterMotion(node)
+    rosterMotion.current = motion
+    return () => {
+      motion.layout()
+      rosterMotion.current = null
+    }
+  }, [])
+  // 每次重画后按记下的旧位置滑一次；没记过位置（首次画出、周期性刷新）时什么都不做。
+  useLayoutEffect(() => { rosterMotion.current?.layout() })
 
   // 近期项目：最近打开的在前，没打开过的接着排，全部列出。
   const byRoom = new Map(projects.map((project) => [project.projectRoomId, project]))
@@ -200,7 +218,15 @@ export function FaSidebarNav({ activePage, onNavigate, collapsed = false, onTogg
         })}
       </div>
       {collapsed ? <div className="fa-side-rule" aria-hidden="true" /> : null}
-      <div className="fa-side-scroll">
+      <div
+        className="fa-side-scroll"
+        ref={roster}
+        onClickCapture={() => { rosterMotion.current?.measure() }}
+        onKeyDownCapture={(event) => {
+          // 回车和空格会打开行；行上已经 preventDefault，浏览器不会再合成点击，所以要在这里也记一次。
+          if (event.key === 'Enter' || event.key === ' ') rosterMotion.current?.measure()
+        }}
+      >
         <div className="fa-side-label">
           <span>{t('faWorkbench:nav.projects')}</span>
           {visible.length ? <span className="fa-label-n">{visible.length}</span> : null}

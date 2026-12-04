@@ -11,10 +11,8 @@ import { useLocale } from '@/i18n/LocaleContext'
 import type { FaInboxItemView, FaProjectWorkbenchView, FaSidebarView } from '../../../../shared/fa-workbench'
 import { useFaLibrary } from './FaLibrary'
 import { FaMaterialsList } from '../rail/FaMaterialsList'
-import { MaterialsBlock } from './MaterialsBlock'
 import { ensureDealRow, useFaProjectList, type FaListedProject } from './FaProjectList'
 import { bundleOf } from './bundle'
-import { useCallReport } from './ProfileBlock'
 import type { FaCallReportLike } from './review'
 import { InboxConfirmSection } from './ConfirmBlock'
 import { StatusBlock } from './StatusBlock'
@@ -24,7 +22,8 @@ import { OverviewFigures, OverviewFacts } from './ProgressOverview'
 import { InsightsBlock } from './InsightsBlock'
 import { ProjectInvestorsList } from './ProjectInvestorsList'
 import { InvestorsBlock } from './InvestorsBlock'
-import { ProfileBlock } from './ProfileBlock'
+import { useCallReport } from './ProfileBlock'
+import { ResourcesBlock } from './ResourcesBlock'
 import { ActivityBlock } from './ActivityBlock'
 import { WikiBlock } from './WikiBlock'
 import { CloudBlock } from './CloudBlock'
@@ -205,10 +204,7 @@ export function FaProjectContent({
         </div>
       ) : null}
       {block === 'resources' ? (
-        <>
-          <MaterialsBlock project={project} onOpenDocument={onOpenDocument} />
-          <div id={RESOURCE_SECTIONS.profile} tabIndex={-1}><ProfileBlock project={project} /></div>
-        </>
+        <ResourcesBlock project={project} onOpenDocument={onOpenDocument} />
       ) : null}
       {block === 'activity' ? (
         <div id="fa-sec-activity" tabIndex={-1}>
