@@ -1,25 +1,30 @@
 /*
- * 内容区里的原位预览（fa-workbench/preview/）：顶上是返回和文件名，下面是原生视图的宿主。
- * 类名一律 fa- 前缀，颜色用 --fa-* 令牌。
+ * 内容区里的原位预览（fa-workbench/preview/）：铺满整个内容栏，下面是原生视图的宿主；
+ * 正常预览时只浮一个返回按钮在左上角。类名一律 fa- 前缀，颜色用 --fa-* 令牌。
  */
 
 .fa-preview {
   display: flex;
   width: 100%;
-  max-width: calc(var(--fa-focus) + 2 * var(--fa-pad));
   flex: 1;
   flex-direction: column;
   min-height: 0;
-  margin: 0 auto;
-  padding: 0 var(--fa-pad);
 }
 
+/* 失败时的说明：顶上照旧是返回和文件名，下面留给原因。 */
 .fa-preview-bar {
   display: flex;
   flex: none;
   align-items: center;
   gap: 6px;
   min-height: 46px;
+  margin: 0 auto;
+  max-width: calc(var(--fa-focus) + 2 * var(--fa-pad));
+  padding: 0 var(--fa-pad);
+  width: 100%;
+}
+
+.fa-preview-bar .fa-icon-btn {
   margin-left: -8px;
 }
 
@@ -32,10 +37,40 @@
   text-overflow: ellipsis;
 }
 
+/* 原生视图的宿主：四边贴住内容栏，不留接缝。 */
 .fa-preview-host {
+  position: relative;
   flex: 1;
   min-height: 0;
   background: var(--fa-well);
+}
+
+/* 悬浮的返回按钮：压在预览左上角，半透明底加一层细边，原生视图画在网页之上也认得出它。 */
+.fa-preview-back {
+  position: absolute;
+  z-index: 3;
+  top: 12px;
+  left: 12px;
+  display: grid;
+  width: 32px;
+  height: 32px;
+  place-items: center;
+  border: 1px solid var(--fa-line);
+  border-radius: 50%;
+  background: var(--fa-paper);
+  color: var(--fa-ink-2);
+  box-shadow: 0 1px 4px rgb(15 23 42 / 12%);
+  cursor: pointer;
+}
+
+.fa-preview-back:hover {
+  background: var(--fa-well);
+  color: var(--fa-ink);
+}
+
+.fa-preview-back svg {
+  width: 16px;
+  height: 16px;
 }
 
 .fa-preview-failed {
@@ -45,8 +80,9 @@
   align-items: center;
   justify-content: center;
   gap: 12px;
+  margin: 0 var(--fa-pad);
   padding: 24px;
-  border-radius: var(--fa-radius) var(--fa-radius) 0 0;
+  border-radius: var(--fa-radius);
   background: var(--fa-well);
   text-align: center;
 }

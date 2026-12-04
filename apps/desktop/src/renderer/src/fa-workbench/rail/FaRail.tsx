@@ -33,6 +33,7 @@ import { whoOf } from '../roster'
 import { FaStatus } from '../primitives'
 import { FaOfficePreview } from '../preview/FaOfficePreview'
 import { useFaOfficePreview } from '../preview/useFaOfficePreview'
+import { useFaChatOpen } from '../chat/chatPanel'
 
 const PRESENCE_TONE: Record<FaPresence['mood'], string> = {
   need: 'pending',
@@ -259,13 +260,31 @@ export function FaProjectRail({
   const { t } = useLocale()
   const listed = useFaProjectList()
   const current = listed.find((entry) => entry.roomId === project.projectRoomId) ?? null
-  // 文件的原位预览：打开时顶替整个内容区。
+  // 文件的原位预览：预览打开时，整个内容栏都让给预览（连身份行一起收起），返回才回到那一块。
   const preview = useFaOfficePreview(() => { onBlockChange('resources') })
   const [busy, setBusy] = useState<string | null>(null)
   const [confirmError, setConfirmError] = useState<string | null>(null)
   const settling = useFaInboxSettle()
   const [jumped, setJumped] = useState<FaContentJump['target'] | null>(null)
   const blocks = FA_CONTENT_BLOCKS
+  // 预览铺满时标签是收起的；内容区从别处（搜索、跳转）换到另一块，预览就收起，不再拿焦点。
+  // （先于下面的对话区收放声明：关预览时它要在对话区恢复之前先把预览关掉。）
+  useEffect(() => {
+    if (preview.target && block !== 'resources') preview.close(false)
+  }, [block, preview])
+  // 预览默认走极简模式：顺手把这一页的对话区收起来，内容栏铺到窗口右边；关掉预览时恢复原样。
+  const { open: chatOpen, setOpen: setChatOpen } = useFaChatOpen()
+  // 只记预览打开时是谁把对话区收起的；用户自己收着的不算，关预览时不能替用户打开。
+  const collapsedChat = useRef(false)
+  useEffect(() => {
+    if (preview.target && chatOpen) {
+      collapsedChat.current = true
+      setChatOpen(false)
+    } else if (!preview.target && collapsedChat.current) {
+      collapsedChat.current = false
+      setChatOpen(true)
+    }
+  }, [preview.target, chatOpen, setChatOpen])
   const run = async (item: FaInboxItemView, reject: boolean): Promise<boolean> => {
     setBusy(item.id)
     setConfirmError(null)
@@ -299,36 +318,6 @@ export function FaProjectRail({
 
   return (
     <RailShell innerRef={innerRef}>
-      <FaReturnLink />
-      <RailHeader
-        avatar={<FaFace who={whoOf(project.projectRoomId, project.title)} mood={presence.mood} large />}
-        name={project.title}
-        status={target
-          ? <button type="button" className="fa-cx-st-jump" title={t('faWorkbench:rail.jump')} onClick={jumpTo}><PresenceStatus presence={presence} listed={current} /></button>
-          : <PresenceStatus presence={presence} listed={current} />}
-        note={note}
-        tabs={(
-          <div className="fa-tabrow">
-            <div className="fa-tabs fa-cx-tabs" role="tablist">
-              {blocks.map((option) => (
-                <button
-                  key={option.id}
-                  type="button"
-                  role="tab"
-                  aria-selected={block === option.id}
-                  className="fa-tab"
-                  onClick={() => {
-                    if (option.id !== 'resources') preview.close(false)
-                    onBlockChange(option.id)
-                  }}
-                >
-                  {t(option.label)}
-                </button>
-              ))}
-            </div>
-          </div>
-        )}
-      />
       {preview.target ? (
         <FaOfficePreview
           fileId={preview.target.fileId}
@@ -339,23 +328,52 @@ export function FaProjectRail({
           onBack={preview.close}
         />
       ) : (
-        <FaContentArea
-          view={{ kind: 'project', roomId: project.projectRoomId, title: project.title }}
-          today={today}
-          legacyView={view}
-          steps={current?.plan ? (view?.step ? [view.step] : []) : []}
-          block={block}
-          onBlockChange={onBlockChange}
-          onOpenInstitution={onOpenInstitution}
-          onOpenFollowup={onOpenFollowup}
-          onOpenDocument={onOpenDocument}
-          onOpenProject={onOpenProject}
-          onConfirm={(item) => run(item, false)}
-          onReject={(item) => run(item, true)}
-          onSettle={settling.settle}
-          confirmBusy={busy ?? settling.busy}
-          confirmError={confirmError ?? settling.error}
-        />
+        <>
+          <FaReturnLink />
+          <RailHeader
+            avatar={<FaFace who={whoOf(project.projectRoomId, project.title)} mood={presence.mood} large />}
+            name={project.title}
+            status={target
+              ? <button type="button" className="fa-cx-st-jump" title={t('faWorkbench:rail.jump')} onClick={jumpTo}><PresenceStatus presence={presence} listed={current} /></button>
+              : <PresenceStatus presence={presence} listed={current} />}
+            note={note}
+            tabs={(
+              <div className="fa-tabrow">
+                <div className="fa-tabs fa-cx-tabs" role="tablist">
+                  {blocks.map((option) => (
+                    <button
+                      key={option.id}
+                      type="button"
+                      role="tab"
+                      aria-selected={block === option.id}
+                      className="fa-tab"
+                      onClick={() => { onBlockChange(option.id) }}
+                    >
+                      {t(option.label)}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+          />
+          <FaContentArea
+            view={{ kind: 'project', roomId: project.projectRoomId, title: project.title }}
+            today={today}
+            legacyView={view}
+            steps={current?.plan ? (view?.step ? [view.step] : []) : []}
+            block={block}
+            onBlockChange={onBlockChange}
+            onOpenInstitution={onOpenInstitution}
+            onOpenFollowup={onOpenFollowup}
+            onOpenDocument={onOpenDocument}
+            onOpenProject={onOpenProject}
+            onConfirm={(item) => run(item, false)}
+            onReject={(item) => run(item, true)}
+            onSettle={settling.settle}
+            confirmBusy={busy ?? settling.busy}
+            confirmError={confirmError ?? settling.error}
+          />
+        </>
       )}
     </RailShell>
   )
