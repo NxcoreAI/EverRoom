@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { FaFace } from '../avatar'
 import { whoOf } from '../roster'
 import { listenFaOfficeAsk } from '../preview/officeAsk'
@@ -37,14 +37,34 @@ export function FaProjectChat({
   // 会前简报的来源卡：点简报里句尾的链接图标，卡片插到这段对话里。
   const briefOpen = useBriefSourceOpen()
   const consumed = useRef<ReadonlySet<string>>(new Set())
-  // 会话还在加载时发不出去，会被丢掉；等它接好。
+  // 会话还在加载时发不出去，会被丢掉；等它接好。发之前先把这句话记成在途，免得重试发成两条。
+  const inFlight = useRef<ReadonlySet<string>>(new Set())
+  const [retryTick, setRetryTick] = useState(0)
+  const retryTimer = useRef<number | null>(null)
+  useEffect(() => () => {
+    if (retryTimer.current !== null) window.clearTimeout(retryTimer.current)
+  }, [])
   const ready = session.scopeReady && !session.loading
   useEffect(() => {
-    if (!handOff || !ready || consumed.current.has(handOff.id)) return
-    consumed.current = new Set(consumed.current).add(handOff.id)
-    clearProjectHandOff(handOff.id)
-    void send(handOff.prompt, handOff.activeDocument, handOff.displayPrompt)
-  }, [handOff, ready, send])
+    if (!handOff || !ready || consumed.current.has(handOff.id) || inFlight.current.has(handOff.id)) return
+    const id = handOff.id
+    inFlight.current = new Set(inFlight.current).add(id)
+    void send(handOff.prompt, handOff.activeDocument, handOff.displayPrompt).then((sent) => {
+      inFlight.current = new Set([...inFlight.current].filter((item) => item !== id))
+      // 还没推进去：留在这里，稍后再试一次。刚挂上来的对话第一次常常接不住。
+      if (!sent) {
+        if (retryTimer.current === null) {
+          retryTimer.current = window.setTimeout(() => {
+            retryTimer.current = null
+            setRetryTick((value) => value + 1)
+          }, 400)
+        }
+        return
+      }
+      consumed.current = new Set(consumed.current).add(id)
+      clearProjectHandOff(id)
+    })
+  }, [handOff, ready, send, retryTick])
 
   // 在这个项目的文件里选中一段、要发给助手：话交给这段对话，对话区收着的时候把它放出来。
   // 攒着以后一起发的那种，批注由外壳记进待发送清单，这里只管把自己放出来。

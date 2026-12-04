@@ -48,15 +48,18 @@
   background: var(--fa-line);
   pointer-events: none;
 }
-.fa-wb[data-chat='closed'] > .fa-stage > .fa-st-level:last-child .fa-overlay::before {
+/* 收起的样子按每一层自己那一页的开合画（data-chat 就在这一层上）。不按“最后一个”也不按最上面那一层：
+   换层的那一瞬间，滑走的旧层还在屏幕里，它得保持自己原来的样子，不能忽然按新一页的开关重画一帧
+   （切项目时对话栏一闪的根因）。 */
+.fa-st-level[data-chat='closed'] .fa-overlay::before {
   content: none;
 }
 
-.fa-wb[data-chat='closed'] > .fa-stage > .fa-st-level:last-child .fa-overlay {
+.fa-st-level[data-chat='closed'] .fa-overlay {
   grid-template-columns: minmax(0, 1fr) var(--fa-chat-edge);
 }
 
-.fa-wb[data-chat='closed'] > .fa-stage > .fa-st-level:last-child .fa-main-chat {
+.fa-st-level[data-chat='closed'] .fa-main-chat {
   display: none;
 }
 

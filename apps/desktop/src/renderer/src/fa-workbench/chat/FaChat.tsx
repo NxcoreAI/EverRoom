@@ -139,6 +139,7 @@ export function FaChat({
   /** 助手的头像。live 为真表示这一轮还在跑。 */
   avatar: (live: boolean) => ReactNode
   session: ReturnType<typeof useAgentSession>
+  /** display 是用户看得见的那句话（气泡、会话标题用它），缺省＝prompt。 */
   send: (prompt: string, activeDocument?: AgentActiveDocumentContext, display?: string) => Promise<string | null>
   /** 这段对话固定属于的项目；首页没有。 */
   roomId: string | null
@@ -289,9 +290,19 @@ export function FaChat({
     return () => { thread.removeEventListener('scroll', onScroll) }
   }, [])
 
+  // 新冒出一个工具调用时滚到最下面一次。不做连续贴底：内容再长也不跟着走，
+// 只有工具步数增加时动一下；用户上翻过就先不打扰。
+  const activeSteps = (activeRunId ? activityByRun[activeRunId]?.steps.length : 0) ?? 0
+  useEffect(() => {
+    if (!activeSteps || !stickToBottom.current) return
+    const thread = threadOf(endRef.current)
+    if (thread) thread.scrollTop = thread.scrollHeight
+  }, [activeSteps])
+
   const flowKey = [
     messages.length,
-    messages[messages.length - 1]?.content.length ?? 0,
+    // 流式出字时正文一直在变，只盯着条数会不动
+    [...messages].reverse().find((message) => message.role === 'assistant')?.content.length ?? 0,
     activeRunId ?? '',
     pendingApprovals.length,
     noticed.length,
@@ -383,7 +394,8 @@ export function FaChat({
     const result = await send(
       round.prompt,
       activeDocument,
-      withQueued && queued.length > 0 ? round.display : undefined,
+      // 气泡里是用户看得见的那句原话；只转了批注时是批注那句。
+      round.display,
     ).then((runId) => runId, () => 'failed' as const)
     if (result === 'failed') {
       setDraft((current) => (current.trim() ? current : round.prompt))

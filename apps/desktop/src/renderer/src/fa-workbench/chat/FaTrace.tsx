@@ -28,7 +28,7 @@ import {
   Wrench,
 } from 'lucide-react'
 import { useState } from 'react'
-import { useLocale } from '@/i18n/LocaleContext'
+import { useLocale, type Translate } from '@/i18n/LocaleContext'
 import {
   agentToolCommand,
   agentToolKind,
@@ -86,11 +86,23 @@ function statusText(status: DisplayAgentToolCall['status'], t: (key: string) => 
   return t('faWorkbench:chat.trace.status.waiting')
 }
 
-/** 一个工具调用：收起时一行，点开看这一行的参数、结果和说明。 */
-function TraceTool({ tool }: { tool: DisplayAgentToolCall }) {
-  const { t } = useLocale()
+/** 一行一句话：做了哪类事、对谁做的、做没做成。参数和结果点开才看。 */
+function stepLine(tool: DisplayAgentToolCall, t: Translate): string {
   const label = agentToolLabel(tool, tool.status === 'completed', t)
   const subject = agentToolSubject(tool)
+  if (tool.status === 'error') {
+    return t('faWorkbench:chat.trace.stepFailed', { label, subject: subject ? ` ${subject}` : '' })
+  }
+  if (tool.status === 'stopped') {
+    return t('faWorkbench:chat.trace.stepStopped', { label, subject: subject ? ` ${subject}` : '' })
+  }
+  return subject ? `${label} ${subject}` : label
+}
+
+/** 一个工具调用：平时一行“做了什么事”的完整句子，点开才看参数和结果。 */
+function TraceTool({ tool }: { tool: DisplayAgentToolCall }) {
+  const { t } = useLocale()
+  const line = stepLine(tool, t)
   const command = agentToolCommand(tool)
   const args = command ? undefined : detailText(tool.args)
   const result = detailText(tool.result ?? tool.partialResult)
@@ -98,12 +110,9 @@ function TraceTool({ tool }: { tool: DisplayAgentToolCall }) {
   const status = statusText(tool.status, t)
   return (
     <details className="fa-trace-row" data-status={tool.status}>
-      <summary>
+      <summary title={line}>
         <span className="fa-trace-rail" aria-hidden="true"><Icon /></span>
-        <span className="fa-trace-text" title={subject ? `${label} ${subject}` : label}>
-          <strong>{label}</strong>
-          {subject ? <span>{subject}</span> : null}
-        </span>
+        <span className="fa-trace-text"><strong>{line}</strong></span>
         <span className="fa-trace-tag">{status}</span>
         <ChevronRight className="fa-trace-chevron" aria-hidden="true" />
       </summary>
@@ -160,11 +169,11 @@ export function FaTrace({
   const failed = steps.filter((step) => step.tool.status === 'error').length
   const stopped = steps.some((step) => step.tool.status === 'stopped')
   const count = steps.length
-  // 跑的时候先说正在用哪个工具；某一步失败不打断这一轮，汇总行只记一笔，明细里能看到原因。
+  // 跑的时候先说正在做哪一步（完整一句）；某一步失败不打断这一轮，汇总行只记一笔，明细里能看到原因。
   const runningTool = [...steps].reverse().find((step) => step.tool.status === 'running' || step.tool.status === 'pending')
   const summary = active
     ? runningTool
-      ? t('faWorkbench:chat.trace.using', { tool: agentToolLabel(runningTool.tool, false, t) })
+      ? t('faWorkbench:chat.trace.doing', { step: stepLine(runningTool.tool, t) })
       : count > 0
         ? t('faWorkbench:chat.trace.running', { count })
         : t('faWorkbench:chat.trace.thinking')

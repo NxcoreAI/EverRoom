@@ -266,6 +266,43 @@ const AGENT_TOOL_PRESENTATIONS: Record<string, AgentToolPresentation> = {
   everroom_register_file: { kind: 'action', zh: ['登记 谦恒资本 文件', '已登记 谦恒资本 文件'], keys: ['surface:agentExecutionTimeline.registerEverRoomFile', 'surface:agentExecutionTimeline.everRoomFileRegistered'] },
   everroom_submit: { kind: 'action', zh: ['提交到 谦恒资本', '已提交到 谦恒资本'], keys: ['surface:agentExecutionTimeline.submitToEverRoom', 'surface:agentExecutionTimeline.submittedToEverRoom'] },
   everroom_submit_status: { kind: 'action', zh: ['查看 谦恒资本 提交状态', '已查看 谦恒资本 提交状态'], keys: ['surface:agentExecutionTimeline.viewEverRoomSubmissionStatus', 'surface:agentExecutionTimeline.everRoomSubmissionStatusViewed'] },
+  // 谦恒资本数据（fa-data-mcp）：对话区最常出现的工具，名称要和工具自己的 title 一致
+  fa_guide: { kind: 'analysis', zh: ['读操作指南', '已读操作指南'], keys: ['surface:agentExecutionTimeline.faReadGuide', 'surface:agentExecutionTimeline.faReadGuideDone'] },
+  fa_schema: { kind: 'schema', zh: ['查字段说明', '已查字段说明'], keys: ['surface:agentExecutionTimeline.faCheckSchema', 'surface:agentExecutionTimeline.faCheckSchemaDone'] },
+  fa_list: { kind: 'search', zh: ['查一类记录', '已查一类记录'], keys: ['surface:agentExecutionTimeline.faListRecords', 'surface:agentExecutionTimeline.faListRecordsDone'] },
+  fa_get: { kind: 'search', zh: ['查一条记录', '已查一条记录'], keys: ['surface:agentExecutionTimeline.faGetRecord', 'surface:agentExecutionTimeline.faGetRecordDone'] },
+  fa_create: { kind: 'action', zh: ['新增记录', '已新增记录'], keys: ['surface:agentExecutionTimeline.faCreateRecord', 'surface:agentExecutionTimeline.faCreateRecordDone'] },
+  fa_update: { kind: 'action', zh: ['修改记录', '已修改记录'], keys: ['surface:agentExecutionTimeline.faUpdateRecord', 'surface:agentExecutionTimeline.faUpdateRecordDone'] },
+  fa_delete: { kind: 'action', zh: ['删除记录', '已删除记录'], keys: ['surface:agentExecutionTimeline.faDeleteRecord', 'surface:agentExecutionTimeline.faDeleteRecordDone'] },
+  fa_batch: { kind: 'action', zh: ['批量新增或修改记录', '已批量新增或修改记录'], keys: ['surface:agentExecutionTimeline.faBatchWrite', 'surface:agentExecutionTimeline.faBatchWriteDone'] },
+  fa_project_create: { kind: 'action', zh: ['新建项目', '已新建项目'], keys: ['surface:agentExecutionTimeline.faCreateProject', 'surface:agentExecutionTimeline.faCreateProjectDone'] },
+  fa_project_summary: { kind: 'analysis', zh: ['写一条成果到项目概览', '已写一条成果到项目概览'], keys: ['surface:agentExecutionTimeline.faWriteSummary', 'surface:agentExecutionTimeline.faWriteSummaryDone'] },
+  fa_transition_deal: { kind: 'action', zh: ['改项目状态', '已改项目状态'], keys: ['surface:agentExecutionTimeline.faChangeStatus', 'surface:agentExecutionTimeline.faChangeStatusDone'] },
+  fa_set_work_item: { kind: 'task', zh: ['记工作项进度', '已记工作项进度'], keys: ['surface:agentExecutionTimeline.faSetWorkItem', 'surface:agentExecutionTimeline.faSetWorkItemDone'] },
+  fa_set_disclosure: { kind: 'task', zh: ['打勾或取消勾', '已打勾或取消勾'], keys: ['surface:agentExecutionTimeline.faSetDisclosure', 'surface:agentExecutionTimeline.faSetDisclosureDone'] },
+  fa_record_feedback: { kind: 'action', zh: ['记投资人反馈', '已记投资人反馈'], keys: ['surface:agentExecutionTimeline.faRecordFeedback', 'surface:agentExecutionTimeline.faRecordFeedbackDone'] },
+  fa_inbox_list: { kind: 'task', zh: ['看待确认项', '已看待确认项'], keys: ['surface:agentExecutionTimeline.faListInbox', 'surface:agentExecutionTimeline.faListInboxDone'] },
+  fa_inbox_decide: { kind: 'task', zh: ['处理待确认项', '已处理待确认项'], keys: ['surface:agentExecutionTimeline.faDecideInbox', 'surface:agentExecutionTimeline.faDecideInboxDone'] },
+  fa_investor_match: { kind: 'analysis', zh: ['匹配投资人', '已匹配投资人'], keys: ['surface:agentExecutionTimeline.faMatchInvestors', 'surface:agentExecutionTimeline.faMatchInvestorsDone'] },
+  fa_meeting_brief: { kind: 'document', zh: ['读会前简报', '已读会前简报'], keys: ['surface:agentExecutionTimeline.faReadMeetingBrief', 'surface:agentExecutionTimeline.faReadMeetingBriefDone'] },
+  fa_meeting_brief_export: { kind: 'document', zh: ['导出会前简报', '已导出会前简报'], keys: ['surface:agentExecutionTimeline.faExportMeetingBrief', 'surface:agentExecutionTimeline.faExportMeetingBriefDone'] },
+  fa_document_add: { kind: 'file', zh: ['登记项目文件', '已登记项目文件'], keys: ['surface:agentExecutionTimeline.faAddDocument', 'surface:agentExecutionTimeline.faAddDocumentDone'] },
+  fa_distribute: { kind: 'file', zh: ['分发文件', '已分发文件'], keys: ['surface:agentExecutionTimeline.faDistributeFiles', 'surface:agentExecutionTimeline.faDistributeFilesDone'] },
+  fa_export_tracklog: { kind: 'file', zh: ['导出对接清单', '已导出对接清单'], keys: ['surface:agentExecutionTimeline.faExportTracklog', 'surface:agentExecutionTimeline.faExportTracklogDone'] },
+  fa_import_preview: { kind: 'file', zh: ['查看备份内容', '已查看备份内容'], keys: ['surface:agentExecutionTimeline.faPreviewImport', 'surface:agentExecutionTimeline.faPreviewImportDone'] },
+  fa_import_run: { kind: 'file', zh: ['导入备份', '已导入备份'], keys: ['surface:agentExecutionTimeline.faImportBackup', 'surface:agentExecutionTimeline.faImportBackupDone'] },
+  // 云盘
+  cloud_drive_status: { kind: 'connector', zh: ['看云盘连接状态', '已看云盘连接状态'], keys: ['surface:agentExecutionTimeline.cloudDriveStatus', 'surface:agentExecutionTimeline.cloudDriveStatusDone'] },
+  cloud_drive_list: { kind: 'file', zh: ['列云盘目录', '已列云盘目录'], keys: ['surface:agentExecutionTimeline.cloudDriveList', 'surface:agentExecutionTimeline.cloudDriveListDone'] },
+  cloud_drive_mount_info: { kind: 'file', zh: ['看项目云盘挂载', '已看项目云盘挂载'], keys: ['surface:agentExecutionTimeline.cloudDriveMountInfo', 'surface:agentExecutionTimeline.cloudDriveMountInfoDone'] },
+  cloud_drive_read: { kind: 'file', zh: ['读云盘文件', '已读云盘文件'], keys: ['surface:agentExecutionTimeline.cloudDriveRead', 'surface:agentExecutionTimeline.cloudDriveReadDone'] },
+  cloud_drive_write: { kind: 'file', zh: ['写云盘文件', '已写云盘文件'], keys: ['surface:agentExecutionTimeline.cloudDriveWrite', 'surface:agentExecutionTimeline.cloudDriveWriteDone'] },
+  cloud_drive_images: { kind: 'image', zh: ['列云盘图片', '已列云盘图片'], keys: ['surface:agentExecutionTimeline.cloudDriveImages', 'surface:agentExecutionTimeline.cloudDriveImagesDone'] },
+  cloud_drive_material: { kind: 'image', zh: ['云盘图片存为配图素材', '已把云盘图片存为配图素材'], keys: ['surface:agentExecutionTimeline.cloudDriveMaterial', 'surface:agentExecutionTimeline.cloudDriveMaterialDone'] },
+  // Office 活文档
+  word_agent_read: { kind: 'document', zh: ['读 Word 文档结构', '已读 Word 文档结构'], keys: ['surface:agentExecutionTimeline.wordAgentRead', 'surface:agentExecutionTimeline.wordAgentReadDone'] },
+  sheets_agent_read: { kind: 'document', zh: ['读 Excel 工作簿', '已读 Excel 工作簿'], keys: ['surface:agentExecutionTimeline.sheetsAgentRead', 'surface:agentExecutionTimeline.sheetsAgentReadDone'] },
+  pdf_agent_read: { kind: 'document', zh: ['读 PDF 文档', '已读 PDF 文档'], keys: ['surface:agentExecutionTimeline.pdfAgentRead', 'surface:agentExecutionTimeline.pdfAgentReadDone'] },
   // 本地文件与命令
   read_file: { kind: 'file', zh: ['读取文件', '已读取文件'], keys: ['surface:agentExecutionTimeline.readFile', 'surface:agentExecutionTimeline.fileRead'] },
   read: { kind: 'file', zh: ['读取文件', '已读取文件'], keys: ['surface:agentExecutionTimeline.readFile', 'surface:agentExecutionTimeline.fileRead'] },
@@ -372,6 +409,27 @@ const AGENT_TOOL_SUBJECTS: Record<string, AgentToolSubjectSpec> = {
   everroom_register_file: { keys: ['filename', 'title'] },
   everroom_submit: { keys: ['submissionId', 'title'] },
   everroom_submit_status: { keys: ['submissionId', 'title'] },
+  // FA 数据工具：目标取“查什么、改成什么”，不把表名和 uuid 当主体
+  fa_guide: { keys: ['topic'] },
+  fa_schema: { keys: ['resourceLabel'] },
+  fa_list: { keys: ['search', 'resourceLabel'] },
+  fa_get: { keys: ['resourceLabel'] },
+  fa_create: { keys: ['resourceLabel'] },
+  fa_update: { keys: ['resourceLabel'] },
+  fa_delete: { keys: ['resourceLabel'] },
+  fa_project_create: { keys: ['title'] },
+  fa_project_summary: { keys: ['title'] },
+  fa_transition_deal: { keys: ['to', 'reason'] },
+  fa_set_work_item: { keys: ['phase'] },
+  fa_record_feedback: { keys: ['text'] },
+  fa_document_add: { keys: ['name', 'path'] },
+  fa_import_preview: { keys: ['path'] },
+  fa_import_run: { keys: ['path'] },
+  cloud_drive_list: { keys: ['path'] },
+  cloud_drive_read: { keys: ['fileName'] },
+  cloud_drive_write: { keys: ['fileName'] },
+  cloud_drive_images: { keys: ['path'] },
+  cloud_drive_material: { keys: ['fileName'] },
   read_file: { keys: ['path', 'filePath', 'file_path'] },
   read: { keys: ['path', 'filePath', 'file_path'] },
   write_file: { keys: ['path', 'filePath', 'file_path'] },
@@ -422,13 +480,38 @@ export function agentToolLabel(tool: DisplayAgentToolCall, completed = tool.stat
   if (/bash|command|terminal|shell/.test(name)) return t ? t(completed ? 'surface:agentExecutionTimeline.commandRun' : 'surface:agentExecutionTimeline.runCommand') : completed ? '已运行命令' : '运行命令'
   const fallback = tool.name.replace(/[_-]+/g, ' ').trim()
   if (!fallback) return t ? t(completed ? 'surface:agentExecutionTimeline.toolCalled' : 'surface:agentExecutionTimeline.callTool') : completed ? '已调用工具' : '调用工具'
-  return t ? t(completed ? 'surface:agentExecutionTimeline.executedName' : 'surface:agentExecutionTimeline.executingName', { name: fallback }) : `${completed ? '已执行' : '执行'} ${fallback}`
+  // 没有映射的工具也写成一句完整的话：裸工具名（如“fa list”）出现在对话里人会看不懂
+  return t ? t(completed ? 'surface:agentExecutionTimeline.usedToolName' : 'surface:agentExecutionTimeline.usingToolName', { name: fallback }) : `${completed ? '使用了 ' : '正在使用 '}${fallback}`
 }
 
 /** 参数值转摘要文本：映射里的 pageIndex/slideIndex 是数字，也要能作为目标展示。 */
 function subjectValue(value: unknown): string | undefined {
   if (typeof value === 'number' && Number.isFinite(value)) return String(value)
   return userText(value, 80)
+}
+
+/** FA 数据工具的参数里放的是资源名（deals、deal_todos…），显示成用户认得的说法。 */
+const FA_RESOURCE_NAMES: Record<string, string> = {
+  deals: '项目',
+  deal_progress: '工作项',
+  deal_tracklog: '对接记录',
+  deal_call_reports: '立项评估',
+  deal_closings: '交割记录',
+  deal_todos: '待办',
+  calendar_events: '日程',
+  deal_documents: '项目文件',
+  watermark_logs: '分发记录',
+  deal_roadshow_summaries: '路演小结',
+  investment_firms: '机构',
+  investor_contacts: '投资人',
+  investment_events: '投资事件',
+  investment_event_rounds: '融资记录',
+  custom_options: '选项',
+  track_categories: '赛道分类',
+  profiles: '同事',
+  deal_state_changes: '状态变更记录',
+  activity_log: '动态',
+  deal_insights: '助手成果',
 }
 
 function firstSubjectValue(args: Record<string, unknown>, keys: readonly string[]): string | undefined {
@@ -452,14 +535,19 @@ export function agentToolSubject(tool: DisplayAgentToolCall): string | undefined
   }
   const subject = AGENT_TOOL_SUBJECTS[name]
   if (subject) {
+    // FA 数据工具的 resource 参数先翻成“项目”“对接记录”这类名字
+    const resource = tool.args.resource
+    const args = typeof resource === 'string' && FA_RESOURCE_NAMES[resource]
+      ? { ...tool.args, resourceLabel: FA_RESOURCE_NAMES[resource] }
+      : tool.args
     if ('pair' in subject) {
-      const primary = firstSubjectValue(tool.args, subject.pair[0])
-      const target = firstSubjectValue(tool.args, subject.pair[1])
+      const primary = firstSubjectValue(args, subject.pair[0])
+      const target = firstSubjectValue(args, subject.pair[1])
       if (primary && target) return `${primary} · ${target}`
       if (primary) return primary
       if (target) return target
     } else {
-      const value = firstSubjectValue(tool.args, subject.keys)
+      const value = firstSubjectValue(args, subject.keys)
       if (value) return value
     }
     // 映射内但该工具没有专用目标参数时，只用适配器标题兜底，不回落到通用 key 顺序。

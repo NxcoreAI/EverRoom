@@ -77,7 +77,11 @@ export function FaGeneralChat({
     onOpenProject(target.roomId)
   }
 
-  const sendToAssistant = async (prompt: string): Promise<string | null> => {
+  const sendToAssistant = async (
+    prompt: string,
+    activeDocument?: AgentActiveDocumentContext,
+    display?: string,
+  ): Promise<string | null> => {
     // 只跟一个项目有关的事，交给那个项目的对话，并打开它。只打了项目名的话，就只是打开它。
     const only = onlyProjectMentioned(prompt, list)
     if (only) {
@@ -86,10 +90,10 @@ export function FaGeneralChat({
       onOpenProject(only.id)
       return null
     }
-    // 跨项目的事、或者没提到项目的事，首页自己答。把项目现状跟在原话后面带给它，它才答得上。
+    // 跨项目的事、或者没提到项目的事，首页自己答。原话后面跟上项目现状，它才答得上。
     return send(prompt, t('faWorkbench:chat.contextLead', {
       projects: projects.map((project) => projectLine(project, t)).join('\n'),
-    }))
+    }), activeDocument, display)
   }
 
   return (

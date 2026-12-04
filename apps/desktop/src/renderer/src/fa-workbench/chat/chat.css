@@ -552,9 +552,12 @@
 }
 
 .fa-trace-text strong {
-  flex: none;
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
   color: var(--fa-ink-2);
   font-weight: 500;
+  text-overflow: ellipsis;
 }
 
 .fa-trace-text span {

@@ -162,7 +162,7 @@ describe.each([
     )
     // 有没有正文都只有一条轨迹，跑的时候展开，看得到这一步。
     expect(traceSections()).toHaveLength(1)
-    expect(sourceOf(renderer)).toContain('正在使用提交新文档')
+    expect(sourceOf(renderer)).toContain('正在提交新文档')
     expect(sourceOf(renderer)).toContain('提交新文档')
 
     await emit(event(6, 'tool.completed', {
@@ -194,13 +194,13 @@ describe.each([
       event(2, 'run.started'),
       event(3, 'tool.started', { toolCallId: 't1', name: 'context_room_document_list', args: {} }),
     )
-    expect(sourceOf(renderer)).toContain('正在使用')
+    expect(sourceOf(renderer)).toContain('正在获取文档列表')
     await emit(
       event(4, 'tool.failed', { toolCallId: 't1', name: 'context_room_document_list', message: '找不到这份资料。' }),
       event(5, 'tool.started', { toolCallId: 't2', name: 'context_room_write_commit', args: {} }),
     )
-    // 一步失败以后还在继续：汇总不说“执行失败”，只说正在用哪个工具。
-    expect(sourceOf(renderer)).toContain('正在使用')
+    // 一步失败以后还在继续：汇总不说“执行失败”，只说正在做什么。
+    expect(sourceOf(renderer)).toContain('正在提交新文档')
     expect(sourceOf(renderer)).not.toContain('执行失败')
     await emit(
       event(6, 'tool.completed', { toolCallId: 't2', name: 'context_room_write_commit', result: {} }),

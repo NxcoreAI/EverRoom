@@ -26,16 +26,18 @@ export function useFaGeneralChat(projects: FaSidebarView['projects']) {
   )
   const session = useAgentSession(FA_GENERAL_CHAT_PAGE_LABEL, null, rooms, scope)
   /**
-   * runtimePrompt 是真正交给助手的（原话后面跟着工作台的数据），displayText 是用户看得见的那句话，
-   * 存进会话、显示成气泡用的也是它。
+   * 用户原话 + 全部项目现状，一起交给助手；没有原话时（只转批注）就只交项目现状。
+   * displayText 是气泡里那句用户自己的话，只在界面上出现，不进运行时。
    */
   const send = (
-    displayText: string,
-    runtimePrompt: string,
+    prompt: string,
+    contextLead: string,
     activeDocument?: AgentActiveDocumentContext,
+    displayText?: string,
   ) => session.sendPrompt(
-    runtimePrompt, undefined, undefined, activeDocument,
-    undefined, undefined, undefined, undefined, undefined, undefined, displayText,
+    [prompt.trim(), contextLead].filter(Boolean).join('\n\n'), undefined, undefined, activeDocument,
+    undefined, undefined, undefined, undefined, undefined, undefined,
+    displayText,
   )
   return { session, send }
 }

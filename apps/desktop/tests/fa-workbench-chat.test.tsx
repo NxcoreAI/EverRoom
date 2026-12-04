@@ -562,26 +562,24 @@ describe('FA 首页对话', () => {
     expect(view.agent.createSession).toHaveBeenCalledWith(expect.objectContaining({ pageLabel: GENERAL, roomId: null }))
     expect(view.agent.startRun).toHaveBeenCalledTimes(1)
     const input = runInput(view.agent)
-    expect(input.displayPrompt).toBe('今天有什么要处理的？')
-    // 当天的工作台数据第二天就过期，这段对话不写记忆。
     expect(input.captureMemory).toBe(false)
     expect(input.context).toMatchObject({ pageLabel: GENERAL })
     // 首页不固定在哪个项目上。
     expect(input.context).not.toHaveProperty('selectedRoomId')
     expect(input.context.rooms.map((room) => room.id)).toEqual([ROOM, OTHER])
-    // 气泡里只有用户自己那句。项目现状跟在原话后面带给助手。
-    expect(view.text()).toContain('今天有什么要处理的？')
-    expect(view.text()).not.toContain('【全部项目】')
-    expect(input.prompt).toBe(t('faWorkbench:chat.contextLead', {
+    // 气泡里只有用户自己那句；没有原话时（只转批注）气泡就是批注那句。
+    expect(view.text()).toBe('今天有什么要处理的？')
+    expect(input.displayPrompt).toBe('今天有什么要处理的？')
+    expect(input.prompt).toMatch(/^今天有什么要处理的？\n\n/)
+    expect(input.prompt).toContain(t('faWorkbench:chat.contextLead', {
       projects: [
         '- 星析科技：环节 3 · 尽职调查 · 第 12 天；等你确认 2 项，1 项任务超期，待向对方交付 1 项材料',
         '- 曜途科技：环节 3 · 尽职调查 · 第 12 天；暂无需要你处理的事项',
       ].join('\n'),
     }))
-    expect((input as { displayPrompt?: string }).displayPrompt).toBe('今天有什么要处理的？')
   })
 
-  it('每一轮都把项目现状带给助手', async () => {
+  it('每一轮都把项目现状带给助手，原话紧挨着项目清单、不会被清单顶掉', async () => {
     const view = await mountGeneral()
     await view.type('今天有什么要处理的？')
     await view.pressEnter()
@@ -589,9 +587,18 @@ describe('FA 首页对话', () => {
     await view.type('那启明创投呢？')
     await view.pressEnter()
     expect(view.agent.startRun).toHaveBeenCalledTimes(2)
-    expect(runInput(view.agent).prompt).toContain('【全部项目】')
-    expect((runInput(view.agent, 1) as { displayPrompt?: string }).displayPrompt).toBe('那启明创投呢？')
+    const prompt = runInput(view.agent, 1).prompt
+    // 原话在前、项目清单整段跟在后（发送那一层会在原话前面加工作区包装）。
+    expect(prompt.startsWith('那启明创投呢？\n\n')).toBe(true)
+    expect(prompt).toContain(t('faWorkbench:chat.contextLead', {
+      projects: [
+        projectLine(XINGXI, t),
+        projectLine(YAOTU, t),
+      ].join('\n'),
+    }))
+    expect(runInput(view.agent, 0).prompt.startsWith('今天有什么要处理的？\n\n')).toBe(true)
   })
+
 
   it('原话里只提到一个项目时，不发给首页：转给那个项目的对话并打开它，这里留一句已转给谁', async () => {
     const view = await mountGeneral()

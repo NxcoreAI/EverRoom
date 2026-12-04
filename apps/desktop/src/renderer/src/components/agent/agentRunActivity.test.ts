@@ -41,7 +41,7 @@ describe('Agent run activity', () => {
     }
     expect(agentToolLabel(tool, false, t)).toBe('Read file')
     expect(agentToolLabel(tool, true, t)).toBe('File read')
-    expect(agentToolLabel({ ...tool, name: 'custom_tool' }, true, t)).toBe('Executed custom tool')
+    expect(agentToolLabel({ ...tool, name: 'custom_tool' }, true, t)).toBe('Used custom tool')
     expect(agentToolResultSummary({ results: [1, 2] }, t)).toBe('2 results')
     expect(agentToolStageText({ ...tool, status: 'stopped' }, t)).toBe('Stopped')
     expect(agentToolSubject(tool)).toBe('配置.md')
@@ -178,11 +178,23 @@ describe('Agent run activity', () => {
     expect(agentToolLabel(toolNamed('context_room_task_create'), false, zh)).not.toContain('执行')
   })
 
-  it('falls back to the humanized name for unknown tools instead of guessing a family', () => {
-    expect(agentToolLabel(toolNamed('zzz_unknown_tool'), false, zh)).toBe('执行 zzz unknown tool')
-    expect(agentToolLabel(toolNamed('zzz_unknown_tool'), true, zh)).toBe('已执行 zzz unknown tool')
-    expect(agentToolLabel(toolNamed('zzz_document_tool'), false, zh)).toBe('执行 zzz document tool')
-    expect(agentToolLabel(toolNamed('zzz_unknown_tool'), false, en)).toBe('Executing zzz unknown tool')
+  it('falls back to a full sentence for unknown tools instead of guessing a family', () => {
+    expect(agentToolLabel(toolNamed('zzz_unknown_tool'), false, zh)).toBe('正在使用 zzz unknown tool')
+    expect(agentToolLabel(toolNamed('zzz_unknown_tool'), true, zh)).toBe('使用了 zzz unknown tool')
+    expect(agentToolLabel(toolNamed('zzz_document_tool'), false, zh)).toBe('正在使用 zzz document tool')
+    expect(agentToolLabel(toolNamed('zzz_unknown_tool'), false, en)).toBe('Using zzz unknown tool')
+  })
+
+  it('shows FA data tools as plain Chinese actions with a readable subject', () => {
+    expect(agentToolLabel(toolNamed('fa_list'), false, zh)).toBe('查一类记录')
+    expect(agentToolLabel(toolNamed('fa_list'), true, zh)).toBe('已查一类记录')
+    expect(agentToolSubject(toolNamed('fa_list', { resource: 'deals' }))).toBe('项目')
+    expect(agentToolSubject(toolNamed('fa_list', { resource: 'deal_tracklog', search: '红杉' }))).toBe('红杉')
+    expect(agentToolLabel(toolNamed('fa_transition_deal'), false, zh)).toBe('改项目状态')
+    expect(agentToolSubject(toolNamed('fa_transition_deal', { to: 'Pitch' }))).toBe('Pitch')
+    expect(agentToolLabel(toolNamed('fa_investor_match'), false, zh)).toBe('匹配投资人')
+    expect(agentToolLabel(toolNamed('cloud_drive_read'), false, zh)).toBe('读云盘文件')
+    expect(agentToolSubject(toolNamed('cloud_drive_read', { fileName: '融资材料/BP.pdf' }))).toBe('融资材料/BP.pdf')
   })
 
   it('prefers the real target argument for mapped tools', () => {

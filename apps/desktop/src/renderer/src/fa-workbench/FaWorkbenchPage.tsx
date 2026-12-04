@@ -28,6 +28,7 @@ import { FaProjectView } from './views/FaProjectView'
 import type { FaNoteDraft } from './chat/notes'
 import './styles.css'
 import './content/content-extra.css'
+import './content/document.css'
 import './stage.css'
 
 type OpenDocument = (target: { roomId: string; documentId: string }) => void
@@ -262,33 +263,43 @@ export function FaWorkbenchPage({ onOpenDocument, onOpenSettings, ...noteDrafts 
   return (
     <FaChatScope scope={chatScope}>
       <div className="fa-wb" data-content="true" data-chat={chatOpen && !narrow ? 'open' : 'closed'}>
-        <StageView entries={entries} />
+        <StageView entries={entries} generalTab={tab} narrow={narrow} />
         <div className="fa-chat-toggle"><RailToggle /></div>
       </div>
     </FaChatScope>
   )
 }
 
-/** 画这一摞。单独成一个组件，是因为 useStage 记着上一摞和这一摞的差别。 */
-function StageView({ entries }: { entries: Array<{ key: string; node: ReactNode }> }) {
+/** 画这一摞。单独成一个组件，是因为 useStage 记着上一摞和这一摞的差别。
+ *  每一层按自己那一页记住的开合来画（data-chat）：换层时滑走的旧层保持原样，
+ *  不会忽然按新一页的开关重画一帧（切项目时对话栏一闪的根因）。 */
+function StageView({ entries, generalTab, narrow }: { entries: Array<{ key: string; node: ReactNode }>; generalTab: string; narrow: boolean }) {
   const items = useStage(entries)
   const topKey = entries[entries.length - 1]?.key
   return (
     <div className="fa-stage" data-depth={entries.length}>
       {items.map((item) => (
-        <StageLayer key={item.key} item={item} top={item.key === topKey} />
+        <StageLayer
+          key={item.key}
+          item={item}
+          top={item.key === topKey}
+          scope={item.key === 'general' ? `general:${generalTab}` : item.key}
+          narrow={narrow}
+        />
       ))}
     </div>
   )
 }
 
 /** 一层的壳：滚动位置按 key 记着；被压住的那一层从读屏和 Tab 里让开。 */
-function StageLayer({ item, top }: { item: FaStageItem; top: boolean }) {
+function StageLayer({ item, top, scope, narrow }: { item: FaStageItem; top: boolean; scope: string; narrow: boolean }) {
   const scrollRef = useStageScroll(item.key)
+  const { open } = useFaChatOpenOfScope(scope)
   return (
     <section
       className={stageClass(item, top)}
       data-stage-key={item.key}
+      data-chat={open && !narrow ? 'open' : 'closed'}
       data-phase-gone={item.phase === 'gone' ? 'true' : undefined}
       aria-hidden={top ? undefined : true}
       ref={scrollRef as unknown as React.RefObject<HTMLElement>}
