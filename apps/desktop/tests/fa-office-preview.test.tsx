@@ -5,6 +5,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { FaMaterialItem, FaProjectWorkbenchView, FaSidebarView, FaTodayView } from '../src/shared/fa-workbench'
 import { getEmbeddedOffice, releaseEmbeddedOffice } from '../src/renderer/src/components/context-room/ported/embeddedOffice'
+import { resetFaChatOpenForTests } from '../src/renderer/src/fa-workbench/chat/chatPanel'
+import { requestFaBlock } from '../src/renderer/src/fa-workbench/content/blockRequest'
 import { FaWorkbenchPage } from '../src/renderer/src/fa-workbench/FaWorkbenchPage'
 import { FA_MATERIALS_CHANGED_EVENT } from '../src/renderer/src/fa-workbench/rail/FaMaterialsList'
 import { FaWorkbenchProvider, useFaWorkbench, type FaWorkbenchClient } from '../src/renderer/src/fa-workbench/FaWorkbenchContext'
@@ -109,8 +111,31 @@ function installBridge(parts: Record<string, unknown>) {
 
 function installOpenOriginal(openOriginal: OpenOriginal) {
   const open = vi.fn(openOriginal)
-  installBridge({ files: { openOriginal: open }, office: { setWorkspaceBounds: vi.fn() } })
-  return open
+  const chrome = vi.fn()
+  // 悬浮返回按钮住在一个单独的小窗里：这里记下它收到的位置和按下返回时主窗口该收到的那一下。
+  let press: (() => void) | null = null
+  const floatBack = {
+    show: vi.fn(),
+    hide: vi.fn(),
+    close: vi.fn(),
+    onClose: vi.fn((listener: () => void) => { press = listener; return () => { press = null } }),
+  }
+  installBridge({
+    files: { openOriginal: open },
+    office: {
+      setWorkspaceBounds: vi.fn(),
+      setChromeHidden: chrome,
+      showFloatBack: floatBack.show,
+      hideFloatBack: floatBack.hide,
+      closeFloatBack: floatBack.close,
+      onFloatBackClose: floatBack.onClose,
+    },
+  })
+  // happy-dom 里元素的矩形全是零；给一个真的矩形，按钮的位置上报才看得到。
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({
+    x: 100, y: 50, left: 100, top: 50, right: 700, bottom: 450, width: 600, height: 400, toJSON: () => ({}),
+  } as DOMRect)
+  return { open, chrome, floatBack, pressBack: () => { press?.() } }
 }
 
 let container: HTMLDivElement | null = null
@@ -184,16 +209,21 @@ describe('内容区的原位预览：请求交给谁', () => {
 
 describe('内容区的原位预览组件', () => {
   it('Word、Excel、PPT 用可编辑方式打开并登记为内嵌实例，焦点落在返回上', async () => {
-    const open = installOpenOriginal(async () => ({ openedWith: 'office', instanceId: 'inst-1', kind: 'spreadsheet', title: '财务模型.xlsx' }))
+    const { open, chrome, floatBack } = installOpenOriginal(async () => ({ openedWith: 'office', instanceId: 'inst-1', kind: 'spreadsheet', title: '财务模型.xlsx' }))
     const onBack = vi.fn()
     const host = await mount(wrap(<FaOfficePreview fileId="file-model" originalName="财务模型.xlsx" roomId={ROOM} onBack={onBack} />))
 
+    // 默认极简：请求打开之前先把编辑器自己的操作栏收起来。
+    expect(chrome).toHaveBeenCalledWith('file-model', true)
+    expect(chrome.mock.invocationCallOrder[0]).toBeLessThan(open.mock.invocationCallOrder[0]!)
     expect(open).toHaveBeenCalledWith('file-model', '财务模型.xlsx', undefined, { editable: true, roomId: ROOM })
     expect(getEmbeddedOffice()).toEqual({ roomId: ROOM, fileId: 'file-model', instanceId: 'inst-1' })
-    const bar = host.querySelector('.fa-preview-bar')!
-    expect(bar.textContent).toContain('财务模型.xlsx')
-    expect(bar.querySelector('button')?.getAttribute('aria-label')).toBe('返回')
-    expect(document.activeElement).toBe(bar.querySelector('button'))
+    // 铺满时顶上没有横条、文件名不压在预览上；返回按钮交给主进程的小窗，摆在宿主的左上角。
+    expect(host.querySelector('.fa-preview-bar')).toBeNull()
+    expect(host.querySelector('.fa-preview-name')).toBeNull()
+    expect(host.querySelector('.fa-preview-back')).toBeNull()
+    expect(floatBack.show).toHaveBeenCalledWith({ x: 112, y: 62, width: 32, height: 32 })
+    expect(floatBack.onClose).toHaveBeenCalled()
     // 打开成功：没有失败提示，宿主露出来给原生视图叠上去。
     expect(host.querySelector('[role="alert"]')).toBeNull()
     expect(host.querySelector('.fa-preview-host')?.hasAttribute('hidden')).toBe(false)
@@ -205,24 +235,25 @@ describe('内容区的原位预览组件', () => {
   })
 
   it('PDF 只读打开', async () => {
-    const open = installOpenOriginal(async () => ({ openedWith: 'office', instanceId: 'inst-pdf', kind: 'pdf', title: '审计报告.pdf' }))
+    const { open } = installOpenOriginal(async () => ({ openedWith: 'office', instanceId: 'inst-pdf', kind: 'pdf', title: '审计报告.pdf' }))
     await mount(wrap(<FaOfficePreview fileId="file-audit" originalName="审计报告.pdf" roomId={ROOM} onBack={() => {}} />))
     expect(open).toHaveBeenCalledWith('file-audit', '审计报告.pdf', undefined, undefined)
   })
 
   it('点返回和按 Esc 都回到清单', async () => {
-    installOpenOriginal(async () => ({ openedWith: 'office', instanceId: 'inst-1', kind: 'spreadsheet', title: '财务模型.xlsx' }))
+    const { pressBack } = installOpenOriginal(async () => ({ openedWith: 'office', instanceId: 'inst-1', kind: 'spreadsheet', title: '财务模型.xlsx' }))
     const onBack = vi.fn()
     const host = await mount(wrap(<FaOfficePreview fileId="file-model" originalName="财务模型.xlsx" roomId={ROOM} onBack={onBack} />))
-    await click(host.querySelector('.fa-preview-bar button')!)
+    // 悬浮按钮窗里按返回：走同一条回清单的路。
+    await act(async () => { pressBack(); await new Promise((resolve) => setTimeout(resolve, 0)) })
     await act(async () => {
-      host.querySelector('.fa-preview-bar')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+      host.querySelector('.fa-preview')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
     })
     expect(onBack).toHaveBeenCalledTimes(2)
   })
 
   it('内置预览打不开、主进程已交给系统应用时如实说明，还能再用系统应用打开', async () => {
-    const open = installOpenOriginal(async (_fileId: string, name?: string) => (name ? { openedWith: 'external' } : undefined))
+    const { open } = installOpenOriginal(async (_fileId: string, name?: string) => (name ? { openedWith: 'external' } : undefined))
     const host = await mount(wrap(<FaOfficePreview fileId="file-1" originalName="旧稿.doc" roomId={ROOM} onBack={() => {}} />))
     await settle()
 
@@ -235,7 +266,7 @@ describe('内容区的原位预览组件', () => {
   })
 
   it('打开出错时显示原因，并给“用系统应用打开”', async () => {
-    const open = installOpenOriginal(async (_fileId: string, name?: string) => (name ? Promise.reject(new Error('文件不存在')) : Promise.resolve()))
+    const { open } = installOpenOriginal(async (_fileId: string, name?: string) => (name ? Promise.reject(new Error('文件不存在')) : Promise.resolve()))
     const host = await mount(wrap(<FaOfficePreview fileId="file-1" originalName="财务模型.xlsx" roomId={ROOM} onBack={() => {}} />))
     await settle()
 
@@ -264,33 +295,38 @@ describe('项目的内容区：资料里的文件原位打开', () => {
       </FaWorkbenchProvider>,
     ))
   }
+  /** 最上面那一层（项目页）里的节点：滑走的首页那一层还会在屏幕上停一会儿，查询要避开它。 */
+  const topOf = (host: HTMLElement) => host.querySelector<HTMLElement>(`[data-stage-key="project:${ROOM}"]`)!
 
   it('收到打开请求：切到“资料”，预览顶替清单；返回后清单回来，焦点回到刚才那一行', async () => {
-    const open = installOpenOriginal(async () => ({ openedWith: 'office', instanceId: 'inst-1', kind: 'spreadsheet', title: '财务模型.xlsx' }))
+    const { open, floatBack, pressBack } = installOpenOriginal(async () => ({ openedWith: 'office', instanceId: 'inst-1', kind: 'spreadsheet', title: '财务模型.xlsx' }))
     const host = await mountWorkbench()
-    const selected = () => [...host.querySelectorAll('[role="tab"]')].find((node) => node.getAttribute('aria-selected') === 'true')?.textContent
+    // 预览铺满时顶上连身份行一起收起，所以标签只在预览关着的时候看。
+    const selected = () => [...topOf(host).querySelectorAll('[role="tab"]')].find((node) => node.getAttribute('aria-selected') === 'true')?.textContent
     expect(selected()).toBe('概览')
     expect(host.querySelector('.fa-preview')).toBeNull()
 
     expect(takeOverOfficeOpen('home', { fileId: 'file-model', originalName: '财务模型.xlsx' })).toBe(true)
     await settle()
-    expect(selected()).toBe('资料')
-    expect(host.querySelector('.fa-preview-name')?.textContent).toBe('财务模型.xlsx')
+    expect(host.querySelector('.fa-preview')).not.toBeNull()
+    expect(floatBack.show).toHaveBeenCalled()
     expect(open).toHaveBeenCalledWith('file-model', '财务模型.xlsx', undefined, { editable: true, roomId: ROOM })
 
-    await click(host.querySelector('.fa-preview-bar button')!)
+    await act(async () => { pressBack(); await new Promise((resolve) => setTimeout(resolve, 0)) })
     await settle()
     expect(host.querySelector('.fa-preview')).toBeNull()
     expect(getEmbeddedOffice()).toBeNull()
-    expect(host.textContent).toContain('审计报告.pdf')
+    expect(floatBack.hide).toHaveBeenCalled()
+    expect(selected()).toBe('资料')
+    expect(topOf(host).textContent).toContain('审计报告.pdf')
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 60)) })
     expect(document.activeElement?.textContent).toContain('财务模型.xlsx')
   })
 
   it('清单里点文件发的是统一的事件；这个事件的内容能被内容区接手', async () => {
-    const open = installOpenOriginal(async () => ({ openedWith: 'office', instanceId: 'inst-1', kind: 'spreadsheet', title: '财务模型.xlsx' }))
+    const { open } = installOpenOriginal(async () => ({ openedWith: 'office', instanceId: 'inst-1', kind: 'spreadsheet', title: '财务模型.xlsx' }))
     const host = await mountWorkbench()
-    await click([...host.querySelectorAll('[role="tab"]')].find((node) => node.textContent === '资料')!)
+    await click([...topOf(host).querySelectorAll('[role="tab"]')].find((node) => node.textContent === '资料')!)
     const dispatch = vi.spyOn(window, 'dispatchEvent')
 
     // 资料清单（上面那一段文档和文件）里的文件点了只发事件；工作台页面上由外壳把这个事件交给内容区（这里直接调同一个函数）。
@@ -304,29 +340,65 @@ describe('项目的内容区：资料里的文件原位打开', () => {
       expect(takeOverOfficeOpen('home', forwarded!.detail)).toBe(true)
       await new Promise((resolve) => setTimeout(resolve, 0))
     })
-    expect(host.querySelector('.fa-preview-name')?.textContent).toBe('财务模型.xlsx')
+    expect(host.querySelector('.fa-preview')).not.toBeNull()
     expect(open).toHaveBeenCalledTimes(1)
   })
 
   it('本项目的文件变了（助手写完、编辑器里改完）就重取清单；别的项目的不重取', async () => {
     installOpenOriginal(async () => ({ openedWith: 'office', instanceId: 'inst-1', kind: 'spreadsheet', title: '财务模型.xlsx' }))
     const host = await mountWorkbench()
-    await click([...host.querySelectorAll('[role="tab"]')].find((node) => node.textContent === '资料')!)
-    expect(host.textContent).toContain('财务模型.xlsx')
+    await click([...topOf(host).querySelectorAll('[role="tab"]')].find((node) => node.textContent === '资料')!)
+    expect(topOf(host).textContent).toContain('财务模型.xlsx')
 
     laterFiles = [{ kind: 'file', id: 'file-new', title: '融资进展.docx', at: at(0), detail: 'DOCX' }]
     await act(async () => {
       window.dispatchEvent(new CustomEvent(FA_MATERIALS_CHANGED_EVENT, { detail: { roomId: 'proj-other' } }))
       await new Promise((resolve) => setTimeout(resolve, 0))
     })
-    expect(host.querySelectorAll('.fa-rowitem')).toHaveLength(2)
+    expect(topOf(host).querySelectorAll('.fa-rowitem')).toHaveLength(2)
 
     await act(async () => {
       window.dispatchEvent(new CustomEvent(FA_MATERIALS_CHANGED_EVENT, { detail: { roomId: ROOM } }))
       await new Promise((resolve) => setTimeout(resolve, 0))
     })
-    expect(host.textContent).toContain('融资进展.docx')
-    expect([...host.querySelectorAll('.fa-rowitem')].some((node) => node.textContent?.includes('融资进展.docx'))).toBe(true)
+    expect(topOf(host).textContent).toContain('融资进展.docx')
+    expect([...topOf(host).querySelectorAll('.fa-rowitem')].some((node) => node.textContent?.includes('融资进展.docx'))).toBe(true)
+  })
+
+  it('预览默认极简：预览打开时整个内容栏让给它，顺带收起这一页的对话区；返回时恢复', async () => {
+    const { pressBack } = installOpenOriginal(async () => ({ openedWith: 'office', instanceId: 'inst-1', kind: 'spreadsheet', title: '财务模型.xlsx' }))
+    resetFaChatOpenForTests()
+    const host = await mountWorkbench()
+    const frame = () => host.querySelector('.fa-wb')
+    // 用户先自己把对话区展开：预览打开时应该由预览收起，关掉时再打开。
+    await click(host.querySelector('button[aria-label="展开对话"]')!)
+    expect(frame()?.getAttribute('data-chat')).toBe('open')
+
+    takeOverOfficeOpen('home', { fileId: 'file-model', originalName: '财务模型.xlsx' })
+    await settle()
+    // 顶上没有身份行和标签：内容栏整块是预览。
+expect(host.querySelector('.fa-preview')).not.toBeNull()
+    expect(topOf(host).querySelector('.fa-who')).toBeNull()
+    expect(topOf(host).querySelector('[role="tablist"]')).toBeNull()
+    expect(frame()?.getAttribute('data-chat')).toBe('closed')
+
+    await act(async () => { pressBack(); await new Promise((resolve) => setTimeout(resolve, 0)) })
+    await settle()
+    expect(topOf(host).querySelector('.fa-who')).not.toBeNull()
+    expect(frame()?.getAttribute('data-chat')).toBe('open')
+  })
+
+  it('本来就收起的对话区：预览打开和关闭都不去动它', async () => {
+    const { pressBack } = installOpenOriginal(async () => ({ openedWith: 'office', instanceId: 'inst-1', kind: 'spreadsheet', title: '财务模型.xlsx' }))
+    resetFaChatOpenForTests()
+    const host = await mountWorkbench()
+    expect(host.querySelector('.fa-wb')?.getAttribute('data-chat')).toBe('closed')
+
+    takeOverOfficeOpen('home', { fileId: 'file-model', originalName: '财务模型.xlsx' })
+    await settle()
+    await act(async () => { pressBack(); await new Promise((resolve) => setTimeout(resolve, 0)) })
+    await settle()
+    expect(host.querySelector('.fa-wb')?.getAttribute('data-chat')).toBe('closed')
   })
 
   it('预览开着时切到别的页，预览收起；换到别的页面后不再由内容区接手', async () => {
@@ -336,7 +408,11 @@ describe('项目的内容区：资料里的文件原位打开', () => {
     await settle()
     expect(host.querySelector('.fa-preview')).not.toBeNull()
 
-    await click([...host.querySelectorAll('[role="tab"]')].find((node) => node.textContent === '进展')!)
+    // 预览铺满时标签收起，先去别的项目再回来，回来时落在资料那一块：预览已经收起，标签重新露出来。
+    await act(async () => { requestFaBlock(ROOM, 'progress') })
+    await settle()
+    expect(host.querySelector('.fa-preview')).toBeNull()
+    expect(getEmbeddedOffice()).toBeNull()
     expect(host.querySelector('.fa-preview')).toBeNull()
     expect(getEmbeddedOffice()).toBeNull()
 

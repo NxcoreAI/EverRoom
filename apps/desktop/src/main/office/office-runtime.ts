@@ -282,6 +282,8 @@ export interface GenOfficeSheetsRuntime {
   /** 脏关闭守卫：true = 可以关闭（Save 已执行/无改动）；Cancel = false。 */
   requestSheetsClose(contents: WebContents, parent?: BrowserWindow | null): Promise<boolean>
   setActiveSheetsWebContents(contents: WebContents | null): void
+  /** 极简模式：收起/恢复 Ribbon、名称框行和状态栏。老运行时缺这个导出时由调用方判空。 */
+  setSheetsChromeHidden?(contents: WebContents, hidden?: boolean): void
   /** 未保存编辑条数（>0 = 脏）：Agent 写回工作副本前的闸门。 */
   sheetsPendingEditCount(webContentsId: number): number
   /**
@@ -399,6 +401,8 @@ export interface GenOfficeSlidesRuntime {
   registerSlidesIpc(): void
   requestSlidesClose(contents: WebContents, parent?: BrowserWindow | null): Promise<boolean>
   setActiveSlidesWebContents(contents: WebContents | null): void
+  /** 极简模式：收起/恢复 Ribbon 和状态栏。老运行时缺这个导出时由调用方判空。 */
+  setSlidesChromeHidden?(contents: WebContents, hidden?: boolean): void
   setSlidesFileSavedHook(hook: (contents: WebContents, filePath: string) => void): void
   /** 「AI 修改」浮层转发（embed 宿主接管；id 空间 = 大纲/编辑 op 的 durable id）。 */
   setSlidesAgentAskHook(
@@ -534,6 +538,8 @@ export interface GenOfficePdfRuntime {
   ): WebContentsView
   requestPdfClose(contents: WebContents, parent?: BrowserWindow | null): Promise<boolean>
   pdfIsDirty(webContentsId: number): boolean
+  /** 极简模式：收起/恢复 Ribbon 和状态栏。老运行时缺这个导出时由调用方判空。 */
+  setPdfChromeHidden?(contents: WebContents, hidden?: boolean): void
   /** 后加的 agent 面（genoffice cba38b8 起）：老运行时缺这些导出时返回 undefined，调用方降级。 */
   describeAgentPdf?(
     contents: WebContents,

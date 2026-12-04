@@ -103,6 +103,19 @@ const onNavigate = vi.fn()
 // 本机数据的归属：没有外层时直接答「可以用」，测试里不用登录。
 ;(window as unknown as { nxcore: unknown }).nxcore = {
   faSync: { ownershipAfterSync: async () => ({ canUse: true, owner: 'local' }), onOwnershipChanged: () => () => {} },
+  // 预览会把文件交给桌面通道打开；这里只关心预览上的返回，通道给个成功但不建视图的桩。
+  files: { openOriginal: async (_fileId: string, name?: string) => (name ? { openedWith: 'office', instanceId: 'inst-1', kind: 'pdf', title: name } : undefined) },
+  office: {
+    setWorkspaceBounds: () => undefined,
+    setChromeHidden: () => undefined,
+    showFloatBack: () => undefined,
+    hideFloatBack: () => undefined,
+    onFloatBackClose: (listener: () => void) => {
+      const handler = (): void => { listener() }
+      window.addEventListener('office:float-back-close', handler)
+      return () => { window.removeEventListener('office:float-back-close', handler) }
+    },
+  },
 }
 
 async function mount() {
@@ -212,9 +225,8 @@ describe('返回回到来的那一页', () => {
     await click(byText(host, '.fa-row', '星析科技'))
     await act(async () => { offerFaOfficeOpen({ fileId: 'f-1', originalName: '计划书.pdf' }) })
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)) })
-    const previewBack = host.querySelector<HTMLButtonElement>('.fa-preview-bar button')
-    expect(previewBack).not.toBeNull()
-    await click(previewBack!)
+    // 悬浮返回按钮在主进程的小窗里；这里替它按一下（和按钮窗发回的消息同一条路）。
+    await act(async () => { window.dispatchEvent(new CustomEvent('office:float-back-close')) })
     // 预览收了，回到项目页；项目页顶上写来处
     expect(host.querySelector('.fa-preview')).toBeNull()
     const link = host.querySelector<HTMLButtonElement>('.fa-return-link')!

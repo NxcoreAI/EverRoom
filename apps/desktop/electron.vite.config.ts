@@ -58,6 +58,7 @@ export default defineConfig({
         input: {
           index: resolve('src/renderer/index.html'),
           'permission-card': resolve('src/renderer/permission-card.html'),
+          'office-float-back': resolve('src/renderer/office-float-back.html'),
         },
       },
     },

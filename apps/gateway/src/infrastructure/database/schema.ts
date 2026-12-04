@@ -2568,6 +2568,8 @@ export const faDealDocuments = sqliteTable(
     fileUrl: text("file_url").notNull(),
     /** 原件在本地的文件库条目编号。云端没有这一列，同步不推也不拉。 */
     localFileId: text("local_file_id"),
+    /** 这一版是不是当前版。同一份文件的各版里只标一版；历史版留着备查。云端没有这一列，同步不推也不拉。 */
+    isCurrent: integer("is_current", { mode: "boolean" }).notNull().default(true),
     uploadedBy: text("uploaded_by"),
     createdAt: faAt("created_at").notNull().$defaultFn(() => new Date()),
   },

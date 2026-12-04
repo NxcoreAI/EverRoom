@@ -478,6 +478,35 @@ export class OfficePreviewRegistry {
     return true
   }
 
+  /**
+   * 极简模式：收起该实例编辑器自己的操作栏（Word/PDF/PPT 的 Ribbon 与状态栏，
+   * Excel 的 Ribbon、名称框和状态栏），只留正文。三种由主进程建视图的格式共用
+   * 这一条通道；PDF 只读时也照常生效。返回是否命中实例。
+   */
+  setChromeHidden(fileId: string, hidden: boolean): boolean {
+    const instance = this.instances.get(fileId)
+    const wcId = instance?.view.webContentsId
+    if (!instance || !this.runtime || typeof wcId !== 'number') return false
+    const target = webContents.fromId(wcId)
+    if (!target || target.isDestroyed()) return false
+    switch (instance.descriptor.kind) {
+      case 'docx':
+        this.runtime.docs.setDocsChromeHidden(target, hidden)
+        return true
+      case 'slides':
+        this.runtime.slides.setSlidesChromeHidden?.(target, hidden)
+        return true
+      case 'pdf':
+        this.runtime.pdf.setPdfChromeHidden?.(target, hidden)
+        return true
+      case 'spreadsheet':
+        this.runtime.sheets.setSheetsChromeHidden?.(target, hidden)
+        return true
+      default:
+        return false
+    }
+  }
+
   /** AI 页签论文排版桥：网关就绪后由 index.ts 注入（幂等，晚于首开也生效）。 */
   setThesisPanelBridge(bridge: OfficeThesisPanelBridge | null): void {
     this.thesisBridge = bridge

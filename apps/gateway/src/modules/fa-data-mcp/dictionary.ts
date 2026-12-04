@@ -235,6 +235,7 @@ const NOTES: Readonly<Record<FaResourceName, Readonly<Record<string, string>>>> 
     file_name: "文件名",
     file_url: "文件在文件库里的编号。由 fa_document_add 填",
     local_file_id: "原件在本机文件库里的编号。本地导入过原件才有；云端没有这一列，同步不推也不拉",
+    is_current: "是不是当前版。同一项目同一类文件只有一份当前版；本地记，同步不推也不拉",
   },
   watermark_logs: {
     id: "编号",

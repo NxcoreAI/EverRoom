@@ -1017,6 +1017,15 @@ export interface NxcoreDesktopApi {
     /** 关闭预览实例；false = 可编辑实例在脏关闭守卫里被取消（保留标签）。 */
     closeInstance(id: string): Promise<boolean>
     setWorkspaceBounds(bounds: OfficeWorkspaceBounds): void
+    /** 极简模式：收起该实例编辑器自己的操作栏（Ribbon、状态栏等），只留正文。 */
+    setChromeHidden(id: string, hidden: boolean): void
+    /** 资料页预览：把悬浮返回按钮摆到内容区里这块位置（相对窗口内容区的 CSS 像素）。 */
+    showFloatBack(rect: OfficeWorkspaceBounds): void
+    hideFloatBack(): void
+    /** 悬浮返回按钮窗里按了返回：告诉主窗口收起预览。 */
+    closeFloatBack(): void
+    /** 主窗口侧：给按钮窗发的唯一一条消息。 */
+    onFloatBackClose(listener: () => void): () => void
     /** 主进程主动打开的预览实例（渲染端负责开标签并激活；如排版面板预览模版原文件）。 */
     onPreviewRequest(listener: (request: OfficePreviewRequest) => void): () => void
     /** Agent 生成 Office 文件的进度/完成事件（完成带 fileId 用于自动打开预览）。 */

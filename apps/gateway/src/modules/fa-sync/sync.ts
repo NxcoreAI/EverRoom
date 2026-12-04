@@ -73,7 +73,7 @@ const AUTHOR_COLUMNS = new Set(["created_by", "updated_by", "uploaded_by", "dist
 const CLOUD_PROTECTED = new Set([...AUTHOR_COLUMNS, "created_at", "updated_at"]);
 
 /** 拉取时不接的本地独有列。 */
-const LOCAL_ONLY_COLUMNS = new Set(["tenant_id", "contact_ids", "investor_feedbacks", "disposition", "reasons", "next_action", "next_due_at", "owed", "reopen_condition", "note", "step", "last_contact_at", "fa_fee", "in_directory", "local_file_id", "board_rank"]);
+const LOCAL_ONLY_COLUMNS = new Set(["tenant_id", "contact_ids", "investor_feedbacks", "disposition", "reasons", "next_action", "next_due_at", "owed", "reopen_condition", "note", "step", "last_contact_at", "fa_fee", "in_directory", "local_file_id", "is_current", "board_rank"]);
 
 /** 值是人员编号（本地人员编号）的列：推送时换成云端用户编号。 */
 const PERSON_FIELDS = ["deal_owner", "internal_source", "team_members", "assignees", "attendees", "internal_attendees"] as const;

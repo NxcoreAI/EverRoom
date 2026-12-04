@@ -313,6 +313,15 @@ const api: NxcoreDesktopApi = {
     setActiveInstance: (id) => ipcRenderer.invoke('office:instance:set-active', id),
     closeInstance: (id) => ipcRenderer.invoke('office:instance:close', id),
     setWorkspaceBounds: (bounds) => ipcRenderer.send('office:workspace-bounds', bounds),
+    setChromeHidden: (id, hidden) => ipcRenderer.send('office:chrome-hidden', id, hidden),
+    showFloatBack: (rect) => ipcRenderer.send('office:float-back-show', rect),
+    hideFloatBack: () => ipcRenderer.send('office:float-back-hide'),
+    closeFloatBack: () => ipcRenderer.send('office:float-back-close'),
+    onFloatBackClose: (listener) => {
+      const handler = () => listener()
+      ipcRenderer.on('office:float-back-close', handler)
+      return () => ipcRenderer.removeListener('office:float-back-close', handler)
+    },
     /** Agent 生成 Office 文件的进度/完成事件（完成带 fileId 用于自动打开预览）。 */
     onAgentFile: (listener: (event: OfficeAgentFileEvent) => void) => {
       const handler = (_event: Electron.IpcRendererEvent, payload: OfficeAgentFileEvent) => listener(payload)

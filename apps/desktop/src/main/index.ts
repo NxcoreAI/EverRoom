@@ -181,6 +181,8 @@ import type { LocalAgentInstallation, LocalAgentWorkspaceBinding } from '../shar
 import { MigrationsGatewayBridge } from './gateway/migrations-gateway-bridge'
 import { MigrationCoordinator } from './migrations/coordinator'
 import { OfficePreviewRegistry, type AgentArtifactFailureReason } from './office/office-preview-registry'
+import { OfficeFloatBack } from './office/office-float-back'
+import { getPrimaryWindow, setPrimaryWindow } from './runtime/main-window'
 import { notifyPreviewRequested, previewRequestFromOpenResult } from './office/preview-request'
 
 // 应用名（悬停图标、窗口标题、安装包）的单一来源是 package.json 的 productName。
@@ -1052,6 +1054,8 @@ const officePreviewRegistry = new OfficePreviewRegistry(
   // everroom-material:// 素材回源：文件桥惰性取（网关启动后才赋值），每次调用现建（闭包零成本）。
   () => createEverroomMaterialResolver(() => officeFilesBridge),
 )
+/** 预览左上角悬浮返回按钮的小窗：主窗口建好时一起建，主窗口关掉时一起收。 */
+let floatBack: OfficeFloatBack | null = null
 /** 论文格式网关桥：网关就绪后赋值；pick 直传共用同一实例。 */
 let thesisFormatBridgeRef: ThesisFormatGatewayBridge | null = null
 
@@ -1150,16 +1154,16 @@ const screenMemoryController: ScreenMemoryController = createScreenMemoryControl
 
 function sendPendingAgentNotificationTarget(): void {
   const target = pendingAgentNotificationTarget
-  const window = BrowserWindow.getAllWindows()[0]
-  if (!target || !window || window.isDestroyed() || window.webContents.isDestroyed() || window.webContents.isLoadingMainFrame()) return
+  const window = getPrimaryWindow()
+  if (!target || !window || window.webContents.isDestroyed() || window.webContents.isLoadingMainFrame()) return
   pendingAgentNotificationTarget = null
   window.webContents.send('notifications:open-target', target)
 }
 
 function openAgentNotificationTarget(target: AgentNotificationTarget): void {
   pendingAgentNotificationTarget = target
-  let window = BrowserWindow.getAllWindows()[0]
-  if (!window || window.isDestroyed()) {
+  let window = getPrimaryWindow()
+  if (!window) {
     window = createWindow()
   }
   if (window.isMinimized()) window.restore()
@@ -1246,6 +1250,14 @@ ipcMain.handle('office:instance:set-active', (event, id: unknown) => {
   return officePreviewRegistry.setActive(id === null ? null : id)
 })
 
+// 极简模式：资料页原位预览开着的时候，收起该实例编辑器自己的操作栏（Ribbon、状态栏等）。
+ipcMain.on('office:chrome-hidden', (event, id: unknown, hidden: unknown) => {
+  const window = BrowserWindow.fromWebContents(event.sender)
+  if (!window || window.isDestroyed() || typeof id !== 'string' || typeof hidden !== 'boolean') return
+  officePreviewRegistry.setChromeHidden(id, hidden)
+})
+
+
 ipcMain.handle('office:instance:close', async (event, id: unknown) => {
   const window = BrowserWindow.fromWebContents(event.sender)
   if (!window || window.isDestroyed()) throw new Error('谦恒资本主窗口不可用。')
@@ -1255,10 +1267,10 @@ ipcMain.handle('office:instance:close', async (event, id: unknown) => {
 })
 
 function focusMainWindow(): void {
-  const window = BrowserWindow.getAllWindows()[0]
+  const window = getPrimaryWindow()
   // 窗口已销毁（如 before-quit 异步清理挂起后用户再点图标）：重建窗口，
   // 否则第二实例退出 + 第一实例无窗 = 点图标零反应（issue #179）。
-  if (!window || window.isDestroyed()) {
+  if (!window) {
     void createWindow()
     return
   }
@@ -1289,8 +1301,8 @@ function notifyLoginCallbackDropped(): void {
     buttons: ['好'],
     defaultId: 0,
   }
-  const window = BrowserWindow.getAllWindows()[0]
-  if (window && !window.isDestroyed()) void dialog.showMessageBox(window, options)
+  const window = getPrimaryWindow()
+  if (window) void dialog.showMessageBox(window, options)
   else void dialog.showMessageBox(options)
 }
 
@@ -3129,7 +3141,7 @@ async function openFileInAppPreview(
     return { openedWith: 'external' }
   }
 
-  const window = BrowserWindow.getAllWindows().find((candidate) => !candidate.isDestroyed()) ?? null
+  const window = getPrimaryWindow()
   if (!window) throw new Error('谦恒资本主窗口不可用。')
   if (options?.focusWindow) {
     if (window.isMinimized()) window.restore()
@@ -4757,6 +4769,19 @@ function createWindow(): BrowserWindow {
       useSystemPicker: true,
     })
   }
+  // 主窗口登记 + 预览的悬浮返回按钮：按钮窗跟着主窗口走，主窗口没了它一起收。
+  setPrimaryWindow(window)
+  floatBack?.dispose()
+  floatBack = new OfficeFloatBack(window, () => {
+    if (!window.isDestroyed()) window.webContents.send('office:float-back-close')
+  })
+  // 旧窗口晚关（新窗口已经建好）时不能把新窗口的登记和按钮窗一起清掉。
+  window.on('closed', () => {
+    if (getPrimaryWindow() !== window) return
+    floatBack?.dispose()
+    floatBack = null
+    setPrimaryWindow(null)
+  })
   window.once('ready-to-show', () => window.show())
   window.webContents.on('did-finish-load', () => sendPendingAgentNotificationTarget())
   // 渲染进程崩溃（OOM/原生崩溃）默认留下永久白屏窗口；记日志并整页重载。
@@ -5384,7 +5409,7 @@ if (hasSingleInstanceLock) app.whenReady().then(async () => {
     await highRiskImports.initialize()
     const filesGatewayBridge = new FilesGatewayBridge(gatewaySupervisor, highRiskImports)
     filesGatewayBridgeRef = filesGatewayBridge
-    migrationCoordinator = new MigrationCoordinator(new MigrationsGatewayBridge(gatewaySupervisor), filesGatewayBridge, () => BrowserWindow.getAllWindows()[0] ?? null, join(dataDirectory, 'migrations', 'sources.json'), join(dataDirectory, 'backups'))
+    migrationCoordinator = new MigrationCoordinator(new MigrationsGatewayBridge(gatewaySupervisor), filesGatewayBridge, () => getPrimaryWindow(), join(dataDirectory, 'migrations', 'sources.json'), join(dataDirectory, 'backups'))
     await migrationCoordinator.initialize()
     registerMigrationHandlers(migrationCoordinator)
     void migrationCoordinator.restoreCherrySync()
