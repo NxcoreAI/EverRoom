@@ -11,9 +11,49 @@ import { eq } from "drizzle-orm";
 import type { GatewayDatabase } from "../../infrastructure/database/client.js";
 import { faProjects, gatewayMetadata, projectCloudMounts } from "../../infrastructure/database/schema.js";
 import { AListClient, type AListEntry } from "./alist-client.js";
+import {
+  CLOUD_DRIVE_ERROR_CODES,
+  CLOUD_DRIVE_IMAGE_SCAN_MAX_DEPTH,
+  CLOUD_DRIVE_IMAGE_SCAN_MAX_DIRS,
+  CLOUD_DRIVE_MATERIAL_MAX_BYTES,
+} from "./contract.js";
 import { SaasCloudClient, type CloudDriveSessionLike } from "./saas-client.js";
+import { prepareMaterialImage } from "./image-material.js";
+import { sniffImageMime } from "../../infrastructure/image-mime.js";
 
 const CONFIG_KEY = "cloud_drive_config";
+
+/** 「列图片」认的扩展名。与 file_search 找图用的那组一致。 */
+const IMAGE_FILE_PATTERN = /\.(png|jpe?g|webp|gif)$/i;
+
+/**
+ * 「列图片」扫目录的顺序依据：目录名带这些词的多半是素材或关键页面，优先扫；
+ * 带渲染、交付、页图这类词的是报告分期产物（成百上千张逐页渲染），扫它们只会耗光目录预算。
+ */
+/** 素材路径：路径上带着这类目录名，说明是素材组，先扫、也只沿它往深里钻。 */
+const MATERIAL_PATH_PATTERN = /产品图|产品图片|产品照|宣传图|市场|测算|竞品|对标|亮点|单页|团队|图片|照片|截图|素材/i;
+const IMAGE_SCAN_SKIP_PATTERN = /render|渲染|deliver|交付|页图|diff|contact_|page[-_]?\d/i;
+
+function formatMegabytes(bytes: number): string {
+  return `${(bytes / 1048576).toFixed(1)} MB`;
+}
+
+/** 列图片时的一行：`relativePath` 相对挂载目录，原样交给「登记进素材库」。 */
+export interface CloudImageEntry {
+  readonly relativePath: string;
+  readonly name: string;
+  readonly size: number;
+  readonly modified: string | null;
+}
+
+/** 列图片的结果：按目录归组，便于助手看「哪一类素材在哪」。 */
+export interface CloudImageScan {
+  readonly root: string;
+  readonly images: readonly CloudImageEntry[];
+  /** 扫过的目录数；到上限时 `truncated` 为真，剩下的目录没扫。 */
+  readonly scannedDirs: number;
+  readonly truncated: boolean;
+}
 
 /** 两条路共用的客户端面。 */
 export type CloudDriveClient = Pick<AListClient, "me" | "list" | "mkdir" | "get" | "put" | "download">;
@@ -29,6 +69,14 @@ export interface CloudDriveStatus {
   readonly reachable: boolean;
   readonly username: string | null;
   readonly error: string | null;
+}
+
+/** 云盘操作的错误：带契约里的错误码，工具层照原样转给助手。 */
+export class CloudDriveError extends Error {
+  constructor(readonly code: string, readonly retryable: boolean, message: string) {
+    super(message);
+    this.name = "CloudDriveError";
+  }
 }
 
 export interface CloudDriveMount {
@@ -118,6 +166,21 @@ function clientOf(config: CloudDriveConfig): CloudDriveClient {
   return new AListClient(config.baseUrl, config.token);
 }
 
+/** 云盘图片登记进素材库后的结果：`ref` 可直接作为 PPT 配图地址。 */
+export interface CloudImageMaterial {
+  readonly ref: string;
+  readonly relativePath: string;
+  /** 入库（压缩后）的字节数。 */
+  readonly bytes: number;
+  /** 云盘原片的字节数。 */
+  readonly sourceBytes: number;
+  /** 是否缩过图（原片太大时按 PPT 需要的尺寸重编码）。 */
+  readonly resized: boolean;
+  readonly width: number | null;
+  readonly height: number | null;
+}
+
+/** 云盘服务新增/改动的依赖注入：素材库（PPT 配图用的 CAS）和文件库（登记成资料）。 */
 export interface CloudDriveServiceOptions {
   /** 测试注入假客户端的缝；生产默认真客户端。 */
   readonly clientFor?: (config: CloudDriveConfig) => CloudDriveClient;
@@ -128,17 +191,41 @@ export interface CloudDriveServiceOptions {
     readonly dataDir: string;
     readonly ocr: () => import("../../infrastructure/local-ocr.js").LocalOcr | null;
   };
+  /** 素材库：云盘图片按内容哈希存进同一个对象库，返回 everroom-material:// 引用。 */
+  readonly materials?: () => CloudDriveMaterialSink | null;
+  /** 文件库：把云盘图片登记成「资料」条目，让 file_search 能按文件名找到。 */
+  readonly files?: () => CloudDriveFileRegistrar | null;
+}
+
+/** 素材库的最小面：SDK 里只用到这一个方法。 */
+export interface CloudDriveMaterialSink {
+  saveImageBlob(buffer: Buffer, mime: string): Promise<{ contentHash: string }>;
+}
+
+/** 文件库的最小面：登记一个图片文件，返回它在库里的条目编号。 */
+export interface CloudDriveFileRegistrar {
+  upload(input: {
+    filename: string;
+    buffer: Buffer;
+    mime: string;
+    assetKind: "photo";
+    originChannel: string;
+  }): Promise<{ fileId: string; deduped: boolean }>;
 }
 
 export class CloudDriveService {
   private readonly clientFor: (config: CloudDriveConfig) => CloudDriveClient;
   private readonly session: () => CloudDriveSessionLike | null;
   private readonly extract: CloudDriveServiceOptions["extract"] | undefined;
+  private readonly materials: () => CloudDriveMaterialSink | null;
+  private readonly files: () => CloudDriveFileRegistrar | null;
 
   constructor(private readonly db: GatewayDatabase, options: CloudDriveServiceOptions = {}) {
     this.clientFor = options.clientFor ?? clientOf;
     this.session = options.session ?? (() => null);
     this.extract = options.extract;
+    this.materials = options.materials ?? (() => null);
+    this.files = options.files ?? (() => null);
   }
 
   private readConfig(): CloudDriveConfig | null {
@@ -351,14 +438,286 @@ export class CloudDriveService {
     return remotePath;
   }
 
-  /** 读挂载目录里的一个文件。fileName 相对挂载目录。 */
-  async readFile(dealId: string, fileName: string): Promise<Buffer> {
+  /**
+   * 把助手给的 fileName 解析成挂载目录里的真实相对路径。
+   * 助手可能给裸文件名、少了一层的子路径，或者连挂载目录一起给的全路径；这里按顺序试：
+   * 1. 挂载目录 + fileName 能读到（列它的父目录核一遍），就用它；
+   * 2. 否则按文件名在挂载目录里递归查找，恰好一处命中就用它；
+   * 3. 都没有就报「找不到」，并列出挂载目录，让助手照真实路径重新给——不把错路径送到云端。
+   */
+  private async resolveFileInMount(
+    client: CloudDriveClient,
+    mount: CloudDriveMount,
+    fileName: string,
+  ): Promise<string> {
+    const root = mount.drivePath.replace(/\/+$/, "") || "/";
+    const normalized = fileName.trim().replace(/\/+/g, "/").replace(/^\/+/, "");
+    if (!normalized || normalized.split("/").some((segment) => segment === ".." || segment === ".")) {
+      throw new CloudDriveError(CLOUD_DRIVE_ERROR_CODES.invalidPath, false, "文件名不合法：不能为空，也不能带 . 或 .. 段。");
+    }
+    const candidates: string[] = [];
+    const full = `${root}/${normalized}`;
+    candidates.push(full);
+    // 给了全路径（前面带了挂载目录的一部分）也认。
+    if (root !== "/" && full.toLowerCase().startsWith(`${root.toLowerCase()}/`)) {
+      const stripped = full.slice(root.length + 1);
+      if (stripped !== normalized) candidates.push(`${root}/${stripped}`);
+    }
+    for (const candidate of candidates) {
+      const hit = await this.fileExists(client, candidate);
+      if (hit) return candidate.slice(root.length + 1).replace(/^\/+/, "");
+    }
+    // fileName 看起来像全路径（前面带着挂载目录的一部分，如 "1. Live Deal/CYPLORE_天使轮/…"）：
+    // 从挂载目录的各层名字往后剥，直到剩下的部分能在挂载目录里找到。
+    const segments = normalized.split("/");
+    const rootSegments = root.split("/").filter(Boolean);
+    for (let skip = 0; skip < segments.length - 1; skip += 1) {
+      const tail = segments.slice(skip).join("/");
+      if (!rootSegments.some((segment) => segment === segments[skip])) continue;
+      const stripped = await this.tryExisting(client, root, tail);
+      if (stripped) return stripped;
+    }
+    const wantBase = normalized.slice(normalized.lastIndexOf("/") + 1);
+    const matches = await this.findByBaseName(client, root, wantBase);
+    if (matches.length === 1) return matches[0]!;
+    if (matches.length > 1) {
+      throw new CloudDriveError(
+        CLOUD_DRIVE_ERROR_CODES.notFound,
+        false,
+        `挂载目录里有 ${String(matches.length)} 个同名文件，请给完整相对路径：${matches.slice(0, 6).join("；")}`,
+      );
+    }
+    const entries = await client.list(root);
+    const listing = entries.slice(0, 40).map((entry) => `${entry.isDir ? "目录" : "文件"}  ${entry.name}${entry.isDir ? "/" : ""}`).join("\n");
+    throw new CloudDriveError(
+      CLOUD_DRIVE_ERROR_CODES.notFound,
+      false,
+      `在项目挂载目录 ${root} 里找不到「${wantBase}」。挂载目录下现有：\n${listing || "（空目录）"}\n换别的写法重试没有意义，先按上面的目录名核对文件在哪一层。`,
+    );
+  }
+
+  /** 列图片时的一行：`relativePath` 相对挂载目录，原样交给「登记进素材库」。 */
+  /** 绝对路径处的文件存在吗：列父目录按名字核，不靠 stat 抛错来猜。 */
+  private async fileExists(client: CloudDriveClient, absolutePath: string): Promise<boolean> {
+    const parent = absolutePath.slice(0, absolutePath.lastIndexOf("/")) || "/";
+    const base = absolutePath.slice(absolutePath.lastIndexOf("/") + 1);
+    try {
+      const entries = await client.list(parent);
+      return entries.some((entry) => !entry.isDir && entry.name === base);
+    } catch {
+      return false;
+    }
+  }
+
+  /** 相对挂载目录的路径能读到就返回它本身，读不到返回 null。 */
+  private async tryExisting(client: CloudDriveClient, root: string, relative: string): Promise<string | null> {
+    const absolute = `${root === "/" ? "" : root}/${relative}`;
+    return (await this.fileExists(client, absolute)) ? relative : null;
+  }
+
+  /** 在挂载目录里按文件名递归查找，返回相对挂载目录的路径。最多下探 4 层、每层看 200 项。 */
+  private async findByBaseName(client: CloudDriveClient, root: string, baseName: string): Promise<string[]> {
+    const found: string[] = [];
+    const walk = async (dirPath: string, prefix: string, depth: number): Promise<void> => {
+      if (depth > 4 || found.length > 8) return;
+      const entries = await client.list(dirPath);
+      for (const entry of entries.slice(0, 200)) {
+        const childPath = `${dirPath === "/" ? "" : dirPath}/${entry.name}`;
+        const childRelative = prefix ? `${prefix}/${entry.name}` : entry.name;
+        if (entry.isDir) {
+          await walk(childPath, childRelative, depth + 1);
+        } else if (entry.name === baseName) {
+          found.push(childRelative);
+        }
+      }
+    };
+    await walk(root, "", 1);
+    return found;
+  }
+
+  /** 读挂载目录里的一个文件。fileName 相对挂载目录；给错了会在挂载目录里先找再报。 */
+  async readFile(dealId: string, fileName: string): Promise<{ buffer: Buffer; relativePath: string; size: number | null }> {
     const mount = this.requireMount(dealId);
-    const clean = fileName.trim().replace(/^\/+/, "");
-    if (!clean || clean.includes("..")) throw new Error("文件名不合法。");
     const client = this.requireClient();
-    const info = await client.get(`${mount.drivePath.replace(/\/+$/, "")}/${clean}`);
-    return client.download(info.rawUrl);
+    const relative = await this.resolveFileInMount(client, mount, fileName);
+    const root = mount.drivePath.replace(/\/+$/, "");
+    const info = await client.get(`${root}/${relative}`);
+    const size = await this.sizeOfRelative(client, root, relative);
+    return { buffer: await client.download(info.rawUrl), relativePath: relative, size };
+  }
+
+  /**
+   * 在项目挂载目录里按扩展名找图片，按目录分组给出。
+   * 跳过以 . 开头的目录（工具痕迹、缓存），限制层数与目录数：一次扫完整棵树会触发云端限流。
+   */
+  async listImages(dealId: string, options: { readonly maxDepth?: number } = {}): Promise<CloudImageScan> {
+    const mount = this.requireMount(dealId);
+    const client = this.requireClient();
+    const root = mount.drivePath.replace(/\/+$/, "") || "/";
+    const maxDepth = Math.min(Math.max(Math.trunc(options.maxDepth ?? CLOUD_DRIVE_IMAGE_SCAN_MAX_DEPTH), 1), CLOUD_DRIVE_IMAGE_SCAN_MAX_DEPTH);
+    const images: CloudImageEntry[] = [];
+    const seen = new Set<string>([root]);
+    // 只沿素材路径钻浅层，另外再跑一遍「按目录名找素材目录」的深搜：
+    // 一层层扫的话，工作底稿这种平铺目录会在到达「4. 融资材料收集」之前就把预算吃光。
+    let level: string[] = [root];
+    let scannedDirs = 0;
+    let truncated = false;
+    // 路径里有没有素材类目录名（产品图、市场测算、竞品…）：带这类词的目录先扫、优先深入。
+    const onMaterialPath = (dirPath: string): boolean => MATERIAL_PATH_PATTERN.test(dirPath);
+
+    // 深搜：只有名字带素材词（或因父目录是素材目录而算在素材路径上）的目录才列进结果；
+    // 为找它而列的普通父目录（如「4. 融资材料收集」）不计预算——它们子目录少，开销小。
+    const deepScan = async (dir: string, depth: number): Promise<void> => {
+      let entries: AListEntry[];
+      try {
+        entries = await client.list(dir);
+      } catch {
+        return;
+      }
+      const materialDir = onMaterialPath(dir);
+      if (materialDir && scannedDirs >= CLOUD_DRIVE_IMAGE_SCAN_MAX_DIRS) { truncated = true; return; }
+      if (materialDir) scannedDirs += 1;
+      for (const entry of entries) {
+        if (!entry.isDir) continue;
+        if (entry.name.startsWith(".")) continue;
+        if (IMAGE_SCAN_SKIP_PATTERN.test(entry.name)) continue;
+        const child = dir === "/" ? `/${entry.name}` : `${dir}/${entry.name}`;
+        if (seen.has(child)) continue;
+        if (!onMaterialPath(child)) {
+          // 普通目录：只往下找素材目录，不列文件、不计预算。
+          if (depth + 2 < maxDepth) await deepScan(child, depth + 1);
+          continue;
+        }
+        if (scannedDirs >= CLOUD_DRIVE_IMAGE_SCAN_MAX_DIRS) { truncated = true; return; }
+        seen.add(child);
+        scannedDirs += 1;
+        for (const file of await client.list(child).catch(() => [] as AListEntry[])) {
+          if (file.isDir || !IMAGE_FILE_PATTERN.test(file.name)) continue;
+          const absolute = `${child}/${file.name}`;
+          images.push({
+            relativePath: root === "/" ? absolute.slice(1) : absolute.slice(root.length + 1),
+            name: file.name,
+            size: file.size,
+            modified: file.modified,
+          });
+        }
+        if (depth + 1 < maxDepth) await deepScan(child, depth + 1);
+      }
+    };
+    await deepScan(root, 0);
+    for (let depth = 0; depth < maxDepth && level.length > 0; depth += 1) {
+      // 素材路径排在前面扫：预算有限时先保证素材，不先喂给报告产物。
+      level = [
+        ...level.filter(onMaterialPath),
+        ...level.filter((dir) => !onMaterialPath(dir)),
+      ];
+      const next: string[] = [];
+      for (const dir of level) {
+        if (scannedDirs >= CLOUD_DRIVE_IMAGE_SCAN_MAX_DIRS) {
+          truncated = true;
+          break;
+        }
+        scannedDirs += 1;
+        let entries: AListEntry[];
+        try {
+          entries = await client.list(dir);
+        } catch {
+          continue;
+        }
+        for (const entry of entries) {
+          if (entry.isDir) {
+            if (entry.name.startsWith(".")) continue;
+            // 报告渲染产物（render/交付/逐页图）整目录跳过：它们不是配图素材，还会吃光目录预算。
+            if (IMAGE_SCAN_SKIP_PATTERN.test(entry.name)) continue;
+            const child = dir === "/" ? `/${entry.name}` : `${dir}/${entry.name}`;
+            if (seen.has(child)) continue;
+            seen.add(child);
+            next.push(child);
+            continue;
+          }
+          if (!IMAGE_FILE_PATTERN.test(entry.name)) continue;
+          const absolute = dir === "/" ? `/${entry.name}` : `${dir}/${entry.name}`;
+          images.push({
+            relativePath: root === "/" ? absolute.slice(1) : absolute.slice(root.length + 1),
+            name: entry.name,
+            size: entry.size,
+            modified: entry.modified,
+          });
+        }
+      }
+      if (truncated) break;
+      // 下一层排序：素材路径上的目录先扫，其余保持发现顺序。一层只有几十个目录时影响不大；
+      // 平铺目录（工作底稿）一次冒出上百个子目录时，这一步决定预算花在素材上还是报告产物上。
+      const prioritized = next.filter(onMaterialPath);
+      if (prioritized.length > 0) level = [...prioritized, ...next.filter((dir) => !onMaterialPath(dir))];
+      else level = next;
+    }
+    // 算完再统一看预算有没有真的用完（最后一层扫完不算截断）。
+    return { root, images, scannedDirs, truncated: truncated || scannedDirs >= CLOUD_DRIVE_IMAGE_SCAN_MAX_DIRS };
+  }
+
+  /**
+   * 把云盘图片登记进本地素材库：字节按内容哈希存进 PPT 配图同一个对象库，
+   * 同时登记进文件库（资料），让 file_search 按文件名也能找到。
+   * 返回的 ref 可直接作为 PPT 配图地址。
+   */
+  async registerImageAsMaterial(dealId: string, fileName: string): Promise<CloudImageMaterial> {
+    const reading = await this.readFile(dealId, fileName);
+    if (reading.size !== null && reading.size > CLOUD_DRIVE_MATERIAL_MAX_BYTES) {
+      throw new CloudDriveError(
+        CLOUD_DRIVE_ERROR_CODES.payloadTooLarge,
+        false,
+        `「${reading.relativePath}」有 ${formatMegabytes(reading.size)}，超过单张上限 ${formatMegabytes(CLOUD_DRIVE_MATERIAL_MAX_BYTES)}，不适合直接进 PPT。换一张更小的图。`,
+      );
+    }
+    const mime = sniffImageMime(reading.buffer);
+    if (!mime) {
+      throw new CloudDriveError(
+        CLOUD_DRIVE_ERROR_CODES.invalidPath,
+        false,
+        `「${reading.relativePath}」不是可识别的图片（支持 PNG、JPEG、WebP、GIF）。`,
+      );
+    }
+    const sink = this.materials();
+    if (!sink) throw new Error("素材库不可用：这个部署没有接素材对象库。");
+    // 原片常到 20~40 MB、四五千像素宽：先进 PPT 用的尺寸再入库，PPT 文件才不会臃肿。
+    const prepared = await prepareMaterialImage(reading.buffer, mime);
+    const { contentHash } = await sink.saveImageBlob(prepared.buffer, prepared.mime);
+    // 登记失败不挡配图：file_search 找不到时，PPT 仍然能用这个引用。
+    const registrar = this.files();
+    if (registrar) {
+      const baseName = reading.relativePath.slice(reading.relativePath.lastIndexOf("/") + 1);
+      await registrar.upload({
+        filename: baseName,
+        buffer: prepared.buffer,
+        mime: prepared.mime,
+        assetKind: "photo",
+        originChannel: "cloud-drive",
+      }).catch(() => undefined);
+    }
+    return {
+      ref: `everroom-material://${contentHash}`,
+      relativePath: reading.relativePath,
+      bytes: prepared.buffer.byteLength,
+      sourceBytes: reading.buffer.byteLength,
+      resized: prepared.resized,
+      width: prepared.width,
+      height: prepared.height,
+    };
+  }
+
+  /** 文件大小：列出父目录按名字取；取不到返回 null（不因为一次列目录失败挡掉读文件）。 */
+  private async sizeOfRelative(client: CloudDriveClient, root: string, relative: string): Promise<number | null> {
+    const absolute = `${root === "/" ? "" : root}/${relative}`;
+    const parent = absolute.slice(0, absolute.lastIndexOf("/")) || "/";
+    const base = absolute.slice(absolute.lastIndexOf("/") + 1);
+    try {
+      const entries = await client.list(parent);
+      const hit = entries.find((entry) => !entry.isDir && entry.name === base);
+      return hit ? hit.size : null;
+    } catch {
+      return null;
+    }
   }
 
   /**
@@ -366,14 +725,15 @@ export class CloudDriveService {
    * 纯文本直接读。原来把字节当 UTF-8 吐出来，二进制文件全是乱码，助手读不到内容。
    * 返回 markdown 文本和格式；不支持的格式如实报。
    */
-  async readText(dealId: string, fileName: string): Promise<{ text: string; format: string }> {
-    const buffer = await this.readFile(dealId, fileName);
-    const base = fileName.trim().replace(/^\/+/, "").slice(fileName.trim().lastIndexOf("/") + 1);
+  async readText(dealId: string, fileName: string): Promise<{ text: string; format: string; relativePath: string }> {
+    const { buffer, relativePath } = await this.readFile(dealId, fileName);
+    // 文件名以实际读到的那份为准：助手给的路径可能少了目录，展示和解析都要用真实路径。
+    const base = relativePath.slice(relativePath.lastIndexOf("/") + 1);
     const extractor = this.extract;
     if (!extractor) {
       // 没接解析器（测试或最小部署）：纯文本按 UTF-8；二进制如实拒绝，不再吐乱码。
       const guessed = /\.(txt|md|markdown|csv|tsv|json|xml|html?|log)$/i.test(base);
-      if (guessed) return { text: buffer.toString("utf8"), format: "text" };
+      if (guessed) return { text: buffer.toString("utf8"), format: "text", relativePath };
       throw new Error(`不能直接读 ${base} 的内容：这个部署没有接文档解析。`);
     }
     const { readDocument } = await import("../document-understanding/readers/index.js");
@@ -384,7 +744,7 @@ export class CloudDriveService {
         dataDir: extractor.dataDir,
         ocr: extractor.ocr(),
       });
-      return { text: reading.markdown, format: reading.format };
+      return { text: reading.markdown, format: reading.format, relativePath };
     } catch (cause) {
       const message = cause instanceof Error ? cause.message : String(cause);
       if (message === "document_format_not_supported") {

@@ -482,6 +482,7 @@ export function officePlugin(
     description: "按系统提示词内联 pptx skill（<skill name=\"pptx\">）的方法，写一个完整的 pptxgenjs 构建脚本，一次性生成整册 .pptx 并保存到文件库。"
       + "写脚本前必须先调用 file_search（extension 传 [\"png\",\"jpg\",\"jpeg\",\"webp\",\"gif\"]，scope 传 library）查看资料库图片素材："
       + "有与主题相关的图就用条目的 materialRef（everroom-material://…）原样作为 addImage 的 path，不要凭空不配图。"
+      + "资料库没有相关图时，先调 cloud_drive_images 列项目云盘里的图片（按目录名判断用途），选中的图调 cloud_drive_material 换回 everroom-material:// 引用再配图；不要在云盘有图时说不配图。"
       + "脚本硬约定（其余设计规范一律以 skill 全文为准）：CommonJS 写法（require()，不要 import 语法，环境不装包）；"
       + "require 白名单只有 'pptxgenjs' 与 'pptx/apply_theme.js'（需要结构化 deck 主题色时用后者，路径相对当前目录写 \"deck.pptx\"）；"
       + "先设 pres.layout = \"LAYOUT_WIDE\"（13.33×7.5 英寸），最后一步必须 await pres.writeFile({ fileName: \"deck.pptx\" })；"

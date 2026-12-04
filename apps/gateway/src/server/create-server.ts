@@ -1243,6 +1243,9 @@ export async function createServer(config: GatewayConfig, overrides: ServerOverr
   }, config.dataDir);
   screenMemoryService.initialize();
   const filesServiceRef: { current: FilesService | null } = { current: null };
+  // 云盘图片登记成配图素材用：materialsService 与 filesService 都在本函数后半段创建，晚绑定取。
+  const cloudDriveMaterialsRef: { current: MaterialsService | null } = { current: null };
+  const cloudDriveFilesRef: { current: FilesService | null } = { current: null };
   const documentUnderstandingRef: { current: DocumentUnderstandingService | null } = { current: null };
   // FA 数据 MCP：助手读写 FA 数据的入口。工具都走 FaDataService，和界面改的是同一份数据、守同一套规则。
   // 文件库晚于这里创建，调用时才取。
@@ -1334,6 +1337,9 @@ export async function createServer(config: GatewayConfig, overrides: ServerOverr
     session: () => faCloudSessionForCloudDrive?.currentSession() ?? null,
     // 读文件时把 PDF/Office 这类二进制解析成文字（readDocument），纯文本原样读。
     extract: { dataDir: config.dataDir, ocr: () => localOcrRef.current },
+    // 云盘图片登记成 PPT 配图素材：素材库按内容哈希存字节，文件库让 file_search 能按文件名找到。
+    materials: () => cloudDriveMaterialsRef.current,
+    files: () => cloudDriveFilesRef.current,
   });
   const primaryIntegrations: AgentRuntimeIntegrationOptions = {
     externalCalls,
@@ -1713,6 +1719,7 @@ export async function createServer(config: GatewayConfig, overrides: ServerOverr
   // 删除级联经钩子回调 knowledge（wiki 清理）与 memory（文档删除）。
   const filesService = new FilesService(db, config.dataDir);
   filesServiceRef.current = filesService;
+  cloudDriveFilesRef.current = filesService;
   // 论文排版管线：模版解析与装订映射走子代理，渲染走桌面 office-bridge。
   const thesisFormatService = new ThesisFormatService({
     db,
@@ -1725,6 +1732,7 @@ export async function createServer(config: GatewayConfig, overrides: ServerOverr
   const materialsService = new MaterialsService(db, config.dataDir);
   screenMemoryMaterialsRef.current = materialsService;
   materialsSearchRef.current = materialsService;
+  cloudDriveMaterialsRef.current = materialsService;
   // Word 配图（word_agent_illustration）与 PPT 配图共用素材对象库：
   // 生图产物按内容哈希入库，读回字节再插进文档。
   const illustrationImageGenerator = new SlidesStyleImageGenerator(aiRelaySessions, materialsService);

@@ -8,7 +8,7 @@ import { isFaRun } from "../fa-data-mcp/scope.js";
 import type { CloudDriveService } from "./service.js";
 import { CLOUD_DRIVE_TOOLS, executeCloudDriveTool } from "./tools.js";
 
-const READ_ONLY_TOOLS = new Set(["cloud_drive_status", "cloud_drive_list", "cloud_drive_mount_info"]);
+const READ_ONLY_TOOLS = new Set(["cloud_drive_status", "cloud_drive_list", "cloud_drive_mount_info", "cloud_drive_images"]);
 
 export function createCloudDrivePiTools(service: CloudDriveService): PiAgentRuntimeTool[] {
   return CLOUD_DRIVE_TOOLS.map((definition) => ({
@@ -23,7 +23,8 @@ export function createCloudDrivePiTools(service: CloudDriveService): PiAgentRunt
         kind: "run",
         roomId: input.roomId ?? null,
       });
-      return { content: outcome.text };
+      // 失败时把错误码带给运行时：轨迹里不再把失败显示成“已完成”。
+      return outcome.ok ? { content: outcome.text } : { content: outcome.text, details: { ok: false, code: outcome.code, retryable: outcome.retryable } };
     },
   }));
 }

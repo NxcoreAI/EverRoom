@@ -4,6 +4,7 @@
  * 接口契约见 everroom_fa_saas 的 fa-cloud-drive.controller.ts。
  */
 import type { AListEntry } from "./alist-client.js";
+import { CLOUD_DRIVE_ERROR_CODES, classifyUpstreamStatus } from "./contract.js";
 
 /** 桌面端交给网关的云端登录态（fa-sync 的 FaCloudSession.currentSession()）。 */
 export interface CloudDriveSessionLike {
@@ -29,6 +30,12 @@ interface CloudDriveGetDto {
 
 const REQUEST_TIMEOUT_MS = 60_000;
 
+/** 云端按契约回的错误码：原样带上来，工具层据此决定能不能重试。 */
+interface CloudDriveErrorDto {
+  readonly code?: unknown;
+  readonly message?: unknown;
+}
+
 export class SaasCloudClient {
   private readonly base: string;
 
@@ -52,9 +59,18 @@ export class SaasCloudClient {
       if (init.body !== undefined) requestInit.body = init.body;
       const response = await fetch(url, requestInit);
       if (!response.ok) {
-        const payload = (await response.json().catch(() => null)) as { message?: unknown } | null;
+        const payload = (await response.json().catch(() => null)) as CloudDriveErrorDto | null;
         const message = typeof payload?.message === "string" && payload.message ? payload.message : `云端云盘服务请求失败（${response.status}）`;
-        throw new Error(message);
+        // 云端保留了上游的状态分类（404 报不存在、429 报限流、5xx 报上游故障）；没带码时才按状态码兜底。
+        const code = typeof payload?.code === "string" && payload.code
+          ? payload.code
+          : classifyUpstreamStatus(response.status);
+        const error = new Error(message) as Error & { code: string; retryable: boolean; status: number };
+        error.code = code;
+        error.status = response.status;
+        // 限流不自动重试：立刻重试只会把限流拖得更长，交给助手隔一会儿再试。
+        error.retryable = code === CLOUD_DRIVE_ERROR_CODES.upstream;
+        throw error;
       }
       if (response.status === 204) return null;
       return await response.json();

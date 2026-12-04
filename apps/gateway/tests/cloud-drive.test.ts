@@ -8,7 +8,7 @@ import { createFaWorkbenchDb, seedRoom, type FaTestDb } from "./fa-workbench-tes
 import type { AListClient, AListEntry } from "../src/modules/cloud-drive/alist-client.js";
 import { CloudDriveService } from "../src/modules/cloud-drive/service.js";
 import { cloudDriveRoutes } from "../src/modules/cloud-drive/routes.js";
-import { executeCloudDriveTool } from "../src/modules/cloud-drive/tools.js";
+import { executeCloudDriveTool, resetCloudDriveRetryStateForTests } from "../src/modules/cloud-drive/tools.js";
 
 /** 假 AList：内存里摆一棵目录树，list/mkdir/put/get 都按树走。 */
 class FakeAList {
@@ -250,11 +250,42 @@ describe("云盘：挂载目录里的读写", () => {
     const remotePath = await test.service.writeFile(deal.id, "交割/TS-v1.md", Buffer.from("# 条款清单", "utf8"));
     expect(remotePath).toBe("/高能科技/交割/TS-v1.md");
     expect(test.fake.dirs.has("/高能科技/交割")).toBe(true);
-    expect((await test.service.readFile(deal.id, "交割/TS-v1.md")).toString("utf8")).toBe("# 条款清单");
+    const read = await test.service.readFile(deal.id, "交割/TS-v1.md");
+    expect(read.buffer.toString("utf8")).toBe("# 条款清单");
+    expect(read.relativePath).toBe("交割/TS-v1.md");
 
     await expect(test.service.writeFile(deal.id, "../逃逸.md", Buffer.alloc(0))).rejects.toThrow(/不合法/u);
-    // 绝对路径不逃逸：被当作挂载目录下的相对路径，目录里没有就报找不到。
-    await expect(test.service.readFile(deal.id, "/etc/passwd")).rejects.toThrow(/文件不存在/u);
+    // 绝对路径不逃逸：被当作挂载目录下的相对路径；挂载目录里没有这个文件，列一遍目录后明确报找不到。
+    await expect(test.service.readFile(deal.id, "/etc/passwd")).rejects.toThrow(/找不到|文件不存在/u);
+  });
+
+  it("文件名给错时先在挂载目录里找：裸文件名、挂了多层目录的路径都能读到，找不到列出目录", async () => {
+    seedRoom(test.db, "room-resolve", "解析项目", "项目");
+    const deal = test.db
+      .insert(faProjects)
+      .values({ id: "deal-resolve", roomId: "room-resolve", shortName: "解析项目" })
+      .returning()
+      .get();
+    await test.service.setMount(deal.id, "/高能科技");
+    await test.service.writeFile(deal.id, "4. 融资材料收集/六、财务数据/财务三表.txt", Buffer.from("财务三表内容", "utf8"));
+    await test.service.writeFile(deal.id, "4. 融资材料收集/BP.md", Buffer.from("bp 正文", "utf8"));
+
+    // 裸文件名：递归找到一个，按它读（纯文本按原文返回）。
+    const bare = await test.service.readText(deal.id, "财务三表.txt");
+    expect(bare.relativePath).toBe("4. 融资材料收集/六、财务数据/财务三表.txt");
+    expect(bare.text).toBe("财务三表内容");
+    // 少了一层目录：按文件名兜底找到同一份。
+    const missingLevel = await test.service.readText(deal.id, "六、财务数据/财务三表.txt");
+    expect(missingLevel.relativePath).toBe("4. 融资材料收集/六、财务数据/财务三表.txt");
+    // 带着外层目录名（像全路径，但前面是多余前缀）：剥掉前缀找到。
+    const prefixed = await test.service.readText(deal.id, "融资材料收集/BP.md");
+    expect(prefixed.relativePath).toBe("4. 融资材料收集/BP.md");
+
+    // 找不到：报不存在并把挂载目录列出来，而不是把错路径送到云端。
+    await expect(test.service.readText(deal.id, "根本不存在的文件.pdf")).rejects.toThrow(/找不到「根本不存在的文件\.pdf」[\s\S]*立项材料/u);
+    // 同名两处：报找到几个，要求给完整路径。
+    await test.service.writeFile(deal.id, "立项材料/BP.md", Buffer.from("bp2", "utf8"));
+    await expect(test.service.readText(deal.id, "BP.md")).rejects.toThrow(/同名文件，请给完整相对路径/u);
   });
 
   it("读内容：纯文本原样读成文字；二进制没接解析器时如实拒绝，不吐乱码", async () => {
@@ -290,6 +321,174 @@ describe("云盘：挂载目录里的读写", () => {
     const reading = await service.readText("deal-text", "条款.pdf");
     expect(reading.format).toBe("pdf");
     expect(reading.text).toContain("Term sheet amount 5M");
+  });
+});
+
+describe("云盘：找图与配图素材", () => {
+  const PNG = Buffer.from(
+    "89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000d4944415478da63fcff1f0003050200ef9c53c10000000049454e44ae426082",
+    "hex",
+  );
+
+  it("列图片按目录分组，跳过点目录；文件名随便也能按上级目录判断用途", async () => {
+    seedRoom(test.db, "room-img", "找图项目", "项目");
+    test.db.insert(faProjects).values({ id: "deal-img", roomId: "room-img", shortName: "找图项目" }).returning().get();
+    await test.service.setMount("deal-img", "/高能科技");
+    await test.service.writeFile("deal-img", "4. 融资材料/产品图/1.png", PNG);
+    await test.service.writeFile("deal-img", "4. 融资材料/产品图/131.jpg", Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 0, 0, 0, 0, 0, 0, 0]));
+    await test.service.writeFile("deal-img", "4. 融资材料/说明.md", Buffer.from("不是图片", "utf8"));
+    await test.service.writeFile("deal-img", ".workbuddy/缓存.png", PNG);
+
+    const scan = await test.service.listImages("deal-img");
+    const paths = scan.images.map((image) => image.relativePath);
+    expect(paths).toContain("4. 融资材料/产品图/1.png");
+    expect(paths).toContain("4. 融资材料/产品图/131.jpg");
+    expect(paths).not.toContain("4. 融资材料/说明.md");
+    // 以 . 开头的目录是工具痕迹，不当素材。
+    expect(paths.some((path) => path.startsWith(".workbuddy"))).toBe(false);
+
+    const result = await executeCloudDriveTool(
+      test.service,
+      "cloud_drive_images",
+      {},
+      { kind: "run", roomId: "room-img" },
+    );
+    expect(result.ok).toBe(true);
+    // 按目录分组：组标题是上级目录，助手据它判断用途。
+    expect(result.text).toContain("【4. 融资材料/产品图】");
+    expect(result.text).toContain("4. 融资材料/产品图/1.png");
+  });
+
+  it("目录预算有限时先扫素材目录，跳过后面的报告渲染目录", async () => {
+    seedRoom(test.db, "room-prio", "优先项目", "项目");
+    test.db.insert(faProjects).values({ id: "deal-prio", roomId: "room-prio", shortName: "优先项目" }).returning().get();
+    test.fake.dirs.add("/优先盘");
+    await test.service.setMount("deal-prio", "/优先盘");
+    test.fake.dirs.add("/优先盘/工作底稿");
+    // 平铺一堆渲染目录，排在前面；素材目录排在最后面。
+    for (let index = 0; index < 60; index += 1) {
+      test.fake.dirs.add(`/优先盘/工作底稿/render_${String(index)}`);
+      test.fake.files.set(`/优先盘/工作底稿/render_${String(index)}/page-1.png`, PNG);
+    }
+    test.fake.dirs.add("/优先盘/4. 融资材料收集");
+    test.fake.dirs.add("/优先盘/4. 融资材料收集/八、补充材料");
+    test.fake.dirs.add("/优先盘/4. 融资材料收集/八、补充材料/产品图");
+    test.fake.files.set("/优先盘/4. 融资材料收集/八、补充材料/产品图/随便起的名字.jpg", PNG);
+
+    const scan = await test.service.listImages("deal-prio");
+    // 目录预算用完之前，素材目录必须已经扫到：渲染产物不能把预算吃光。
+    expect(scan.images.map((image) => image.relativePath)).toContain("4. 融资材料收集/八、补充材料/产品图/随便起的名字.jpg");
+  });
+
+  it("登记图片为配图素材：返回 everroom-material 引用，原图按内容去重", async () => {
+    const saved: Array<{ hash: string; bytes: number }> = [];
+    const registered: string[] = [];
+    const service = new CloudDriveService(test.db, {
+      clientFor: () => asClient(test.fake),
+      materials: () => ({
+        saveImageBlob: async (buffer) => {
+          const hash = "a".repeat(64);
+          saved.push({ hash, bytes: buffer.byteLength });
+          return { contentHash: hash };
+        },
+      }),
+      files: () => ({
+        upload: async (input) => {
+          registered.push(input.filename);
+          return { fileId: "file-img", deduped: false };
+        },
+      }),
+    });
+    const material = await service.registerImageAsMaterial("deal-img", "4. 融资材料/产品图/1.png");
+    expect(material.ref).toBe(`everroom-material://${"a".repeat(64)}`);
+    expect(material.bytes).toBeGreaterThan(0);
+    expect(saved).toHaveLength(1);
+    expect(registered).toEqual(["1.png"]);
+  });
+
+  it("登记不是图片的文件：报路径不合法，不写素材库", async () => {
+    await test.service.writeFile("deal-img", "4. 融资材料/产品图/伪图.png", Buffer.from("这不是 PNG", "utf8"));
+    await expect(test.service.registerImageAsMaterial("deal-img", "4. 融资材料/产品图/伪图.png"))
+      .rejects.toThrow(/不是可识别的图片/u);
+  });
+
+  it("云端限流：报 CLOUD_DRIVE_RATE_LIMITED，提示等一下再试且不可重试", async () => {
+    resetCloudDriveRetryStateForTests();
+    const limited = {
+      dealIdOfRoom: () => "deal-img",
+      listImages: async () => {
+        const error = new Error("云端云盘服务请求失败（429）") as Error & { code: string; retryable: boolean };
+        error.code = "CLOUD_DRIVE_RATE_LIMITED";
+        error.retryable = true;
+        throw error;
+      },
+    };
+    const result = await executeCloudDriveTool(
+      limited as never,
+      "cloud_drive_images",
+      {},
+      { kind: "run", roomId: "room-img" },
+    );
+    expect(result.ok).toBe(false);
+    expect(result.code).toBe("CLOUD_DRIVE_RATE_LIMITED");
+    expect(result.text).toContain("不要连续重试");
+    expect(result.retryable).toBe(false);
+    resetCloudDriveRetryStateForTests();
+  });
+});
+
+describe("云盘：工具的兜底与熔断", () => {
+  it("读文件失败带契约错误码：找不到是不可重试的，不会把错路径送到云端", async () => {
+    resetCloudDriveRetryStateForTests();
+    seedRoom(test.db, "room-guard", "兜底项目", "项目");
+    test.db.insert(faProjects).values({ id: "deal-guard", roomId: "room-guard", shortName: "兜底项目" }).returning().get();
+    await test.service.setMount("deal-guard", "/高能科技");
+    await test.service.writeFile("deal-guard", "材料/条款.md", Buffer.from("条款正文", "utf8"));
+
+    const read = (fileName: string) => executeCloudDriveTool(
+      test.service,
+      "cloud_drive_read",
+      { fileName },
+      { kind: "run", roomId: "room-guard" },
+    );
+
+    // 裸文件名：兜底找到「材料/条款.md」，结果末尾写明实际读的是哪份。
+    const found = await read("条款.md");
+    expect(found.ok).toBe(true);
+    expect(found.text).toContain("条款正文");
+    expect(found.text).toContain("实际读取：材料/条款.md");
+
+    // 找不到：返回 CLOUD_DRIVE_NOT_FOUND，重试也不会变。
+    const missing = await read("没有这个.md");
+    expect(missing.ok).toBe(false);
+    expect(missing.code).toBe("CLOUD_DRIVE_NOT_FOUND");
+    expect(missing.retryable).toBe(false);
+
+    // 再连着调同一份：第一次不可重试就停，不再进业务逻辑。
+    const again = await read("没有这个.md");
+    expect(again.ok).toBe(false);
+    expect(again.text).toContain("已经连续失败");
+    resetCloudDriveRetryStateForTests();
+  });
+
+  it("可重试的失败连续两次后提示停下，成功一次后计数清零", async () => {
+    resetCloudDriveRetryStateForTests();
+    // 状态接口本身抛错：走工具层的兜底 catch，归成可重试的上游故障。
+    const service = {
+      status: async () => { throw new Error("云盘连不上"); },
+    };
+    const call = () => executeCloudDriveTool(service as never, "cloud_drive_status", {}, { kind: "run" });
+    const first = await call();
+    expect(first.ok).toBe(false);
+    const second = await call();
+    expect(second.text).toContain("已经连续失败");
+    resetCloudDriveRetryStateForTests();
+    // 成功一次清零：下一次失败不再沿用上一次的计数。
+    const okService = { status: async () => ({ configured: true, reachable: true, baseUrl: "x", username: "u", error: null }) };
+    await executeCloudDriveTool(okService as never, "cloud_drive_status", {}, { kind: "run" });
+    const afterOk = await executeCloudDriveTool(service as never, "cloud_drive_status", {}, { kind: "run" });
+    expect(afterOk.text).not.toContain("已经连续失败");
+    resetCloudDriveRetryStateForTests();
   });
 });
 
