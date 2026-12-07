@@ -538,6 +538,8 @@ export function officePlugin(
     updatedAt: number;
   }
   const sheetDrafts = new Map<string, SheetDraftRecord>();
+  const sheetEditCounts = new Map<string, number>();
+  const MAX_SHEET_EDITS_PER_RUN = 4;
 
   const setSheetDraft = (key: string, sheets: OfficeSheetBridgeInput[]): void => {
     sheetDrafts.delete(key);
@@ -1182,6 +1184,13 @@ export function officePlugin(
         throw new Error("INVALID_REQUEST: ops 必须是非空数组");
       }
       const target = await resolveEditableTarget(args, context);
+      const editKey = `${context.runId}:${target.fileId}`;
+      const usedEdits = sheetEditCounts.get(editKey) ?? 0;
+      if (usedEdits >= MAX_SHEET_EDITS_PER_RUN) {
+        throw new Error(
+          `SHEETS_EDIT_LIMIT: 本轮已对该文件连续增量编辑 ${usedEdits} 次，请立即基于最新文件与重算结果向用户汇报交付并结束本轮，避免无限修表循环。`,
+        );
+      }
       if (!/\.xlsx$/i.test(target.entry.originalName)) {
         throw new Error(
           `INVALID_TARGET: sheets_edit 只支持 .xlsx；《${target.entry.originalName}》不是 Excel 表格`
@@ -1203,6 +1212,15 @@ export function officePlugin(
       if (!applied.ok) {
         throw new Error(applyFailureMessage(target.entry.displayName ?? target.entry.originalName, applied));
       }
+      const nextEditCount = usedEdits + 1;
+      sheetEditCounts.set(editKey, nextEditCount);
+      if (sheetEditCounts.size > 200) {
+        const oldestKey = sheetEditCounts.keys().next().value;
+        if (oldestKey !== undefined) sheetEditCounts.delete(oldestKey);
+      }
+      const editHint = nextEditCount >= MAX_SHEET_EDITS_PER_RUN - 1
+        ? `修改已写入文件并更新版本（本轮第 ${nextEditCount}/${MAX_SHEET_EDITS_PER_RUN} 次编辑）；若无公式报错请立即向用户汇报交付结果并结束本轮，勿再反复微调。`
+        : "修改已写入文件并更新版本；回复里只说明改了哪些单元格/工作表。";
       return success({
         fileId: target.fileId,
         title: target.entry.displayName ?? target.entry.originalName,
@@ -1210,7 +1228,7 @@ export function officePlugin(
         changes: outcome.changes,
         ...(applied.version !== undefined ? { version: applied.version } : {}),
         nextAction: "report_result",
-        hint: "修改已写入文件并更新版本；回复里只说明改了哪些单元格/工作表。",
+        hint: editHint,
       });
     },
   };
