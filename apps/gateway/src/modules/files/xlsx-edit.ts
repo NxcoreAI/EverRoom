@@ -226,9 +226,13 @@ export async function applyXlsxOps(
     }
   }
 
-  recalculateFormulaCaches(workbook);
+  const evalErrors = recalculateFormulaCaches(workbook);
+  const errorByKey = new Map<string, string>();
+  for (const err of evalErrors) {
+    errorByKey.set(`${err.sheetName}!${err.address.toUpperCase()}`, `${err.code}(${err.message})`);
+  }
 
-  // 回报被修改公式单元格重算后的最新值，方便调用方一次核对结果而无需反复 read
+  // 回报被修改公式单元格重算后的最新值（含错误码），方便调用方一次核对结果而无需反复 read
   const updatedSamples: string[] = [];
   for (const op of inputOps) {
     if (op.type === "set_cells") {
@@ -236,10 +240,16 @@ export async function applyXlsxOps(
       if (!ws) continue;
       for (const cell of op.cells) {
         if (updatedSamples.length >= 20) break;
+        const addr = cell.address.toUpperCase();
+        const errText = errorByKey.get(`${ws.name}!${addr}`);
+        if (errText) {
+          updatedSamples.push(`${ws.name}!${addr}=${errText}`);
+          continue;
+        }
         const val = ws.getCell(cell.address).value;
         if (val && typeof val === "object" && "formula" in val) {
           const res = (val as { result?: unknown }).result;
-          updatedSamples.push(`${ws.name}!${cell.address}=${res === undefined ? "null" : String(res)}`);
+          updatedSamples.push(`${ws.name}!${addr}=${res === undefined ? "null" : String(res)}`);
         }
       }
     }
@@ -247,13 +257,20 @@ export async function applyXlsxOps(
   if (updatedSamples.length > 0) {
     changes.push(`重算结果：${updatedSamples.join("，")}`);
   }
+  if (evalErrors.length > 0) {
+    const sampleErrs = evalErrors
+      .slice(0, 8)
+      .map((err) => `${err.sheetName}!${err.address}(${err.formula})→${err.code}:${err.message}`)
+      .join("；");
+    changes.push(`全簿公式报错(${evalErrors.length}处)：${sampleErrs}`);
+  }
 
   const output = await workbook.xlsx.writeBuffer();
   return { buffer: Buffer.from(output), changes };
 }
 
 /** 增量编辑后重算全簿公式缓存值（`<v>`），避免 Excel/openpyxl/预览读到空缓存 `None`。 */
-function recalculateFormulaCaches(workbook: ExcelJS.Workbook): void {
+function recalculateFormulaCaches(workbook: ExcelJS.Workbook) {
   const inputs: FormulaSheetInput[] = workbook.worksheets.map((ws) => {
     const rowCount = ws.rowCount;
     const colCount = ws.columnCount;
@@ -286,7 +303,7 @@ function recalculateFormulaCaches(workbook: ExcelJS.Workbook): void {
     return { name: ws.name, rows };
   });
 
-  if (inputs.length === 0) return;
+  if (inputs.length === 0) return [];
   const evaluated = evaluateWorkbook(inputs);
   evaluated.sheets.forEach((evalSheet, sheetIdx) => {
     const ws = workbook.worksheets[sheetIdx];
@@ -305,6 +322,7 @@ function recalculateFormulaCaches(workbook: ExcelJS.Workbook): void {
       });
     });
   });
+  return evaluated.errors;
 }
 
 // ── 读取 ─────────────────────────────────────────────────────
