@@ -1,0 +1,242 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>内容区与对话区的分隔 · 方案对比</title>
+<!--
+  五个方案在同一份静态骨架里切换，底部按钮是切换器。这份文件只用来比较“两栏怎么分开”，不是组件代码。
+  结论：采用 E 对话浮卡。内容区照旧整页铺满、不画边界；对话区浮成一张白卡
+  （18px 圆角、1px #ececef 描边、一层贴卡柔影），和内容区之间留 20px 空当，
+  卡的上下和右边到窗口边留 12px；窄窗（≤1180px）缩到 12px 和 8px。不加分隔线。
+  代码落地在 fa-workbench/stage.css 的 .fa-overlay，以及 styles/tokens.css 的 --fa-split-pad / --fa-split-gap。
+-->
+<style>
+  :root {
+    --paper: #ffffff;
+    --well: #f6f6f7;
+    --well-2: #ececef;
+    --ink: #0a0a0b;
+    --ink-2: #5c5c64;
+    --ink-3: #767680;
+    --line: #ececef;
+    --rule: #e4e4e8;
+    --radius: 18px;
+    --sidebar: 248px;
+    --chat: 440px;
+    --gap: 28px;
+    --font: -apple-system, BlinkMacSystemFont, "PingFang SC", "Helvetica Neue", sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body { font: 400 14px/1.6 var(--font); color: var(--ink); background: var(--paper); -webkit-font-smoothing: antialiased; }
+
+  .shell { display: grid; height: 100%; grid-template-columns: var(--sidebar) minmax(0, 1fr); }
+
+  /* 侧栏：只用来衬托工作台，不是本页主题 */
+  .side {
+    border-right: 1px solid var(--line);
+    background: linear-gradient(180deg, #ebf1f7, #eff2f6 55%, #ececf5);
+    padding: 18px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .side .brand { font-weight: 600; font-size: 13px; color: var(--ink); padding: 4px 10px 14px; }
+  .side .row { padding: 7px 10px; border-radius: 9px; color: #1e293b; font-size: 13.5px; }
+  .side .row.on { background: #23262b; color: #fff; }
+  .side .cap { margin: 16px 10px 6px; font-size: 11.5px; color: #94a3b8; }
+  .proj { display: flex; align-items: center; gap: 9px; padding: 6px 10px; border-radius: 10px; font-size: 13px; }
+  .proj.on { background: rgba(255,255,255,.75); box-shadow: 0 1px 2px rgba(15,23,42,.04); }
+  .proj .av { width: 26px; height: 26px; border-radius: 50%; background: #dfeaf5; display: grid; place-items: center; font-size: 11px; color: #3b5b7a; }
+  .proj .n { flex: 1; }
+  .proj .t { color: #94a3b8; font-size: 11.5px; }
+
+  /* 舞台：舞台底色就是两区之间的那块“缝” */
+  .stage { position: relative; min-width: 0; min-height: 0; overflow: hidden; background: var(--paper); }
+  .overlay {
+    display: grid;
+    height: 100%;
+    min-width: 0;
+    min-height: 0;
+    column-gap: var(--gap);
+    grid-template-columns: minmax(0, 1fr) var(--chat);
+    position: relative;
+  }
+  /* 分隔线：现在这一种，悬在空当正中 */
+  .overlay::before {
+    content: "";
+    position: absolute;
+    z-index: 1;
+    top: var(--gap);
+    bottom: var(--gap);
+    right: calc(var(--chat) + var(--gap) / 2);
+    width: 1px;
+    background: var(--line);
+    pointer-events: none;
+  }
+
+  /* 内容区 */
+  .content { min-width: 0; min-height: 0; overflow: hidden; padding: 30px 40px; background: var(--paper); }
+  .objhead { display: flex; align-items: center; gap: 12px; margin-bottom: 22px; }
+  .objhead .face { width: 44px; height: 44px; border-radius: 50%; background: #0a0a0b; color: #fff; display: grid; place-items: center; font-size: 13px; }
+  .objhead h1 { margin: 0; font-size: 19px; }
+  .objhead .sub { color: var(--ink-2); font-size: 12.5px; }
+  .tabs { display: flex; gap: 2px; background: var(--well); border-radius: 10px; padding: 3px; margin-bottom: 20px; width: max-content; }
+  .tabs span { padding: 5px 13px; border-radius: 8px; font-size: 13px; color: var(--ink-2); }
+  .tabs span.on { background: #0a0a0b; color: #fff; }
+  .card { background: var(--well); border-radius: 16px; padding: 18px 20px; margin-bottom: 18px; }
+  .card h3 { margin: 0 0 10px; font-size: 14px; }
+  .card p { margin: 0 0 8px; color: #26262b; }
+  .meta { color: var(--ink-3); font-size: 12px; }
+
+  /* 对话区 */
+  .chat { display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--paper); padding: 18px 20px 18px 0; }
+  .thread { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 16px; padding-top: 26px; }
+  .msg { display: grid; grid-template-columns: 26px 1fr; gap: 10px; }
+  .msg .face { width: 26px; height: 26px; border-radius: 50%; background: #0a0a0b; color: #fff; display: grid; place-items: center; font-size: 10px; }
+  .msg .body { font-size: 13.5px; }
+  .msg .body b { display: block; margin-bottom: 2px; font-size: 12.5px; }
+  .me { display: flex; justify-content: flex-end; }
+  .bubble { background: var(--well); border-radius: 18px; padding: 8px 14px; font-size: 13.5px; max-width: 85%; }
+  .composer { margin-top: 14px; border: 1px solid var(--rule); border-radius: 22px; padding: 11px 14px; color: var(--ink-3); font-size: 13px; display: flex; justify-content: space-between; align-items: center; background: var(--paper); }
+  .composer .send { width: 26px; height: 26px; border-radius: 50%; background: var(--well); display: grid; place-items: center; color: var(--ink-3); font-size: 13px; }
+
+  /* ===== 变体开关 ===== */
+  .switcher {
+    position: fixed; z-index: 50; left: 50%; bottom: 18px; transform: translateX(-50%);
+    display: flex; gap: 4px; padding: 5px; border-radius: 14px;
+    background: rgba(20,20,24,.92); color: #fff; box-shadow: 0 8px 28px rgba(0,0,0,.28);
+    font-size: 12.5px;
+  }
+  .switcher button {
+    all: unset; padding: 6px 12px; border-radius: 9px; cursor: pointer; color: #cfcfd6; white-space: nowrap;
+  }
+  .switcher button.on { background: #fff; color: #0a0a0b; }
+  .switcher small { opacity: .55; padding: 0 6px 0 10px; align-self: center; }
+
+  /* ===== D 双卡平铺：舞台铺 well 底色，两栏各自一张白卡，中间留缝 ===== */
+  [data-variant="tile"] .stage { background: var(--well); }
+  [data-variant="tile"] .overlay { column-gap: 20px; padding: 12px; padding-left: 0; }
+  [data-variant="tile"] .overlay::before { content: none; }
+  [data-variant="tile"] .content,
+  [data-variant="tile"] .chat {
+    background: var(--paper);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    box-shadow: 0 1px 2px rgba(21, 26, 34, 0.04), 0 8px 24px rgba(21, 26, 34, 0.05);
+  }
+  [data-variant="tile"] .content { padding: 30px 36px; }
+  [data-variant="tile"] .chat { padding: 18px 20px; }
+
+  /* ===== E 对话区浮卡（已采用）：内容区照旧铺满，对话区成为一块浮起的卡片 ===== */
+  [data-variant="float"] .stage { background: var(--paper); }
+  [data-variant="float"] .overlay { column-gap: 20px; padding: 12px 12px 12px 0; }
+  [data-variant="float"] .overlay::before { content: none; }
+  [data-variant="float"] .chat {
+    background: var(--paper);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    box-shadow: 0 1px 2px rgba(21,26,34,.04), 0 8px 24px rgba(21,26,34,.05);
+    padding: 18px 20px;
+  }
+
+  /* ===== D 色调分层：对话区铺一层极浅的灰底，分隔线加重并通到底 ===== */
+  [data-variant="tone"] .chat { background: #fafafa; }
+  [data-variant="tone"] .overlay::before { top: 0; bottom: 0; background: #e7e7ea; }
+  [data-variant="tone"] .composer { background: #fff; }
+
+  /* ===== E 加重分隔线：两边仍同为白底，只把线画实 ===== */
+  [data-variant="line"] .overlay::before { top: 0; bottom: 0; background: var(--rule); }
+</style>
+</head>
+<body data-variant="float">
+<!-- 五个方案在同一份静态骨架里切换，底部按钮是切换器。默认停在已采用的方案 E。 -->
+
+<div class="shell">
+  <aside class="side">
+    <div class="brand">谦恒资本 HKirin</div>
+    <div class="row on">概览</div>
+    <div class="row">项目</div>
+    <div class="row">投资人</div>
+    <div class="row">事件</div>
+    <div class="row">日历</div>
+    <div class="row">通讯录</div>
+    <div class="cap">近期项目 13</div>
+    <div class="proj on"><span class="av">星</span><span class="n">星析科技</span><span class="t">第 38 天</span></div>
+    <div class="proj"><span class="av">见</span><span class="n">见山智造</span><span class="t">第 17 天</span></div>
+    <div class="proj"><span class="av">曜</span><span class="n">曜途科技</span><span class="t">第 21 天</span></div>
+    <div class="proj"><span class="av">澄</span><span class="n">澄石储能</span><span class="t">第 9 天</span></div>
+  </aside>
+
+  <div class="stage">
+    <div class="overlay">
+      <main class="content">
+        <div class="objhead">
+          <span class="face">星</span>
+          <div>
+            <h1>星析科技</h1>
+            <div class="sub">等你确认 3 项 · B 轮</div>
+          </div>
+        </div>
+        <div class="tabs">
+          <span class="on">概览</span><span>进展</span><span>投资人</span><span>资料</span><span>动态</span><span>wiki</span><span>云盘</span>
+        </div>
+        <div class="card">
+          <h3>项目概要</h3>
+          <p>做工业视觉检测，客户是锂电和光伏产线。正在融 B 轮。</p>
+          <p>在跟澜峰资本等几家机构，还没有拿到 TS；数据库清单还欠澜峰资本。</p>
+          <p class="meta">1. 补齐数据库清单，发给澜峰资本　2. 周四路演前更新一页纸</p>
+        </div>
+        <div class="card">
+          <h3>助手成果 3</h3>
+          <p><b>总结</b>　本周进展总结　<span class="meta">12-07</span></p>
+          <p class="meta">两家机构回了反馈，澜峰资本要补数据库清单；路演安排在周四。</p>
+          <p style="margin-top:12px"><b>文档</b>　起草了给澜峰资本的一页纸　<span class="meta">12-06</span></p>
+          <p class="meta">按最新拟融资额 2 亿重写了融资用途，等待你过目。</p>
+        </div>
+        <div class="card">
+          <h3>待办 2</h3>
+          <p>补齐数据库清单，发给澜峰资本</p>
+          <p>周四路演前更新一页纸</p>
+        </div>
+      </main>
+
+      <aside class="chat">
+        <div class="thread">
+          <div class="msg">
+            <span class="face">助</span>
+            <div class="body"><b>项目助手</b>澜峰资本的反馈我整理好了：他们主要关心产能利用率和毛利率口径。要我先起草一版回复吗？</div>
+          </div>
+          <div class="me"><div class="bubble">先起草一版，口径按上周说的保守写。</div></div>
+          <div class="msg">
+            <span class="face">助</span>
+            <div class="body"><b>项目助手</b>好的，我按保守口径写了一版，放在「助手成果」里，标注为草稿。</div>
+          </div>
+        </div>
+        <div class="composer"><span>问点什么，或交给助手一项工作</span><span class="send">↑</span></div>
+      </aside>
+    </div>
+  </div>
+</div>
+
+<div class="switcher">
+  <small>分隔方案</small>
+  <button data-set="base">A 现状</button>
+  <button data-set="line">B 加重线</button>
+  <button data-set="tone">C 色调分层</button>
+  <button data-set="tile">D 双卡平铺</button>
+  <button data-set="float" class="on">E 对话浮卡（已采用）</button>
+</div>
+
+<script>
+  const buttons = [...document.querySelectorAll('.switcher button')]
+  for (const b of buttons) {
+    b.addEventListener('click', () => {
+      document.body.dataset.variant = b.dataset.set
+      buttons.forEach((x) => x.classList.toggle('on', x === b))
+    })
+  }
+</script>
+</body>
+</html>

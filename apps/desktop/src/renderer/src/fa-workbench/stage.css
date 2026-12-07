@@ -26,36 +26,28 @@
   display: grid;
   height: 100%;
   min-height: 0;
-  /* 内容区和对话区中间空出 --fa-split-gap，那条竖线画在 gap 正中（见下面的 ::before）。 */
+  /* 两栏之间空出 --fa-split-gap：对话卡浮在底色上，这块空当让它和内容区分开。 */
   column-gap: var(--fa-split-gap);
   grid-template-columns: minmax(0, 1fr) var(--fa-chat);
+  /* 对话卡的上下外缘留白；右边贴着窗口，左边贴着这条空当。 */
+  padding: var(--fa-split-pad) var(--fa-split-pad) var(--fa-split-pad) 0;
 }
 
-/* 内容区和对话区之间的分隔线：悬在 gap 正中，上下留出 gap，不和窗口或栏的边界相连。
-   只在对话区展开时画；收起时那一栏只剩一条窄边，不画。 */
-.fa-overlay {
-  position: relative;
+/* 对话区浮成一张白卡：圆角 18px、一条极浅的描边、一层贴着卡的柔影。
+   内容区照旧整页铺满，不画边界；两栏靠这张卡的边缘分开，不再画竖线。
+   圆角由滚动容器自己裁（border-radius 会裁滚动内容），这里不设 overflow。 */
+.fa-overlay > .fa-main-chat {
+  border: 1px solid var(--fa-line);
+  border-radius: var(--fa-radius);
+  background: var(--fa-paper);
+  box-shadow: var(--fa-card-shadow);
 }
-.fa-overlay::before {
-  content: "";
-  position: absolute;
-  z-index: 1;
-  top: var(--fa-split-gap);
-  bottom: var(--fa-split-gap);
-  /* 对话区宽 --fa-chat，gap 宽 --fa-split-gap：线落在 gap 的中点 */
-  right: calc(var(--fa-chat) + var(--fa-split-gap) / 2);
-  width: 1px;
-  background: var(--fa-line);
-  pointer-events: none;
-}
-/* 收起的样子按每一层自己那一页的开合画（data-chat 就在这一层上）。不按“最后一个”也不按最上面那一层：
+
+/* 对话区收起的样子按每一层自己那一页的开合画（data-chat 就在这一层上）。不按“最后一个”也不按最上面那一层：
    换层的那一瞬间，滑走的旧层还在屏幕里，它得保持自己原来的样子，不能忽然按新一页的开关重画一帧
    （切项目时对话栏一闪的根因）。 */
-.fa-st-level[data-chat='closed'] .fa-overlay::before {
-  content: none;
-}
-
 .fa-st-level[data-chat='closed'] .fa-overlay {
+  padding: 0;
   grid-template-columns: minmax(0, 1fr) var(--fa-chat-edge);
 }
 
@@ -80,8 +72,7 @@
   flex: 1;
 }
 
-/* 右边这条对话区原先贴着外壳的右边排（内容区一栏、对话区一栏）；现在它在一摞里自己的一格，
-   原来抵着的那一边要收回来。 */
+/* 右边的对话栏原先贴着外壳的右边排，对话卡自己把描边和圆角画到边，那边距收回来一点。 */
 .fa-overlay > .fa-main-chat > .fa-chat {
   margin: 0;
   max-width: none;
@@ -94,7 +85,7 @@
   min-width: 0;
   min-height: 0;
   grid-area: 1 / 1;
-  background: var(--fa-paper);
+  background: transparent;
   transition: transform 240ms cubic-bezier(.22, 1, .36, 1), opacity 180ms ease;
 }
 

@@ -81,6 +81,10 @@
   /* 内容列最宽到多少：对话区收起、窗口大时内容区跟着变宽，不钉死。窗口默认 1440 宽，收起对话区后约 1100 像素，不会碰到这个上限。 */
   --fa-focus-max: 1280px;
   --fa-radius: 18px;
+  /* 对话卡上下和右边到窗口边的留白；窄窗时收小。 */
+  --fa-split-pad: 12px;
+  /* 对话卡和内容区之间的空当。 */
+  --fa-split-gap: 20px;
   --fa-font: -apple-system, BlinkMacSystemFont, "PingFang SC", "Helvetica Neue", "Microsoft YaHei", sans-serif;
   --fa-mono: ui-monospace, "SF Mono", "Geist Mono", Menlo, Consolas, monospace;
 }
@@ -165,5 +169,8 @@
   :root {
     --fa-sidebar: 232px;
     --fa-chat: 380px;
+    /* 窄窗：外缘留白和两栏之间的缝都收小，把宽度留给内容。 */
+    --fa-split-pad: 8px;
+    --fa-split-gap: 12px;
   }
 }
