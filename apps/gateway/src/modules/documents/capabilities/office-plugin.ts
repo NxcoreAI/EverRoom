@@ -387,7 +387,7 @@ function buildSheetCoordinateGuide(sheets: readonly OfficeSheetBridgeInput[]): S
       if (text) cols.push(`${colIndexToLetters(colIdx)}=${text.slice(0, 24)}`);
     });
     const rows: string[] = [];
-    const limit = Math.min(sheet.rows.length, 46);
+    const limit = Math.min(sheet.rows.length, 65);
     for (let r = 1; r < limit; r += 1) {
       const label = sheet.rows[r]?.[0];
       if (label === null || label === undefined) continue;
@@ -405,9 +405,9 @@ function buildSheetCoordinateGuide(sheets: readonly OfficeSheetBridgeInput[]): S
 function formatCompactCoordinateHint(guide: readonly SheetCoordinateGuideEntry[]): string {
   return guide
     .map((entry) => {
-      const colStr = entry.cols.slice(0, 20).join(", ");
-      const rowStr = entry.rows.slice(0, 25).join(", ");
-      const moreRows = entry.rows.length > 25 ? ` ...共${entry.rows.length}行` : "";
+      const colStr = entry.cols.slice(0, 22).join(", ");
+      const rowStr = entry.rows.slice(0, 65).join(", ");
+      const moreRows = entry.rows.length > 65 ? ` ...共${entry.rows.length}行` : "";
       return `  - 「${entry.name}」列:[${colStr}] 行:[${rowStr}${moreRows}]`;
     })
     .join("\n");
