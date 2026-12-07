@@ -2,8 +2,10 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
+import { colIndexToLetters, evaluateWorkbook, sanitizeWorkbookSheetNames, type WorkbookEvaluationResult } from "@nxcore/document-model";
 import { annotations, manifest } from "./shared.js";
 import { inspectOfficeHtml, summarizeFindings } from "./office-quality.js";
+import { formatSheetsQualityBlockers, inspectSheetsQuality } from "./sheets-quality.js";
 import { stringArg, success, type DocumentCapabilityPlugin, type DocumentCapabilityTool, type SlidesPageProgressReporter } from "./types.js";
 import { bundledAgentDefinitionsDir } from "../../../config.js";
 import type {
@@ -330,10 +332,128 @@ function applyThemeJsSource(): string | null {
 }
 
 const SHEETS_GUIDE = "数据用 sheets→rows 的二维数组表达：每个工作表 {\"name\":\"表名(可选,≤31字符)\",\"rows\":[[单元格…],…]}，"
-  + `单元格是 string | number | boolean | null（数字用 JSON number，不要写成带引号的字符串；null/缺省留空）。`
-  + "每个表的首行会被当作表头（自动加粗、冻结、列宽自适应）。"
+  + "单元格是 string | number | boolean | null：基础输入直接填 JSON number（null 留空）；"
+  + "计算指标、汇总、比率及跨表引用写以 \"=\" 开头的标准 Excel 公式（如 \"=SUM(B2:B6)\"、\"='Sheet1'!B3*B4\"、\"=IF(B2=0,0,B5/B2)\"），引擎会自动求值并同时写入公式与缓存值，生成前自动校验零公式报错。"
+  + "每个表的首行会被当作表头（自动加粗、冻结、列宽自适应），数值与比率自动套用格式化样式。"
   + `限制：最多 ${MAX_SHEETS} 个表、每表 ${MAX_ROWS} 行 × ${MAX_COLS} 列、单元格文本 ≤ ${MAX_CELL_LENGTH} 字符。`
-  + "不要输出 markdown 表格；一个主题一张表，列名放首行。";
+  + "工作表较多时（建议 ≥5 张表）可分批新建：先传前几张表设 stageOnly=true 拿回精确 1 基行列坐标映射（coordinateGuide），再保持相同 title 传其余表设 stageOnly=false（默认）一次性合并落盘；仅在落盘前报公式错误时重传出错表修正。文件一旦创建落盘成功，后续任何局部单元格/公式微调一律改用 sheets_edit（set_cells / set_range）增量更新，严禁再次调 sheets_create 覆盖重建！不要输出 markdown 表格。";
+
+const MAX_SHEET_DRAFTS = 32;
+
+function normalizeSheetLookupKey(name: string | null | undefined, fallbackIndex: number): string {
+  const cleaned = (name ?? "").replace(/[[\]:*?/\\]/g, " ").trim().slice(0, 31).replace(/\s+/g, "").toLowerCase();
+  return cleaned || `__unnamed_${fallbackIndex}`;
+}
+
+function mergeSheetsByName(
+  base: readonly OfficeSheetBridgeInput[],
+  incoming: readonly OfficeSheetBridgeInput[],
+): OfficeSheetBridgeInput[] {
+  const merged = [...base];
+  const indexByKey = new Map<string, number>();
+  merged.forEach((sheet, idx) => {
+    indexByKey.set(normalizeSheetLookupKey(sheet.name, idx), idx);
+  });
+  incoming.forEach((sheet, idx) => {
+    const key = normalizeSheetLookupKey(sheet.name, idx);
+    const existingIdx = indexByKey.get(key);
+    if (existingIdx !== undefined) {
+      merged[existingIdx] = sheet;
+    } else {
+      indexByKey.set(key, merged.length);
+      merged.push(sheet);
+    }
+  });
+  if (merged.length > MAX_SHEETS) {
+    throw new Error(`INVALID_REQUEST: 合并后工作表数量（${merged.length}）超过上限（${MAX_SHEETS}），请传 resetDraft: true 重置草稿`);
+  }
+  return merged;
+}
+
+interface SheetCoordinateGuideEntry {
+  name: string;
+  cols: string[];
+  rows: string[];
+}
+
+function buildSheetCoordinateGuide(sheets: readonly OfficeSheetBridgeInput[]): SheetCoordinateGuideEntry[] {
+  const names = sanitizeWorkbookSheetNames(sheets);
+  return sheets.map((sheet, idx) => {
+    const headerRow = sheet.rows[0] ?? [];
+    const cols: string[] = [];
+    headerRow.forEach((cell, colIdx) => {
+      if (cell === null || cell === undefined) return;
+      const text = String(cell).trim();
+      if (text) cols.push(`${colIndexToLetters(colIdx)}=${text.slice(0, 24)}`);
+    });
+    const rows: string[] = [];
+    const limit = Math.min(sheet.rows.length, 46);
+    for (let r = 1; r < limit; r += 1) {
+      const label = sheet.rows[r]?.[0];
+      if (label === null || label === undefined) continue;
+      const text = String(label).trim();
+      if (text) rows.push(`${r + 1}=${text.slice(0, 32)}`);
+    }
+    return {
+      name: names[idx]!,
+      cols,
+      rows,
+    };
+  });
+}
+
+function formatCompactCoordinateHint(guide: readonly SheetCoordinateGuideEntry[]): string {
+  return guide
+    .map((entry) => {
+      const colStr = entry.cols.slice(0, 20).join(", ");
+      const rowStr = entry.rows.slice(0, 25).join(", ");
+      const moreRows = entry.rows.length > 25 ? ` ...共${entry.rows.length}行` : "";
+      return `  - 「${entry.name}」列:[${colStr}] 行:[${rowStr}${moreRows}]`;
+    })
+    .join("\n");
+}
+
+function buildEvaluatedWorkbookPreview(evaluated: WorkbookEvaluationResult): string[] {
+  const lines: string[] = [];
+  for (const sheet of evaluated.sheets) {
+    const headerRow = sheet.cells[0] ?? [];
+    // 优先抽取含公式的数值行，方便模型直接看到全簿计算结果而无需二次读表
+    const rankedRows: Array<{ rowIndex: number; label: string; hasFormula: boolean; pairs: string[] }> = [];
+    for (let r = 1; r < sheet.cells.length; r += 1) {
+      const rowCells = sheet.cells[r] ?? [];
+      const firstVal = rowCells[0]?.value;
+      const label = typeof firstVal === "string" && firstVal.trim() ? firstVal.trim() : `第${r + 1}行`;
+      const pairs: string[] = [];
+      let hasFormula = false;
+      for (let c = 1; c < rowCells.length && pairs.length < 6; c += 1) {
+        const cell = rowCells[c];
+        if (!cell) continue;
+        if (cell.isFormula) hasFormula = true;
+        if (typeof cell.value !== "number" || !Number.isFinite(cell.value)) continue;
+        const headerVal = headerRow[c]?.value;
+        const colName = typeof headerVal === "string" && headerVal.trim()
+          ? headerVal.trim().slice(0, 14)
+          : colIndexToLetters(c);
+        const formatted = Number.isInteger(cell.value)
+          ? cell.value.toLocaleString("en-US")
+          : cell.value.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+        pairs.push(`${colName}=${formatted}`);
+      }
+      if (pairs.length > 0) {
+        rankedRows.push({ rowIndex: r, label, hasFormula, pairs });
+      }
+    }
+    const picked = [
+      ...rankedRows.filter((row) => row.hasFormula),
+      ...rankedRows.filter((row) => !row.hasFormula),
+    ].slice(0, 4);
+    for (const row of picked) {
+      lines.push(`${sheet.name}·${row.label}: ${row.pairs.join(", ")}`.slice(0, 140));
+      if (lines.length >= 20) return lines;
+    }
+  }
+  return lines;
+}
 
 function idempotencyKey(prefix: string, runId: string, title: string): string {
   return `${prefix}:${createHash("sha256").update(JSON.stringify([runId, title]), "utf8").digest("hex")}`;
@@ -412,6 +532,114 @@ export function officePlugin(
   /** 宿主生图端口：注入后才暴露 word_agent_illustration。 */
   illustration?: DocumentIllustrationPorts | null,
 ): DocumentCapabilityPlugin {
+  /** 会话级分批暂存草稿（仅用于新建阶段分批合并与公式报错修补；落盘成功后立即清空）。 */
+  interface SheetDraftRecord {
+    sheets: OfficeSheetBridgeInput[];
+    updatedAt: number;
+  }
+  const sheetDrafts = new Map<string, SheetDraftRecord>();
+
+  const setSheetDraft = (key: string, sheets: OfficeSheetBridgeInput[]): void => {
+    sheetDrafts.delete(key);
+    sheetDrafts.set(key, { sheets, updatedAt: Date.now() });
+    if (sheetDrafts.size > MAX_SHEET_DRAFTS) {
+      const oldestKey = sheetDrafts.keys().next().value;
+      if (oldestKey !== undefined) sheetDrafts.delete(oldestKey);
+    }
+  };
+
+  const executeSheetsCreate = async (
+    args: Record<string, unknown>,
+    context: Parameters<DocumentCapabilityTool["execute"]>[1],
+    opts: { toolName: "sheets_create" | "context_room_sheets_create"; requireRoom: boolean },
+  ) => {
+    if (opts.requireRoom && !context.roomId) {
+      throw new Error("ROOM_SELECTION_REQUIRED: Select a Context Room first");
+    }
+    const title = stringArg(args, "title").trim().slice(0, 120);
+    const draftKey = `${context.agentSessionId || context.runId}::${title}`;
+    const incomingSheets = normalizeSheets(args.sheets);
+    const fileName = optionalFileName(args, ".xlsx");
+    const stageOnly = args.stageOnly === true;
+    const resetDraft = args.resetDraft === true;
+
+    if (resetDraft) {
+      sheetDrafts.delete(draftKey);
+    }
+    const activeDraft = sheetDrafts.get(draftKey);
+    const mergedSheets = activeDraft
+      ? mergeSheetsByName(activeDraft.sheets, incomingSheets)
+      : incomingSheets;
+    setSheetDraft(draftKey, mergedSheets);
+
+    if (stageOnly) {
+      const stagedEval = evaluateWorkbook(mergedSheets);
+      const stagedFormulaWarnings = stagedEval.errors
+        .filter((e) => e.code === "#SYNTAX!" || e.code === "#NAME?" || e.code === "#CYCLE!")
+        .slice(0, 10)
+        .map((e) => `${e.sheetName}!${e.address} (${e.formula}) → ${e.code}：${e.message}`);
+      const coordinateGuide = buildSheetCoordinateGuide(mergedSheets);
+      return success({
+        staged: true,
+        title,
+        totalStagedSheets: mergedSheets.length,
+        stagedSheetNames: stagedEval.sheetNames,
+        coordinateGuide,
+        ...(stagedFormulaWarnings.length > 0 ? { stagedFormulaWarnings } : {}),
+        nextAction: "stage_more_or_finalize",
+        hint: "已暂存本批工作表并返回精确 1 基行列坐标映射（coordinateGuide）。请对照坐标写跨表公式，保持相同 title 调用下一批（设 stageOnly=false 或省略）即可合并校验并一次性落盘。",
+      });
+    }
+
+    const evaluated = evaluateWorkbook(mergedSheets);
+    const qualityFindings = inspectSheetsQuality(title, mergedSheets, evaluated);
+    if (qualityFindings.some((finding) => finding.severity >= 5)) {
+      const guideHint = formatCompactCoordinateHint(buildSheetCoordinateGuide(mergedSheets));
+      throw new Error(
+        `SHEETS_QUALITY_FAILED: 表格存在公式语法或求值错误，请按以下明细修正后重调 ${opts.toolName}：\n${formatSheetsQualityBlockers(qualityFindings)}\n\n`
+        + `已自动暂存全部 ${mergedSheets.length} 张工作表草稿（${evaluated.sheetNames.join("、")}）：保持相同 title 重调 ${opts.toolName} 时，只需传入需修复的同名工作表，其余工作表会自动保留合并。\n`
+        + `当前全簿坐标映射参考：\n${guideHint}`,
+      );
+    }
+
+    const result = await bridge.generate({
+      title,
+      format: "xlsx",
+      sheets: mergedSheets,
+      roomId: opts.requireRoom ? context.roomId! : (context.roomId ?? null),
+      fileName,
+      idempotencyKey: idempotencyKey("agent-sheets", context.runId, title),
+    });
+    if (!result.fileEntryId) throw new Error("OFFICE_GENERATION_FAILED: 桌面端未返回文件条目");
+    sheetDrafts.delete(draftKey);
+
+    const qualitySummary = summarizeFindings(qualityFindings);
+    const evaluatedPreview = buildEvaluatedWorkbookPreview(evaluated);
+    const hints: string[] = [
+      `文件已创建并自动打开预览（fileEntryId=${result.fileEntryId}）。请不要再次调用 ${opts.toolName} 覆盖重建；如确需局部微调个别单元格或公式，请改用 sheets_edit（set_cells / set_range）按单元格地址增量更新；若结果符合预期请直接基于 evaluatedPreview 向用户汇报并结束本轮。`,
+    ];
+    if (qualitySummary) {
+      hints.push(`结构自检提示：${qualitySummary}。`);
+    }
+    return success({
+      fileEntryId: result.fileEntryId,
+      fileVersionId: result.fileVersionId,
+      jobId: result.jobId,
+      contentHash: result.contentHash,
+      originalName: result.originalName,
+      format: "xlsx",
+      sheets: mergedSheets.length,
+      sheetNames: evaluated.sheetNames,
+      ...(opts.requireRoom && context.roomId ? { roomId: context.roomId } : {}),
+      deduped: result.versionDeduped || result.blobDeduped,
+      roomRoutingRequested: result.roomRequested,
+      ...(evaluatedPreview.length > 0 ? { evaluatedPreview } : {}),
+      ...(qualityFindings.length ? { qualityFindings, qualitySummary } : {}),
+      nextAction: "report_result",
+      hint: hints.join(" "),
+    });
+  };
+
   const officeCreate: DocumentCapabilityTool = {
     name: "office_create",
     title: "生成 Word 文档",
@@ -572,36 +800,19 @@ export function officePlugin(
           },
         },
         fileName: { type: "string", minLength: 6, maxLength: 120, description: "可选文件名，必须以 .xlsx 结尾" },
+        stageOnly: {
+          type: "boolean",
+          description: "设为 true 时仅暂存本批工作表并返回精确行列坐标映射（coordinateGuide），不落盘；复杂财务模型（≥5 张表）建议分 2 批写入，避免单次输出超限。最后一批不传或传 false 时自动合并全部已暂存工作表并完成门禁校验与落盘。",
+        },
+        resetDraft: {
+          type: "boolean",
+          description: "设为 true 时清空同标题的历史暂存草稿后重新写入（默认 false，同标题自动按表名合并覆盖）",
+        },
       },
       required: ["title", "sheets"],
     },
     annotations: annotations(false, false),
-    execute: async (args, context) => {
-      const title = stringArg(args, "title").trim().slice(0, 120);
-      const sheets = normalizeSheets(args.sheets);
-      const fileName = optionalFileName(args, ".xlsx");
-      const result = await bridge.generate({
-        title,
-        format: "xlsx",
-        sheets,
-        roomId: context.roomId ?? null,
-        fileName,
-        idempotencyKey: idempotencyKey("agent-sheets", context.runId, title),
-      });
-      if (!result.fileEntryId) throw new Error("OFFICE_GENERATION_FAILED: 桌面端未返回文件条目");
-      return success({
-        fileEntryId: result.fileEntryId,
-        fileVersionId: result.fileVersionId,
-        jobId: result.jobId,
-        contentHash: result.contentHash,
-        originalName: result.originalName,
-        format: "xlsx",
-        sheets: sheets.length,
-        deduped: result.versionDeduped || result.blobDeduped,
-        roomRoutingRequested: result.roomRequested,
-        nextAction: "report_result",
-      });
-    },
+    execute: (args, context) => executeSheetsCreate(args, context, { toolName: "sheets_create", requireRoom: false }),
   };
 
   const slidesRead: DocumentCapabilityTool = {
@@ -2007,38 +2218,19 @@ export function officePlugin(
           },
         },
         fileName: { type: "string", minLength: 6, maxLength: 120, description: "可选文件名，必须以 .xlsx 结尾" },
+        stageOnly: {
+          type: "boolean",
+          description: "设为 true 时仅暂存本批工作表并返回精确行列坐标映射（coordinateGuide），不落盘；复杂财务模型（≥5 张表）建议分 2 批写入，避免单次输出超限。最后一批不传或传 false 时自动合并全部已暂存工作表并完成门禁校验与落盘。",
+        },
+        resetDraft: {
+          type: "boolean",
+          description: "设为 true 时清空同标题的历史暂存草稿后重新写入（默认 false，同标题自动按表名合并覆盖）",
+        },
       },
       required: ["title", "sheets"],
     },
     annotations: annotations(false, false),
-    execute: async (args, context) => {
-      if (!context.roomId) throw new Error("ROOM_SELECTION_REQUIRED: Select a Context Room first");
-      const title = stringArg(args, "title").trim().slice(0, 120);
-      const sheets = normalizeSheets(args.sheets);
-      const fileName = optionalFileName(args, ".xlsx");
-      const result = await bridge.generate({
-        title,
-        format: "xlsx",
-        sheets,
-        roomId: context.roomId,
-        fileName,
-        idempotencyKey: idempotencyKey("agent-sheets", context.runId, title),
-      });
-      if (!result.fileEntryId) throw new Error("OFFICE_GENERATION_FAILED: 桌面端未返回文件条目");
-      return success({
-        fileEntryId: result.fileEntryId,
-        fileVersionId: result.fileVersionId,
-        jobId: result.jobId,
-        contentHash: result.contentHash,
-        originalName: result.originalName,
-        format: "xlsx",
-        sheets: sheets.length,
-        roomId: context.roomId,
-        deduped: result.versionDeduped || result.blobDeduped,
-        roomRoutingRequested: result.roomRequested,
-        nextAction: "report_result",
-      });
-    },
+    execute: (args, context) => executeSheetsCreate(args, context, { toolName: "context_room_sheets_create", requireRoom: true }),
   };
 
   const contextRoomSlidesCreate: DocumentCapabilityTool = {

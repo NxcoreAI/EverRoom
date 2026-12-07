@@ -8,6 +8,7 @@ systemPrompt: ./SYSTEM.md
 skills:
   - ./skills/document-export
   - ./skills/pptx
+  - ./skills/financial-modeling
 
 capabilities:
   - conversation.respond
@@ -49,6 +50,8 @@ tools:
   - slides_read
   - slides_edit
   - sheets_create
+  - sheets_read
+  - sheets_edit
   - word_agent_read
   - word_agent_edit
   - word_agent_ops
@@ -63,6 +66,8 @@ tools:
   - file_read
   - file_search
   - file_open
+  - project_dossier
+  - bp_template_get
   - room_correction_draft
   - context_room_context_get
   - context_room_overview_regenerate
@@ -109,3 +114,14 @@ tools:
   - fa_export_tracklog
   - fa_import_preview
   - fa_import_run
+  - fa_investor_match
+  - fa_project_summary
+  - fa_meeting_brief
+  - fa_meeting_brief_export
+  - cloud_drive_status
+  - cloud_drive_list
+  - cloud_drive_mount_info
+  - cloud_drive_read
+  - cloud_drive_write
+  - cloud_drive_images
+  - cloud_drive_material

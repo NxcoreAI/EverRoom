@@ -28,11 +28,20 @@ import { clampToolResultText, guardRunMessages, type RunContextGuardOptions } fr
 import { DEFAULT_MAX_NOOP_TOOL_CALLS, isNoOpToolCall } from "./noop-tool-call.js";
 import { officeBashViolation } from "./office-bash-guard.js";
 import {
+  createReadCallMemoState,
   createRepeatedCallState,
+  createSearchThrashState,
   DEFAULT_MAX_REPEATED_CALLS,
+  invalidateReadCallMemoOnMutation,
+  isReadOnlyMemoTool,
+  lookupReadCallMemo,
+  recordReadCallMemo,
   resolveStallAction,
   trackRepeatedCall,
+  trackSearchToolThrash,
+  type ReadCallMemoState,
   type RepeatedCallState,
+  type SearchThrashState,
 } from "./tool-loop-guard.js";
 import {
   createToolResultDedupeState,
@@ -115,6 +124,104 @@ export const DEFAULT_PI_BUILTIN_TOOLS: PiBuiltinToolName[] = [
   "find",
   "ls",
 ];
+
+const SYSTEM_OPEN_TAG = "<system>";
+const SYSTEM_CLOSE_TAG = "</system>";
+
+export function stripLeakedSystemTags(text: string): string {
+  return text.replace(/<system>[\s\S]*?<\/system>[ \t]*(?:\r?\n)*/gi, "");
+}
+
+export interface SystemTagStreamFilter {
+  push(chunk: string): string;
+  flush(): string;
+  reset(): void;
+}
+
+/**
+ * 流式剥离模型意外夹带在正文里的 `<system>...</system>` 自言自语块，
+ * 同时避免伤及正常比较符（如 `跑道 < 12`）。
+ */
+export function createSystemTagStreamFilter(): SystemTagStreamFilter {
+  let pending = "";
+  let insideSystemTag = false;
+  let dropLeadingBreaks = false;
+
+  const consumeChunk = (input: string, final: boolean): string => {
+    let out = "";
+    let buf = pending + input;
+    pending = "";
+
+    while (buf.length > 0) {
+      if (insideSystemTag) {
+        const lower = buf.toLowerCase();
+        const closeIdx = lower.indexOf(SYSTEM_CLOSE_TAG);
+        if (closeIdx >= 0) {
+          buf = buf.slice(closeIdx + SYSTEM_CLOSE_TAG.length);
+          insideSystemTag = false;
+          dropLeadingBreaks = true;
+          continue;
+        }
+        // 保留尾部最多 8 个字符以识别跨 chunk 拆分的 </system>
+        if (!final && buf.length > SYSTEM_CLOSE_TAG.length - 1) {
+          pending = buf.slice(-(SYSTEM_CLOSE_TAG.length - 1));
+        }
+        buf = "";
+        break;
+      }
+
+      if (dropLeadingBreaks) {
+        const trimmed = buf.replace(/^[ \t]*(?:\r?\n)+/, "");
+        if (trimmed.length === 0) {
+          if (!final && /^[ \t]*$/.test(buf)) {
+            pending = buf;
+          }
+          buf = "";
+          break;
+        }
+        dropLeadingBreaks = false;
+        buf = trimmed;
+      }
+
+      const ltIdx = buf.indexOf("<");
+      if (ltIdx < 0) {
+        out += buf;
+        buf = "";
+        break;
+      }
+      if (ltIdx > 0) {
+        out += buf.slice(0, ltIdx);
+        buf = buf.slice(ltIdx);
+      }
+
+      const lower = buf.toLowerCase();
+      if (lower.startsWith(SYSTEM_OPEN_TAG)) {
+        insideSystemTag = true;
+        buf = buf.slice(SYSTEM_OPEN_TAG.length);
+        continue;
+      }
+      if (!final && SYSTEM_OPEN_TAG.startsWith(lower)) {
+        pending = buf;
+        buf = "";
+        break;
+      }
+      out += "<";
+      buf = buf.slice(1);
+    }
+
+    return out;
+  };
+
+  return {
+    push: (chunk: string) => consumeChunk(chunk, false),
+    flush: () => consumeChunk("", true),
+    reset: () => {
+      pending = "";
+      insideSystemTag = false;
+      dropLeadingBreaks = false;
+    },
+  };
+}
 
 export interface PiAgentRuntimeConfig {
   provider: string;
@@ -308,6 +415,11 @@ interface ActivePiRun {
   noOpLimitExceeded: boolean;
   /** 本 run 已见过的工具结果指纹（重复的大结果折叠成占位，省上下文）。 */
   toolResults: ToolResultDedupeState;
+  /** 本 run 只读调用结果缓存（无写入介入时同参再调直接复用，避免重复执行）。 */
+  readMemo: ReadCallMemoState;
+  /** 同类检索工具刷屏计数（排除合法分页）。 */
+  searchThrash: SearchThrashState;
+  searchThrashSteered: boolean;
   /** 连续相同调用的计数（原地打转守卫）。 */
   repeated: RepeatedCallState;
   repeatLimitExceeded: boolean;
@@ -321,6 +433,7 @@ interface ActivePiRun {
   outputLimitRecovery: "none" | "pending" | "attempted";
   /** 本 run 最后一条模型回复。pi 压缩重试前会把它从会话状态里删掉，所以自己留一份。 */
   lastAssistant?: OutputLimitMessageLike;
+  systemTagFilter: SystemTagStreamFilter;
   terminal: boolean;
   finishPromise: Promise<void> | null;
 }
@@ -333,11 +446,17 @@ const TOOL_HISTORY_SUMMARY_MAX_CHARS = 8_000;
  * 只在第一次命中时注入一次；再犯才中止。
  */
 const STALL_STEER_TEXT = [
-  "停一下：你刚才连续在用 echo、读取 /dev/null 这类没有任何作用的调用打点，任务没有推进。",
-  "不要再做这类调用，也不要重复同一条命令。",
-  "Office 文件（PPT/Excel/Word）的内容读写一律用对应工具：PPT 用 context_room_slides_read / context_room_slides_edit，",
-  "Excel 用 sheets_agent_read / sheets_agent_edit，Word 用 word_agent_read / word_agent_edit。",
-  "现在直接继续把用户要求的修改做完；如果缺少必要信息，就用一句话说明缺什么。",
+  "停一下：你刚才在原地重复同样的无进展调用，任务没有推进。",
+  "不要再打点或重复同一条调用。",
+  "Office 产物读写用对应工具：PPT 用 slides_create / slides_read / slides_edit，",
+  "Excel 用 sheets_create / sheets_agent_read / sheets_agent_edit，Word 用 office_create / word_agent_read / word_agent_edit。",
+  "请基于已有材料直接完成交付；局部缺失的数据用显式假设或【待补充】标注，不要中断等待用户命令。",
+].join("");
+
+const SEARCH_THRASH_STEER_TEXT = [
+  "停一下：你已多次重复调用检索工具，继续换词搜索不会产生新材料。",
+  "请立即停止盲搜，基于当前已拿到的资料直接进入分析与文档/表格/PPT 生成；",
+  "缺失的局部数据用显式业务假设或【待补充】占位并推进到底，不要中断等待用户命令。",
 ].join("");
 
 function createBashSandboxExtension(
@@ -704,11 +823,15 @@ export class PiAgentRuntime implements AgentRuntime {
       noOpStreak: 0,
       noOpLimitExceeded: false,
       toolResults: createToolResultDedupeState(),
+      readMemo: createReadCallMemoState(),
+      searchThrash: createSearchThrashState(),
+      searchThrashSteered: false,
       repeated: createRepeatedCallState(),
       repeatLimitExceeded: false,
       noOpSteered: false,
       repeatSteered: false,
       outputLimitRecovery: "none",
+      systemTagFilter: createSystemTagStreamFilter(),
       terminal: false,
       finishPromise: null,
     };
@@ -857,6 +980,13 @@ export class PiAgentRuntime implements AgentRuntime {
         if (!input) throw new Error("Pi document tool is not bound to an active run");
         const active = this.activeRuns.get(input.runId);
         if (active?.toolLimitExceeded) throw new Error(this.toolLimitErrorMessage());
+        const memoHit = active ? lookupReadCallMemo(active.readMemo, tool.name, params) : null;
+        if (memoHit !== null) {
+          return {
+            content: [{ type: "text" as const, text: memoHit }],
+            details: { memoHit: true },
+          };
+        }
         try {
           const result = await withAbortSignal(
             () => tool.execute(
@@ -873,6 +1003,16 @@ export class PiAgentRuntime implements AgentRuntime {
             signal,
           );
           const clamped = clampToolResultText(result.content, this.config.maxToolResultChars ?? 0);
+          if (active) {
+            const details = result.details as { ok?: unknown; status?: unknown } | undefined;
+            const readFailed = details?.ok === false
+              || (typeof details?.status === "string" && details.status !== "ok" && details.status !== "empty");
+            if (isReadOnlyMemoTool(tool.name)) {
+              if (!readFailed) recordReadCallMemo(active.readMemo, tool.name, params, clamped);
+            } else {
+              invalidateReadCallMemoOnMutation(active.readMemo);
+            }
+          }
           return {
             content: [{
               type: "text" as const,
@@ -1026,6 +1166,30 @@ export class PiAgentRuntime implements AgentRuntime {
       ...(memory && memoryClient ? [...MEMORY_TOOL_NAMES] : []),
       ...(knowledge && knowledgeClient ? [...KNOWLEDGE_TOOL_NAMES] : []),
     ])];
+    const wrapBuiltinReadTool = (toolDef: ReturnType<typeof createMemoryTools>[number]): ReturnType<typeof createMemoryTools>[number] => ({
+      ...toolDef,
+      execute: async (toolCallId, params, signal, onUpdate, ctx) => {
+        const input = context.current;
+        const active = input ? this.activeRuns.get(input.runId) : undefined;
+        const memoHit = active ? lookupReadCallMemo(active.readMemo, toolDef.name, params) : null;
+        if (memoHit !== null) {
+          return {
+            content: [{ type: "text" as const, text: memoHit }],
+            details: { memoHit: true },
+          };
+        }
+        const res = await toolDef.execute(toolCallId, params, signal, onUpdate, ctx);
+        const isErr = (res as { isError?: boolean }).isError === true;
+        if (active && !isErr && isReadOnlyMemoTool(toolDef.name)) {
+          const text = res.content
+            .filter((item): item is { type: "text"; text: string } => item.type === "text" && typeof item.text === "string")
+            .map((item) => item.text)
+            .join("\n");
+          recordReadCallMemo(active.readMemo, toolDef.name, params, text);
+        }
+        return res;
+      },
+    });
     const { session } = await createAgentSession({
       cwd: this.config.workingDirectory,
       agentDir: this.config.agentDirectory,
@@ -1036,10 +1200,10 @@ export class PiAgentRuntime implements AgentRuntime {
       customTools: [
         ...customTools,
         ...(memory && memoryClient
-          ? createMemoryTools(memoryClient, () => memoryRunContext?.sessionId, this.integration.roomMemorySearch)
+          ? createMemoryTools(memoryClient, () => memoryRunContext?.sessionId, this.integration.roomMemorySearch).map(wrapBuiltinReadTool)
           : []),
         ...(knowledge && knowledgeClient
-          ? createKnowledgeTools(knowledgeClient, () => ({ wikiIds: knowledgeWikiIds }))
+          ? createKnowledgeTools(knowledgeClient, () => ({ wikiIds: knowledgeWikiIds })).map(wrapBuiltinReadTool)
           : []),
       ],
       resourceLoader,
@@ -1121,6 +1285,7 @@ export class PiAgentRuntime implements AgentRuntime {
       // Reload after binding this run so a locale switch is reflected in the
       // system prompt before the model sees the next request.
       await active.handle.session.reload();
+      active.handle.session.setThinkingLevel(this.config.reasoning);
       active.handle.session.setActiveToolsByName(
         this.activeToolNamesFor(input, active.handle.toolNames),
       );
@@ -1302,6 +1467,7 @@ export class PiAgentRuntime implements AgentRuntime {
       // "消息体重启"信号（各 runtime 均只在正文首次出现前发一次），
       // 下游据此清空流式累计再重新拼接。
       active.content = "";
+      active.systemTagFilter.reset();
       active.queue.push({ type: "message.started", payload: { role: "assistant" } });
       return;
     }
@@ -1309,8 +1475,11 @@ export class PiAgentRuntime implements AgentRuntime {
     if (event.type === "message_update") {
       const update = event.assistantMessageEvent;
       if (update.type === "text_delta") {
-        active.content += update.delta;
-        active.queue.push({ type: "message.delta", payload: { delta: update.delta } });
+        const cleanDelta = active.systemTagFilter.push(update.delta);
+        if (cleanDelta) {
+          active.content += cleanDelta;
+          active.queue.push({ type: "message.delta", payload: { delta: cleanDelta } });
+        }
       } else if (update.type === "thinking_delta") {
         active.queue.push({ type: "reasoning.delta", payload: { delta: update.delta } });
       }
@@ -1354,6 +1523,11 @@ export class PiAgentRuntime implements AgentRuntime {
         void this.abortForToolLimit(runId);
         return;
       }
+      // 检索刷屏守卫：同一检索工具换词连刷或累计过高（排除合法分页）时，注入一次纠偏。
+      if (!active.searchThrashSteered && trackSearchToolThrash(active.searchThrash, event.toolName, event.args)) {
+        active.searchThrashSteered = true;
+        void this.steerStall(runId, SEARCH_THRASH_STEER_TEXT);
+      }
       active.queue.push({
         type: "tool.started",
         payload: { toolCallId: event.toolCallId, name: event.toolName, args: event.args },
@@ -1364,6 +1538,9 @@ export class PiAgentRuntime implements AgentRuntime {
         payload: { toolCallId: event.toolCallId, name: event.toolName, partialResult: event.partialResult },
       });
     } else if (event.type === "tool_execution_end") {
+      if (!event.isError && !isReadOnlyMemoTool(event.toolName)) {
+        invalidateReadCallMemoOnMutation(active.readMemo);
+      }
       active.queue.push({
         type: event.isError ? "tool.failed" : "tool.completed",
         payload: { toolCallId: event.toolCallId, name: event.toolName, result: event.result },
@@ -1383,13 +1560,14 @@ export class PiAgentRuntime implements AgentRuntime {
         return;
       }
       const recoveryAttempted = active.outputLimitRecovery === "attempted";
+      const limitHit = active.toolLimitExceeded || active.repeatLimitExceeded || active.noOpLimitExceeded;
       void this.finish(
         runId,
         active.cancelled
           ? "cancelled"
-          : active.toolLimitExceeded || sessionError || outputLimitReached ? "failed" : "completed",
-        active.toolLimitExceeded
-          ? new Error(this.toolLimitErrorMessage())
+          : limitHit || sessionError || outputLimitReached ? "failed" : "completed",
+        limitHit
+          ? new Error(this.limitFailureMessage(active))
           : sessionError && !recoveryAttempted
             ? new Error(friendlyRunError(sessionError))
             // 恢复轮自己出错时根因仍是输出预算，对用户沿用同一条可行动的文案。
@@ -1398,6 +1576,12 @@ export class PiAgentRuntime implements AgentRuntime {
               : undefined,
       );
     }
+  }
+
+  private limitFailureMessage(active: ActivePiRun): string {
+    if (active.repeatLimitExceeded) return this.repeatLimitErrorMessage();
+    if (active.noOpLimitExceeded) return this.noOpLimitErrorMessage();
+    return this.toolLimitErrorMessage();
   }
 
   private toolLimitErrorMessage(): string {
@@ -1507,7 +1691,7 @@ export class PiAgentRuntime implements AgentRuntime {
     } catch {
       // The run is already being terminated; preserve the limit error below.
     }
-    await this.finish(runId, "failed", new Error(this.toolLimitErrorMessage()));
+    await this.finish(runId, "failed", new Error(this.limitFailureMessage(active)));
   }
 
   private finish(
@@ -1530,6 +1714,12 @@ export class PiAgentRuntime implements AgentRuntime {
       }
 
       if (finalOutcome === "completed") {
+        const tail = active.systemTagFilter.flush();
+        if (tail) {
+          active.content += tail;
+          active.queue.push({ type: "message.delta", payload: { delta: tail } });
+        }
+        active.content = stripLeakedSystemTags(active.content);
         active.queue.push({
           type: "message.completed",
           payload: {

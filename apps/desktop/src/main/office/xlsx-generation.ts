@@ -1,10 +1,17 @@
 import JSZip from 'jszip'
+import {
+  evaluateWorkbook,
+  formatCellAddress,
+  sanitizeWorkbookSheetNames,
+  type EvaluatedSheetCell,
+  type EvaluatedWorksheet,
+} from '@nxcore/document-model'
 
 /**
- * Agent 生成 Excel（第一期）：网关 LLM 输出 sheets→rows 的 JSON，主进程用
- * jszip 直接拼一份标准 OOXML .xlsx（inline string，无 sharedStrings 依赖）。
- * GenOffice sheets 预览经 calamine 读取（0.36 支持 t="inlineStr"），Excel/
- * LibreOffice/WPS 同样直开。首行按表头处理：加粗 + 冻结 + 列宽自适应。
+ * Agent 生成 Excel：网关 LLM 输出 sheets→rows 的 JSON（支持 `=SUM(...)` 等标准 Excel 公式），
+ * 主进程用确定性公式引擎预求值后，由 jszip 拼出标准 OOXML .xlsx（`<f>` 公式与 `<v>` 缓存值双写，
+ * 文本采用 inline string）。GenOffice sheets 预览经 calamine 直读 `<v>` 缓存值，Excel /
+ * LibreOffice / WPS 打开可动态重算公式并呈现千分位/百分比数字格式。
  */
 
 const MAX_SHEETS = 20
@@ -22,6 +29,11 @@ export interface AgentSheetInput {
   rows: AgentSheetCell[][]
 }
 
+const PERCENT_LABEL_RE = /(?:毛利率|净利率|利润率|费用率|费率|税率|增长率|增速|占比|份额|渗透率|转化率|留存率|良率|折现率|回报率|IRR|比例)(?:$|[\s（(])/i
+const CURRENCY_LABEL_RE = /(?:[（(](?:人民币)?(?:万?元|USD|美元)[)）]|营业收入|营业成本|毛利(?!率)|费用(?!率)|利润(?!率)|税金|现金|货币资金|融资|开支|折旧|摊销|资产|负债|权益|实收资本|资本公积|未分配利润|账款|薪酬|借款|投资|缺口|流出|流入|净变动|营运资金|金额)/
+const TOTAL_ROW_LABEL_RE = /(?:合计|总计|小计|^毛利[（(]?|^营业利润[（(]?|^利润总额[（(]?|^净利润[（(]?|^经营活动现金流净额|^现金净变动|^期末现金)/
+const SECTION_BANNER_RE = /^【[^】]+】$/
+
 function escapeXml(text: string): string {
   return text
     .replaceAll('&', '&amp;')
@@ -34,52 +46,78 @@ function escapeXml(text: string): string {
     .replace(/[\x00-\x1F]/g, (c) => (c === '\t' || c === '\n' || c === '\r' ? c : ''))
 }
 
-function colName(index: number): string {
-  let name = ''
-  let n = index
-  while (n >= 0) {
-    name = String.fromCharCode(65 + (n % 26)) + name
-    n = Math.floor(n / 26) - 1
-  }
-  return name
-}
-
-function cellRef(row: number, col: number): string {
-  return `${colName(col)}${row + 1}`
-}
-
-function displayWidth(cell: AgentSheetCell): number {
-  if (cell == null) return 0
-  if (typeof cell === 'number') return String(cell).length
-  if (typeof cell === 'boolean') return cell ? 4 : 5
+function textDisplayWidth(text: string): number {
   let width = 0
-  for (const ch of cell) width += ch.charCodeAt(0) > 0x2e7f ? 2 : 1
+  for (const ch of text) width += ch.charCodeAt(0) > 0x2e7f ? 2 : 1
   return width
 }
 
-/** 合法化 sheet 名（Excel 禁止 []:*?/\ 且 ≤31 字符），保证非空且互不重名。 */
-function sanitizeSheetNames(sheets: AgentSheetInput[]): string[] {
-  const used = new Set<string>()
-  return sheets.map((sheet, index) => {
-    let name = (sheet.name ?? '').replace(/[[\]:*?/\\]/g, ' ').trim().slice(0, 31)
-    if (!name) name = `Sheet${index + 1}`
-    let unique = name
-    for (let suffix = 2; used.has(unique); suffix += 1) {
-      unique = `${name.slice(0, 28)}-${suffix}`
-    }
-    used.add(unique)
-    return unique
-  })
+function evaluatedDisplayWidth(cell: EvaluatedSheetCell | undefined, styleIndex: number): number {
+  if (!cell) return 0
+  const val = cell.value
+  if (val == null || val === '') return 0
+  if (typeof val === 'number') {
+    if (styleIndex === 4) return `${(val * 100).toFixed(2)}%`.length
+    if (styleIndex === 2 || styleIndex === 6) return Math.round(val).toLocaleString('en-US').length + 2
+    if (styleIndex === 3 || styleIndex === 7) return val.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).length + 2
+    return String(val).length
+  }
+  if (typeof val === 'boolean') return val ? 4 : 5
+  return textDisplayWidth(val)
 }
 
-function sheetXml(sheet: AgentSheetInput): string {
-  const rows = sheet.rows
+function inferCellStyle(
+  worksheet: EvaluatedWorksheet,
+  rowIndex: number,
+  colIndex: number,
+  cell: EvaluatedSheetCell,
+): number {
+  if (rowIndex === 0) return 1
+  const rowCells = worksheet.cells[rowIndex] ?? []
+  const firstText = typeof rowCells[0]?.value === 'string' ? rowCells[0].value.trim() : ''
+  const colHeader = typeof worksheet.cells[0]?.[colIndex]?.value === 'string'
+    ? String(worksheet.cells[0][colIndex]!.value).trim()
+    : ''
+
+  // 分组横幅行（如 ["【收入侧】", null, ...]）
+  if (
+    SECTION_BANNER_RE.test(firstText)
+    && rowCells.slice(1).every((item) => !item.isFormula && (item.value === null || item.value === ''))
+  ) {
+    return 5
+  }
+
+  const isTotalRow = TOTAL_ROW_LABEL_RE.test(firstText)
+  if (colIndex === 0 && isTotalRow && typeof cell.value === 'string') {
+    return 8
+  }
+
+  if (typeof cell.value === 'number' && Number.isFinite(cell.value)) {
+    const labelTarget = `${firstText} ${colHeader}`
+    if (PERCENT_LABEL_RE.test(labelTarget) && Math.abs(cell.value) <= 25) {
+      return 4
+    }
+    if (CURRENCY_LABEL_RE.test(firstText) || /^(?:金额[（(]?元[)）]?|数值[（(]?元[)）]?)$/.test(colHeader)) {
+      const isInt = Number.isInteger(cell.value)
+      if (isTotalRow) return isInt ? 6 : 7
+      return isInt ? 2 : 3
+    }
+  }
+  return 0
+}
+
+function sheetXml(worksheet: EvaluatedWorksheet): string {
+  const rows = worksheet.cells
   const colCount = rows.reduce((max, row) => Math.max(max, row?.length ?? 0), 0)
+  const styleMatrix: number[][] = rows.map((row, rIdx) =>
+    row.map((cell, cIdx) => inferCellStyle(worksheet, rIdx, cIdx, cell)),
+  )
+
   const widths: number[] = []
   for (let col = 0; col < colCount; col += 1) {
     let widest = 0
-    for (const row of rows) {
-      widest = Math.max(widest, displayWidth(row?.[col] ?? null))
+    for (let rIdx = 0; rIdx < rows.length; rIdx += 1) {
+      widest = Math.max(widest, evaluatedDisplayWidth(rows[rIdx]?.[col], styleMatrix[rIdx]?.[col] ?? 0))
     }
     widths.push(Math.min(Math.max(widest + 2, MIN_COL_WIDTH), MAX_COL_WIDTH))
   }
@@ -104,18 +142,34 @@ function sheetXml(sheet: AgentSheetInput): string {
   }
   parts.push('<sheetData>')
   rows.forEach((row, rowIndex) => {
-    const header = rowIndex === 0
     const cells: string[] = []
     ;(row ?? []).forEach((cell, colIndex) => {
-      if (cell == null || cell === '') return
-      const ref = cellRef(rowIndex, colIndex)
-      if (typeof cell === 'number') {
-        if (!Number.isFinite(cell)) return
-        cells.push(`<c r="${ref}"${header ? ' s="1"' : ''}><v>${cell}</v></c>`)
-      } else if (typeof cell === 'boolean') {
-        cells.push(`<c r="${ref}" t="b"${header ? ' s="1"' : ''}><v>${cell ? 1 : 0}</v></c>`)
-      } else {
-        cells.push(`<c r="${ref}" t="inlineStr"${header ? ' s="1"' : ''}><is><t xml:space="preserve">${escapeXml(cell)}</t></is></c>`)
+      if (!cell.isFormula && (cell.value == null || cell.value === '')) return
+      const ref = formatCellAddress(rowIndex, colIndex)
+      const styleIdx = styleMatrix[rowIndex]?.[colIndex] ?? 0
+      const styleAttr = styleIdx > 0 ? ` s="${styleIdx}"` : ''
+
+      if (cell.isFormula && cell.formula !== null) {
+        const fXml = `<f>${escapeXml(cell.formula)}</f>`
+        if (cell.error !== null) {
+          cells.push(`<c r="${ref}" t="e"${styleAttr}>${fXml}<v>${escapeXml(cell.error.code)}</v></c>`)
+        } else if (typeof cell.value === 'number' && Number.isFinite(cell.value)) {
+          cells.push(`<c r="${ref}"${styleAttr}>${fXml}<v>${cell.value}</v></c>`)
+        } else if (typeof cell.value === 'boolean') {
+          cells.push(`<c r="${ref}" t="b"${styleAttr}>${fXml}<v>${cell.value ? 1 : 0}</v></c>`)
+        } else {
+          cells.push(`<c r="${ref}" t="str"${styleAttr}>${fXml}<v>${escapeXml(String(cell.value ?? ''))}</v></c>`)
+        }
+        return
+      }
+
+      if (typeof cell.value === 'number') {
+        if (!Number.isFinite(cell.value)) return
+        cells.push(`<c r="${ref}"${styleAttr}><v>${cell.value}</v></c>`)
+      } else if (typeof cell.value === 'boolean') {
+        cells.push(`<c r="${ref}" t="b"${styleAttr}><v>${cell.value ? 1 : 0}</v></c>`)
+      } else if (typeof cell.value === 'string') {
+        cells.push(`<c r="${ref}" t="inlineStr"${styleAttr}><is><t xml:space="preserve">${escapeXml(cell.value)}</t></is></c>`)
       }
     })
     parts.push(`<row r="${rowIndex + 1}">${cells.join('')}</row>`)
@@ -124,16 +178,42 @@ function sheetXml(sheet: AgentSheetInput): string {
   return parts.join('')
 }
 
+/**
+ * 样式索引约定：
+ * - s=0：默认常规（省略 s 属性，保持纯数据表最小 XML 体积）
+ * - s=1：表头加粗
+ * - s=2：整数金额 `#,##0;(#,##0);"-"`
+ * - s=3：两位小数金额 `#,##0.00;(#,##0.00);"-"`
+ * - s=4：百分比 `0.00%`（内置 numFmtId=10）
+ * - s=5：分组小节标题行（浅蓝灰底色 + 加粗）
+ * - s=6：汇总行整数金额（加粗 + 千分位）
+ * - s=7：汇总行小数金额（加粗 + 千分位两位小数）
+ * - s=8：汇总行文本标签（加粗）
+ */
 const STYLES_XML = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
 + '<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
++ '<numFmts count="2">'
++ '<numFmt numFmtId="164" formatCode="#,##0;(#,##0);&quot;-&quot;"/>'
++ '<numFmt numFmtId="165" formatCode="#,##0.00;(#,##0.00);&quot;-&quot;"/>'
++ '</numFmts>'
 + '<fonts count="2"><font><sz val="11"/><name val="Calibri"/></font>'
 + '<font><b/><sz val="11"/><name val="Calibri"/></font></fonts>'
-+ '<fills count="2"><fill><patternFill patternType="none"/></fill>'
-+ '<fill><patternFill patternType="gray125"/></fill></fills>'
++ '<fills count="3"><fill><patternFill patternType="none"/></fill>'
++ '<fill><patternFill patternType="gray125"/></fill>'
++ '<fill><patternFill patternType="solid"><fgColor rgb="FFF2F4F8"/><bgColor indexed="64"/></patternFill></fill></fills>'
 + '<borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders>'
 + '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>'
-+ '<cellXfs count="2"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>'
-+ '<xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/></cellXfs>'
++ '<cellXfs count="9">'
++ '<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>'
++ '<xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/>'
++ '<xf numFmtId="164" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>'
++ '<xf numFmtId="165" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>'
++ '<xf numFmtId="10" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>'
++ '<xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1"/>'
++ '<xf numFmtId="164" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1" applyNumberFormat="1"/>'
++ '<xf numFmtId="165" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1" applyNumberFormat="1"/>'
++ '<xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/>'
++ '</cellXfs>'
 + '<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>'
 + '</styleSheet>'
 
@@ -163,7 +243,8 @@ export function normalizeAgentSheets(sheets: AgentSheetInput[]): AgentSheetInput
 
 export async function buildAgentXlsxBytes(sheets: AgentSheetInput[]): Promise<Buffer> {
   const normalized = normalizeAgentSheets(sheets)
-  const names = sanitizeSheetNames(normalized)
+  const names = sanitizeWorkbookSheetNames(normalized)
+  const evaluated = evaluateWorkbook(normalized)
 
   const zip = new JSZip()
   zip.file(
@@ -192,6 +273,7 @@ export async function buildAgentXlsxBytes(sheets: AgentSheetInput[]): Promise<Bu
     + '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"'
     + ' xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'
     + `<sheets>${names.map((name, index) => `<sheet name="${escapeXml(name)}" sheetId="${index + 1}" r:id="rId${index + 1}"/>`).join('')}</sheets>`
+    + '<calcPr calcId="191029" fullCalcOnLoad="1"/>'
     + '</workbook>',
   )
   zip.file(
@@ -205,8 +287,8 @@ export async function buildAgentXlsxBytes(sheets: AgentSheetInput[]): Promise<Bu
     + '</Relationships>',
   )
   zip.file('xl/styles.xml', STYLES_XML)
-  normalized.forEach((sheet, index) => {
-    zip.file(`xl/worksheets/sheet${index + 1}.xml`, sheetXml(sheet))
+  evaluated.sheets.forEach((worksheet, index) => {
+    zip.file(`xl/worksheets/sheet${index + 1}.xml`, sheetXml(worksheet))
   })
   return zip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' })
 }

@@ -86,6 +86,45 @@ describe('Agent xlsx 生成（jszip 拼 OOXML）', () => {
     expect(normalized[0]!.rows[0]![0]).toBe('对象')
     expect(normalized[1]!.name).toBeNull()
   })
+
+  it('公式求值与财务数字样式：跨表公式双写 <f>+<v>、workbook 标记 fullCalcOnLoad、金额/比率自动套用千分位与百分比样式', async () => {
+    const bytes = await buildAgentXlsxBytes([
+      {
+        name: '01-核心假设',
+        rows: [
+          ['项目', '2027E'],
+          ['销量（台）', 3000],
+          ['单价（元）', 3500],
+        ],
+      },
+      {
+        name: '02-损益表',
+        rows: [
+          ['项目', '2027E', '计算口径'],
+          ['【收入与毛利】', null, null],
+          ['营业收入（元）', "='01-核心假设'!B2*'01-核心假设'!B3", '=销量×单价'],
+          ['营业成本（元）', 4500000, '假设'],
+          ['毛利（元）', '=B3-B4', '=收入-成本'],
+          ['毛利率', '=ROUND(B5/B3, 4)', '=毛利/收入'],
+        ],
+      },
+    ])
+    const zip = await JSZip.loadAsync(bytes)
+    const workbook = await zip.file('xl/workbook.xml')!.async('string')
+    expect(workbook).toContain('<calcPr calcId="191029" fullCalcOnLoad="1"/>')
+
+    const sheet2 = await zip.file('xl/worksheets/sheet2.xml')!.async('string')
+    // 小节标题行 s="5"
+    expect(sheet2).toContain('r="A2" t="inlineStr" s="5"')
+    // 营业收入公式格：带千分位整数样式 s="2"，同时含 <f> 与预求值 <v>10500000</v>
+    expect(sheet2).toContain('<c r="B3" s="2"><f>&apos;01-核心假设&apos;!B2*&apos;01-核心假设&apos;!B3</f><v>10500000</v></c>')
+    // 计算口径列中的 "=销量×单价" 自动剥离前导 "=" 保持普通文本 inlineStr（防 Excel 双击触发 #NAME?）
+    expect(sheet2).toContain('<c r="C3" t="inlineStr"><is><t xml:space="preserve">销量×单价</t></is></c>')
+    // 毛利汇总行：加粗千分位 s="6" + <f>B3-B4</f><v>6000000</v>
+    expect(sheet2).toContain('<c r="B5" s="6"><f>B3-B4</f><v>6000000</v></c>')
+    // 毛利率行：百分比样式 s="4" + <v>0.5714</v>
+    expect(sheet2).toContain('<c r="B6" s="4"><f>ROUND(B5/B3,4)</f><v>0.5714</v></c>')
+  })
 })
 
 describe('OfficeBridgeServer 多格式分发', () => {

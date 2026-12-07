@@ -1,4 +1,5 @@
 import ExcelJS from "exceljs";
+import { evaluateWorkbook, type FormulaSheetCell, type FormulaSheetInput } from "@nxcore/document-model";
 
 /**
  * Excel（.xlsx）编辑：用 exceljs 在原工作簿上改单元格/行/工作表，再整体
@@ -225,8 +226,85 @@ export async function applyXlsxOps(
     }
   }
 
+  recalculateFormulaCaches(workbook);
+
+  // 回报被修改公式单元格重算后的最新值，方便调用方一次核对结果而无需反复 read
+  const updatedSamples: string[] = [];
+  for (const op of inputOps) {
+    if (op.type === "set_cells") {
+      const ws = op.sheet ? workbook.getWorksheet(op.sheet) : workbook.worksheets[0];
+      if (!ws) continue;
+      for (const cell of op.cells) {
+        if (updatedSamples.length >= 20) break;
+        const val = ws.getCell(cell.address).value;
+        if (val && typeof val === "object" && "formula" in val) {
+          const res = (val as { result?: unknown }).result;
+          updatedSamples.push(`${ws.name}!${cell.address}=${res === undefined ? "null" : String(res)}`);
+        }
+      }
+    }
+  }
+  if (updatedSamples.length > 0) {
+    changes.push(`重算结果：${updatedSamples.join("，")}`);
+  }
+
   const output = await workbook.xlsx.writeBuffer();
   return { buffer: Buffer.from(output), changes };
+}
+
+/** 增量编辑后重算全簿公式缓存值（`<v>`），避免 Excel/openpyxl/预览读到空缓存 `None`。 */
+function recalculateFormulaCaches(workbook: ExcelJS.Workbook): void {
+  const inputs: FormulaSheetInput[] = workbook.worksheets.map((ws) => {
+    const rowCount = ws.rowCount;
+    const colCount = ws.columnCount;
+    const rows: FormulaSheetCell[][] = [];
+    for (let r = 1; r <= rowCount; r += 1) {
+      const row: FormulaSheetCell[] = [];
+      for (let c = 1; c <= colCount; c += 1) {
+        const val = ws.getCell(r, c).value;
+        if (val === null || val === undefined) {
+          row.push(null);
+        } else if (typeof val === "number" || typeof val === "boolean" || typeof val === "string") {
+          row.push(val);
+        } else if (typeof val === "object") {
+          const rec = val as unknown as Record<string, unknown>;
+          if (typeof rec.formula === "string" && rec.formula.trim()) {
+            row.push(rec.formula.startsWith("=") ? rec.formula : `=${rec.formula}`);
+          } else if (typeof rec.sharedFormula === "string" && rec.sharedFormula.trim()) {
+            row.push(rec.sharedFormula.startsWith("=") ? rec.sharedFormula : `=${rec.sharedFormula}`);
+          } else if (Array.isArray(rec.richText)) {
+            row.push((rec.richText as Array<{ text?: string }>).map((part) => part.text ?? "").join(""));
+          } else {
+            row.push(null);
+          }
+        } else {
+          row.push(null);
+        }
+      }
+      rows.push(row);
+    }
+    return { name: ws.name, rows };
+  });
+
+  if (inputs.length === 0) return;
+  const evaluated = evaluateWorkbook(inputs);
+  evaluated.sheets.forEach((evalSheet, sheetIdx) => {
+    const ws = workbook.worksheets[sheetIdx];
+    if (!ws) return;
+    evalSheet.cells.forEach((row, rIdx) => {
+      row.forEach((cell, cIdx) => {
+        if (!cell.isFormula || cell.error || cell.value === null) return;
+        const target = ws.getCell(rIdx + 1, cIdx + 1);
+        const raw = target.value;
+        if (raw && typeof raw === "object" && "formula" in raw && typeof (raw as { formula?: unknown }).formula === "string") {
+          target.value = {
+            formula: (raw as { formula: string }).formula,
+            result: cell.value,
+          };
+        }
+      });
+    });
+  });
 }
 
 // ── 读取 ─────────────────────────────────────────────────────

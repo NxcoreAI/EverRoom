@@ -514,3 +514,20 @@ export function nodeAtPath(content: TiptapJsonContent, path: number[]): TiptapJs
   }
   return node;
 }
+
+export {
+  cellKey,
+  colIndexToLetters,
+  evaluateWorkbook,
+  formatCellAddress,
+  lettersToColIndex,
+  sanitizeWorkbookSheetNames,
+  type EvaluatedSheetCell,
+  type EvaluatedWorksheet,
+  type FormulaErrorCode,
+  type FormulaSheetCell,
+  type FormulaSheetInput,
+  type SheetFormulaError,
+  type WorkbookEvaluationResult,
+} from "./sheets-formula.js";
+
