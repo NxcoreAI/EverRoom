@@ -161,12 +161,46 @@ function checkSectionHeaderRefs(evaluated: WorkbookEvaluationResult): OfficeQual
   }];
 }
 
+/** 通用量级常识检测：市占率/市场份额公式结果若 > 1（即 >100%），必然是「万/亿」单位换算少乘或多除 10,000。 */
+function checkUnitScaleSanity(evaluated: WorkbookEvaluationResult): OfficeQualityFinding[] {
+  const hits: string[] = [];
+  for (const sheet of evaluated.sheets) {
+    for (let r = 1; r < sheet.cells.length; r += 1) {
+      const row = sheet.cells[r] ?? [];
+      const label = typeof row[0]?.value === "string" ? row[0].value.trim() : "";
+      if (!label || !/市场份额|市占率/i.test(label)) continue;
+      for (let c = 1; c < row.length; c += 1) {
+        const cell = row[c];
+        if (!cell || !cell.isFormula || cell.error) continue;
+        if (typeof cell.value === "number" && Number.isFinite(cell.value) && cell.value > 1) {
+          hits.push(
+            `${sheet.name}!${colLetters(c)}${r + 1}「${label.slice(0, 20)}」(${cell.raw}) = ${(cell.value * 100).toFixed(2)}% > 100%（单位换算错误，如万台×元应除以 10000 得亿元而非 100000000！）`,
+          );
+        }
+      }
+    }
+  }
+  if (hits.length === 0) return [];
+  return [{
+    checkId: "SQ-01",
+    severity: 5,
+    message: `存在 ${hits.length} 处明显量级/单位换算错误（份额 > 100%）`,
+    evidence: hits,
+    remediation: "检查上级市场规模公式的「万/亿」换算系数（万台 × 元 / 10000 = 亿元），修正后重传该表即可",
+  }];
+}
+
 export function inspectSheetsQuality(
   _title: string,
   sheets: readonly FormulaSheetInput[],
   evaluated: WorkbookEvaluationResult = evaluateWorkbook(sheets),
 ): OfficeQualityFinding[] {
-  return [...checkFormulaErrors(evaluated), ...checkSectionHeaderRefs(evaluated), ...checkExplicitCheckRows(evaluated)];
+  return [
+    ...checkFormulaErrors(evaluated),
+    ...checkSectionHeaderRefs(evaluated),
+    ...checkUnitScaleSanity(evaluated),
+    ...checkExplicitCheckRows(evaluated),
+  ];
 }
 
 export function formatSheetsQualityBlockers(findings: readonly OfficeQualityFinding[]): string {
