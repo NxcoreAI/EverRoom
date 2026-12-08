@@ -17,13 +17,22 @@ function checkFormulaErrors(evaluated: WorkbookEvaluationResult): OfficeQualityF
   const uniqueCodes = [...new Set(evaluated.errors.map((e) => e.code))];
   const evidence = evaluated.errors
     .slice(0, 12)
-    .map((err) => `${err.sheetName}!${err.address} (${err.formula}) → ${err.code}：${err.message}`);
+    .map((err) => {
+      const sheet = evaluated.sheets[err.sheetIndex];
+      const rowLabel = typeof sheet?.cells[err.row]?.[0]?.value === "string"
+        ? `「${sheet.cells[err.row]![0]!.value as string}」`
+        : "";
+      const selfRefHint = err.code === "#CYCLE!" && err.formula.toUpperCase().includes(err.address.toUpperCase())
+        ? `（公式直接包含了自身单元格 ${err.address}，请缩小区域或改引上一行！）`
+        : "";
+      return `${err.sheetName}!${err.address}${rowLabel} (${err.formula}) → ${err.code}：${err.message}${selfRefHint}`;
+    });
   return [{
     checkId: "SQ-01",
     severity: 5,
     message: `共 ${evaluated.errors.length} 个单元格公式求值报错（${uniqueCodes.join(" / ")}）`,
     evidence,
-    remediation: "核对公式中的工作表名、单元格行列坐标、括号配对、文本与数值列混淆及除零保护（IF(分母=0,0,分子/分母)），消除循环引用后重调 sheets_create",
+    remediation: "对照下方精确行号映射修正报错单元格（若是 SUM 包含自身行如 B10 写了 SUM(B4:B10)，立刻改为 SUM(B3:B9)；若是跨表引用漏写表名如 '06-资产负债表预测'!，补全表名前缀），仅重传出错的同名工作表即可",
   }];
 }
 
