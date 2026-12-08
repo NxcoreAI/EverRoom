@@ -68,4 +68,13 @@ describe("bp_template_get tool", () => {
       }
     }
   });
+
+  it("exposes all 18 track enums with Chinese names and allows autonomous selection without halting", () => {
+    const props = tool.parameters.properties as { trackId: { enum: string[]; description: string } };
+    expect(props.trackId.enum).toHaveLength(18);
+    expect(props.trackId.description).toContain("T01=企业软件与行业数字化");
+    expect(props.trackId.description).toContain("T18=教育培训与专业服务");
+    expect(tool.description).toContain("无需停下询问用户");
+    expect(tool.description).not.toContain("选型须用户确认后再调用");
+  });
 });

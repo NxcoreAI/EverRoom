@@ -185,6 +185,7 @@ interface FileSearchItem {
   sourceKind: string;
   dataType: string | null;
   materialRef?: string;
+  inCurrentRoom?: boolean;
   updatedAt: string;
 }
 
@@ -207,6 +208,8 @@ export interface FileSearchToolDeps {
       },
     ): { items: CatalogSearchHit[]; total: number } | null;
   } | null;
+  /** 可选：当前会话 Room 归属的文件 ID 集合，用于标出 inCurrentRoom 并优先排序。 */
+  roomFileIds?: (roomId: string) => ReadonlySet<string>;
 }
 
 /**
@@ -306,6 +309,7 @@ export function createFileSearchPiTool(deps: FileSearchToolDeps): PiAgentRuntime
         ...(offset > 0 ? { offset } : {}),
       });
       if (!found) throw new Error("FILE_SEARCH_UNAVAILABLE: 文件目录尚未就绪");
+      const currentRoomIds = input.roomId && deps.roomFileIds ? deps.roomFileIds(input.roomId) : null;
       const items: FileSearchItem[] = found.items.map((item) => {
         const described = describeFileKind(item.originalName);
         const { scope: itemScope, scopeKey } = scopeLabelOf(item.sourceKind);
@@ -322,12 +326,18 @@ export function createFileSearchPiTool(deps: FileSearchToolDeps): PiAgentRuntime
           sourceKind: item.sourceKind,
           dataType: item.dataType,
           ...(materialRef ? { materialRef } : {}),
+          ...(currentRoomIds ? { inCurrentRoom: currentRoomIds.has(item.id) } : {}),
           updatedAt: item.updatedAt,
         };
       });
+      if (currentRoomIds) {
+        items.sort((left, right) => Number(Boolean(right.inCurrentRoom)) - Number(Boolean(left.inCurrentRoom)));
+      }
       const scopeLabel = scope === "artifacts" ? "产物" : scope === "library" ? "资料" : "全部文件";
       const hasImages = items.some((item) => item.materialRef !== undefined);
       const hasOthers = items.some((item) => item.materialRef === undefined);
+      const hasRoomItems = items.some((item) => item.inCurrentRoom === true);
+      const hasNonRoomItems = items.some((item) => item.inCurrentRoom === false);
       const payload = {
         query,
         ...(extensions.length > 0 ? { extension: extensions.length === 1 ? extensions[0] : extensions } : {}),
@@ -355,6 +365,9 @@ export function createFileSearchPiTool(deps: FileSearchToolDeps): PiAgentRuntime
                   : "")
                 + (offset + items.length < found.total
                   ? `命中 ${found.total} 份，还有没列出的；要接着看传 offset=${offset + items.length}。`
+                  : "")
+                + (hasRoomItems && hasNonRoomItems
+                  ? "结果中既有当前项目文件（inCurrentRoom=true）也有其他项目/全局文件，请优先使用 inCurrentRoom=true 的本项目材料，严禁混入其他项目机密数据。"
                   : "")
                 + (scope === "all" && items.some((item) => item.scopeKey === "artifacts") && items.some((item) => item.scopeKey === "library")
                   ? "结果里既有产物也有资料，按 scope 字段挑对那一栏再回话。"

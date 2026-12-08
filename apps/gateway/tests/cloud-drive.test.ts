@@ -490,6 +490,23 @@ describe("云盘：工具的兜底与熔断", () => {
     expect(afterOk.text).not.toContain("已经连续失败");
     resetCloudDriveRetryStateForTests();
   });
+
+  it("带不同 runId 时连续失败计数彼此隔离，熔断文案引导改用已有材料推进", async () => {
+    resetCloudDriveRetryStateForTests();
+    const service = {
+      status: async () => { throw new Error("云盘连不上"); },
+    };
+    const r1First = await executeCloudDriveTool(service as never, "cloud_drive_status", {}, { kind: "run", runId: "run-a" });
+    expect(r1First.text).not.toContain("已经连续失败");
+    // 另一个 runId 的首次失败不受 run-a 影响
+    const r2First = await executeCloudDriveTool(service as never, "cloud_drive_status", {}, { kind: "run", runId: "run-b" });
+    expect(r2First.text).not.toContain("已经连续失败");
+    // run-a 第二次失败触发熔断并引导降级推进
+    const r1Second = await executeCloudDriveTool(service as never, "cloud_drive_status", {}, { kind: "run", runId: "run-a" });
+    expect(r1Second.text).toContain("已经连续失败");
+    expect(r1Second.text).toContain("不要停下等待用户确认");
+    resetCloudDriveRetryStateForTests();
+  });
 });
 
 describe("云盘：工具的作用域", () => {
@@ -531,6 +548,22 @@ describe("云盘：工具的作用域", () => {
     );
     expect(read.ok).toBe(true);
     expect(read.text).toBe("# 条款清单");
+
+    // 源表张冠李戴（文件名写现金流量表、表内实际为资产负债表）：首轮返回即注入显式异常提示
+    await test.service.writeFile(
+      "deal-io",
+      "7. DP 和 FM/202609现金流量表.md",
+      Buffer.from("### 资产负债表2026年9期\n\n| 资产 | 期末余额 |\n| 货币资金 | 1426961.3 |", "utf8"),
+    );
+    const mismatched = await executeCloudDriveTool(
+      test.service,
+      "cloud_drive_read",
+      { fileName: "7. DP 和 FM/202609现金流量表.md" },
+      { kind: "run", roomId: "room-io" },
+    );
+    expect(mismatched.ok).toBe(true);
+    expect(mismatched.text).toContain("【数据源异常提示】");
+    expect(mismatched.text).toContain("资产负债表");
   });
 });
 

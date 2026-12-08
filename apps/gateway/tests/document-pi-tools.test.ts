@@ -68,6 +68,40 @@ describe('Document Pi tool routing', () => {
     expect(callTool).toHaveBeenCalledOnce()
   })
 
+  it('allows Office generation tools and FA runs mentioning 云盘/日历/邮件 without false route mismatch', async () => {
+    const callTool = vi.fn(async (): Promise<DocumentMcpToolResult> => ({
+      content: [{ type: 'text', text: '{"ok":true}' }],
+      structuredContent: { ok: true },
+    }))
+    const host = {
+      listTools: () => [
+        {
+          name: 'sheets_create',
+          title: '生成 Excel',
+          description: '生成 Excel。',
+          inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+        },
+        {
+          name: 'context_room_document_list',
+          title: '列出文档',
+          description: '列出文档。',
+          inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+        },
+      ],
+      callTool,
+    } as unknown as DocumentMcpHost
+    const [sheetsCreateTool, roomListTool] = createDocumentPiTools(host)
+    const faInput: StartRuntimeRunInput = {
+      ...runtimeInput('读取云盘里的财务表和邮件纪要，生成财务预测 Excel 并参考日历'),
+      pageLabel: 'FA 项目',
+      roomId: 'room-fa-1',
+    }
+
+    await expect(sheetsCreateTool!.execute(faInput, {})).resolves.toMatchObject({ details: { ok: true } })
+    await expect(roomListTool!.execute(faInput, {})).resolves.toMatchObject({ details: { ok: true } })
+    expect(callTool).toHaveBeenCalledTimes(2)
+  })
+
   it('binds an Agent-inferred available Room for the entire document creation run', async () => {
     const callTool = vi.fn(async (name: string, _params: Record<string, unknown>, context: { roomId: string | null }): Promise<DocumentMcpToolResult> => ({
       content: [{ type: 'text', text: JSON.stringify({ roomId: context.roomId, operationId: 'operation-1' }) }],

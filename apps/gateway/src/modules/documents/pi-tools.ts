@@ -3,6 +3,7 @@ import type {
   PiAgentRuntimeToolResult,
 } from "@nxcore/agent-runtime-pi";
 import type { StartRuntimeRunInput } from "@nxcore/agent-runtime";
+import { isFaRun } from "../fa-data-mcp/scope.js";
 import { requestsDocumentModification } from "../agent/document-intent.js";
 import {
   documentToolErrorPayload,
@@ -11,6 +12,7 @@ import {
 } from "./mcp-host.js";
 
 const EXTERNAL_SERVICE_REQUEST = /(?:Gmail|GitHub|Notion|Google\s*Drive|Slack|Dropbox|Outlook|日历|邮件|邮箱|云盘|第三方服务|OAuth)/iu;
+const EXPLICIT_EXTERNAL_SAAS_REQUEST = /(?:Gmail|GitHub|Notion|Google\s*Drive|Slack|Dropbox|Outlook|第三方服务|OAuth)/iu;
 const EXPLICIT_EVERROOM_DOCUMENT_TARGET = /(?:(?:EverRoom|NxCore|Context\s*Room|ContextRoom|某个\s*Room|指定\s*Room|Room|房间).{0,24}(?:文档|文件|页面)|(?:文档|文件|页面).{0,24}(?:EverRoom|NxCore|Context\s*Room|ContextRoom|Room|房间)|(?:保存|写入|存入|落盘|创建).{0,24}(?:EverRoom|NxCore|Context\s*Room|ContextRoom|Room|房间))/iu;
 const DOCUMENT_ROUTE_MISMATCH = "Context Room tool route mismatch";
 class DocumentRouteMismatchError extends Error {
@@ -45,7 +47,9 @@ export function createDocumentPiToolsWithRoomBindings(
     executionMode: "sequential",
     execute: async (input, params) => {
       const originalPrompt = input.originalPrompt ?? input.prompt;
-      if (EXTERNAL_SERVICE_REQUEST.test(originalPrompt) && !EXPLICIT_EVERROOM_DOCUMENT_TARGET.test(originalPrompt)) {
+      const isRoomDocumentTool = definition.name.startsWith("context_room_") || definition.name === "route_mindmap_finalize";
+      const externalPattern = isFaRun(input) ? EXPLICIT_EXTERNAL_SAAS_REQUEST : EXTERNAL_SERVICE_REQUEST;
+      if (isRoomDocumentTool && externalPattern.test(originalPrompt) && !EXPLICIT_EVERROOM_DOCUMENT_TARGET.test(originalPrompt)) {
         throw new DocumentRouteMismatchError();
       }
       try {

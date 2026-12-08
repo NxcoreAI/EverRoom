@@ -1350,7 +1350,17 @@ export async function createServer(config: GatewayConfig, overrides: ServerOverr
         files: () => filesServiceRef.current,
         understanding: () => documentUnderstandingRef.current,
       }),
-      createFileSearchPiTool({ files: () => filesServiceRef.current }),
+      createFileSearchPiTool({
+        files: () => filesServiceRef.current,
+        roomFileIds: (roomId) => collectProjectFileIds(db, roomId, knowledgeService),
+      }),
+      createProjectDossierPiTool({
+        db,
+        faDataService: () => faDataService,
+        knowledgeService: () => knowledgeService,
+        roomOverviewService: () => roomOverviewService,
+        cloudDriveService: () => cloudDriveService,
+      }),
       // BP 赛道模板读取（PPT 直生路径）：主 Agent 写 pptxgenjs 脚本前按赛道取模块骨架。
       createBpTemplatePiTool(),
       ...createRoomOverviewAgentTools(roomOverviewService),

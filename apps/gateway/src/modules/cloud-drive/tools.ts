@@ -21,6 +21,8 @@ export interface CloudDriveCaller {
   readonly kind: "run" | "http";
   /** run 调用方绑定的房间编号（项目对话才有）。 */
   readonly roomId?: string | null;
+  /** 本次运行 ID，用于按 run 隔离连续失败计数，避免跨轮/跨对话污染。 */
+  readonly runId?: string | null;
 }
 
 export interface CloudDriveToolResult {
@@ -74,7 +76,7 @@ export const CLOUD_DRIVE_TOOLS: readonly CloudDriveToolDefinition[] = [
   {
     name: "cloud_drive_read",
     title: "读云盘文件",
-    description: "读当前项目挂载目录里的一个文件，返回文本。只支持文本类文件。fileName 用挂载目录下的相对路径；只写文件名或写错目录层时，网关会按文件名在挂载目录里找，找不到会把目录列出来。",
+    description: "读当前项目挂载目录里的一个文件，返回文本。支持 PDF、Word、Excel、PPT 与纯文本（自动提取正文与表格 Markdown）。fileName 用挂载目录下的相对路径；只写文件名或写错目录层时，网关会按文件名在挂载目录里找，找不到会把目录列出来。",
     inputSchema: {
       type: "object",
       properties: { fileName: { type: "string", description: "相对挂载目录的路径，可带子目录（如「4. 融资材料收集/六、财务数据/财务三表.xlsx」）" } },
@@ -150,21 +152,26 @@ function fail(code: string, message: string, retryable = false): CloudDriveToolR
 /** 同一个工具连续失败几次就停止重试：换写法也不会变的那类错误，第一次就停。 */
 const CLOUD_DRIVE_RETRY_STREAK_LIMIT = 2;
 
-/** 同一个工具连续调了几次（工具层不知道 run 边界，按工具名计数；成功一次清零）。 */
+/** 同一个工具连续调了几次（有 runId 时按 runId+工具名隔离计数；成功一次清零）。 */
 const recentCalls = new Map<string, number>();
+const MAX_RECENT_CALL_KEYS = 500;
 
 /** 测试用：清掉连续调用计数。 */
 export function resetCloudDriveRetryStateForTests(): void {
   recentCalls.clear();
 }
 
-function noteCall(name: string, ok2: boolean, retryable: boolean): { streak: number; stop: boolean } {
+function noteCall(key: string, ok2: boolean, retryable: boolean): { streak: number; stop: boolean } {
   if (ok2) {
-    recentCalls.set(name, 0);
+    recentCalls.set(key, 0);
     return { streak: 0, stop: false };
   }
-  const streak = (recentCalls.get(name) ?? 0) + 1;
-  recentCalls.set(name, streak);
+  const streak = (recentCalls.get(key) ?? 0) + 1;
+  if (!recentCalls.has(key) && recentCalls.size >= MAX_RECENT_CALL_KEYS) {
+    const oldest = recentCalls.keys().next().value;
+    if (oldest !== undefined) recentCalls.delete(oldest);
+  }
+  recentCalls.set(key, streak);
   // 不可重试的错误（找不到、路径不合法）再试同一个工具没有意义：第一次就停。
   return { streak, stop: !retryable || streak >= CLOUD_DRIVE_RETRY_STREAK_LIMIT };
 }
@@ -190,6 +197,29 @@ function formatBytes(bytes: number): string {
   if (bytes >= 1048576) return `${(bytes / 1048576).toFixed(1)} MB`;
   if (bytes >= 1024) return `${(bytes / 1024).toFixed(0)} KB`;
   return `${String(bytes)} B`;
+}
+
+const STATEMENT_TYPES = [
+  { label: "现金流量表", re: /现金流量表/ },
+  { label: "资产负债表", re: /资产负债表/ },
+  { label: "利润表", re: /(?:利润表|损益表)/ },
+  { label: "科目余额表", re: /科目余额表/ },
+] as const;
+
+/**
+ * 检测项目方上传财务报表常见的「文件名与表内实际标题张冠李戴」（如 `现金流量表.xlsx` 内实际装的是 `资产负债表`），
+ * 首轮即显式提示模型，避免模型误以为未读到而反复用同参重调触发只读去重锁。
+ */
+export function detectStatementTitleMismatch(filePath: string, content: string): string {
+  const baseName = filePath.slice(filePath.lastIndexOf("/") + 1);
+  const expected = STATEMENT_TYPES.find((item) => item.re.test(baseName));
+  if (!expected || !content.trim()) return "";
+  // 正文内本来就包含目标报表标题时（如多 Sheet 合订本「财务三表」），不算错表
+  if (expected.re.test(content)) return "";
+  const head = content.slice(0, 360);
+  const actual = STATEMENT_TYPES.find((item) => item.label !== expected.label && item.re.test(head));
+  if (!actual) return "";
+  return `【数据源异常提示】文件「${baseName}」内部实际表头为「${actual.label}」（全文未见「${expected.label}」），疑为源文件导出或命名错表。请勿重复调用 cloud_drive_read 重读同一文件；请结合已有报表推导并在数据缺口清单注明该原表缺失/错表。\n\n`;
 }
 
 /** 列图片的结果按目录分组：助手看「哪一组素材在哪」，比一长串平铺路径好判断。 */
@@ -240,18 +270,19 @@ export async function executeCloudDriveTool(
   }
 
   const result = await runCloudDriveTool(service, name, args, dealId);
-  return withRetryGuard(name, result);
+  const counterKey = caller.runId ? `${caller.runId}:${name}` : name;
+  return withRetryGuard(counterKey, result);
 }
 
-/** 连续失败熔断：不可重试的错误第一次就停；可重试的连续两次也停。用户确认后可以直接再调一次。 */
-function withRetryGuard(name: string, result: CloudDriveToolResult): CloudDriveToolResult {
-  const { streak, stop } = noteCall(name, result.ok, result.retryable !== false);
+/** 连续失败熔断：不可重试的错误第一次就停；可重试的连续两次也停。鼓励模型降级使用本地与 Room 材料推进，不中断等用户命令。 */
+function withRetryGuard(counterKey: string, result: CloudDriveToolResult): CloudDriveToolResult {
+  const { streak, stop } = noteCall(counterKey, result.ok, result.retryable !== false);
   if (result.ok || !stop) return result;
-  // 失败说明本身已经带着错误码，这里只追加“停下”的指令，不再叠一层码。
+  // 失败说明本身已经带着错误码，这里只追加“停用该工具、改用兜底材料继续推进”的指令，不再叠一层码。
   const body = result.text.startsWith("[") ? result.text.slice(result.text.indexOf("]") + 1).trim() : result.text;
   return fail(
     result.code ?? CLOUD_DRIVE_ERROR_CODES.upstream,
-    `${body}\n\n（这个工具已经连续失败 ${String(streak)} 次。先停下来，把上面的失败说明原样告诉用户，等用户确认后再换办法；不要立刻再调同一个工具。）`,
+    `${body}\n\n（这个工具已经连续失败 ${String(streak)} 次，不要再重复调用本工具。请直接改用项目档案、Room 文档或本地文件库中的已有材料继续完成任务，在最终回复里简要说明云盘该项未读到即可，不要停下等待用户确认。）`,
     false,
   );
 }
@@ -298,10 +329,11 @@ async function runCloudDriveTool(
         // 路径提示放末尾：正文在前，不打断模型对文件内容的阅读。
         const suffix = resolved ? `\n\n${resolved.trim()}` : "";
         if (reading.text.length === 0) return ok(`（文件里没有读到文字，可能是扫描件或空文件。）${suffix}`);
+        const mismatchBanner = detectStatementTitleMismatch(reading.relativePath || asked, reading.text);
         if (reading.text.length > LIMIT) {
-          return ok(`${reading.text.slice(0, LIMIT)}\n\n（内容太长，已截断；全文共 ${reading.text.length} 字。）${suffix}`);
+          return ok(`${mismatchBanner}${reading.text.slice(0, LIMIT)}\n\n（内容太长，已截断；全文共 ${reading.text.length} 字。）${suffix}`);
         }
-        return ok(reading.text + suffix);
+        return ok(`${mismatchBanner}${reading.text}${suffix}`);
       }
       case "cloud_drive_write": {
         const fileName = stringArg(args, "fileName");
