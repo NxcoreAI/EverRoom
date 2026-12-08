@@ -1022,6 +1022,8 @@ export interface NxcoreDesktopApi {
     /** 资料页预览：把悬浮返回按钮摆到内容区里这块位置（相对窗口内容区的 CSS 像素）。 */
     showFloatBack(rect: OfficeWorkspaceBounds): void
     hideFloatBack(): void
+    /** 悬浮按钮条上的极简开关：切换当前预览实例编辑器操作栏的显隐。 */
+    floatBackToggleChrome(): void
     /** 悬浮返回按钮窗里按了返回：告诉主窗口收起预览。 */
     closeFloatBack(): void
     /** 主窗口侧：给按钮窗发的唯一一条消息。 */

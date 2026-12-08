@@ -317,6 +317,8 @@ const api: NxcoreDesktopApi = {
     showFloatBack: (rect) => ipcRenderer.send('office:float-back-show', rect),
     hideFloatBack: () => ipcRenderer.send('office:float-back-hide'),
     closeFloatBack: () => ipcRenderer.send('office:float-back-close'),
+    /** 悬浮按钮条上的极简开关：切换当前预览实例编辑器操作栏的显隐。 */
+    floatBackToggleChrome: () => ipcRenderer.send('office:float-back-toggle-chrome'),
     onFloatBackClose: (listener) => {
       const handler = () => listener()
       ipcRenderer.on('office:float-back-close', handler)

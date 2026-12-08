@@ -401,6 +401,28 @@ expect(host.querySelector('.fa-preview')).not.toBeNull()
     expect(host.querySelector('.fa-wb')?.getAttribute('data-chat')).toBe('closed')
   })
 
+  it('预览开着时也能展开对话区：不会被预览压回去，关预览时保持用户的样子', async () => {
+    const { pressBack } = installOpenOriginal(async () => ({ openedWith: 'office', instanceId: 'inst-1', kind: 'spreadsheet', title: '财务模型.xlsx' }))
+    resetFaChatOpenForTests()
+    const host = await mountWorkbench()
+    const frame = () => host.querySelector('.fa-wb')
+    expect(frame()?.getAttribute('data-chat')).toBe('closed')
+
+    takeOverOfficeOpen('home', { fileId: 'file-model', originalName: '财务模型.xlsx' })
+    await settle()
+    // 预览打开把对话区收起（内容栏铺满）；用户再点展开，对话区要能留住。
+    await click(host.querySelector('button[aria-label="展开对话"]')!)
+    expect(frame()?.getAttribute('data-chat')).toBe('open')
+    await settle()
+    expect(frame()?.getAttribute('data-chat')).toBe('open')
+    expect(host.querySelector('.fa-preview')).not.toBeNull()
+
+    await act(async () => { pressBack(); await new Promise((resolve) => setTimeout(resolve, 0)) })
+    await settle()
+    expect(host.querySelector('.fa-preview')).toBeNull()
+    expect(frame()?.getAttribute('data-chat')).toBe('open')
+  })
+
   it('预览开着时切到别的页，预览收起；换到别的页面后不再由内容区接手', async () => {
     installOpenOriginal(async () => ({ openedWith: 'office', instanceId: 'inst-1', kind: 'spreadsheet', title: '财务模型.xlsx' }))
     const host = await mountWorkbench()

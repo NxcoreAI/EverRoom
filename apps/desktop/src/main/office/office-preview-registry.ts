@@ -279,6 +279,8 @@ export class OfficePreviewRegistry {
   private readonly agentEditUnsubscribers = new Map<string, () => void>()
   /** fileId → 最近一次批注队列快照：视图重建后重放（见 scheduleAskQueueReplay）。 */
   private readonly askQueueSnapshots = new Map<string, OfficeAskQueueSnapshotRow[]>()
+  /** fileId → 渲染层声明的极简期望值：实例还没建时先记着，建好视图后补发。 */
+  private readonly pendingChromeHidden = new Map<string, boolean>()
 
   /** 生成完成 → 渲染端自动打开的等待窗口；测试可传 0 关闭。 */
   constructor(
@@ -480,13 +482,32 @@ export class OfficePreviewRegistry {
 
   /**
    * 极简模式：收起该实例编辑器自己的操作栏（Word/PDF/PPT 的 Ribbon 与状态栏，
-   * Excel 的 Ribbon、名称框和状态栏），只留正文。三种由主进程建视图的格式共用
+   * Excel 的 Ribbon、名称框和状态栏），只留正文。四种由主进程建视图的格式共用
    * 这一条通道；PDF 只读时也照常生效。返回是否命中实例。
+   *
+   * 实例还不存在时（渲染层在请求打开之前先发这一条），把期望值记进 pending，
+   * open() 建好视图后再补发——直接发出去没人收，极简就从「默认开」变成「看运气」。
+   * hidden 省略 = 切换（悬浮按钮条的开关用），不记 pending。
    */
-  setChromeHidden(fileId: string, hidden: boolean): boolean {
+  setChromeHidden(fileId: string, hidden?: boolean): boolean {
+    if (typeof hidden === 'boolean') this.pendingChromeHidden.set(fileId, hidden)
     const instance = this.instances.get(fileId)
-    const wcId = instance?.view.webContentsId
-    if (!instance || !this.runtime || typeof wcId !== 'number') return false
+    if (!instance) return false
+    return this.sendChromeHidden(instance, hidden)
+  }
+
+  /** 悬浮按钮条上的极简开关：切换当前激活实例编辑器操作栏的显隐。返回是否命中。 */
+  toggleActiveChromeHidden(): boolean {
+    const id = this.activeId
+    if (!id) return false
+    const instance = this.instances.get(id)
+    if (!instance) return false
+    return this.sendChromeHidden(instance, undefined)
+  }
+
+  private sendChromeHidden(instance: OfficePreviewInstance, hidden?: boolean): boolean {
+    const wcId = instance.view.webContentsId
+    if (!this.runtime || typeof wcId !== 'number') return false
     const target = webContents.fromId(wcId)
     if (!target || target.isDestroyed()) return false
     switch (instance.descriptor.kind) {
@@ -505,6 +526,38 @@ export class OfficePreviewRegistry {
       default:
         return false
     }
+  }
+
+  /**
+   * 极简模式补发：视图新建后把 pending 里记住的期望值送到渲染层。渲染层的
+   * 监听器挂载有时序，照批注队列重放的规矩 dom-ready 后再补两次、按时间兜底
+   * 一次；送达即消费（下一次打开由渲染层重新声明，别的入口不受影响）。
+   */
+  private scheduleChromeHiddenReplay(fileId: string): void {
+    const wanted = this.pendingChromeHidden.get(fileId)
+    if (typeof wanted !== 'boolean') return
+    const wcId = this.instances.get(fileId)?.view.webContentsId
+    if (typeof wcId !== 'number' || wcId < 0) return
+    const deliver = (): void => {
+      const current = this.instances.get(fileId)
+      if (!current || current.view.webContentsId !== wcId) return
+      const live = webContents.fromId(wcId)
+      if (!live || live.isDestroyed()) return
+      this.pendingChromeHidden.delete(fileId)
+      this.sendChromeHidden(current, wanted)
+    }
+    const later = (delay: number): void => {
+      const timer = setTimeout(deliver, delay)
+      timer.unref?.()
+    }
+    const target = webContents.fromId(wcId)
+    if (target && !target.isDestroyed() && typeof target.once === 'function') {
+      target.once('dom-ready', () => {
+        later(120)
+        later(800)
+      })
+    }
+    later(1_200)
   }
 
   /** AI 页签论文排版桥：网关就绪后由 index.ts 注入（幂等，晚于首开也生效）。 */
@@ -686,6 +739,7 @@ export class OfficePreviewRegistry {
     }
     this.instances.set(file.id, instance)
     this.scheduleAskQueueReplay(file.id)
+    this.scheduleChromeHiddenReplay(file.id)
     logOfficeDiag('office.diag.open.done', {
       fileId: file.id,
       kind,
