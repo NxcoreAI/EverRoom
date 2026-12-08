@@ -591,7 +591,7 @@ export function officePlugin(
         .filter((e) => e.code === "#SYNTAX!" || e.code === "#NAME?" || e.code === "#CYCLE!")
         .slice(0, 10)
         .map((e) => `${e.sheetName}!${e.address} (${e.formula}) → ${e.code}：${e.message}`);
-      const coordinateGuide = buildSheetCoordinateGuide(mergedSheets);
+      const coordinateGuide = buildSheetCoordinateGuide(incomingSheets);
       return success({
         staged: true,
         title,

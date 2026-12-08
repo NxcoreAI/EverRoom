@@ -110,6 +110,13 @@ function requireSheet(workbook: ExcelJS.Workbook, name: string | undefined): Exc
   return first;
 }
 
+function toExcelCellValue(val: XlsxCellValue): ExcelJS.CellValue {
+  if (typeof val === "string" && val.startsWith("=") && val.trim().length > 1) {
+    return { formula: val.slice(1).trim() };
+  }
+  return val ?? null;
+}
+
 function setCell(sheet: ExcelJS.Worksheet, address: string, op: { value?: XlsxCellValue; formula?: string; numberFormat?: string }): void {
   const cell = sheet.getCell(address);
   if (op.formula !== undefined && op.formula !== "") {
@@ -118,7 +125,7 @@ function setCell(sheet: ExcelJS.Worksheet, address: string, op: { value?: XlsxCe
       ? { formula }
       : { formula, result: op.value };
   } else {
-    cell.value = op.value ?? null;
+    cell.value = toExcelCellValue(op.value ?? null);
   }
   if (op.numberFormat) cell.numFmt = op.numberFormat;
 }
@@ -170,7 +177,7 @@ export async function applyXlsxOps(
           if (!Array.isArray(row)) throw new XlsxEditError("INVALID_OP", `第 ${rowIndex + 1} 行不是数组`);
           if (row.length > MAX_RANGE_COLUMNS) throw new XlsxEditError("INVALID_OP", `单行超过 ${MAX_RANGE_COLUMNS} 列`);
           row.forEach((value, columnIndex) => {
-            sheet.getCell(start.row + rowIndex, start.column + columnIndex).value = cellValueOf(value);
+            sheet.getCell(start.row + rowIndex, start.column + columnIndex).value = toExcelCellValue(cellValueOf(value));
           });
         });
         const widest = op.rows.reduce((max, row) => Math.max(max, row.length), 0);
