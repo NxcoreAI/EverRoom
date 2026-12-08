@@ -581,15 +581,17 @@ export function officePlugin(
         .slice(0, 10)
         .map((e) => `${e.sheetName}!${e.address} (${e.formula}) → ${e.code}：${e.message}`);
       const coordinateGuide = buildSheetCoordinateGuide(mergedSheets);
+      const evaluatedPreview = buildEvaluatedWorkbookPreview(stagedEval);
       return success({
         staged: true,
         title,
         totalStagedSheets: mergedSheets.length,
         stagedSheetNames: stagedEval.sheetNames,
         coordinateGuide,
+        ...(evaluatedPreview.length > 0 ? { evaluatedPreview } : {}),
         ...(stagedFormulaWarnings.length > 0 ? { stagedFormulaWarnings } : {}),
         nextAction: "stage_more_or_finalize",
-        hint: "已暂存本批工作表并返回精确 1 基行列坐标映射（coordinateGuide）。请对照坐标写跨表公式，保持相同 title 调用下一批（设 stageOnly=false 或省略）即可合并校验并一次性落盘。",
+        hint: "已暂存本批工作表并返回精确 1 基行列坐标映射（coordinateGuide）与计算预览（evaluatedPreview）。请先核对预览数值是否合理（如成本/毛利/现金是否异常），再对照坐标保持相同 title 调用下一批（设 stageOnly=false 或省略）即可合并校验并一次性落盘。",
       });
     }
 
