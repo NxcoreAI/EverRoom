@@ -190,6 +190,49 @@ function checkUnitScaleSanity(evaluated: WorkbookEvaluationResult): OfficeQualit
   }];
 }
 
+/** 通用现金流期初期末闭合检测：任意表若同时含「期初现金」「现金净变动」「期末现金」三行，则每列必须满足 期初 + 净变动 == 期末。 */
+function checkCashFlowIdentity(evaluated: WorkbookEvaluationResult): OfficeQualityFinding[] {
+  const hits: string[] = [];
+  for (const sheet of evaluated.sheets) {
+    let openRow = -1;
+    let chgRow = -1;
+    let endRow = -1;
+    for (let r = 1; r < sheet.cells.length; r += 1) {
+      const label = typeof sheet.cells[r]?.[0]?.value === "string" ? String(sheet.cells[r]![0]!.value).trim() : "";
+      if (!label) continue;
+      if (openRow < 0 && /^期初现金/.test(label)) openRow = r;
+      else if (chgRow < 0 && /^现金净变动/.test(label)) chgRow = r;
+      else if (endRow < 0 && /^期末现金/.test(label)) endRow = r;
+    }
+    if (openRow < 0 || chgRow < 0 || endRow < 0) continue;
+    const maxCols = Math.max(
+      sheet.cells[openRow]?.length ?? 0,
+      sheet.cells[chgRow]?.length ?? 0,
+      sheet.cells[endRow]?.length ?? 0,
+    );
+    for (let c = 1; c < maxCols; c += 1) {
+      const vOpen = sheet.cells[openRow]?.[c]?.value;
+      const vChg = sheet.cells[chgRow]?.[c]?.value;
+      const vEnd = sheet.cells[endRow]?.[c]?.value;
+      if (typeof vOpen !== "number" || typeof vChg !== "number" || typeof vEnd !== "number") continue;
+      const diff = (vOpen + vChg) - vEnd;
+      if (Math.abs(diff) > 1) {
+        hits.push(
+          `${sheet.name}!${colLetters(c)}${endRow + 1}：期初(${vOpen.toFixed(2)}) + 净变动(${vChg.toFixed(2)}) = ${(vOpen + vChg).toFixed(2)} ≠ 期末(${vEnd.toFixed(2)})，差额 ${diff.toFixed(2)}`,
+        );
+      }
+    }
+  }
+  if (hits.length === 0) return [];
+  return [{
+    checkId: "SQ-02",
+    severity: 3,
+    message: `现金流表存在 ${hits.length} 列「期初现金 + 现金净变动 ≠ 期末现金」断裂`,
+    evidence: hits.slice(0, 8),
+    remediation: "请直接用 sheets_edit 补齐该列遗漏的流量行（如全年列所有流量行均应写 =B+C），使 期初 + 净变动 == 期末",
+  }];
+}
+
 export function inspectSheetsQuality(
   _title: string,
   sheets: readonly FormulaSheetInput[],
@@ -199,6 +242,7 @@ export function inspectSheetsQuality(
     ...checkFormulaErrors(evaluated),
     ...checkSectionHeaderRefs(evaluated),
     ...checkUnitScaleSanity(evaluated),
+    ...checkCashFlowIdentity(evaluated),
     ...checkExplicitCheckRows(evaluated),
   ];
 }
