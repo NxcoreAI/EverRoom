@@ -537,7 +537,7 @@ export function officePlugin(
   interface SheetDraftRecord {
     sheets: OfficeSheetBridgeInput[];
     updatedAt: number;
-    lastFailedPayloadJson?: string;
+    lastFailedPayloadJson?: string | undefined;
   }
   const sheetDrafts = new Map<string, SheetDraftRecord>();
   const sheetEditCounts = new Map<string, number>();
