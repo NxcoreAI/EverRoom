@@ -634,10 +634,15 @@ export function officePlugin(
       );
     }
 
+    // 若所有工作表均带两位数字前缀（如 00-、01-、…、08-），落盘前按编号自然排序，避免分批暂存导致 06 排在 05 前
+    const orderedSheets = mergedSheets.length > 1 && mergedSheets.every((s) => typeof s.name === "string" && /^\d{2}[-_\s]/.test(s.name))
+      ? [...mergedSheets].sort((a, b) => (a.name ?? "").localeCompare(b.name ?? "", "en", { numeric: true }))
+      : mergedSheets;
+
     const result = await bridge.generate({
       title,
       format: "xlsx",
-      sheets: mergedSheets,
+      sheets: orderedSheets,
       roomId: opts.requireRoom ? context.roomId! : (context.roomId ?? null),
       fileName,
       idempotencyKey: idempotencyKey("agent-sheets", context.runId, title),
