@@ -28,14 +28,6 @@ export const FA_INBOX_KIND_LABEL = {
   fact: 'faWorkbench:inboxKind.fact',
 } as const
 
-export const FA_INBOX_STATUS_LABEL = {
-  pending: 'faWorkbench:inboxStatus.pending',
-  confirmed: 'faWorkbench:inboxStatus.confirmed',
-  rejected: 'faWorkbench:inboxStatus.rejected',
-  applied: 'faWorkbench:inboxStatus.applied',
-  undone: 'faWorkbench:inboxStatus.undone',
-} as const
-
 export const FA_PRESENCE_LABEL = {
   need: 'faWorkbench:presence.need',
   alert: 'faWorkbench:presence.alert',
@@ -48,47 +40,3 @@ export const FA_DAY_LABEL = {
   yesterday: 'faWorkbench:day.yesterday',
   earlier: 'faWorkbench:day.earlier',
 } as const
-
-export const FA_DEAL_TYPE_LABEL = {
-  equity: 'faWorkbench:dealType.equity',
-  secondary: 'faWorkbench:dealType.secondary',
-  ma: 'faWorkbench:dealType.ma',
-} as const
-
-export const FA_INSTITUTION_STATUS_LABEL = {
-  active: 'faWorkbench:institutionStatus.active',
-  inactive: 'faWorkbench:institutionStatus.inactive',
-  unknown: 'faWorkbench:institutionStatus.unknown',
-} as const
-
-export const FA_FUND_STATUS_LABEL = {
-  active: 'faWorkbench:fundStatus.active',
-  inactive: 'faWorkbench:fundStatus.inactive',
-  unknown: 'faWorkbench:fundStatus.unknown',
-} as const
-
-export const FA_INVESTMENT_ROLE_LABEL = {
-  lead: 'faWorkbench:investmentRole.lead',
-  follow: 'faWorkbench:investmentRole.follow',
-  unknown: 'faWorkbench:investmentRole.unknown',
-} as const
-
-export const FA_FEEDBACK_STATUS_LABEL = {
-  draft: 'faWorkbench:feedbackStatus.draft',
-  confirmed: 'faWorkbench:feedbackStatus.confirmed',
-  dismissed: 'faWorkbench:feedbackStatus.dismissed',
-} as const
-
-/** 拒绝和观察的标准原因，取值与网关 FA_PASS_REASONS 一致。 */
-export const FA_PASS_REASON_LABEL: Record<string, string> = {
-  stage_mismatch: 'faWorkbench:reason.stage_mismatch',
-  ticket_mismatch: 'faWorkbench:reason.ticket_mismatch',
-  sector_no_thesis: 'faWorkbench:reason.sector_no_thesis',
-  portfolio_conflict: 'faWorkbench:reason.portfolio_conflict',
-  geography_mismatch: 'faWorkbench:reason.geography_mismatch',
-  valuation_high: 'faWorkbench:reason.valuation_high',
-  traction_weak: 'faWorkbench:reason.traction_weak',
-  no_dry_powder: 'faWorkbench:reason.no_dry_powder',
-  timing: 'faWorkbench:reason.timing',
-  other: 'faWorkbench:reason.other',
-}

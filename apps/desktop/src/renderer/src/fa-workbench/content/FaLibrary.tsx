@@ -51,9 +51,25 @@ const pageSizeOf = (resource: FaResourceName): number | undefined => (resource =
 
 export type FaLibraryRows = { [K in FaResourceName]: FaRow<K>[] }
 
-/** 一张表取这一页。 */
-const pageOf = async (data: FaDataApi, resource: FaResourceName): Promise<FaRow<FaResourceName>[]> =>
-  (await data.list(resource, { pageSize: pageSizeOf(resource) })).items
+/**
+ * 一张表的全部行。表长了就按页接着取：只取一页会静默丢掉超出的行（丢的还是最新的），
+ * 界面上的数字会跟着少算。每页最多取 maxPage 行，翻页直到取满 total 为止；总数异常大时停在上限，不把内存吃穿。
+ */
+const ALL_ROWS_CAP = 20_000
+const pageOf = async (data: FaDataApi, resource: FaResourceName): Promise<FaRow<FaResourceName>[]> => {
+  const pageSize = pageSizeOf(resource)
+  if (pageSize === undefined) return (await data.list(resource)).items
+  const first = await data.list(resource, { pageSize })
+  const out = [...first.items]
+  let page = 1
+  while (out.length < first.total && out.length < ALL_ROWS_CAP) {
+    page += 1
+    const next = await data.list(resource, { pageSize, page })
+    if (next.items.length === 0) break
+    out.push(...next.items)
+  }
+  return out
+}
 
 /**
  * 一次取全部。先取项目、同事这些主表；它们没取到就整页报错（没有项目和同事，别的页也没法看）。
