@@ -182,11 +182,11 @@ function checkUnitScaleSanity(evaluated: WorkbookEvaluationResult): OfficeQualit
   }
   if (hits.length === 0) return [];
   return [{
-    checkId: "SQ-01",
-    severity: 5,
+    checkId: "SQ-02",
+    severity: 3,
     message: `存在 ${hits.length} 处明显量级/单位换算错误（份额 > 100%）`,
     evidence: hits,
-    remediation: "检查上级市场规模公式的「万/亿」换算系数（万台 × 元 / 10000 = 亿元），修正后重传该表即可",
+    remediation: "请直接用 sheets_edit（set_cells）修正上级市场规模公式的「万/亿」换算系数（万台 × 元 / 10000 = 亿元，严禁重调 sheets_create 重建）",
   }];
 }
 
