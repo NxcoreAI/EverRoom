@@ -9,7 +9,7 @@ import { FaProjectChat } from '../src/renderer/src/fa-workbench/chat/FaProjectCh
 import { resetHandOffs } from '../src/renderer/src/fa-workbench/chat/handoff'
 import { resetDismissedRequests } from '../src/renderer/src/fa-workbench/chat/pickers'
 
-vi.mock('../src/renderer/src/components/context-room/ContextRoomStateProvider', () => ({
+vi.mock('../src/renderer/src/fa-workbench/workspace/ContextRoomStateProvider', () => ({
   useContextRoomState: () => ({
     state: { rooms: [], deletedRooms: [] },
     setState: vi.fn(),

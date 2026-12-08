@@ -4,13 +4,12 @@
  */
 import { ArrowLeft } from 'lucide-react'
 import { useLocale } from '@/i18n/LocaleContext'
-import { faReturnLabel, useFaReturn, useFaReturnAction } from './generalState'
+import { faReturnLabel, useFaReturn } from './generalState'
 import { useFaWorkbench } from '../../FaWorkbenchContext'
 
 export function FaReturnLink() {
   const { t } = useLocale()
   const back = useFaReturn()
-  const { run } = useFaReturnAction()
   const { goBack } = useFaWorkbench()
   if (!back) return null
   const label = faReturnLabel(back, t) ?? t('faWorkbench:obj.back')
@@ -20,7 +19,7 @@ export function FaReturnLink() {
         type="button"
         className="fa-return-link"
         aria-label={label}
-        onClick={() => { if (back.kind === 'page') run(); else goBack() }}
+        onClick={goBack}
       >
         <ArrowLeft size={15} strokeWidth={1.9} aria-hidden="true" />
         {label}

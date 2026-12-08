@@ -16,7 +16,7 @@ import { at, mockFaData } from '../src/renderer/src/mock-fa-data'
 import { addMeetingsToCalendar, mockMeetings, type MockMeetingScenario, type MockMeetings } from '../src/renderer/src/mock-fa-meeting'
 
 // 名单和新建项目要读房间状态：这里给一个最小的状态仓。
-vi.mock('../src/renderer/src/components/context-room/ContextRoomStateProvider', () => ({
+vi.mock('../src/renderer/src/fa-workbench/workspace/ContextRoomStateProvider', () => ({
   useContextRoomState: () => ({ state: { rooms: [], deletedRooms: [] }, setState: vi.fn(), backendReady: true, refreshFromBackend: async () => null }),
 }))
 

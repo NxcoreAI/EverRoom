@@ -3,17 +3,15 @@ import type { AgentNotificationTarget } from '../../shared/notifications'
 
 import { AppErrorToast } from '@/components/AppErrorToast'
 import { AppToast } from '@/components/AppToast'
-import { GlobalErrorBoundary } from '@/components/GlobalErrorBoundary'
-import { OnboardingFlowChrome, type OnboardingFlowStage } from '@/fa-workbench/home/OnboardingFlowChrome'
-import { RuntimeConfigGate } from '@/fa-workbench/home/RuntimeConfigGate'
 import { RemoteAgentNotificationView } from '@/components/RemoteAgentNotificationView'
-import type { PageId } from '@/data/navigation'
 import { useFaOwnership } from '@/fa-workbench/ownership/FaOwnershipContext'
 import { FaSidebar } from '@/fa-workbench/FaSidebar'
 import { FaDialogs } from '@/fa-workbench/dialogs/FaDialogs'
 import { openFaDialog } from '@/fa-workbench/dialogs/store'
 import { FaWorkbenchPage } from '@/fa-workbench/FaWorkbenchPage'
 import { FaWorkbenchProvider } from '@/fa-workbench/FaWorkbenchContext'
+import { OnboardingFlowChrome, type OnboardingFlowStage } from '@/fa-workbench/home/OnboardingFlowChrome'
+import { RuntimeConfigGate } from '@/fa-workbench/home/RuntimeConfigGate'
 import { OpenDocumentView } from '@/fa-workbench/preview/OpenDocumentView'
 import { openLibraryFile } from '@/fa-workbench/preview/libraryFile'
 import { takeOverOfficeAsk } from '@/fa-workbench/preview/officeAsk'
@@ -48,7 +46,7 @@ function logOnboarding(event: string, details: Record<string, unknown> = {}) {
   console.info(`[onboarding] ${event}`, details)
 }
 
-interface OpenDocumentViewTarget {
+interface DocumentViewTarget {
   roomId: string
   documentId: string
 }
@@ -63,7 +61,7 @@ interface OpenDocumentViewTarget {
 export function App() {
   const [navCollapsed, setNavCollapsed] = useState(false)
   const [navWidth] = useState(readStoredNavWidth)
-  const [documentView, setDocumentView] = useState<OpenDocumentViewTarget | null>(null)
+  const [documentView, setDocumentView] = useState<DocumentViewTarget | null>(null)
   const [searchOpen, setSearchOpen] = useState(false)
   const [remoteNotificationTarget, setRemoteNotificationTarget] = useState<AgentNotificationTarget | null>(null)
   const isMacDesktop = detectMacDesktop()
@@ -76,10 +74,8 @@ export function App() {
   lockedRef.current = faLocked
 
   // 引导流程的状态（首次使用的各道闸门）。日常使用都停在 idle。
-  const [suppressRoomOnboarding, setSuppressRoomOnboarding] = useState(false)
   const [fullOnboardingStage, setFullOnboardingStage] = useState<OnboardingFlowStage>('idle')
   const [completedOnboardingStages, setCompletedOnboardingStages] = useState<Set<'folder' | 'microphone' | 'screen' | 'memory' | 'agents' | 'room'>>(() => new Set())
-  const memoryReady = true
 
   useEffect(() => {
     document.documentElement.dataset.theme = 'nxcore'
@@ -97,19 +93,16 @@ export function App() {
   const faNavMode = navCollapsed ? 'rail' : 'full'
 
   // 设置和连接应用是弹窗；其余页面已经删除，统一的“换页”就是回到工作台。
-  const navigate = useCallback((page: PageId) => {
-    if (page === 'settings') {
-      if (!lockedRef.current) openFaDialog('settings')
-      return
-    }
-    if (page === 'sources') {
-      if (!lockedRef.current) openFaDialog('connect')
-      return
-    }
+  const navigate = useCallback(() => {
     setDocumentView(null)
   }, [])
 
-  const openSettings = useCallback(() => { navigate('settings') }, [navigate])
+  const openSettings = useCallback(() => {
+    if (!lockedRef.current) openFaDialog('settings')
+  }, [])
+  const openConnect = useCallback(() => {
+    if (!lockedRef.current) openFaDialog('connect')
+  }, [])
 
   // ⌘K / Ctrl+K：打开工作台搜索。
   useEffect(() => {
@@ -135,7 +128,7 @@ export function App() {
     return () => window.removeEventListener('keydown', onKey)
   }, [documentView])
 
-  const openDocument = useCallback((target: OpenDocumentViewTarget) => {
+  const openDocument = useCallback((target: DocumentViewTarget) => {
     setSearchOpen(false)
     setDocumentView({ roomId: target.roomId, documentId: target.documentId })
   }, [])
@@ -176,26 +169,17 @@ export function App() {
   }), [])
 
   // ---- 引导的状态机（照原样保留；日常使用不会启动） ----
-  const markOnboardingStageCompleted = useCallback((stage: 'folder' | 'microphone' | 'screen' | 'memory' | 'agents' | 'room') => {
-    setCompletedOnboardingStages((current) => {
-      if (current.has(stage)) return current
-      return new Set([...current, stage])
-    })
-  }, [])
-
   const switchOnboardingStage = useCallback((stage: OnboardingFlowStage) => {
     logOnboarding('stage-change-request', { from: fullOnboardingStage, to: stage })
     if (stage === 'idle') return
     setFullOnboardingStage(stage)
-    setSuppressRoomOnboarding(stage !== 'room')
   }, [fullOnboardingStage])
 
   return (
     // 启动闸门（最外层）：没配好 AI runtime 时先登录或手动配置，通过才进入工作台。
     <RuntimeConfigGate>
-    <OnboardingFlowChrome stage={fullOnboardingStage} completedStages={completedOnboardingStages} onStageChange={switchOnboardingStage}>
-      <GlobalErrorBoundary>
-        <FaWorkbenchProvider activePage={documentView ? 'office-document' : 'home'} onNavigate={navigate}>
+      <OnboardingFlowChrome stage={fullOnboardingStage} completedStages={completedOnboardingStages} onStageChange={switchOnboardingStage}>
+        <FaWorkbenchProvider activePage={documentView ? 'office-document' : 'home'}>
           <div
             className="app-shell"
             data-shell="fa"
@@ -212,6 +196,8 @@ export function App() {
               navMode={faNavMode}
               onToggleNav={() => setNavCollapsed((value) => !value)}
               onOpenSearch={() => setSearchOpen(true)}
+              onOpenSettings={openSettings}
+              onOpenConnect={openConnect}
             />
             <main className="workspace-main">
               {documentView ? (
@@ -238,8 +224,7 @@ export function App() {
             ) : null}
           </div>
         </FaWorkbenchProvider>
-      </GlobalErrorBoundary>
-    </OnboardingFlowChrome>
+      </OnboardingFlowChrome>
     </RuntimeConfigGate>
   )
 }

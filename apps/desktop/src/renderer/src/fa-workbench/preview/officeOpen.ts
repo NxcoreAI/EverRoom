@@ -1,4 +1,4 @@
-import type { PageId } from '@/data/navigation'
+import type { PageId } from '../page'
 import { officePreviewKindForFileName } from '../../../../shared/sources'
 
 export interface FaOfficeOpenRequest {

@@ -1,7 +1,7 @@
 import * as Sentry from '@sentry/electron/renderer'
 import React from 'react'
 
-import { clearContextRoomLocalState } from '@/components/context-room/ported/contextRoomLocalState'
+import { clearContextRoomLocalState } from '@/fa-workbench/workspace/contextRoomLocalState'
 
 /**
  * 全局渲染错误兜底（针对"合并后 Room 白屏"这类整页崩溃）：

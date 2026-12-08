@@ -10,7 +10,7 @@ import {
   ROOM_OVERVIEW_CHANGED_EVENT,
   roomOverviewProjectionFromToolResult,
   type RoomOverviewChangedDetail,
-} from '../src/renderer/src/components/context-room/roomOverviewChange'
+} from '../src/renderer/src/fa-workbench/workspace/roomOverviewChange'
 
 function projection(roomId = 'room-1', revision = 4): RoomOverviewProjection {
   return {

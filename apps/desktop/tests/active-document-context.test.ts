@@ -5,12 +5,12 @@ import {
   createCursorAnchorCandidate,
   cursorAnchorCandidateFromEditorState,
   hasExplicitCurrentPositionIntent,
-} from '../src/renderer/src/components/agent/activeDocumentContext'
+} from '../src/renderer/src/fa-workbench/agent/activeDocumentContext'
 import {
   buildAgentDocumentSelectionRunRequest,
   findPendingAgentDocumentSelection,
   parseAgentDocumentSelectionResult,
-} from '../src/renderer/src/components/agent/agentDocumentSelection'
+} from '../src/renderer/src/fa-workbench/agent/agentDocumentSelection'
 
 const activeDocument = {
   roomId: ' room-1 ',

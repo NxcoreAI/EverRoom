@@ -1,4 +1,4 @@
-import type { PageId } from '@/data/navigation'
+import type { PageId } from '../page'
 import type { OfficeAgentAskEvent } from '../../../../shared/office'
 
 /** 内容区接手“把文件里选中的内容发给助手”时用的页面事件；接手的一方调用 preventDefault。 */

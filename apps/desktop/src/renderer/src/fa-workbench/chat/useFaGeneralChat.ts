@@ -1,7 +1,7 @@
 import { useMemo } from 'react'
 import type { AgentActiveDocumentContext } from '@nxcore/agent-contract'
 import type { FaSidebarView } from '../../../../shared/fa-workbench'
-import { useContextRoomState } from '@/components/context-room/ContextRoomStateProvider'
+import { useContextRoomState } from '@/fa-workbench/workspace/ContextRoomStateProvider'
 import { SCOPED_CONVERSATION_PAGE_LABEL_PREFIX, type AgentSessionScope } from '@/fa-workbench/agent/agentSessionScope'
 import { useAgentSession } from '@/fa-workbench/agent/useAgentSession'
 import { roomReferenceOf } from './useFaProjectChat'

@@ -12,7 +12,7 @@ import type { FaWorkbenchClient } from '../src/renderer/src/fa-workbench/api'
 import { mockFaData } from '../src/renderer/src/mock-fa-data'
 import { mockMeetings } from '../src/renderer/src/mock-fa-meeting'
 
-vi.mock('../src/renderer/src/components/context-room/ContextRoomStateProvider', () => ({
+vi.mock('../src/renderer/src/fa-workbench/workspace/ContextRoomStateProvider', () => ({
   useContextRoomState: () => ({ state: { rooms: [], deletedRooms: [] }, setState: vi.fn(), backendReady: true, refreshFromBackend: async () => null }),
 }))
 

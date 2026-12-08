@@ -1,8 +1,8 @@
 import type { AgentEvent, SubagentInvocationEvent, SubagentInvocationNode } from '@nxcore/agent-contract'
 import { describe, expect, it } from 'vitest'
 
-import { toolKind } from './AgentExecutionTimeline'
 import {
+  agentToolKind,
   agentToolLabel,
   agentToolResultSummary,
   agentToolStageText,
@@ -87,7 +87,7 @@ describe('Agent run activity', () => {
       ...tool,
     }))
 
-    expect(tools.map((tool) => toolKind(tool.name))).toEqual(['search', 'schema', 'connector', 'action'])
+    expect(tools.map((tool) => agentToolKind(tool.name))).toEqual(['search', 'schema', 'connector', 'action'])
     expect(tools.map((tool) => agentToolLabel(tool))).toEqual([
       '查找可用操作',
       '查看操作要求',
@@ -211,16 +211,16 @@ describe('Agent run activity', () => {
   })
 
   it('maps tool kinds from the same explicit table and leaves unknown tools as other', () => {
-    expect(toolKind('document_draft')).toBe('document')
-    expect(toolKind('document_analysis')).toBe('document')
-    expect(toolKind('slides_image_prewarm')).toBe('image')
-    expect(toolKind('screen_memory_search')).toBe('memory')
-    expect(toolKind('context_room_task_create')).toBe('task')
-    expect(toolKind('context_room_slides_create')).toBe('slides')
-    expect(toolKind('everroom_search')).toBe('search')
-    expect(toolKind('zzz_unknown_tool')).toBe('other')
-    expect(toolKind('zzz_document_tool')).toBe('other')
-    expect(toolKind('zzz_image_tool')).toBe('other')
+    expect(agentToolKind('document_draft')).toBe('document')
+    expect(agentToolKind('document_analysis')).toBe('document')
+    expect(agentToolKind('slides_image_prewarm')).toBe('image')
+    expect(agentToolKind('screen_memory_search')).toBe('memory')
+    expect(agentToolKind('context_room_task_create')).toBe('task')
+    expect(agentToolKind('context_room_slides_create')).toBe('slides')
+    expect(agentToolKind('everroom_search')).toBe('search')
+    expect(agentToolKind('zzz_unknown_tool')).toBe('other')
+    expect(agentToolKind('zzz_document_tool')).toBe('other')
+    expect(agentToolKind('zzz_image_tool')).toBe('other')
   })
 
   it('keeps commentary and tools in event order and separates the final answer', () => {

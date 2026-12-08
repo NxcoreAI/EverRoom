@@ -6,8 +6,8 @@ import {
   isContextRoomSnapshotEmpty,
   removeDemoContextRoomState,
   restoreContextRoomSnapshot,
-} from '../src/renderer/src/components/context-room/ported/contextRoomLocalState'
-import { DEMO_CONTEXT_ROOM_IDS } from '../src/renderer/src/components/context-room/ported/demoContextRooms'
+} from '../src/renderer/src/fa-workbench/workspace/contextRoomLocalState'
+import { DEMO_CONTEXT_ROOM_IDS } from '../src/renderer/src/fa-workbench/workspace/demoContextRooms'
 import { createContextRoomFixture } from './context-room-fixture'
 
 describe('Context Room backend snapshots', () => {

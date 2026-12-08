@@ -1,7 +1,7 @@
 import { useMemo } from 'react'
 import type { AgentActiveDocumentContext, AgentRoomReference } from '@nxcore/agent-contract'
-import { useContextRoomState } from '@/components/context-room/ContextRoomStateProvider'
-import type { ContextRoomRecord } from '@/components/context-room/ported/types'
+import { useContextRoomState } from '@/fa-workbench/workspace/ContextRoomStateProvider'
+import type { ContextRoomRecord } from '@/fa-workbench/workspace/roomTypes'
 import { SCOPED_CONVERSATION_PAGE_LABEL_PREFIX, type AgentSessionScope } from '@/fa-workbench/agent/agentSessionScope'
 import { useAgentSession } from '@/fa-workbench/agent/useAgentSession'
 

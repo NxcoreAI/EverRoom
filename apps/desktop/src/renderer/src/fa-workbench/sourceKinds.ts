@@ -1,3 +1,4 @@
+import type { IngestEventDto } from '../../../shared/ingest'
 import type { SourceIconKind } from './SourceIcon'
 
 const PROVIDER_ICON_KINDS: Record<string, SourceIconKind> = {

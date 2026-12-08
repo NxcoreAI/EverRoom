@@ -6,9 +6,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { ContextRoomSnapshot } from '@nxcore/agent-contract'
 
-import { ContextRoomStateProvider, useContextRoomState } from '../src/renderer/src/components/context-room/ContextRoomStateProvider'
-import type { ContextRoomLocalState } from '../src/renderer/src/components/context-room/ported/contextRoomLocalState'
-import { ROOM_OVERVIEW_CHANGED_EVENT } from '../src/renderer/src/components/context-room/roomOverviewChange'
+import { ContextRoomStateProvider, useContextRoomState } from '../src/renderer/src/fa-workbench/workspace/ContextRoomStateProvider'
+import type { ContextRoomLocalState } from '../src/renderer/src/fa-workbench/workspace/contextRoomLocalState'
+import { ROOM_OVERVIEW_CHANGED_EVENT } from '../src/renderer/src/fa-workbench/workspace/roomOverviewChange'
 import { createContextRoomFixture } from './context-room-fixture'
 
 type ContextRoomsApi = NonNullable<Window['nxcore']>['contextRooms']

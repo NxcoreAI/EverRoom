@@ -1,6 +1,6 @@
 import type { RuntimeConfigSnapshot } from '../../../../shared/sources'
 
-export * from '../runtimeConfigFormState'
+export * from '@/components/runtimeConfigFormState'
 
 /**
  * 启动 gate 判定（runtime-config gate）：

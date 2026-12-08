@@ -16,7 +16,7 @@ import { SearchPalette } from '../src/renderer/src/fa-workbench/search/FaSearchP
 import { LocaleProvider } from '../src/renderer/src/i18n/LocaleContext'
 import { at, mockFaData } from '../src/renderer/src/mock-fa-data'
 
-vi.mock('../src/renderer/src/components/context-room/ContextRoomStateProvider', () => ({
+vi.mock('../src/renderer/src/fa-workbench/workspace/ContextRoomStateProvider', () => ({
   useContextRoomState: () => ({ state: { rooms: [], deletedRooms: [] }, setState: vi.fn(), backendReady: true, refreshFromBackend: async () => null }),
 }))
 
@@ -109,7 +109,6 @@ async function mount(open = true, prepare?: () => void): Promise<TestRenderer> {
           <SearchPalette
             open={open}
             onClose={() => { calls().close += 1 }}
-            onNavigate={(page) => { calls().navigate.push(String(page)) }}
             onOpenDocument={(target) => { calls().documents.push(target) }}
             onOpenFile={(fileId) => { calls().files.push(fileId) }}
           />
@@ -200,7 +199,6 @@ describe('搜索面板', () => {
     await press(renderer, 'ArrowUp')
     expect(pickedKey(renderer)).toBe(keys[0])
     await press(renderer, 'Enter')
-    expect(calls().navigate).toEqual(['home'])
     expect(calls().close).toBe(1)
     expect(probe(renderer)).toBe('general:investors')
   })
@@ -210,7 +208,6 @@ describe('搜索面板', () => {
     await type(renderer, '尽调问题清单')
     await press(renderer, 'Enter')
     expect(probe(renderer)).toBe('project:proj-jianshan')
-    expect(calls().navigate).toEqual(['home'])
   })
 
   it('Esc 关掉；用输入法选字时的回车和 Esc 是给输入法的', async () => {
@@ -310,7 +307,6 @@ describe('搜索面板', () => {
     await flush(60)
     const dispatched = (window.dispatchEvent as unknown as { mock: { calls: unknown[][] } }).mock.calls.map(([event]) => event as { type: string; detail: { fileId: string; originalName: string } })
     expect(dispatched.map((event) => `${event.type} ${String(event.detail?.fileId ?? '')}`)).toContain('nxcore:office:open file-teaser')
-    expect(calls().navigate).toEqual(['home'])
   })
 
   it('不是工作台里的对话：同样回到工作台首页', async () => {
@@ -322,7 +318,6 @@ describe('搜索面板', () => {
     await flush(320)
     expect(groups(renderer)).toEqual(['对话'])
     await press(renderer, 'Enter')
-    expect(calls().navigate).toEqual(['home'])
     expect(calls().close).toBe(1)
   })
 })

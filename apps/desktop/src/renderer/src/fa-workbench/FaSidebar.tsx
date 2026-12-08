@@ -1,8 +1,8 @@
 import { LayoutGrid, PanelLeft, Plus, Server } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 
-import type { PageId } from '@/data/navigation'
-import { SourceIcon } from './connectedApps'
+import type { PageId } from './page'
+import { SourceIcon } from './SourceIcon'
 import { useAccount } from '@/state/AccountContext'
 import type { GatewayState, GatewayStatus } from '../../../shared/sources'
 import { useLocale } from '@/i18n/LocaleContext'
@@ -133,12 +133,12 @@ export function FaSidebar({
   const settingsLabel = t('surface:navigation.settings')
   const connectLabel = t('faWorkbench:connect.title')
   const meButton = (
-    <button type="button" className="fa-side-me" title={settingsLabel} aria-label={settingsLabel} onClick={() => { if (onOpenSettings) onOpenSettings(); else onNavigate('settings') }}>
+    <button type="button" className="fa-side-me" title={settingsLabel} aria-label={settingsLabel} onClick={onOpenSettings}>
       <span aria-hidden="true">{accountName.slice(0, 1).toUpperCase()}</span>
     </button>
   )
   const connectButton = (
-    <button type="button" className="fa-side-connect" title={connectLabel} aria-label={connectLabel} onClick={() => { if (onOpenConnect) onOpenConnect(); else onNavigate('sources') }}>
+    <button type="button" className="fa-side-connect" title={connectLabel} aria-label={connectLabel} onClick={onOpenConnect}>
       {collapsed ? (
         <LayoutGrid strokeWidth={1.8} aria-hidden="true" />
       ) : (

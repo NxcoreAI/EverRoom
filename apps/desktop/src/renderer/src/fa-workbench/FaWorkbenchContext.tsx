@@ -10,9 +10,9 @@ import {
   type ReactNode,
 } from 'react'
 import { useLocale, translate } from '@/i18n/LocaleContext'
-import type { PageId } from '@/data/navigation'
-import { useContextRoomState } from '@/components/context-room/ContextRoomStateProvider'
-import { createEmptyContextRoom } from '@/components/context-room/ported/contextRoomFactory'
+import type { PageId } from './page'
+import { useContextRoomState } from '@/fa-workbench/workspace/ContextRoomStateProvider'
+import { createEmptyContextRoom } from '@/fa-workbench/workspace/contextRoomFactory'
 import type {
   FaInboxItemView,
   FaMaterialItem,
@@ -69,7 +69,6 @@ interface FaWorkbenchContextValue {
   client: FaWorkbenchClient
   view: FaView
   /** 应用外壳的换页函数：从应用的别的页进来时，「返回」用它换回去。 */
-  navigate?: (page: PageId) => void
   openGeneral: () => void
   openProject: (roomId: string) => void
   /** 在某个项目里打开一家机构的跟进页：压在这一页上面，返回回到项目的原页。 */
@@ -156,7 +155,6 @@ export function FaWorkbenchProvider({
   data: injectedData,
   meeting: injectedMeeting,
   activePage,
-  onNavigate,
   children,
 }: {
   client?: FaWorkbenchClient
@@ -164,23 +162,21 @@ export function FaWorkbenchProvider({
   /** 会议前后自动化的取数入口；不给就从桌面通道取。 */
   meeting?: FaMeetingApi
   children: ReactNode
-  /** 应用的别的页（文件、资料、记忆……）挂在工作台上面时是哪一页；工作台自己在前面时不给。 */
+  /** 文档阅读页盖在工作台上面时是哪一页；工作台自己在前面时不给。 */
   activePage?: PageId
-  /** 应用外壳的换页函数。 */
-  onNavigate?: (page: PageId) => void
 }) {
   const [client] = useState<FaWorkbenchClient>(() => injectedClient ?? desktopFaWorkbenchClient())
   const [data] = useState<FaDataApi>(() => injectedData ?? desktopFaDataClient())
   return (
     <FaLibraryProvider data={data}>
       <FaMeetingProvider meeting={injectedMeeting}>
-        <FaWorkbenchStateProvider client={client} activePage={activePage} navigate={onNavigate}>{children}</FaWorkbenchStateProvider>
+        <FaWorkbenchStateProvider client={client} activePage={activePage}>{children}</FaWorkbenchStateProvider>
       </FaMeetingProvider>
     </FaLibraryProvider>
   )
 }
 
-function FaWorkbenchStateProvider({ client, activePage, navigate, children }: { client: FaWorkbenchClient; activePage?: PageId; navigate?: (page: PageId) => void; children: ReactNode }) {
+function FaWorkbenchStateProvider({ client, activePage, children }: { client: FaWorkbenchClient; activePage?: PageId; children: ReactNode }) {
   // 数据被锁住时不取名单：接口会全都拒绝，而且锁屏页不需要任何数据。
   const { ownership } = useFaOwnership()
   const locked = ownership !== null && !ownership.canUse
@@ -191,7 +187,7 @@ function FaWorkbenchStateProvider({ client, activePage, navigate, children }: { 
 
   // 打开的应用别的页（文件、资料、记忆……）：工作台让在它下面。
   // 设置和数据源是弹窗，工作台还在；别的地方的独立页（包含从弹出的设置里再点进去的页）都算打开走了。
-  const awayPage = activePage !== undefined && activePage !== 'home' && activePage !== 'settings' && activePage !== 'sources' ? activePage : null
+  const awayPage = activePage !== undefined && activePage !== 'home' ? activePage : null
   // 首页内容区是不是挂着：首页这一摞在最前面，没有被二级页或项目的层盖住，也没有被应用的别的页盖住。
   // 用 layout 效果记：打开二级页时同一帧里先记下，打开函数才读得到。
   const homeLaidOutNow = stack.length === 1 && awayPage === null
@@ -429,7 +425,6 @@ function FaWorkbenchStateProvider({ client, activePage, navigate, children }: { 
   const value = useMemo<FaWorkbenchContextValue>(() => ({
     client,
     view,
-    navigate,
     openGeneral,
     openProject,
     openInstitution,
@@ -452,7 +447,7 @@ function FaWorkbenchStateProvider({ client, activePage, navigate, children }: { 
     todayVersion,
   }), [
     actionError, cancelNaming, canGoBack, client, confirmInbox, createProject, goBack, namingProjectId, openEvent, openGeneral,
-    openFollowup, openInstitution, openPerson, openProject, refreshSidebar, renameProject, settleInbox, sidebar, todayVersion, view, navigate,
+    openFollowup, openInstitution, openPerson, openProject, refreshSidebar, renameProject, settleInbox, sidebar, todayVersion, view,
   ])
 
   return <FaWorkbenchContext.Provider value={value}>{children}</FaWorkbenchContext.Provider>

@@ -9,7 +9,7 @@ import TestRenderer, { act } from 'react-test-renderer'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 // 工作台的外层要读房间状态；这组用例只验右键菜单，给一个空状态仓。
-vi.mock('../src/renderer/src/components/context-room/ContextRoomStateProvider', () => ({
+vi.mock('../src/renderer/src/fa-workbench/workspace/ContextRoomStateProvider', () => ({
   useContextRoomState: () => ({
     state: { rooms: [], deletedRooms: [] },
     setState: () => {},

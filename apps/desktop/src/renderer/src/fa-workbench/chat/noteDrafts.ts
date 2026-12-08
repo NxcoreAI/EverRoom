@@ -1,5 +1,7 @@
 import { useSyncExternalStore } from 'react'
 
+import type { FaNoteDraft } from './notes'
+
 /**
  * 攒下来、还没发给助手的批注（在文件的选中内容上写的那句话）。
  * 外壳记着全部；每一段对话只取属于自己项目的那些，发出去以后从外壳那里删掉。
@@ -7,7 +9,7 @@ import { useSyncExternalStore } from 'react'
  */
 type Listener = () => void
 
-let drafts: Array<Record<string, unknown> & { id: string; roomId: string }> = []
+let drafts: FaNoteDraft[] = []
 const listeners = new Set<Listener>()
 
 function emit(): void {
@@ -19,11 +21,11 @@ function subscribe(listener: Listener): () => void {
   return () => { listeners.delete(listener) }
 }
 
-function snapshot(): typeof drafts {
+function snapshot(): FaNoteDraft[] {
   return drafts
 }
 
-export function addFaNoteDraft(draft: Record<string, unknown> & { id: string; roomId: string }): void {
+export function addFaNoteDraft(draft: FaNoteDraft): void {
   drafts = [...drafts, draft]
   emit()
 }
@@ -40,12 +42,12 @@ export function updateFaNoteDraft(id: string, instruction: string): void {
   emit()
 }
 
-export function faNoteDraftsNow(): typeof drafts {
+export function faNoteDraftsNow(): FaNoteDraft[] {
   return drafts
 }
 
 /** 属于某个项目、等着发出去的批注（没有项目的一律不给）。 */
-export function useFaNoteDrafts(roomId: string | null): typeof drafts {
+export function useFaNoteDrafts(roomId: string | null): FaNoteDraft[] {
   const all = useSyncExternalStore(subscribe, snapshot)
   return roomId ? all.filter((draft) => draft.roomId === roomId) : []
 }
@@ -65,6 +67,7 @@ export function useFaNoteDraftsSendRequest(): number {
     () => sendRequested,
   )
 }
+
 /** 清空全部批注。测试之间用。 */
 export function clearFaNoteDraftsForTests(): void {
   drafts = []

@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
 
 import type { ContextRoomSnapshot, ContextRoomSnapshotItem } from '@nxcore/agent-contract'
-import { restoreContextRoomSnapshot } from '../src/renderer/src/components/context-room/ported/contextRoomLocalState'
-import type { ContextRoomRecord } from '../src/renderer/src/components/context-room/ported/adapters'
+import { restoreContextRoomSnapshot } from '../src/renderer/src/fa-workbench/workspace/contextRoomLocalState'
+import type { ContextRoomRecord } from '../src/renderer/src/fa-workbench/workspace/roomTypes'
 
 function healthyRoom(id: string, title: string): ContextRoomSnapshotItem {
   return {
