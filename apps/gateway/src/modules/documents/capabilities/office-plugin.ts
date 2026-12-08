@@ -444,12 +444,13 @@ function buildEvaluatedWorkbookPreview(evaluated: WorkbookEvaluationResult): str
       }
     }
     const picked = [
-      ...rankedRows.filter((row) => row.hasFormula),
+      ...rankedRows.filter((row) => /校验|check|合计|总计|毛利率|净利润|期末现金/i.test(row.label)),
+      ...rankedRows.filter((row) => row.hasFormula && !/校验|check|合计|总计|毛利率|净利润|期末现金/i.test(row.label)),
       ...rankedRows.filter((row) => !row.hasFormula),
-    ].slice(0, 4);
+    ].slice(0, 6);
     for (const row of picked) {
-      lines.push(`${sheet.name}·${row.label}: ${row.pairs.join(", ")}`.slice(0, 140));
-      if (lines.length >= 20) return lines;
+      lines.push(`${sheet.name}·${row.label}[R${row.rowIndex + 1}]: ${row.pairs.join(", ")}`.slice(0, 150));
+      if (lines.length >= 36) return lines;
     }
   }
   return lines;

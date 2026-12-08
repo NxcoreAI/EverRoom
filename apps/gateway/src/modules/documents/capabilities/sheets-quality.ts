@@ -27,12 +27,56 @@ function checkFormulaErrors(evaluated: WorkbookEvaluationResult): OfficeQualityF
   }];
 }
 
+function colLetters(index: number): string {
+  let n = index + 1;
+  let out = "";
+  while (n > 0) {
+    const rem = (n - 1) % 26;
+    out = String.fromCharCode(65 + rem) + out;
+    n = Math.floor((n - 1) / 26);
+  }
+  return out;
+}
+
+/**
+ * 通用表内自检行校验（SQ-02）：
+ * 若作者在工作表内显式声明了「校验 / Check」公式行，则其数值求值结果必须为 0（容差 ±1）。
+ * 零业务硬编码：仅校验工作簿自身声明的校验公式。
+ */
+function checkExplicitCheckRows(evaluated: WorkbookEvaluationResult): OfficeQualityFinding[] {
+  const violations: string[] = [];
+  for (const sheet of evaluated.sheets) {
+    for (let r = 1; r < sheet.cells.length; r += 1) {
+      const row = sheet.cells[r] ?? [];
+      const label = typeof row[0]?.value === "string" ? row[0].value.trim() : "";
+      if (!label || !/校验|check/i.test(label)) continue;
+      for (let c = 1; c < row.length; c += 1) {
+        const cell = row[c];
+        if (!cell || !cell.isFormula || cell.error) continue;
+        if (typeof cell.value === "number" && Number.isFinite(cell.value) && Math.abs(cell.value) > 1) {
+          violations.push(
+            `${sheet.name}!${colLetters(c)}${r + 1}「${label.slice(0, 24)}」(${cell.formula}) = ${cell.value.toFixed(2)} ≠ 0`,
+          );
+        }
+      }
+    }
+  }
+  if (violations.length === 0) return [];
+  return [{
+    checkId: "SQ-02",
+    severity: 5,
+    message: `工作表内显式声明的校验行存在 ${violations.length} 处非零偏差（未配平）`,
+    evidence: violations.slice(0, 12),
+    remediation: "对照下方精确坐标映射，检查现金流营运资金变动引用范围、期初/期末现金滚存、筹资借还闭环或跨表行号偏移，仅重传出错的同名工作表修正至全部校验行为 0 后即可一次性落盘",
+  }];
+}
+
 export function inspectSheetsQuality(
   _title: string,
   sheets: readonly FormulaSheetInput[],
   evaluated: WorkbookEvaluationResult = evaluateWorkbook(sheets),
 ): OfficeQualityFinding[] {
-  return checkFormulaErrors(evaluated);
+  return [...checkFormulaErrors(evaluated), ...checkExplicitCheckRows(evaluated)];
 }
 
 export function formatSheetsQualityBlockers(findings: readonly OfficeQualityFinding[]): string {
