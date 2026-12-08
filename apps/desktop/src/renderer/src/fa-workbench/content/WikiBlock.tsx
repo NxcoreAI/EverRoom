@@ -11,13 +11,14 @@ import type { KnowledgeWikiGraphDto, KnowledgeWikiPageDto } from '../../../../sh
 // 图谱画布的依赖链里有 pixi（会直接读 window）：只在切到图谱时加载，
 // 不让它跟着项目页的模块图在其它环境里被提前求值。
 const WikiGraphCanvas = lazy(async () => {
-  const mod = await import('@/components/context-room/ported/components/WikiGraphCanvas')
+  const mod = await import('../preview/WikiGraphCanvas')
   return { default: mod.WikiGraphCanvas }
 })
-type WikiGraphCanvasHandle = import('@/components/context-room/ported/components/WikiGraphCanvas').WikiGraphCanvasHandle
-import { MarkdownBody, resolveWikiLinkTarget, stripFrontmatter } from '@/components/context-room/ported/components/detail-panels/MarkdownBody'
-import { WIKI_TREE_CARET_SLOT, WikiTree } from '@/components/context-room/ported/components/detail-panels/WikiTree'
+type WikiGraphCanvasHandle = import('../preview/WikiGraphCanvas').WikiGraphCanvasHandle
+import { MarkdownBody, resolveWikiLinkTarget, stripFrontmatter } from '../preview/MarkdownBody'
+import { WIKI_TREE_CARET_SLOT, WikiTree } from '../preview/WikiTree'
 import './wiki-block.css'
+import '../preview/markdown.css'
 
 type WikiView = 'pages' | 'graph'
 

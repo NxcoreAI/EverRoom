@@ -11,8 +11,8 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { OIDC_LOGIN_CANCELLED_MESSAGE, type RuntimeConfigSnapshot, type RuntimeConfigTestResult } from '../../../../shared/sources'
 import appleLogo from '@/assets/apple-logo.svg'
 import googleLogo from '@/assets/google-logo.svg'
-import { ProductBrand } from '@/components/ui/ProductBrand'
-import { StartupSplash } from '@/components/ui/StartupSplash'
+import { ProductBrand } from './ProductBrand'
+import { StartupSplash } from './StartupSplash'
 import { WindowControls } from '@/components/WindowControls'
 import { QrLoginPanel } from '@/components/account/QrLoginPanel'
 import { PasswordLoginPanel } from '@/components/account/PasswordLoginPanel'
@@ -29,7 +29,7 @@ import {
   primaryFieldsFromSnapshot,
   startupGateOutcome,
   type ManualAiConfigFields,
-} from './runtimeConfigGateState'
+} from '../firstrun/runtimeConfigGateState'
 import './RuntimeConfigGate.css'
 
 /**

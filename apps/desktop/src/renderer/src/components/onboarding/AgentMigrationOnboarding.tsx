@@ -1,7 +1,7 @@
 import { ArrowRight, Check, LoaderCircle } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import type { LocalAgentInstallation } from '../../../../shared/local-agents'
-import { SourceIcon } from '@/components/pages/sources/SourceIcon'
+import { SourceIcon } from '@/fa-workbench/SourceIcon'
 import { useLocale } from '@/i18n/LocaleContext'
 import './AgentMigrationOnboarding.css'
 

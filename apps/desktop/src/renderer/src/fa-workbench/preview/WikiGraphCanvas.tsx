@@ -1,6 +1,6 @@
 import { forwardRef, useImperativeHandle, useMemo, useRef } from 'react'
 
-import type { KnowledgeWikiGraphDto } from '../../../../../../shared/knowledge'
+import type { KnowledgeWikiGraphDto } from '../../../../shared/knowledge'
 import {
   PixiForceGraphCanvas,
   scaleForceGraphWorld,
@@ -9,7 +9,7 @@ import {
   type PixiForceGraphEdge,
   useForceGraphLayout,
 } from '@/components/graph'
-import { useLocale } from '../../../../i18n/LocaleContext'
+import { useLocale } from '@/i18n/LocaleContext'
 import { GraphFitButton } from './GraphFitButton'
 
 /** 详情面板小视口：布局稳定后只居中、不缩小；收敛期间相机逐帧跟随内容。 */

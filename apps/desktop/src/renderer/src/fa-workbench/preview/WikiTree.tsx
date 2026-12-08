@@ -1,8 +1,8 @@
 import { BookOpen, ChevronDown, ChevronRight, Folder, Wrench } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
-import { useLocale } from '../../../../../i18n/LocaleContext';
+import { useLocale } from '@/i18n/LocaleContext';
 
-import type { KnowledgeWikiPageDto } from '../../../../../../../shared/knowledge';
+import type { KnowledgeWikiPageDto } from '../../../../shared/knowledge';
 
 interface WikiTreeNode {
   name: string;

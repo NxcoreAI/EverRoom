@@ -1,0 +1,88 @@
+/* 正文 Markdown（项目 wiki 和文档阅读页共用）：标题、列表、链接、代码、表格的全套排版。
+   MarkdownBody 只输出类名，样式原来住在 ContextRoom.css（旧房间页）里，随阅读页搬到这里。 */
+
+.context-room-wiki-markdown {
+  width: 100%;
+  color: var(--fa-ink);
+  font-size: 13.5px;
+  line-height: 1.75;
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+}
+
+.context-room-wiki-markdown > :first-child { margin-top: 0; }
+.context-room-wiki-markdown > :last-child { margin-bottom: 0; }
+
+.context-room-wiki-markdown h3,
+.context-room-wiki-markdown h4,
+.context-room-wiki-markdown h5,
+.context-room-wiki-markdown h6 {
+  color: var(--fa-ink);
+  line-height: 1.35;
+  text-wrap: balance;
+}
+
+.context-room-wiki-markdown h3 { margin: 26px 0 10px; font-size: 19px; font-weight: 650; }
+.context-room-wiki-markdown h4 { margin: 22px 0 8px; font-size: 16px; font-weight: 650; }
+.context-room-wiki-markdown h5,
+.context-room-wiki-markdown h6 { margin: 18px 0 6px; font-size: 14.5px; font-weight: 600; }
+
+.context-room-wiki-markdown p { margin: 0 0 12px; }
+.context-room-wiki-markdown ul,
+.context-room-wiki-markdown ol { margin: 0 0 12px; padding-left: 22px; }
+.context-room-wiki-markdown li { margin: 0 0 6px; }
+.context-room-wiki-markdown ul > li { list-style: disc; }
+.context-room-wiki-markdown ul.contains-task-list { padding-left: 2px; }
+.context-room-wiki-markdown li.task-list-item { padding-left: 0; list-style: none; }
+.context-room-wiki-markdown ol > li { list-style: decimal; }
+.context-room-wiki-markdown li > p { margin-bottom: 6px; }
+
+.context-room-wiki-markdown a {
+  color: var(--fa-ink);
+  text-decoration: underline;
+  text-decoration-color: var(--fa-ink-3);
+  text-underline-offset: 3px;
+}
+
+.context-room-wiki-markdown blockquote {
+  padding-left: 14px;
+  margin: 0 0 12px;
+  border-left: 3px solid var(--fa-rule);
+  color: var(--fa-ink-2);
+}
+
+.context-room-wiki-markdown code {
+  padding: 2px 5px;
+  border: 1px solid var(--fa-line);
+  border-radius: 4px;
+  background: var(--fa-well);
+  font: 400 .9em/1.5 var(--fa-mono);
+}
+
+.context-room-wiki-markdown pre {
+  padding: 14px;
+  margin: 0 0 12px;
+  overflow-x: auto;
+  border: 1px solid var(--fa-line);
+  border-radius: 8px;
+  background: var(--fa-well);
+}
+
+.context-room-wiki-markdown pre code { padding: 0; border: 0; background: none; }
+
+.context-room-wiki-markdown table { border-collapse: collapse; margin: 0 0 12px; font-size: 13px; }
+.context-room-wiki-markdown th,
+.context-room-wiki-markdown td { padding: 6px 10px; border: 1px solid var(--fa-rule); text-align: left; vertical-align: top; }
+.context-room-wiki-markdown th { background: var(--fa-well); font-weight: 600; }
+.context-room-wiki-markdown img { max-width: 100%; border-radius: 8px; }
+
+/* [[双链]]：点了同项目换页；没有跳转目标时退化为正文。 */
+.context-room-wiki-markdown .context-room-wikilink {
+  color: var(--fa-ink);
+  font-weight: 500;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.context-room-wiki-markdown .context-room-wikilink:hover { text-decoration: underline; text-underline-offset: 3px; }
+.context-room-wiki-markdown .context-room-wikilink.is-unlinked { color: inherit; font-weight: 400; cursor: inherit; }

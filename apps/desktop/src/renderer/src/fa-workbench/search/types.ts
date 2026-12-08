@@ -73,7 +73,7 @@ export type FaSearchTarget =
   | { kind: 'institution'; roomId: string }
   | { kind: 'libraryFile'; fileId: string; name: string }
   | { kind: 'document'; roomId: string; documentId: string }
-  | { kind: 'message'; roomId: string | null; messageId: string | null; legacy?: SearchHitDto }
+  | { kind: 'message'; roomId: string | null; messageId: string | null }
 
 /** 交给页面里某一处的请求。kind 是哪一处（投资人页、日历页、项目里的机构清单……），id 是哪一条。 */
 export interface FaSearchReveal {

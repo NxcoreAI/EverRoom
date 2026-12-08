@@ -6,7 +6,7 @@ import { FaChat } from './FaChat'
 import { useFaChatOpen } from './chatPanel'
 import { clearProjectHandOff, handOffToProject, useProjectHandOff } from './handoff'
 import { briefSourceAsides, useBriefSourceOpen } from '../meeting/briefSources'
-import type { FaChatNote } from './notes'
+import { useFaNoteDrafts } from './noteDrafts'
 import { useFaProjectChat, FA_CHAT_PAGE_LABEL } from './useFaProjectChat'
 
 /**
@@ -16,21 +16,18 @@ import { useFaProjectChat, FA_CHAT_PAGE_LABEL } from './useFaProjectChat'
 export function FaProjectChat({
   roomId,
   title,
-  notes,
-  onRemoveNote,
   onOpenDocument,
   onOpenInstitution,
 }: {
   roomId: string
   title: string
-  /** 在这个项目的文件里攒下、还没发给助手的批注。 */
-  notes?: readonly FaChatNote[]
-  onRemoveNote?: (id: string) => void
   onOpenDocument: (target: { roomId: string; documentId: string }) => void
   /** 对话里的机构名：打开机构页。 */
   onOpenInstitution?: (roomId: string) => void
 }) {
   const { session, send } = useFaProjectChat(roomId)
+  // 在这个项目的文件里攒下、还没发给助手的批注：外壳记着全部，这里只取本项目的。
+  const notes = useFaNoteDrafts(roomId)
   const who = whoOf(roomId, title)
   const handOff = useProjectHandOff(roomId)
   const { setOpen: setChatOpen } = useFaChatOpen()
@@ -89,7 +86,6 @@ export function FaProjectChat({
       pageLabel={FA_CHAT_PAGE_LABEL}
       roomTitle={title}
       notes={notes}
-      onRemoveNote={onRemoveNote}
       projects={[]}
       onOpenDocument={(owner, documentId) => { onOpenDocument({ roomId: owner, documentId }) }}
       onOpenInstitution={onOpenInstitution}

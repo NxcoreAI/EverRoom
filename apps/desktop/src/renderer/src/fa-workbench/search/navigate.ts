@@ -4,7 +4,6 @@
  */
 import { useCallback } from 'react'
 import type { PageId } from '@/data/navigation'
-import type { SearchHitDto } from '../../../../shared/search'
 import { toggleFaChatPanel } from '../chat/chatPanel'
 import { requestFaBlock } from '../content/blockRequest'
 import { clearFaReturn, setFaGeneralTab, type FaGeneralTab } from '../content/general/generalState'
@@ -16,9 +15,7 @@ import type { FaSearchHit } from './types'
 export interface FaSearchOpenDeps {
   onNavigate: (page: PageId) => void
   onOpenDocument: (target: { roomId: string; documentId: string }) => void
-  /** 不是工作台里的对话（全局面板自己的会话）：照原来的办法打开。 */
-  onOpenSession: (hit: SearchHitDto) => void
-  /** 文件库里不归任何项目的文件：去文件页，定位到它。 */
+  /** 文件库里不归任何项目的文件：直接打开发给系统应用。 */
   onOpenFile: (fileId: string) => void
 }
 
@@ -27,7 +24,7 @@ const OFFICE_OPEN_EVENT = 'nxcore:office:open'
 /** 返回“打开这一条”的函数。调用的地方在 React 的事件里，所以这里改了状态，事件结束时界面就画好了。 */
 export function useFaSearchOpen(deps: FaSearchOpenDeps): (hit: FaSearchHit) => void {
   const { view, openGeneral, openProject, openInstitution } = useFaWorkbench()
-  const { onNavigate, onOpenDocument, onOpenSession, onOpenFile } = deps
+  const { onNavigate, onOpenDocument, onOpenFile } = deps
   return useCallback((hit: FaSearchHit): void => {
     const { doc } = hit
     const target = doc.target
@@ -76,17 +73,12 @@ export function useFaSearchOpen(deps: FaSearchOpenDeps): (hit: FaSearchHit) => v
         onNavigate('home')
         return
       case 'libraryFile':
-        onNavigate('files')
         onOpenFile(target.fileId)
         return
       case 'document':
         onOpenDocument({ roomId: target.roomId, documentId: target.documentId })
         return
       case 'message': {
-        if (target.legacy) {
-          onOpenSession(target.legacy)
-          return
-        }
         // 对话区收起着的时候看不见消息，先放回来（它只是藏着，会话还在）。
         toggleFaChatPanel(true, null)
         if (target.roomId) openProject(target.roomId)
@@ -96,5 +88,5 @@ export function useFaSearchOpen(deps: FaSearchOpenDeps): (hit: FaSearchHit) => v
         return
       }
     }
-  }, [onNavigate, onOpenDocument, onOpenFile, onOpenSession, openGeneral, openInstitution, openProject, view.kind])
+  }, [onNavigate, onOpenDocument, onOpenFile, openGeneral, openInstitution, openProject, view.kind])
 }

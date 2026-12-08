@@ -1,6 +1,8 @@
 import ReactMarkdown, { defaultUrlTransform } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 
+import './markdown.css';
+
 /** 双链拦截 scheme：[[目标]] 预处理产物，渲染层点击不走外链。 */
 const WIKI_LINK_SCHEME = 'everroom-wiki:';
 

@@ -16,9 +16,9 @@ import {
   type AgentNavigationRequest,
   type AgentSessionRouteRequest,
 } from '@/components/agent/agentNavigation'
-import { useAgentSession } from '@/components/agent/useAgentSession'
+import { useAgentSession } from '@/fa-workbench/agent/useAgentSession'
 import { LocalAgentAdapterWizard } from '@/components/agent/LocalAgentAdapterWizard'
-import type { MentionedAgent, MentionedItem } from '@/components/agent/agentMentions'
+import type { MentionedAgent, MentionedItem } from '@/fa-workbench/agent/agentMentions'
 import type { LocalAgentAdapterCheck } from '../../../shared/sources'
 import type { ContextRoomWorkspaceTab } from '@/components/context-room/contextRoomTabs'
 import type { LocalAgentInstallation } from '../../../shared/local-agents'
@@ -46,7 +46,7 @@ import {
   buildAgentDocumentSelectionRunRequest,
   type AgentDocumentSelectionItem,
   type AgentDocumentSelectionSubmission,
-} from '@/components/agent/agentDocumentSelection'
+} from '@/fa-workbench/agent/agentDocumentSelection'
 
 import './agent/AgentPanel.css'
 import './agent/AgentChat.css'

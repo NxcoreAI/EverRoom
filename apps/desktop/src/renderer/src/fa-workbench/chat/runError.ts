@@ -1,5 +1,5 @@
 import type { Translate } from '@/i18n/LocaleContext'
-import { isStaleApprovalError } from '@/components/agent/agentShellApprovals'
+import { isStaleApprovalError } from '@/fa-workbench/agent/agentShellApprovals'
 
 /** 原文太长时截断；完整报文用户在日志里找。 */
 function shorten(raw: string): string {

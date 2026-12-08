@@ -24,7 +24,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { stripDocumentTitle } from '@nxcore/document-model'
 
 import { useRoomDocumentsState } from '../../../RoomDocumentsProvider'
-import { cursorAnchorCandidateFromEditorState } from '@/components/agent/activeDocumentContext'
+import { cursorAnchorCandidateFromEditorState } from '@/fa-workbench/agent/activeDocumentContext'
 import { useActiveDocument } from '@/state/ActiveDocumentContext'
 import { writeTextToClipboard } from '@/lib/systemClipboard'
 import { useLocale } from '../../../../../i18n/LocaleContext'

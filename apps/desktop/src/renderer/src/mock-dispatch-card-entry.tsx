@@ -4,7 +4,7 @@ import { createRoot } from 'react-dom/client'
 import type { AgentEvent } from '@nxcore/agent-contract'
 
 import { AgentExecutionTimeline } from './components/agent/AgentExecutionTimeline'
-import { reduceAgentRunActivity } from './components/agent/agentRunActivity'
+import { reduceAgentRunActivity } from './fa-workbench/agent/agentRunActivity'
 import { LocaleProvider, useLocale } from './i18n/LocaleContext'
 import '@/styles/tokens.css'
 import './styles.css'

@@ -27,7 +27,6 @@ interface Calls {
   close: number
   navigate: string[]
   documents: unknown[]
-  sessions: unknown[]
   files: string[]
   searches: SearchRequestDto[]
 }
@@ -42,7 +41,7 @@ const hasClass = (node: Node, name: string): boolean => typeof node.props?.class
 const CALLS_KEY = '__faSearchPaletteCalls'
 type WithCalls = typeof globalThis & { [CALLS_KEY]?: Calls; __faSearchHits?: SearchPageDto['items'] }
 const globals = globalThis as WithCalls
-const calls = (): Calls => globals[CALLS_KEY] ?? (globals[CALLS_KEY] = { close: 0, navigate: [], documents: [], sessions: [], files: [], searches: [] })
+const calls = (): Calls => globals[CALLS_KEY] ?? (globals[CALLS_KEY] = { close: 0, navigate: [], documents: [], files: [], searches: [] })
 
 const storage = new Map<string, string>()
 /** 焦点、滚动这些落在元素上的动作，测试环境里给一个什么都接的假节点。 */
@@ -112,7 +111,6 @@ async function mount(open = true, prepare?: () => void): Promise<TestRenderer> {
             onClose={() => { calls().close += 1 }}
             onNavigate={(page) => { calls().navigate.push(String(page)) }}
             onOpenDocument={(target) => { calls().documents.push(target) }}
-            onOpenSession={(hit) => { calls().sessions.push(hit) }}
             onOpenFile={(fileId) => { calls().files.push(fileId) }}
           />
         </FaWorkbenchProvider>
@@ -315,7 +313,7 @@ describe('搜索面板', () => {
     expect(calls().navigate).toEqual(['home'])
   })
 
-  it('不是工作台里的对话：照原来的办法交给外壳打开', async () => {
+  it('不是工作台里的对话：同样回到工作台首页', async () => {
     globals.__faSearchHits = [
       { id: 'm:9', itemType: 'message', refId: 'msg-9', title: '产品调研', snippet: '定价方案要改。', sourceKind: null, roomIds: [], occurredAt: null, ingestedAt: at(1), timeBasis: 'ingested', versionLabel: null, fileVersionId: null, status: 'indexed', sessionId: 'legacy-1', pageId: 'home' },
     ]
@@ -324,7 +322,7 @@ describe('搜索面板', () => {
     await flush(320)
     expect(groups(renderer)).toEqual(['对话'])
     await press(renderer, 'Enter')
-    expect(calls().sessions).toEqual([expect.objectContaining({ sessionId: 'legacy-1' })])
+    expect(calls().navigate).toEqual(['home'])
     expect(calls().close).toBe(1)
   })
 })

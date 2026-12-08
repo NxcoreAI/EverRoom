@@ -1,7 +1,7 @@
 import { Check, ChevronRight, Languages, Mic, Monitor } from 'lucide-react'
 import type { ReactNode } from 'react'
 
-import { ProductBrand } from '@/components/ui/ProductBrand'
+import { ProductBrand } from './ProductBrand'
 import { WindowControls } from '@/components/WindowControls'
 import { useLocale } from '@/i18n/LocaleContext'
 import './OnboardingFlowChrome.css'

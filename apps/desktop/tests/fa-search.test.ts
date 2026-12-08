@@ -397,7 +397,7 @@ describe('全文检索的结果转成记录', () => {
     expect(groups.material[0]?.doc.target).toEqual({ kind: 'document', roomId: 'proj-xingxi', documentId: 'doc-1' })
   })
 
-  it('对话：项目的对话标题写项目名，点了去那个项目的对话区；首页的去首页；别的会话照原来的办法打开', async () => {
+  it('对话：项目的对话标题写项目名，点了去那个项目的对话区；首页的去首页；别的会话同样落到首页', async () => {
     const index = build(await loadRows())
     const groups = contentGroups([
       hit({ id: 'm1', itemType: 'message', refId: 'msg-1', title: 'FA 项目', roomIds: ['proj-xingxi'], snippet: '数据室清单周三前给。' }),
@@ -410,7 +410,7 @@ describe('全文检索的结果转成记录', () => {
     expect(project?.doc.sub).toBe('数据室清单周三前给。')
     expect(general?.doc.title).toBe('首页')
     expect(general?.doc.target).toEqual({ kind: 'message', roomId: null, messageId: 'msg-2' })
-    expect(legacy?.doc.target).toMatchObject({ kind: 'message', legacy: { sessionId: 'session-1' } })
+    expect(legacy?.doc.target).toEqual({ kind: 'message', roomId: null, messageId: 'msg-3' })
   })
 })
 

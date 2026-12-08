@@ -1,0 +1,115 @@
+/* 文档阅读页：铺满主区，上面一条返回，下面是标题和正文。数值与会前简报的阅读页同一套。 */
+
+.fa-reader {
+  height: 100%;
+  overflow-y: auto;
+  padding: 22px 48px 90px;
+  background: var(--fa-paper);
+  color: var(--fa-ink);
+  font: 400 14px/1.7 var(--fa-font);
+  -webkit-font-smoothing: antialiased;
+}
+
+.fa-reader > * {
+  width: 100%;
+  max-width: 760px;
+  margin-right: auto;
+  margin-left: auto;
+}
+
+.fa-reader-title {
+  margin: 0 0 16px;
+  font-size: 24px;
+  font-weight: 620;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+.fa-reader-note {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 24px;
+  color: var(--fa-ink-2);
+  font-size: 13px;
+}
+
+.fa-reader-note .is-spinning {
+  animation: fa-reader-spin .9s linear infinite;
+}
+
+@keyframes fa-reader-spin {
+  to { transform: rotate(360deg); }
+}
+
+.fa-reader-body {
+  font-size: 14.5px;
+  line-height: 1.75;
+}
+
+.fa-reader-body :where(h1, h2, h3, h4) {
+  margin: 22px 0 8px;
+  font-weight: 620;
+  line-height: 1.35;
+}
+
+.fa-reader-body :where(h1) { font-size: 21px; }
+.fa-reader-body :where(h2) { font-size: 18px; }
+.fa-reader-body :where(h3) { font-size: 16px; }
+
+.fa-reader-body :where(p, ul, ol, blockquote) {
+  margin: 0 0 12px;
+}
+
+.fa-reader-body :where(ul, ol) {
+  padding-left: 22px;
+}
+
+.fa-reader-body :where(blockquote) {
+  padding: 2px 0 2px 14px;
+  border-left: 3px solid var(--fa-rule);
+  color: var(--fa-ink-2);
+}
+
+.fa-reader-body :where(code) {
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: var(--fa-well);
+  font: 400 13px/1.5 var(--fa-mono);
+}
+
+.fa-reader-body :where(pre) {
+  overflow-x: auto;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: var(--fa-well);
+}
+
+.fa-reader-body :where(pre code) {
+  padding: 0;
+  background: none;
+}
+
+.fa-reader-body :where(table) {
+  width: 100%;
+  margin: 0 0 14px;
+  border-collapse: collapse;
+  font-size: 13.5px;
+}
+
+.fa-reader-body :where(th, td) {
+  padding: 7px 10px;
+  border: 1px solid var(--fa-rule);
+  text-align: left;
+  vertical-align: top;
+}
+
+.fa-reader-body :where(th) {
+  background: var(--fa-well);
+  font-weight: 600;
+}
+
+.fa-reader-body :where(img) {
+  max-width: 100%;
+  border-radius: 8px;
+}

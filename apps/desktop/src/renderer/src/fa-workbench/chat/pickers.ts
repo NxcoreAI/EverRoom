@@ -1,6 +1,6 @@
-import { parseAgentDocumentIntentResult } from '@/components/agent/agentDocumentIntent'
-import { parseAgentRoomSelectionResult } from '@/components/agent/agentRoomSelection'
-import type { DisplayAgentToolCall } from '@/components/agent/agentRunActivity'
+import { parseAgentDocumentIntentResult } from '@/fa-workbench/agent/agentDocumentIntent'
+import { parseAgentRoomSelectionResult } from '@/fa-workbench/agent/agentRoomSelection'
+import type { DisplayAgentToolCall } from '@/fa-workbench/agent/agentRunActivity'
 
 export interface FaChatProject {
   id: string

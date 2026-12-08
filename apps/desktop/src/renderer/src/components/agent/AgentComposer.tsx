@@ -15,7 +15,7 @@ import type { FileCatalogDto } from '../../../../shared/ingest'
 
 import { showToast } from '@/state/toast'
 import { useLocale } from '@/i18n/LocaleContext'
-import { SourceIcon } from '@/components/pages/sources/SourceIcon'
+import { SourceIcon } from '@/fa-workbench/SourceIcon'
 import {
   allocateMentionToken,
   findMentionRanges,

@@ -2,7 +2,7 @@ import { Bot, Download, History, LoaderCircle, RefreshCw, TerminalSquare } from 
 import { useCallback, useEffect, useState } from 'react'
 import type { LocalAgentInstallation } from '../../../../shared/local-agents'
 import { useLocale } from '@/i18n/LocaleContext'
-import { SourceIcon } from '@/components/pages/sources/SourceIcon'
+import { SourceIcon } from '@/fa-workbench/SourceIcon'
 
 function statusKey(agent: LocalAgentInstallation): string {
   if (agent.invocationSupported) return 'surface:localAgentSettings.ready'

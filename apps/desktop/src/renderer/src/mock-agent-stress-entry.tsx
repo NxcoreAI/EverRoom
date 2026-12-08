@@ -9,7 +9,7 @@ import { ContextRoomStateProvider } from './components/context-room/ContextRoomS
 import { RoomDocumentsProvider } from './components/context-room/RoomDocumentsProvider'
 import { desktopOperationBridge, DocumentOperationProvider } from './components/context-room/operations'
 import { AgentChatView } from './components/agent/AgentChatView'
-import { useAgentSession } from './components/agent/useAgentSession'
+import { useAgentSession } from './fa-workbench/agent/useAgentSession'
 
 import '@/styles/tokens.css'
 import './styles.css'
