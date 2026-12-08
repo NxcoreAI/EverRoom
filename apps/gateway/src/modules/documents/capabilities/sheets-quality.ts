@@ -47,6 +47,29 @@ function colLetters(index: number): string {
   return out;
 }
 
+/** 为校验公式中的单元格引用附加对应 A 列行名，让错行（如 C23 实为所有者权益合计而非总计）一目了然。 */
+function annotateFormulaWithRowLabels(
+  formula: string,
+  defaultSheetName: string,
+  evaluated: WorkbookEvaluationResult,
+): string {
+  const sheetByName = new Map(evaluated.sheets.map((s) => [s.name, s]));
+  return formula.replace(
+    /(?:'([^']+)'!|([A-Za-z0-9_\u4e00-\u9fff-]+)!)?(\$?[A-Z]{1,3})(\$?\d+)(?!\s*\()/g,
+    (match, quotedSheet: string | undefined, bareSheet: string | undefined, _col: string, rowStr: string) => {
+      const targetName = quotedSheet || bareSheet || defaultSheetName;
+      const targetSheet = sheetByName.get(targetName);
+      const rowIdx = Number.parseInt(rowStr.replace("$", ""), 10) - 1;
+      if (!targetSheet || !Number.isFinite(rowIdx) || rowIdx < 0 || rowIdx >= targetSheet.cells.length) {
+        return match;
+      }
+      const rawLabel = targetSheet.cells[rowIdx]?.[0]?.value;
+      const label = typeof rawLabel === "string" ? rawLabel.trim().slice(0, 14) : "";
+      return label ? `${match}[${label}]` : match;
+    },
+  );
+}
+
 /**
  * 通用表内自检行校验（SQ-02）：
  * 若作者在工作表内显式声明了「校验 / Check」公式行，则其数值求值结果必须为 0（容差 ±1）。
@@ -63,8 +86,9 @@ function checkExplicitCheckRows(evaluated: WorkbookEvaluationResult): OfficeQual
         const cell = row[c];
         if (!cell || !cell.isFormula || cell.error) continue;
         if (typeof cell.value === "number" && Number.isFinite(cell.value) && Math.abs(cell.value) > 1) {
+          const annotated = annotateFormulaWithRowLabels(cell.formula ?? "", sheet.name, evaluated);
           violations.push(
-            `${sheet.name}!${colLetters(c)}${r + 1}「${label.slice(0, 24)}」(${cell.formula}) = ${cell.value.toFixed(2)} ≠ 0`,
+            `${sheet.name}!${colLetters(c)}${r + 1}「${label.slice(0, 24)}」(${annotated}) = ${cell.value.toFixed(2)} ≠ 0`,
           );
         }
       }
@@ -76,7 +100,7 @@ function checkExplicitCheckRows(evaluated: WorkbookEvaluationResult): OfficeQual
     severity: 5,
     message: `工作表内显式声明的校验行存在 ${violations.length} 处非零偏差（未配平）`,
     evidence: violations.slice(0, 12),
-    remediation: "对照下方精确坐标映射排查：①若多期出现完全相同的常数偏差，检查 05 表全年期末现金(D列)是否直接等于 C 列期末现金、及基期异常科目在预测期是否保持原值；②检查营运资金变动范围是否误含现金/固定资产、及筹资还款是否重复扣息；仅重传出错的同名工作表修正至全部校验行为 0 即可一次性落盘",
+    remediation: "先看上面方括号 [行名] 是否指错行（若指错行或含【分节标题行】，立刻按精确行号修正）；再排查：①期初为年中时点(如9/30)时，当年期末列(C列)未分配利润/固定资产/借款只能加减 Q4 列流量、严禁加减全年列；②基期异常科目预测期需保持原值(=上期)；③05 表全年期末现金(D列)直接等于 C 列期末现金、营运资金范围不含现金/固定资产/借款",
   }];
 }
 
