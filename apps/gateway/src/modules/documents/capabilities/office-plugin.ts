@@ -538,6 +538,7 @@ export function officePlugin(
     sheets: OfficeSheetBridgeInput[];
     updatedAt: number;
     lastFailedPayloadJson?: string | undefined;
+    restageStreak?: number | undefined;
   }
   const sheetDrafts = new Map<string, SheetDraftRecord>();
   const sheetEditCounts = new Map<string, number>();
@@ -546,7 +547,7 @@ export function officePlugin(
   const setSheetDraft = (
     key: string,
     sheets: OfficeSheetBridgeInput[],
-    meta?: Pick<SheetDraftRecord, "lastFailedPayloadJson">,
+    meta?: Pick<SheetDraftRecord, "lastFailedPayloadJson" | "restageStreak">,
   ): void => {
     const prev = sheetDrafts.get(key);
     sheetDrafts.delete(key);
@@ -554,6 +555,7 @@ export function officePlugin(
       sheets,
       updatedAt: Date.now(),
       lastFailedPayloadJson: meta?.lastFailedPayloadJson ?? prev?.lastFailedPayloadJson,
+      restageStreak: meta?.restageStreak !== undefined ? meta.restageStreak : prev?.restageStreak,
     });
     if (sheetDrafts.size > MAX_SHEET_DRAFTS) {
       const oldestKey = sheetDrafts.keys().next().value;
@@ -580,18 +582,27 @@ export function officePlugin(
       sheetDrafts.delete(draftKey);
     }
     const activeDraft = sheetDrafts.get(draftKey);
+    const prevSheetCount = activeDraft?.sheets.length ?? 0;
     const mergedSheets = activeDraft
       ? mergeSheetsByName(activeDraft.sheets, incomingSheets)
       : incomingSheets;
-    setSheetDraft(draftKey, mergedSheets);
+    const nextRestageStreak = stageOnly && prevSheetCount > 0 && mergedSheets.length === prevSheetCount
+      ? (activeDraft?.restageStreak ?? 0) + 1
+      : 0;
+    setSheetDraft(draftKey, mergedSheets, { restageStreak: nextRestageStreak });
 
     if (stageOnly) {
       const stagedEval = evaluateWorkbook(mergedSheets);
-      const stagedFormulaWarnings = stagedEval.errors
-        .filter((e) => e.code === "#SYNTAX!" || e.code === "#NAME?" || e.code === "#CYCLE!")
-        .slice(0, 10)
-        .map((e) => `${e.sheetName}!${e.address} (${e.formula}) → ${e.code}：${e.message}`);
+      const stagedFormulaWarnings = nextRestageStreak >= 2
+        ? []
+        : stagedEval.errors
+            .filter((e) => e.code === "#SYNTAX!" || e.code === "#NAME?" || e.code === "#CYCLE!")
+            .slice(0, 10)
+            .map((e) => `${e.sheetName}!${e.address} (${e.formula}) → ${e.code}：${e.message}`);
       const coordinateGuide = buildSheetCoordinateGuide(incomingSheets);
+      const hint = nextRestageStreak >= 2
+        ? `警告：已连续 ${nextRestageStreak} 次重复暂存同一批表（未新增任何工作表）。严禁继续重传已暂存的表！请立刻提交下一批尚未暂存的新工作表（最后一批设 stageOnly=false 合并落盘），落盘后如有局部公式微调再用 sheets_edit 修正。`
+        : "已暂存本批工作表并返回精确 1 基行列坐标映射（coordinateGuide）。请直接对照坐标保持相同 title 调用下一批（最后一批设 stageOnly=false）一次性合并校验并落盘，勿重复重传已暂存的同一批表。";
       return success({
         staged: true,
         title,
@@ -600,7 +611,7 @@ export function officePlugin(
         coordinateGuide,
         ...(stagedFormulaWarnings.length > 0 ? { stagedFormulaWarnings } : {}),
         nextAction: "stage_more_or_finalize",
-        hint: "已暂存本批工作表并返回精确 1 基行列坐标映射（coordinateGuide）。请直接对照坐标保持相同 title 调用下一批（最后一批设 stageOnly=false）一次性合并校验并落盘，勿重复重传已暂存的同一批表。",
+        hint,
       });
     }
 
