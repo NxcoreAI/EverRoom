@@ -543,7 +543,7 @@ export function officePlugin(
   const sheetDrafts = new Map<string, SheetDraftRecord>();
   const sheetEditCounts = new Map<string, number>();
   const MAX_SHEET_EDITS_PER_RUN = 4;
-  const MAX_SQ02_BLOCKING_RETRIES = 3;
+  const MAX_SQ02_BLOCKING_RETRIES = 2;
 
   const setSheetDraft = (
     key: string,
@@ -612,14 +612,15 @@ export function officePlugin(
     const hasSq01Blocker = rawFindings.some((f) => f.checkId === "SQ-01" && f.severity >= 5);
     const hasSq02Blocker = rawFindings.some((f) => f.checkId === "SQ-02" && f.severity >= 5);
     const prevSq02Failures = activeDraft?.sq02Failures ?? 0;
-    const downgradeSq02 = !hasSq01Blocker && hasSq02Blocker && prevSq02Failures >= MAX_SQ02_BLOCKING_RETRIES;
+    const currentPayloadJson = JSON.stringify(incomingSheets);
+    const isDuplicatePayload = activeDraft?.lastFailedPayloadJson === currentPayloadJson;
+    const downgradeSq02 = !hasSq01Blocker && hasSq02Blocker
+      && (prevSq02Failures >= MAX_SQ02_BLOCKING_RETRIES || isDuplicatePayload);
     const qualityFindings = downgradeSq02
       ? rawFindings.map((f) => (f.checkId === "SQ-02" ? { ...f, severity: 3 as const } : f))
       : rawFindings;
 
     if (qualityFindings.some((finding) => finding.severity >= 5)) {
-      const currentPayloadJson = JSON.stringify(incomingSheets);
-      const isDuplicatePayload = activeDraft?.lastFailedPayloadJson === currentPayloadJson;
       const nextSq02Failures = (!hasSq01Blocker && hasSq02Blocker) ? prevSq02Failures + 1 : prevSq02Failures;
       setSheetDraft(draftKey, mergedSheets, {
         lastFailedPayloadJson: currentPayloadJson,
