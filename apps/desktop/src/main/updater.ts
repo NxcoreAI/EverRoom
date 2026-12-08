@@ -113,9 +113,10 @@ export class DesktopUpdater {
 
   constructor(private readonly saasClient: SaasClient | null) {
     this.channel = currentChannel()
-    const base = (saasClient?.baseUrl ?? 'https://api.everroom.vyitec.com/api/v1').replace(/\/+$/, '')
-    this.feedUrl = `${base}/app/feed`
-    this.reportUrl = `${base}/app/update-report`
+    // 更新源只跟当前生效的 SaaS 地址走，没有地址就不发请求（feedUrl 为空串）。
+    const base = saasClient?.baseUrl.replace(/\/+$/, '') ?? ''
+    this.feedUrl = base ? `${base}/app/feed` : ''
+    this.reportUrl = base ? `${base}/app/update-report` : ''
   }
 
   async start(): Promise<void> {
@@ -123,6 +124,8 @@ export class DesktopUpdater {
     // IPC 两种模式都注册：dev 下按钮可点（supported=false，返回错误态），打包版才有真实更新链路
     this.registerIpc()
     if (!app.isPackaged) return
+    // 没有生效的 SaaS 地址：不设 feed、不轮询（此前会静默回落到写死的旧域名）。
+    if (!this.feedUrl) return
     // fa 渠道：应用内更新整体停用（原因见 currentChannel 注释）。
     // IPC 保留（设置页仍能显示版本/渠道做诊断），但不设 feed、不轮询、不弹任何提示。
     if (this.channel === 'fa') return
@@ -170,6 +173,8 @@ export class DesktopUpdater {
   async checkNow(): Promise<'update-found' | 'no-update' | 'busy' | 'error'> {
     // fa 渠道无更新链路：明确报错而非静默无更新，避免试点用户误以为已是最新
     if (this.channel === 'fa') return 'error'
+    // 没有生效的 SaaS 地址：同上，不只静默「已是最新」。
+    if (!this.feedUrl) return 'error'
     if (this.manualChecking) return 'busy'
     this.manualChecking = true
     try {
@@ -193,8 +198,11 @@ export class DesktopUpdater {
       channel: this.channel,
       installId: this.installId,
       // fa 渠道不支持应用内更新（更新走 GitHub Releases 手动下载）
-      supported: app.isPackaged && this.channel !== 'fa',
+      supported: app.isPackaged && this.channel !== 'fa' && Boolean(this.feedUrl),
       lastError: this.channel === 'fa' ? 'FA 试点构建不启用应用内更新，请从 GitHub Releases 手动下载新版本' : this.lastError,
+      // 是否有生效的更新源（取决于构建时的 SaaS 地址）。false 时界面显示「未配置更新源」，
+      // 不再误报成「更新失败：An update is not available」。
+      hasFeed: Boolean(this.feedUrl),
     }
   }
 
