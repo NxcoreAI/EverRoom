@@ -17,13 +17,90 @@ function checkFormulaErrors(evaluated: WorkbookEvaluationResult): OfficeQualityF
   const uniqueCodes = [...new Set(evaluated.errors.map((e) => e.code))];
   const evidence = evaluated.errors
     .slice(0, 12)
-    .map((err) => `${err.sheetName}!${err.address} (${err.formula}) → ${err.code}：${err.message}`);
+    .map((err) => {
+      const sheet = evaluated.sheets[err.sheetIndex];
+      const rowLabel = typeof sheet?.cells[err.row]?.[0]?.value === "string"
+        ? `「${sheet.cells[err.row]![0]!.value as string}」`
+        : "";
+      const selfRefHint = err.code === "#CYCLE!" && err.formula.toUpperCase().includes(err.address.toUpperCase())
+        ? `（公式直接包含了自身单元格 ${err.address}，请缩小区域或改引上一行！）`
+        : "";
+      return `${err.sheetName}!${err.address}${rowLabel} (${err.formula}) → ${err.code}：${err.message}${selfRefHint}`;
+    });
   return [{
     checkId: "SQ-01",
     severity: 5,
     message: `共 ${evaluated.errors.length} 个单元格公式求值报错（${uniqueCodes.join(" / ")}）`,
     evidence,
-    remediation: "核对公式中的工作表名、单元格行列坐标、括号配对、文本与数值列混淆及除零保护（IF(分母=0,0,分子/分母)），消除循环引用后重调 sheets_create",
+    remediation: "对照下方精确行号映射修正报错单元格（若是 SUM 包含自身行如 B10 写了 SUM(B4:B10)，立刻改为 SUM(B3:B9)；若是跨表引用漏写表名如 '06-资产负债表预测'!，补全表名前缀），仅重传出错的同名工作表即可",
+  }];
+}
+
+function colLetters(index: number): string {
+  let n = index + 1;
+  let out = "";
+  while (n > 0) {
+    const rem = (n - 1) % 26;
+    out = String.fromCharCode(65 + rem) + out;
+    n = Math.floor((n - 1) / 26);
+  }
+  return out;
+}
+
+/** 为校验公式中的单元格引用附加对应 A 列行名，让错行（如 C23 实为所有者权益合计而非总计）一目了然。 */
+function annotateFormulaWithRowLabels(
+  formula: string,
+  defaultSheetName: string,
+  evaluated: WorkbookEvaluationResult,
+): string {
+  const sheetByName = new Map(evaluated.sheets.map((s) => [s.name, s]));
+  return formula.replace(
+    /(?:'([^']+)'!|([A-Za-z0-9_\u4e00-\u9fff-]+)!)?(\$?[A-Z]{1,3})(\$?\d+)(?!\s*\()/g,
+    (match, quotedSheet: string | undefined, bareSheet: string | undefined, _col: string, rowStr: string) => {
+      const targetName = quotedSheet || bareSheet || defaultSheetName;
+      const targetSheet = sheetByName.get(targetName);
+      const rowIdx = Number.parseInt(rowStr.replace("$", ""), 10) - 1;
+      if (!targetSheet || !Number.isFinite(rowIdx) || rowIdx < 0 || rowIdx >= targetSheet.cells.length) {
+        return match;
+      }
+      const rawLabel = targetSheet.cells[rowIdx]?.[0]?.value;
+      const label = typeof rawLabel === "string" ? rawLabel.trim().slice(0, 14) : "";
+      return label ? `${match}[${label}]` : match;
+    },
+  );
+}
+
+/**
+ * 通用表内自检行校验（SQ-02）：
+ * 若作者在工作表内显式声明了「校验 / Check」公式行，则其数值求值结果必须为 0（容差 ±1）。
+ * 零业务硬编码：仅校验工作簿自身声明的校验公式。
+ */
+function checkExplicitCheckRows(evaluated: WorkbookEvaluationResult): OfficeQualityFinding[] {
+  const violations: string[] = [];
+  for (const sheet of evaluated.sheets) {
+    for (let r = 1; r < sheet.cells.length; r += 1) {
+      const row = sheet.cells[r] ?? [];
+      const label = typeof row[0]?.value === "string" ? row[0].value.trim() : "";
+      if (!label || !/校验|check/i.test(label)) continue;
+      for (let c = 1; c < row.length; c += 1) {
+        const cell = row[c];
+        if (!cell || !cell.isFormula || cell.error) continue;
+        if (typeof cell.value === "number" && Number.isFinite(cell.value) && Math.abs(cell.value) > 1) {
+          const annotated = annotateFormulaWithRowLabels(cell.formula ?? "", sheet.name, evaluated);
+          violations.push(
+            `${sheet.name}!${colLetters(c)}${r + 1}「${label.slice(0, 24)}」(${annotated}) = ${cell.value.toFixed(2)} ≠ 0`,
+          );
+        }
+      }
+    }
+  }
+  if (violations.length === 0) return [];
+  return [{
+    checkId: "SQ-02",
+    severity: 5,
+    message: `工作表内显式声明的校验行存在 ${violations.length} 处非零偏差（未配平）`,
+    evidence: violations.slice(0, 12),
+    remediation: "先看上面方括号 [行名] 是否指错行（若指错行或含【分节标题行】，立刻按精确行号修正）；再排查：①期初为年中时点(如9/30)时，当年期末列(C列)未分配利润/固定资产/借款只能加减 Q4 列流量、严禁加减全年列；②基期异常科目预测期需保持原值(=上期)；③05 表全年期末现金(D列)直接等于 C 列期末现金、营运资金范围不含现金/固定资产/借款",
   }];
 }
 
@@ -32,7 +109,7 @@ export function inspectSheetsQuality(
   sheets: readonly FormulaSheetInput[],
   evaluated: WorkbookEvaluationResult = evaluateWorkbook(sheets),
 ): OfficeQualityFinding[] {
-  return checkFormulaErrors(evaluated);
+  return [...checkFormulaErrors(evaluated), ...checkExplicitCheckRows(evaluated)];
 }
 
 export function formatSheetsQualityBlockers(findings: readonly OfficeQualityFinding[]): string {

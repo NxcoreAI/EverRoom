@@ -444,12 +444,13 @@ function buildEvaluatedWorkbookPreview(evaluated: WorkbookEvaluationResult): str
       }
     }
     const picked = [
-      ...rankedRows.filter((row) => row.hasFormula),
+      ...rankedRows.filter((row) => /校验|check|合计|总计|毛利率|净利润|期末现金/i.test(row.label)),
+      ...rankedRows.filter((row) => row.hasFormula && !/校验|check|合计|总计|毛利率|净利润|期末现金/i.test(row.label)),
       ...rankedRows.filter((row) => !row.hasFormula),
-    ].slice(0, 4);
+    ].slice(0, 6);
     for (const row of picked) {
-      lines.push(`${sheet.name}·${row.label}: ${row.pairs.join(", ")}`.slice(0, 140));
-      if (lines.length >= 20) return lines;
+      lines.push(`${sheet.name}·${row.label}[R${row.rowIndex + 1}]: ${row.pairs.join(", ")}`.slice(0, 150));
+      if (lines.length >= 36) return lines;
     }
   }
   return lines;
@@ -536,14 +537,27 @@ export function officePlugin(
   interface SheetDraftRecord {
     sheets: OfficeSheetBridgeInput[];
     updatedAt: number;
+    lastFailedPayloadJson?: string;
+    sq02Failures?: number;
   }
   const sheetDrafts = new Map<string, SheetDraftRecord>();
   const sheetEditCounts = new Map<string, number>();
   const MAX_SHEET_EDITS_PER_RUN = 4;
+  const MAX_SQ02_BLOCKING_RETRIES = 3;
 
-  const setSheetDraft = (key: string, sheets: OfficeSheetBridgeInput[]): void => {
+  const setSheetDraft = (
+    key: string,
+    sheets: OfficeSheetBridgeInput[],
+    meta?: Pick<SheetDraftRecord, "lastFailedPayloadJson" | "sq02Failures">,
+  ): void => {
+    const prev = sheetDrafts.get(key);
     sheetDrafts.delete(key);
-    sheetDrafts.set(key, { sheets, updatedAt: Date.now() });
+    sheetDrafts.set(key, {
+      sheets,
+      updatedAt: Date.now(),
+      lastFailedPayloadJson: meta?.lastFailedPayloadJson ?? prev?.lastFailedPayloadJson,
+      sq02Failures: meta?.sq02Failures ?? prev?.sq02Failures ?? 0,
+    });
     if (sheetDrafts.size > MAX_SHEET_DRAFTS) {
       const oldestKey = sheetDrafts.keys().next().value;
       if (oldestKey !== undefined) sheetDrafts.delete(oldestKey);
@@ -589,18 +603,41 @@ export function officePlugin(
         coordinateGuide,
         ...(stagedFormulaWarnings.length > 0 ? { stagedFormulaWarnings } : {}),
         nextAction: "stage_more_or_finalize",
-        hint: "已暂存本批工作表并返回精确 1 基行列坐标映射（coordinateGuide）。请对照坐标写跨表公式，保持相同 title 调用下一批（设 stageOnly=false 或省略）即可合并校验并一次性落盘。",
+        hint: "已暂存本批工作表并返回精确 1 基行列坐标映射（coordinateGuide）。请直接对照坐标保持相同 title 调用下一批（最后一批设 stageOnly=false）一次性合并校验并落盘，勿重复重传已暂存的同一批表。",
       });
     }
 
     const evaluated = evaluateWorkbook(mergedSheets);
-    const qualityFindings = inspectSheetsQuality(title, mergedSheets, evaluated);
+    const rawFindings = inspectSheetsQuality(title, mergedSheets, evaluated);
+    const hasSq01Blocker = rawFindings.some((f) => f.checkId === "SQ-01" && f.severity >= 5);
+    const hasSq02Blocker = rawFindings.some((f) => f.checkId === "SQ-02" && f.severity >= 5);
+    const prevSq02Failures = activeDraft?.sq02Failures ?? 0;
+    const downgradeSq02 = !hasSq01Blocker && hasSq02Blocker && prevSq02Failures >= MAX_SQ02_BLOCKING_RETRIES;
+    const qualityFindings = downgradeSq02
+      ? rawFindings.map((f) => (f.checkId === "SQ-02" ? { ...f, severity: 3 as const } : f))
+      : rawFindings;
+
     if (qualityFindings.some((finding) => finding.severity >= 5)) {
-      const guideHint = formatCompactCoordinateHint(buildSheetCoordinateGuide(mergedSheets));
+      const currentPayloadJson = JSON.stringify(incomingSheets);
+      const isDuplicatePayload = activeDraft?.lastFailedPayloadJson === currentPayloadJson;
+      const nextSq02Failures = (!hasSq01Blocker && hasSq02Blocker) ? prevSq02Failures + 1 : prevSq02Failures;
+      setSheetDraft(draftKey, mergedSheets, {
+        lastFailedPayloadJson: currentPayloadJson,
+        sq02Failures: nextSq02Failures,
+      });
+      const fullGuide = buildSheetCoordinateGuide(mergedSheets);
+      const blockerText = formatSheetsQualityBlockers(qualityFindings);
+      // 优先只展示报错涉及的工作表精确行号，避免 9 张表几千字把关键行号淹没
+      const affectedGuide = fullGuide.filter((entry) => blockerText.includes(entry.name));
+      const focusedGuide = affectedGuide.length > 0 ? affectedGuide : fullGuide;
+      const guideHint = formatCompactCoordinateHint(focusedGuide);
+      const dupWarning = isDuplicatePayload
+        ? "⚠️ 检测到你本次重传的工作表内容与上次完全相同（未做任何修改）！请务必按下方方括号 [行名] 与精确 1 基行号修改公式后再重调，严禁原样重传！\n\n"
+        : "";
       throw new Error(
-        `SHEETS_QUALITY_FAILED: 表格存在公式语法或求值错误，请按以下明细修正后重调 ${opts.toolName}：\n${formatSheetsQualityBlockers(qualityFindings)}\n\n`
-        + `已自动暂存全部 ${mergedSheets.length} 张工作表草稿（${evaluated.sheetNames.join("、")}）：保持相同 title 重调 ${opts.toolName} 时，只需传入需修复的同名工作表，其余工作表会自动保留合并。\n`
-        + `当前全簿坐标映射参考：\n${guideHint}`,
+        `SHEETS_QUALITY_FAILED: ${dupWarning}表格存在公式语法、求值或校验行错误，请按以下明细修正后重调 ${opts.toolName}：\n${blockerText}\n\n`
+        + `出错工作表精确 1 基行号映射（请严格按此行号改公式，严禁盲猜）：\n${guideHint}\n\n`
+        + `已自动暂存全部 ${mergedSheets.length} 张工作表草稿（${evaluated.sheetNames.join("、")}）：保持相同 title 重调 ${opts.toolName} 时，只需传入需修复的同名工作表，其余工作表会自动保留合并。`,
       );
     }
 
