@@ -97,10 +97,10 @@ function checkExplicitCheckRows(evaluated: WorkbookEvaluationResult): OfficeQual
   if (violations.length === 0) return [];
   return [{
     checkId: "SQ-02",
-    severity: 5,
+    severity: 3,
     message: `工作表内显式声明的校验行存在 ${violations.length} 处非零偏差（未配平）`,
     evidence: violations.slice(0, 12),
-    remediation: "先看上面方括号 [行名] 是否指错行（若指错行或含【分节标题行】，立刻按精确行号修正）；再排查：①期初为年中时点(如9/30)时，当年期末列(C列)未分配利润/固定资产/借款只能加减 Q4 列流量、严禁加减全年列；②基期异常科目预测期需保持原值(=上期)；③05 表全年期末现金(D列)直接等于 C 列期末现金、营运资金范围不含现金/固定资产/借款",
+    remediation: "请直接用 sheets_edit（set_cells）按精确单元格地址修正出错公式（严禁重调 sheets_create 重建！）：先看方括号 [行名] 是否指错行；再查 ①2026E(C列)未分配利润/固定资产/借款只能加减 Q4 列流量；②基期异常科目预测期需保持原值(=上期)；③05 表全年期末现金(D列)直接等于 C 列期末现金、营运资金范围不含现金/固定资产/借款",
   }];
 }
 

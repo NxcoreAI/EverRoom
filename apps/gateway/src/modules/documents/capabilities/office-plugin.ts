@@ -538,17 +538,15 @@ export function officePlugin(
     sheets: OfficeSheetBridgeInput[];
     updatedAt: number;
     lastFailedPayloadJson?: string;
-    sq02Failures?: number;
   }
   const sheetDrafts = new Map<string, SheetDraftRecord>();
   const sheetEditCounts = new Map<string, number>();
   const MAX_SHEET_EDITS_PER_RUN = 4;
-  const MAX_SQ02_BLOCKING_RETRIES = 2;
 
   const setSheetDraft = (
     key: string,
     sheets: OfficeSheetBridgeInput[],
-    meta?: Pick<SheetDraftRecord, "lastFailedPayloadJson" | "sq02Failures">,
+    meta?: Pick<SheetDraftRecord, "lastFailedPayloadJson">,
   ): void => {
     const prev = sheetDrafts.get(key);
     sheetDrafts.delete(key);
@@ -556,7 +554,6 @@ export function officePlugin(
       sheets,
       updatedAt: Date.now(),
       lastFailedPayloadJson: meta?.lastFailedPayloadJson ?? prev?.lastFailedPayloadJson,
-      sq02Failures: meta?.sq02Failures ?? prev?.sq02Failures ?? 0,
     });
     if (sheetDrafts.size > MAX_SHEET_DRAFTS) {
       const oldestKey = sheetDrafts.keys().next().value;
@@ -609,22 +606,17 @@ export function officePlugin(
 
     const evaluated = evaluateWorkbook(mergedSheets);
     const rawFindings = inspectSheetsQuality(title, mergedSheets, evaluated);
-    const hasSq01Blocker = rawFindings.some((f) => f.checkId === "SQ-01" && f.severity >= 5);
-    const hasSq02Blocker = rawFindings.some((f) => f.checkId === "SQ-02" && f.severity >= 5);
-    const prevSq02Failures = activeDraft?.sq02Failures ?? 0;
     const currentPayloadJson = JSON.stringify(incomingSheets);
     const isDuplicatePayload = activeDraft?.lastFailedPayloadJson === currentPayloadJson;
-    const downgradeSq02 = !hasSq01Blocker && hasSq02Blocker
-      && (prevSq02Failures >= MAX_SQ02_BLOCKING_RETRIES || isDuplicatePayload);
-    const qualityFindings = downgradeSq02
-      ? rawFindings.map((f) => (f.checkId === "SQ-02" ? { ...f, severity: 3 as const } : f))
+    // 若仅有极少量（≤5）公式错且模型已原样重传陷入死循环，降级为 warning 放行落盘，改由 sheets_edit 精准按单元格修补
+    const downgradeSmallDupSq01 = isDuplicatePayload && evaluated.errors.length > 0 && evaluated.errors.length <= 5;
+    const qualityFindings = downgradeSmallDupSq01
+      ? rawFindings.map((f) => (f.severity >= 5 ? { ...f, severity: 3 as const } : f))
       : rawFindings;
 
     if (qualityFindings.some((finding) => finding.severity >= 5)) {
-      const nextSq02Failures = (!hasSq01Blocker && hasSq02Blocker) ? prevSq02Failures + 1 : prevSq02Failures;
       setSheetDraft(draftKey, mergedSheets, {
         lastFailedPayloadJson: currentPayloadJson,
-        sq02Failures: nextSq02Failures,
       });
       const fullGuide = buildSheetCoordinateGuide(mergedSheets);
       const blockerText = formatSheetsQualityBlockers(qualityFindings);
@@ -633,10 +625,10 @@ export function officePlugin(
       const focusedGuide = affectedGuide.length > 0 ? affectedGuide : fullGuide;
       const guideHint = formatCompactCoordinateHint(focusedGuide);
       const dupWarning = isDuplicatePayload
-        ? "⚠️ 检测到你本次重传的工作表内容与上次完全相同（未做任何修改）！请务必按下方方括号 [行名] 与精确 1 基行号修改公式后再重调，严禁原样重传！\n\n"
+        ? "⚠️ 检测到你本次重传的工作表内容与上次完全相同（未做任何修改）！请务必按下方精确 1 基行号修改公式后再重调，严禁原样重传！\n\n"
         : "";
       throw new Error(
-        `SHEETS_QUALITY_FAILED: ${dupWarning}表格存在公式语法、求值或校验行错误，请按以下明细修正后重调 ${opts.toolName}：\n${blockerText}\n\n`
+        `SHEETS_QUALITY_FAILED: ${dupWarning}表格存在公式语法或求值错误，请按以下明细修正后重调 ${opts.toolName}：\n${blockerText}\n\n`
         + `出错工作表精确 1 基行号映射（请严格按此行号改公式，严禁盲猜）：\n${guideHint}\n\n`
         + `已自动暂存全部 ${mergedSheets.length} 张工作表草稿（${evaluated.sheetNames.join("、")}）：保持相同 title 重调 ${opts.toolName} 时，只需传入需修复的同名工作表，其余工作表会自动保留合并。`,
       );
@@ -655,12 +647,20 @@ export function officePlugin(
 
     const qualitySummary = summarizeFindings(qualityFindings);
     const evaluatedPreview = buildEvaluatedWorkbookPreview(evaluated);
-    const hints: string[] = [
-      `文件已创建并自动打开预览（fileEntryId=${result.fileEntryId}）。请不要再次调用 ${opts.toolName} 覆盖重建；如确需局部微调个别单元格或公式，请改用 sheets_edit（set_cells / set_range）按单元格地址增量更新；若结果符合预期请直接基于 evaluatedPreview 向用户汇报并结束本轮。`,
-    ];
-    if (qualitySummary) {
-      hints.push(`结构自检提示：${qualitySummary}。`);
-    }
+    const hasPostCreateWarnings = qualityFindings.length > 0;
+    const affectedGuide = hasPostCreateWarnings
+      ? buildSheetCoordinateGuide(mergedSheets).filter((entry) =>
+          qualityFindings.some((f) => f.evidence.some((e) => e.includes(entry.name))),
+        )
+      : [];
+    const hints: string[] = hasPostCreateWarnings
+      ? [
+          `文件已创建落盘（fileEntryId=${result.fileEntryId}），严禁再调 ${opts.toolName} 覆盖重建！`,
+          `但自检发现校验行未配平或残留问题（见 qualityFindings 中的 [行名] 标注与 coordinateGuide 精确行号）。请立刻用 sheets_edit（set_cells）按单元格地址一次性精准修正这些公式至全部校验行为 0（1–2 次内完成），改完即向用户汇报交付。`,
+        ]
+      : [
+          `文件已创建并自动打开预览（fileEntryId=${result.fileEntryId}）。请不要再次调用 ${opts.toolName} 覆盖重建；如确需局部微调个别单元格或公式，请改用 sheets_edit（set_cells / set_range）按单元格地址增量更新；若结果符合预期请直接基于 evaluatedPreview 向用户汇报并结束本轮。`,
+        ];
     return success({
       fileEntryId: result.fileEntryId,
       fileVersionId: result.fileVersionId,
@@ -674,8 +674,9 @@ export function officePlugin(
       deduped: result.versionDeduped || result.blobDeduped,
       roomRoutingRequested: result.roomRequested,
       ...(evaluatedPreview.length > 0 ? { evaluatedPreview } : {}),
+      ...(affectedGuide.length > 0 ? { coordinateGuide: affectedGuide } : {}),
       ...(qualityFindings.length ? { qualityFindings, qualitySummary } : {}),
-      nextAction: "report_result",
+      nextAction: hasPostCreateWarnings ? "fix_with_sheets_edit" : "report_result",
       hint: hints.join(" "),
     });
   };
