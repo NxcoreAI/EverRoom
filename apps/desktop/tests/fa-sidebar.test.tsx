@@ -1,3 +1,4 @@
+import { useEffect } from 'react'
 import TestRenderer, { act } from 'react-test-renderer'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -5,7 +6,7 @@ import type { FaSidebarView } from '../src/shared/fa-workbench'
 import { FaSidebar } from '../src/renderer/src/fa-workbench/FaSidebar'
 import { closeFaDialog, faDialogKind } from '../src/renderer/src/fa-workbench/dialogs/store'
 import { FaSidebarNav } from '../src/renderer/src/fa-workbench/FaSidebarNav'
-import { FaWorkbenchProvider, type FaWorkbenchClient } from '../src/renderer/src/fa-workbench/FaWorkbenchContext'
+import { FaWorkbenchProvider, useFaWorkbench, type FaWorkbenchClient } from '../src/renderer/src/fa-workbench/FaWorkbenchContext'
 import { FaOwnershipProvider } from '../src/renderer/src/fa-workbench/ownership/FaOwnershipContext'
 
 // 新建项目要往房间状态里加一行：给一个最小的状态仓，照 React 的方式应用更新。
@@ -220,5 +221,99 @@ describe('FA 名单一栏', () => {
     )
     expect(renderer.root.findAll((node) => node.type === 'button' && node.props.className === 'fa-side-btn').map((node) => node.props['aria-label']))
       .toEqual(['新建项目'])
+  })
+})
+
+describe('项目名单默认只列 5 个', () => {
+  const twelve = Array.from({ length: 12 }, (_, index) => ({
+    ...sidebar.projects[0]!,
+    projectRoomId: `proj-${String(index + 1)}`,
+    title: `项目${String(index + 1)}`,
+  }))
+  const clientOf = (projects: typeof twelve): FaWorkbenchClient => ({ ...client, sidebar: async () => ({ ...sidebar, projects }) })
+  const rowNames = (renderer: TestRenderer) => renderer.root
+    .findAll((node) => node.props.className === 'fa-row')
+    .map((node) => textOf(node.findByProps({ className: 'fa-row-name' })))
+  const moreButton = (renderer: TestRenderer) => renderer.root
+    .findAll((node) => node.type === 'button' && node.props.className === 'fa-side-more')[0]
+
+  it('先列 5 个；每点一次显示更多多 5 个；收起回到 5 个', async () => {
+    const renderer = await mount(
+      <FaOwnershipProvider>
+        <FaWorkbenchProvider client={clientOf(twelve)}>
+          <FaSidebarNav activePage="home" onNavigate={vi.fn()} />
+        </FaWorkbenchProvider>
+      </FaOwnershipProvider>,
+    )
+    expect(rowNames(renderer)).toEqual(['项目1', '项目2', '项目3', '项目4', '项目5'])
+    expect(textOf(moreButton(renderer)!)).toContain('显示更多')
+    // 收起按钮还没出现：还停在第一步。
+    expect(renderer.root.findAll((node) => node.props.className === 'fa-side-more')).toHaveLength(1)
+
+    await act(async () => { moreButton(renderer)!.props.onClick() })
+    expect(rowNames(renderer)).toHaveLength(10)
+    await act(async () => { moreButton(renderer)!.props.onClick() })
+    expect(rowNames(renderer)).toHaveLength(12)
+    // 全部列出来了：只剩“收起”。
+    const buttons = renderer.root.findAll((node) => node.props.className === 'fa-side-more')
+    expect(buttons).toHaveLength(1)
+    expect(textOf(buttons[0]!)).toBe('收起')
+
+    await act(async () => { buttons[0]!.props.onClick() })
+    expect(rowNames(renderer)).toHaveLength(5)
+  })
+
+  it('项目不超过 5 个时没有显示更多和收起', async () => {
+    const renderer = await mount(
+      <FaOwnershipProvider>
+        <FaWorkbenchProvider client={clientOf(twelve.slice(0, 5))}>
+          <FaSidebarNav activePage="home" onNavigate={vi.fn()} />
+        </FaWorkbenchProvider>
+      </FaOwnershipProvider>,
+    )
+    expect(rowNames(renderer)).toHaveLength(5)
+    expect(renderer.root.findAll((node) => node.props.className === 'fa-side-more')).toHaveLength(0)
+  })
+
+  it('点开一个项目，那一行浮到第一行；原来第一行往下让一格', async () => {
+    // 和真实应用一样：打开项目要经过工作台的状态。这里在名单旁边挂一个组件替用户点。
+    let openProjectOf: ((roomId: string) => void) | null = null
+    function Opener() {
+      const { openProject } = useFaWorkbench()
+      useEffect(() => { openProjectOf = openProject })
+      return null
+    }
+    const renderer = await mount(
+      <FaOwnershipProvider>
+        <FaWorkbenchProvider client={clientOf(twelve)}>
+          <FaSidebarNav activePage="home" onNavigate={vi.fn()} />
+          <Opener />
+        </FaWorkbenchProvider>
+      </FaOwnershipProvider>,
+    )
+    expect(rowNames(renderer)).toEqual(['项目1', '项目2', '项目3', '项目4', '项目5'])
+    await act(async () => { openProjectOf!('proj-8') })
+    await flush()
+    // 点开的项目排第一行，其余保持原来的先后；还是只列 5 个。
+    expect(rowNames(renderer)).toEqual(['项目8', '项目1', '项目2', '项目3', '项目4'])
+    expect(renderer.root.findAll((node) => node.props.className === 'fa-row').map((node) => node.props['data-current']))
+      .toEqual(['true', 'false', 'false', 'false', 'false'])
+
+    // 再点另一个：新点的那一个到第一行，上一个回到它原来的位置。
+    await act(async () => { openProjectOf!('proj-3') })
+    await flush()
+    expect(rowNames(renderer)).toEqual(['项目3', '项目1', '项目2', '项目4', '项目5'])
+  })
+
+  it('收成窄栏时全部列出，不画显示更多和收起', async () => {
+    const renderer = await mount(
+      <FaOwnershipProvider>
+        <FaWorkbenchProvider client={clientOf(twelve)}>
+          <FaSidebarNav activePage="home" onNavigate={vi.fn()} collapsed />
+        </FaWorkbenchProvider>
+      </FaOwnershipProvider>,
+    )
+    expect(rowNames(renderer)).toHaveLength(12)
+    expect(renderer.root.findAll((node) => node.props.className === 'fa-side-more')).toHaveLength(0)
   })
 })

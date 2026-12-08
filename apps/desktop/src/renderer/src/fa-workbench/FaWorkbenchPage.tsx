@@ -8,9 +8,9 @@
  * 只有最上面那一层在屏幕里：底下那一层先按「让开」的样子画一帧，滑完就藏起来（display:none），
  * 不再盖住上面那一层的抽屉。退回去时底下那一层先从原位滑回来，再回到上面。
  */
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useState, type ReactNode } from 'react'
 import { useLocale } from '@/i18n/LocaleContext'
-import { FaChatScope, RailToggle, useFaChatOpenOfScope } from './chat/chatPanel'
+import { FaChatScope, RailToggleOfScope, setFaChatLayers, useFaChatOpenOfScope } from './chat/chatPanel'
 import { useFaGeneralTab } from './content/general/generalState'
 import { useFaProject, useFaToday, useFaWorkbench } from './FaWorkbenchContext'
 import { clearFaBlockRequest, faBlockOf, faRememberBlock, useFaBlockRequest } from './content/blockRequest'
@@ -254,28 +254,32 @@ export function FaWorkbenchPage({ onOpenDocument, onOpenSettings, ...noteDrafts 
     })
   }
   // 右侧的对话区收放：这一摞里每一层右边都有一份，收起时整块让开、只在最右边留一条放展开按钮。
-  // 开合按页记（首页各页签、每个项目、每个二级页各一份），记号就是最上面那层页的名字。
-  // 骨架自己按记号取开合（它读不到自己发的 Context），记号再发给下面各层。
+  // 开合按页记（首页各页签、每个项目、每个二级页各一份），记号就是这一层页的名字。
+  // 记号由每一层自己算（StageLayer），写在它自己的 data-chat 上；骨架自己读不到自己发的 Context。
+  // 右上角的收放按钮永远是给最上面那一页的（这里按它的记号取开合，挂不到错的那一页上）。
   const topEntry = entries[entries.length - 1]!
   const chatScope = topEntry.key === 'general' ? `general:${tab}` : topEntry.key
   const { open: chatOpen } = useFaChatOpenOfScope(chatScope)
+  // 对话区按哪一页记（右上角的按钮、搜索和简报的自动展开都看它）：最上面那一页和底下还在屏幕上的那几层。
+  // 在画之前报给骨架（用 layout 效果）：页面换页后、用户在页面上点东西之前，记下的已经是新的一页。
+  // 换页那一帧里底下还有正在滑走的旧层，自动展开按它先等着，滑完再开。
+  useLayoutEffect(() => { setFaChatLayers(chatScope, entries.slice(0, -1).map((entry) => (entry.key === 'general' ? `general:${tab}` : entry.key))) })
   if (ownership && !ownership.canUse) return <FaOwnershipGate ownership={ownership} onOpenSettings={onOpenSettings} />
   return (
-    <FaChatScope scope={chatScope}>
-      <div className="fa-wb" data-content="true" data-chat={chatOpen && !narrow ? 'open' : 'closed'}>
-        <StageView entries={entries} generalTab={tab} narrow={narrow} />
-        <div className="fa-chat-toggle"><RailToggle /></div>
-      </div>
-    </FaChatScope>
+    <div className="fa-wb" data-content="true" data-chat={chatOpen && !narrow ? 'open' : 'closed'}>
+      <StageView entries={entries} generalTab={tab} narrow={narrow} />
+      <div className="fa-chat-toggle"><RailToggleOfScope scope={chatScope} /></div>
+    </div>
   )
 }
 
 /** 画这一摞。单独成一个组件，是因为 useStage 记着上一摞和这一摞的差别。
  *  每一层按自己那一页记住的开合来画（data-chat）：换层时滑走的旧层保持原样，
- *  不会忽然按新一页的开关重画一帧（切项目时对话栏一闪的根因）。 */
+ *  不会忽然按新一页的开关重画一帧。 */
 function StageView({ entries, generalTab, narrow }: { entries: Array<{ key: string; node: ReactNode }>; generalTab: string; narrow: boolean }) {
   const items = useStage(entries)
   const topKey = entries[entries.length - 1]?.key
+  const scopeOf = (key: string): string => (key === 'general' ? `general:${generalTab}` : key)
   return (
     <div className="fa-stage" data-depth={entries.length}>
       {items.map((item) => (
@@ -283,7 +287,7 @@ function StageView({ entries, generalTab, narrow }: { entries: Array<{ key: stri
           key={item.key}
           item={item}
           top={item.key === topKey}
-          scope={item.key === 'general' ? `general:${generalTab}` : item.key}
+          scope={scopeOf(item.key)}
           narrow={narrow}
         />
       ))}
@@ -291,20 +295,24 @@ function StageView({ entries, generalTab, narrow }: { entries: Array<{ key: stri
   )
 }
 
-/** 一层的壳：滚动位置按 key 记着；被压住的那一层从读屏和 Tab 里让开。 */
+/** 一层的壳：滚动位置按 key 记着；被压住的那一层从读屏和 Tab 里让开。
+ *  这一层自己抄一份对话区开合（数据在模块里，各层各取各的）：换页时旧层留在屏幕上继续滑，
+ *  它得按自己原来的开合画，不能因为外层换成新页的记号而重画一帧。 */
 function StageLayer({ item, top, scope, narrow }: { item: FaStageItem; top: boolean; scope: string; narrow: boolean }) {
   const scrollRef = useStageScroll(item.key)
   const { open } = useFaChatOpenOfScope(scope)
   return (
-    <section
-      className={stageClass(item, top)}
-      data-stage-key={item.key}
-      data-chat={open && !narrow ? 'open' : 'closed'}
-      data-phase-gone={item.phase === 'gone' ? 'true' : undefined}
-      aria-hidden={top ? undefined : true}
-      ref={scrollRef as unknown as React.RefObject<HTMLElement>}
-    >
-      {item.node}
-    </section>
+    <FaChatScope scope={scope}>
+      <section
+        className={stageClass(item, top)}
+        data-stage-key={item.key}
+        data-chat={open && !narrow ? 'open' : 'closed'}
+        data-phase-gone={item.phase === 'gone' ? 'true' : undefined}
+        aria-hidden={top ? undefined : true}
+        ref={scrollRef as unknown as React.RefObject<HTMLElement>}
+      >
+        {item.node}
+      </section>
+    </FaChatScope>
   )
 }

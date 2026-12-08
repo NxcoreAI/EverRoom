@@ -48,12 +48,27 @@ function setPanelOpen(scope: string, next: boolean): void {
 /** 对话区开合跟着哪一页走。页面骨架用它包住自己那一摞，值就是这一页的记号。 */
 const FaChatScopeContext = createContext<string>('general:overview')
 
-/** 现在挂在最上面的是哪一页：搜索、简报这些不经过按钮的展开也记在这一页名下。 */
-let currentScope = 'general:overview'
+/** 现在挂在最上面的是哪一页：搜索、简报这些不经过按钮的展开也记在这一页名下。
+ *  页面骨架每画一摞就报一次（见 setFaChatLayers）：最上面那一层、以及底下还在屏幕上的各层。 */
+let layerScopes: { top: string; below: string[] } = { top: 'general:overview', below: [] }
 
 export function FaChatScope({ scope, children }: { scope: string; children: ReactNode }) {
-  currentScope = scope
   return <FaChatScopeContext.Provider value={scope}>{children}</FaChatScopeContext.Provider>
+}
+
+/** 页面骨架每画一摞就报一次：最上面那一层和底下还在屏幕上的各层的记号（从下往上）。 */
+export function setFaChatLayers(top: string, below: readonly string[]): void {
+  layerScopes = { top, below: [...below] }
+}
+
+/** 最上面那一页现在是谁。 */
+export function faChatTopScope(): string {
+  return layerScopes.top
+}
+
+/** 这一幕是不是刚刚换过页：换页那一帧里底下各层还在滑走，搜索、简报要等换好再放对话区。 */
+export function faChatSwitching(): boolean {
+  return layerScopes.below.length > 0
 }
 
 /** 按页面记号取开合：页面骨架自己算得出记号，不等 Context 发。 */
@@ -75,10 +90,15 @@ let focusAfterToggle: 'reopen' | 'collapse' | null = null
 
 /** 用户按了收起（next 为 false）或展开（next 为 true）按钮。button 是被按的那一个。 */
 export function toggleFaChatPanel(next: boolean, button: HTMLElement | null): void {
+  togglePanelOf(faChatTopScope(), next, button)
+}
+
+/** 按下某一页的收放按钮：开合记到那一页名下。 */
+function togglePanelOf(scope: string, next: boolean, button: HTMLElement | null): void {
   focusAfterToggle = typeof document !== 'undefined' && button !== null && document.activeElement === button
     ? (next ? 'collapse' : 'reopen')
     : null
-  setPanelOpen(currentScope, next)
+  setPanelOpen(scope, next)
 }
 
 /** 取走上面记下的那一个，取过就清掉。 */
@@ -98,9 +118,12 @@ export function resetFaChatOpenForTests(): void {
 }
 
 /** 窗口右上角的收起按钮。它和收起后的展开按钮是同一个钮、同一个位置：
- * 收起以后内容区一直排到窗口右边，按钮不跳地方（2026-12-01 用户提的）。 */
-export function FaChatCollapse() {
+ * 收起以后内容区一直排到窗口右边，按钮不跳地方（2026-12-01 用户提的）。
+ * 传 scope 时按这一页开合；不传按现在最上面那一页（框架文件里一页一份，各传各的）。 */
+export function FaChatCollapse({ scope }: { scope?: string }) {
   const { t } = useLocale()
+  const top = faChatTopScope()
+  const page = scope ?? top
   const label = t('faWorkbench:chat.hide')
   const buttonRef = useRef<HTMLButtonElement>(null)
   useEffect(() => {
@@ -113,7 +136,7 @@ export function FaChatCollapse() {
       className="fa-chat-reopen"
       aria-label={label}
       title={label}
-      onClick={() => { toggleFaChatPanel(false, buttonRef.current) }}
+      onClick={() => { togglePanelOf(page, false, buttonRef.current) }}
     >
       <MessageCircle aria-hidden="true" strokeWidth={1.8} />
     </button>
@@ -121,8 +144,10 @@ export function FaChatCollapse() {
 }
 
 /** 同一个位置上的展开按钮：收起以后点它把对话区放回来。 */
-export function FaChatReopen() {
+export function FaChatReopen({ scope }: { scope?: string }) {
   const { t } = useLocale()
+  const top = faChatTopScope()
+  const page = scope ?? top
   const label = t('faWorkbench:chat.show')
   const buttonRef = useRef<HTMLButtonElement>(null)
   useEffect(() => {
@@ -135,11 +160,17 @@ export function FaChatReopen() {
       className="fa-chat-reopen"
       aria-label={label}
       title={label}
-      onClick={() => { toggleFaChatPanel(true, buttonRef.current) }}
+      onClick={() => { togglePanelOf(page, true, buttonRef.current) }}
     >
       <MessageCircle aria-hidden="true" strokeWidth={1.8} />
     </button>
   )
+}
+
+/** 框架里的那一个钮：开着是收起，收了是展开。按传进来的 scope 取这一页的开合。 */
+export function RailToggleOfScope({ scope }: { scope: string }) {
+  const { open } = useFaChatOpenOfScope(scope)
+  return open ? <FaChatCollapse scope={scope} /> : <FaChatReopen scope={scope} />
 }
 
 /** 右上角的那一个钮：开着是收起，收了是展开。框架在窗口右上角摆它。 */

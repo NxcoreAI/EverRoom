@@ -91,13 +91,16 @@ export function useStage(stack: FaStageEntry[]): FaStageItem[] {
   return items
 }
 
-/** 一层的类名：进、出、让开。top 是还在的一摞里最上面那一层。 */
+/** 一层的类名：进、出、让开。top 是还在的一摞里最上面那一层。
+ *  above（已经压在上面）和 enter（正在进来）都盖在下面各层之上：换成整页不透明地滑进来，
+ *  滑进来的那一层压着旧页走，屏幕上不会同时出现两份半透明的字。 */
 export function stageClass(item: FaStageItem, top: boolean): string {
   const exitClass = item.exit === 'up' ? ' fa-st-exit-up' : ''
   return [
     'fa-st-level',
     item.key === 'general' ? 'fa-st-general' : '',
     item.phase === 'entering' ? 'fa-st-enter' : '',
+    item.phase === 'above' ? 'fa-st-above' : '',
     item.phase === 'leaving' ? `fa-st-leave${exitClass}` : '',
     item.phase === 'below' && !top ? `fa-st-below${exitClass}` : '',
     item.phase === 'gone' ? 'fa-st-gone' : '',

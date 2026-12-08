@@ -4805,9 +4805,14 @@ function createWindow(): BrowserWindow {
   // 主窗口登记 + 预览的悬浮返回按钮：按钮窗跟着主窗口走，主窗口没了它一起收。
   setPrimaryWindow(window)
   floatBack?.dispose()
-  floatBack = new OfficeFloatBack(window, () => {
-    if (!window.isDestroyed()) window.webContents.send('office:float-back-close')
-  })
+  floatBack = new OfficeFloatBack(
+    window,
+    () => {
+      if (!window.isDestroyed()) window.webContents.send('office:float-back-close')
+    },
+    // 悬浮按钮条上的极简切换：发给当前激活的预览实例（显隐事实在编辑器渲染层）。
+    () => { officePreviewRegistry.toggleActiveChromeHidden() },
+  )
   // 旧窗口晚关（新窗口已经建好）时不能把新窗口的登记和按钮窗一起清掉。
   window.on('closed', () => {
     if (getPrimaryWindow() !== window) return

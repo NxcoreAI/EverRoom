@@ -18,6 +18,8 @@
   grid-template-columns: minmax(0, 1fr);
   overflow: hidden;
   background: var(--fa-paper);
+  /* 各层的 z-index 只在舞台里排（见下面进出的次序），不盖到舞台外的按钮上。 */
+  isolation: isolate;
 }
 
 /* 一摞：左边是这一页，右边是这一摞的对话区。只收起 / 展开最上面那一摞的对话区，
@@ -89,6 +91,14 @@
   transition: transform 240ms cubic-bezier(.22, 1, .36, 1), opacity 180ms ease;
 }
 
+/* 换页时盖在上面、不让路的那几层（新进来的、已经压在上面的）在上：它们整页不透明，
+   进来的那一层滑过旧页时直接盖住旧页，屏幕上的字永远只有一份。
+   往右下边滑出去的那一层在下（下面几行的 z-index 是负的），整页推出去，不跟着变淡。 */
+.fa-st-level.fa-st-enter,
+.fa-st-level.fa-st-above {
+  z-index: 1;
+}
+
 /* 一级页：首页和项目页。与对话区之间的线由 .fa-overlay 的 ::before 画，这里不再单独画右线，
    免得收起对话区、滑层进出时多出一条贴边或叠在一起的线。 */
 
@@ -103,22 +113,23 @@
   transform: translateY(-10px);
 }
 
-/* 新的一层：从右边 26 像素滑进原位。 */
+/* 新的一层：从右边 26 像素滑进原位。整页不透明，滑过旧页时把它盖住。 */
 .fa-st-level.fa-st-enter {
   transform: translateX(26px);
-  opacity: 0;
+  opacity: 1;
 }
 
 .fa-st-level.fa-st-enter.fa-st-exit-up {
   transform: translateY(24px);
 }
 
-/* 退出去的一层：滑回右边，滑完拿掉。 */
+/* 退出去的一层：滑回右边，滑完拿掉。整页不透明地推出去，不跟着变淡，免得和下一层叠出重影。 */
 .fa-st-level.fa-st-leave {
+  z-index: -1;
   transform: translateX(100%);
-  opacity: 0;
+  opacity: 1;
   pointer-events: none;
-  transition: transform 240ms cubic-bezier(.22, 1, .36, 1), opacity 200ms ease;
+  transition: transform 240ms cubic-bezier(.22, 1, .36, 1);
 }
 
 .fa-st-level.fa-st-leave.fa-st-exit-up {
@@ -134,6 +145,17 @@
 @media (prefers-reduced-motion: reduce) {
   .fa-st-level {
     transition: none;
+  }
+
+  /* 不动的那一版也按同一个次序排：不然下面几层的负 z-index 会让首页那一层被别的页盖住。 */
+  .fa-st-level.fa-st-enter,
+  .fa-st-level.fa-st-above {
+    z-index: 1;
+  }
+
+  .fa-st-level.fa-st-below,
+  .fa-st-level.fa-st-leave {
+    z-index: -1;
   }
 }
 

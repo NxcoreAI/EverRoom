@@ -792,7 +792,7 @@ describe('首页“通讯录”页、标签栏、档案页的进出', () => {
     expect(firsts).toEqual(['overview', 'calendar', 'investors'])
   })
 
-  it('侧栏的近期项目：全部列出，不做数量限制', async () => {
+  it('侧栏的近期项目：先列 5 个，显示更多再逐个列出剩下的', async () => {
     const m = await load()
     ;(globalThis as { document?: unknown }).document = {}
     stubWindow()
@@ -815,8 +815,13 @@ describe('首页“通讯录”页、标签栏、档案页的进出', () => {
     await flush()
     renderers.push(renderer)
     const names = () => renderer.root.findAll((node) => node.type === 'span' && hasClass(node, 'fa-row-name')).map(textOf)
-    expect(names()).toHaveLength(9)
+    // 默认只列 5 个。
+    expect(names()).toHaveLength(5)
     expect(textOf(byClass(renderer, 'fa-label-n')[0]!)).toBe('9')
+    // 点“显示更多”把剩下的列出来。
+    const more = renderer.root.findAll((node) => node.type === 'button' && hasClass(node, 'fa-side-more'))[0]
+    await act(async () => { more!.props.onClick() })
+    expect(names()).toHaveLength(9)
   })
 
   it('打开二级页时记来处：从应用的别的页进来就是那一页；打开另一层时重记', async () => {

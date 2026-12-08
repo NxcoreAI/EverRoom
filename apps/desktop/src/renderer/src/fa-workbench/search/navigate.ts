@@ -5,7 +5,7 @@
 import { useCallback } from 'react'
 import type { PageId } from '@/data/navigation'
 import type { SearchHitDto } from '../../../../shared/search'
-import { toggleFaChatPanel } from '../chat/chatPanel'
+import { faChatSwitching, faChatTopScope, toggleFaChatPanel } from '../chat/chatPanel'
 import { requestFaBlock } from '../content/blockRequest'
 import { clearFaReturn, setFaGeneralTab, type FaGeneralTab } from '../content/general/generalState'
 import { useFaWorkbench } from '../FaWorkbenchContext'
@@ -88,7 +88,10 @@ export function useFaSearchOpen(deps: FaSearchOpenDeps): (hit: FaSearchHit) => v
           return
         }
         // 对话区收起着的时候看不见消息，先放回来（它只是藏着，会话还在）。
-        toggleFaChatPanel(true, null)
+        // 换页那一帧里最上面还是滑走的旧层：先记下“打开到的那一页要开着”，换好以后按它画。
+        if (faChatSwitching()) toggleFaChatPanel(true, null)
+        else if (target.roomId) toggleFaChatPanel(true, null)
+        else if (faChatTopScope() === 'general:overview') toggleFaChatPanel(true, null)
         if (target.roomId) openProject(target.roomId)
         else openGeneral()
         onNavigate('home')
