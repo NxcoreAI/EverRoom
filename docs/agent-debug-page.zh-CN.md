@@ -1,9 +1,6 @@
 # Agent 调试页（独立浏览器调试台）
 
-> 状态：已交付并独立验收（2026-10-23）；2026-10-24 增补「终态 run 磁盘归档 / 历史找回」；2026-10-26 增补「离线归档来源」（EverRoom 不启动也能回看历史）
-> 日期：2026-10-23（历史归档 2026-10-24，离线归档来源 2026-10-26）
-> 范围：Gateway runtime 埋点 + 独立浏览器调试页（不进入产品导航、不落数据库）
-> 设计细案：`docs/agent-debug-persistence.zh-CN.md`、`docs/agent-debug-offline-archive.zh-CN.md`
+> 状态：**代码已删除**（2026-12-08 随旧多页外壳清理）。页面、数据仓库和独立 vite 配置都不在仓库里了，本文只作历史记录。
 
 ## 1. 背景与目标
 
@@ -167,7 +164,6 @@ Gateway 侧归档配置（`.env` / `.env.example`）：
 ### 4.1 启动方式
 
 ```bash
-pnpm debug:agents        # 根目录；即 pnpm --filter @nxcore/desktop exec vite --config vite.agent-debug.config.mts
 ```
 
 默认地址 **http://127.0.0.1:5199/debug/agent-debug.html**。等价方式：
@@ -175,7 +171,6 @@ pnpm debug:agents        # 根目录；即 pnpm --filter @nxcore/desktop exec vi
 ```bash
 cd apps/desktop && pnpm debug:agents
 # 或直接跑 vite（CI/受限环境无 pnpm 依赖校验时用这个）：
-node apps/desktop/node_modules/vite/bin/vite.js --config apps/desktop/vite.agent-debug.config.mts
 ```
 
 环境变量：
@@ -304,7 +299,6 @@ apps/gateway/src/server/create-cursor-completion-server.ts
 apps/gateway/tests/agent-debug.test.ts                   # store/埋点/路由单测（32 个，含 archived 三态）
 apps/gateway/tests/agent-debug-archive.test.ts           # 归档单测（14 个：落盘/重建/裁剪/dispose）
 apps/gateway/tests/config.test.ts                        # 归档 env 默认值/覆盖/非法值
-apps/desktop/vite.agent-debug.config.mts                 # dev server + 网关代理插件 + archive 来源（§4.4）
 apps/desktop/debug/host/archive-source.ts                # 离线只读归档读取器（索引缓存/内存重建/事件/agents/发现）
 apps/desktop/debug/agent-debug.html                      # 页面入口
 apps/desktop/src/renderer/src/agent-debug/               # React 调试台源码（App/api/reducer/history/sources/components/format/styles）
@@ -369,7 +363,6 @@ node scripts/agent-debug-smoke.mjs --base http://127.0.0.1:3411 --token agent-de
 ```bash
 cd apps/desktop
 EVERROOM_AGENT_DEBUG_MANIFEST=$PWD/../../.tmp-pnpm/e2e-data/runtime/gateway.json AGENT_DEBUG_PORT=5299 \
-  node node_modules/vite/bin/vite.js --config vite.agent-debug.config.mts
 ```
 
 - `GET /debug/agent-debug.html` → 200；`GET /@agent-debug/sources` → 200，含 `baseUrl=http://127.0.0.1:3411`、`version=0.1.0`，**不含 token**。
@@ -398,7 +391,6 @@ EVERROOM_AGENT_DEBUG_MANIFEST=$PWD/../../.tmp-pnpm/e2e-data/runtime/gateway.json
 | Gateway 测试 | `node node_modules/vitest/vitest.mjs run tests/agent-debug.test.ts tests/agent-resolver.test.ts tests/subagents.test.ts tests/external-calls.test.ts tests/server.test.ts` | 5 files / **89 tests passed**（含 agent-debug 29 个；Lead 终验在 resume 兜底修复后复跑） |
 | Desktop typecheck | `cd apps/desktop && node node_modules/typescript/bin/tsc --noEmit` | exit 2，**10 条错误且与基线 `.tmp-pnpm/desktop-typecheck-baseline.log` 完全一致**（全部在既有 `ThoughtsPane.tsx`），agent-debug 目录 0 错误 |
 | Desktop reducer 测试 | `node node_modules/vitest/vitest.mjs run tests/agent-debug-reducer.test.ts` | 1 file / **17 tests passed** |
-| 调试页构建 | `node node_modules/vite/bin/vite.js build --config vite.agent-debug.config.mts` | exit 0，1589 modules → `out/agent-debug`（js 203.07 kB / gzip 63.31 kB） |
 
 > 验收环境注意：不要跑 `pnpm --filter`（当前会触发 pnpm 依赖校验 install 并在无 TTY 时中止），用上面的 `node node_modules/...` 直跑形式等价；不要 `pnpm install`、不要 `git commit`。
 
@@ -437,7 +429,6 @@ EVERROOM_AGENT_DEBUG_MANIFEST=$PWD/../../.tmp-pnpm/e2e-data/runtime/gateway.json
 | Gateway 相邻回归 | 追加 `tests/cursor-completion-server.test.ts tests/agent.test.ts` | 5 files / **83 tests passed** |
 | Desktop 单测 | `cd apps/desktop && node node_modules/vitest/vitest.mjs run tests/agent-debug-reducer.test.ts tests/agent-debug-history.test.ts` | 2 files / **46 tests passed**（history 29，含会话分组/标签去重） |
 | Desktop typecheck | `node node_modules/typescript/bin/tsc --noEmit` | 仍为既有 ThoughtsPane `10` 条基线错误，agent-debug 0 新增 |
-| 调试页构建 | `node node_modules/vite/bin/vite.js build --config vite.agent-debug.config.mts` | exit 0，1590 modules → css 16.79 kB / js 190.16 kB |
 | 冒烟脚本 | fake runtime 起真实网关后 `node scripts/agent-debug-smoke.mjs --base ... --token ...` | 全部 PASS（原 22 项 + 归档概况/origin/archived 三态/非法 400） |
 | **重启找回 e2e** | `node scripts/agent-debug-archive-e2e.mjs` | **12 项全部 PASS** |
 
@@ -513,7 +504,6 @@ EVERROOM_AGENT_DEBUG_MANIFEST=$PWD/../../.tmp-pnpm/e2e-data/runtime/gateway.json
 | 页面单测 | 追加 `tests/agent-debug-sources.test.ts tests/agent-debug-history.test.ts` | **46 passed**（sources 16 / history 30） |
 | agent-debug 全量单测 | 6 个文件 | **120 passed**（sources 16 / history 30 / reducer 17 / browse-order 18 / slide-pages 14 / archive-source 25） |
 | typecheck | `cd apps/desktop && node node_modules/typescript/bin/tsc --noEmit` | 仍为既有 ThoughtsPane `10` 条基线，**0 新增** |
-| 调试页构建 | `node node_modules/vite/bin/vite.js build --config vite.agent-debug.config.mts` | exit 0，1594 modules → css 17.05 kB / js 197.27 kB |
 | 离线冒烟（合成归档） | `node scripts/agent-debug-offline-smoke.mjs` | **13/13 PASS**（archive/stale live 两态、archived 三态、参数边界、token 不泄漏、全程无 Gateway） |
 | 离线冒烟（真实归档） | `node scripts/agent-debug-offline-smoke.mjs --archive "$HOME/Library/Application Support/Perago/agent-debug/main"` | **13/13 PASS**（586 runs / 63 MB 真实归档） |
 | 浏览器 e2e（合成归档） | `.tmp-inspect/agent-debug-offline-e2e/run.mjs` | **14/14 PASS**：自动选中「历史归档 · 主网关 · 只读」、stale live 显示「离线」、连接态与 title、归档概况「历史 N 条 · 只读」、run 行「历史」、时间线/工具/事件/输出回放、「本次」禁用、1280×720 无横向溢出、console error 0 |
