@@ -167,6 +167,7 @@ import { cloudDriveRoutes } from "../modules/cloud-drive/routes.js";
 import { cloudDriveMcpRoutes } from "../modules/cloud-drive/mcp-routes.js";
 import { createCloudDrivePiTools } from "../modules/cloud-drive/pi-tools.js";
 import { FaDataService } from "../modules/fa-data/service.js";
+import { collectProjectFileIds, createProjectDossierPiTool } from "../modules/fa-materials/project-dossier-tool.js";
 import { FaDataError } from "../modules/fa-data/errors.js";
 import { faDataRoutes } from "../modules/fa-data/routes.js";
 import { faSyncRoutes } from "../modules/fa-sync/routes.js";

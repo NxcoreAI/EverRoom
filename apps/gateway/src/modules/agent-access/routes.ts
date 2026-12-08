@@ -130,6 +130,7 @@ export function agentAccessRoutes(
             ...(request.body.scopes !== undefined ? { scopes: parseScopes(request.body.scopes) } : {}),
             ...(request.body.status !== undefined ? { status: request.body.status } : {}),
           });
+          await host.invalidateConnection(request.params.id);
           return { connection: updated };
         } catch (error) {
           const message = error instanceof Error ? error.message : String(error);
@@ -147,6 +148,7 @@ export function agentAccessRoutes(
       async (request, reply) => {
         const revoked = service.revokeConnection(request.params.id);
         if (!revoked) return reply.code(404).send({ error: "not_found" });
+        await host.invalidateConnection(request.params.id);
         return { connection: revoked };
       },
     );
@@ -157,6 +159,7 @@ export function agentAccessRoutes(
       async (request, reply) => {
         const rotated = service.rotateToken(request.params.id);
         if (!rotated) return reply.code(404).send({ error: "not_found" });
+        await host.invalidateConnection(request.params.id);
         return rotated;
       },
     );

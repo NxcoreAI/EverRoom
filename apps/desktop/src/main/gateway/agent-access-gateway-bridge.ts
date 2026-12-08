@@ -4,6 +4,7 @@ import type {
   AgentAccessExampleQueryDto,
   AgentAccessInstallPlanDto,
   AgentAccessSelftestDto,
+  AgentAccessSkillsBundleDto,
   AgentAccessUpdateInput,
   AgentConnectionDto,
 } from '../../shared/agent-access'
@@ -92,6 +93,10 @@ export class AgentAccessGatewayBridge {
       `/v1/agent-access/connections/${encodeURIComponent(id)}/install/${encodeURIComponent(target)}`,
       { method: 'POST', body: JSON.stringify({ token }) },
     )
+  }
+
+  skillsBundle(): Promise<AgentAccessSkillsBundleDto> {
+    return this.request('/v1/agent-access/skills-bundle')
   }
 
   private async request<T>(path: string, init?: RequestInit): Promise<T> {

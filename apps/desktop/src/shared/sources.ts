@@ -1512,7 +1512,11 @@ export interface NxcoreDesktopApi {
     getPermissionMode(sessionId: string): Promise<AgentPermissionModeState>
     setPermissionMode(sessionId: string, mode: AgentPermissionMode): Promise<{ mode: AgentPermissionMode; applied: boolean }>
     subscribe(sessionId: string): Promise<void>
-    unsubscribe(): Promise<void>
+    /**
+     * 退订。带会话名只退这个会话的那份；多个对话区共存时旧层退订不能拆掉新页的推流。
+     * 不带会话名全部退掉。
+     */
+    unsubscribe(sessionId?: string): Promise<void>
     onEvent(listener: (frame: AgentSocketFrame) => void): () => void
   }
   cursorCompletionAgent: {
