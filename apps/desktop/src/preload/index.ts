@@ -608,6 +608,12 @@ const api: NxcoreDesktopApi = {
     setFixedPort: (port: number | null) =>
       invoke<{ fixedPort: number | null; needsRestart: boolean }>('agent-access:settings-set-fixed-port', port),
     restartGateway: () => invoke<{ baseUrl: string }>('agent-access:restart-gateway'),
+    skillsBundleStatus: () =>
+      invokeQuietly<import('../shared/agent-access').AgentAccessSkillsBundleStatusDto>('agent-access:skills-bundle-status'),
+    exportSkillsBundle: () =>
+      invoke<import('../shared/agent-access').AgentAccessSkillsBundleStatusDto>('agent-access:skills-bundle-export'),
+    openSkillsBundleFolder: () =>
+      invoke<import('../shared/agent-access').AgentAccessOpenSkillsBundleOutcomeDto>('agent-access:skills-bundle-open-folder'),
   },
   slides: {
     /** 配图过目卡轮询：后台逐张生成期间按草稿文档拉最新会话快照。 */

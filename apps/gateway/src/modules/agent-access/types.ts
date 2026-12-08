@@ -14,6 +14,14 @@ export const AGENT_ACCESS_CAPABILITIES = [
   "read_conversations",
   "read_files",
   "read_rules",
+  "read_memory",
+  "read_profile",
+  "read_knowledge",
+  "read_cloud_drive",
+  "write_cloud_drive",
+  "read_timeline",
+  "read_fa_data",
+  "write_fa_data",
   "write_session",
   "write_candidates",
   "register_files",
@@ -105,7 +113,7 @@ export type AgentSubmissionItem =
   | { kind: "citation"; targetUri: string; quote?: string; note?: string }
   | {
       kind: "candidate";
-      candidateType: "memory" | "wiki" | "preference";
+      candidateType: "memory" | "wiki" | "preference" | "profile";
       content: string;
       evidence?: string;
       roomId?: string;

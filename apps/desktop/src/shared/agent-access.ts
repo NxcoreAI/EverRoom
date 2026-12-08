@@ -41,6 +41,7 @@ export interface AgentAccessInstallPlanDto {
   url: string
   headers: Record<string, string>
   mcpConfig: string
+  skillDirs?: string[]
   skillFiles: Array<{ path: string; content: string }>
   skillRoot: string | null
   notes: string[]
@@ -80,4 +81,29 @@ export interface AgentAccessExampleQueryDto {
 export interface AgentAccessSettingsDto {
   fixedPort: number | null
   currentPort: number | null
+}
+
+export interface AgentAccessSkillsBundleDto {
+  archiveName: string
+  gatewayUrl: string
+  skillDirs: string[]
+  files: Array<{ path: string; content: string }>
+}
+
+export interface AgentAccessSkillsBundleStatusDto {
+  exists: boolean
+  zipPath: string
+  directoryPath: string
+  fileName: string
+  sizeBytes: number | null
+  updatedAt: string | null
+  skillDirs: string[]
+  gatewayUrl: string | null
+}
+
+export interface AgentAccessOpenSkillsBundleOutcomeDto {
+  opened: true
+  zipPath: string
+  directoryPath: string
+  status: AgentAccessSkillsBundleStatusDto
 }

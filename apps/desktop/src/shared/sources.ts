@@ -1289,6 +1289,9 @@ export interface NxcoreDesktopApi {
     settingsGet(): Promise<import('./agent-access').AgentAccessSettingsDto>
     setFixedPort(port: number | null): Promise<{ fixedPort: number | null; needsRestart: boolean }>
     restartGateway(): Promise<{ baseUrl: string }>
+    skillsBundleStatus(): Promise<import('./agent-access').AgentAccessSkillsBundleStatusDto>
+    exportSkillsBundle(): Promise<import('./agent-access').AgentAccessSkillsBundleStatusDto>
+    openSkillsBundleFolder(): Promise<import('./agent-access').AgentAccessOpenSkillsBundleOutcomeDto>
   }
   slides: {
     pageImagesStatus(documentId: string): Promise<import('./slides').SlidesPageImagesStatus | null>

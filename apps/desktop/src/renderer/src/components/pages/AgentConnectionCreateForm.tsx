@@ -18,13 +18,21 @@ const TOOLS: Array<{ value: string; label: string }> = [
 const READ_CAPABILITIES = [
   { value: 'read_metadata', label: '发现元信息' },
   { value: 'search', label: '搜索' },
+  { value: 'read_profile', label: '读取用户画像' },
+  { value: 'read_memory', label: '读取记忆层' },
+  { value: 'read_knowledge', label: '读取知识库与图谱' },
   { value: 'read_conversations', label: '精读会话' },
   { value: 'read_documents', label: '精读文档' },
   { value: 'read_files', label: '读取源文件' },
+  { value: 'read_cloud_drive', label: '读取云盘' },
+  { value: 'read_timeline', label: '读取日记与现实感知' },
+  { value: 'read_fa_data', label: '读取业务域数据（FA）' },
   { value: 'read_rules', label: '读取规则' },
 ]
 
 const WRITE_CAPABILITIES = [
+  { value: 'write_cloud_drive', label: '写入云盘与配图' },
+  { value: 'write_fa_data', label: '写入业务域数据（FA）' },
   { value: 'write_session', label: '回写会话与结果' },
   { value: 'write_candidates', label: '提交记忆/Wiki/偏好候选' },
   { value: 'register_files', label: '登记文件' },

@@ -26,6 +26,17 @@ export interface UninstallOutcome {
   backups: string[]
 }
 
+const MANAGED_SKILL_DIRS = [
+  'everroom-agent',
+  'everroom-context',
+  'everroom-profile-memory',
+  'everroom-knowledge-room',
+  'everroom-cloud-drive',
+  'everroom-timeline-reality',
+  'everroom-fa-domain',
+  'everroom-writeback',
+] as const
+
 export class AgentAccessInstaller {
   constructor(private readonly homeDirectory: string = homedir()) {}
 
@@ -48,6 +59,16 @@ export class AgentAccessInstaller {
   ): string | null {
     if (!plan.skillRoot) return null
     const root = plan.skillRoot.replace(/^~(?=\/)/, this.homeDirectory)
+    // 多 Skill 包模式下，写入前先清掉受管旧目录（含遗留的 everroom-agent 与本次未授权的子 Skill），
+    // 确保回收能力后残留技能不会继续留在宿主目录。
+    if (Array.isArray(plan.skillDirs)) {
+      for (const dir of MANAGED_SKILL_DIRS) {
+        const candidate = join(root, dir)
+        if (existsSync(candidate)) {
+          rmSync(candidate, { recursive: true, force: true })
+        }
+      }
+    }
     for (const file of plan.skillFiles) {
       const target = join(root, file.path)
       mkdirSync(dirname(target), { recursive: true })
@@ -177,15 +198,20 @@ export class AgentAccessInstaller {
     const removed: string[] = []
     const backups: string[] = []
 
-    const skillRootsByTarget: Record<string, string | undefined> = {
-      'claude-code': join(this.homeDirectory, '.claude', 'skills', 'everroom-agent'),
-      cursor: join(this.homeDirectory, '.cursor', 'skills', 'everroom-agent'),
-      codex: join(this.homeDirectory, '.codex', 'skills', 'everroom-agent'),
+    const skillParentByTarget: Record<string, string | undefined> = {
+      'claude-code': join(this.homeDirectory, '.claude', 'skills'),
+      cursor: join(this.homeDirectory, '.cursor', 'skills'),
+      codex: join(this.homeDirectory, '.codex', 'skills'),
     }
-    const skillRoot = skillRootsByTarget[target]
-    if (skillRoot && existsSync(skillRoot)) {
-      rmSync(skillRoot, { recursive: true, force: true })
-      removed.push(this.tilde(skillRoot))
+    const skillParent = skillParentByTarget[target]
+    if (skillParent) {
+      for (const dir of MANAGED_SKILL_DIRS) {
+        const skillDir = join(skillParent, dir)
+        if (existsSync(skillDir)) {
+          rmSync(skillDir, { recursive: true, force: true })
+          removed.push(this.tilde(skillDir))
+        }
+      }
     }
 
     if (target === 'claude-code') {

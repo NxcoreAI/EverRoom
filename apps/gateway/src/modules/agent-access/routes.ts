@@ -1,5 +1,6 @@
 import type { FastifyPluginAsyncTypebox } from "@fastify/type-provider-typebox";
 import { Type } from "@sinclair/typebox";
+import { buildPortableSkillsBundle } from "./context-guides.js";
 import { buildInstallPlan } from "./install.js";
 import type { AgentAccessMcpHost } from "./mcp-host.js";
 import type { AgentAccessService } from "./service.js";
@@ -17,7 +18,7 @@ const ScopesSchema = Type.Object({
     Type.Literal("all"),
     Type.Array(Type.String({ minLength: 1, maxLength: 128 }), { maxItems: 500 }),
   ]),
-  capabilities: Type.Array(Type.String({ minLength: 1, maxLength: 40 }), { minItems: 1, maxItems: 20 }),
+  capabilities: Type.Array(Type.String({ minLength: 1, maxLength: 40 }), { minItems: 1, maxItems: 30 }),
   writebackRoomId: Type.Union([Type.String({ minLength: 1, maxLength: 128 }), Type.Null()]),
 }, { additionalProperties: false });
 
@@ -285,6 +286,13 @@ export function agentAccessRoutes(
           }),
         };
       },
+    );
+
+    // 全量便携 Skills 包（供桌面端设置页一键打 zip 导出给外部 Agent 使用）。
+    app.get(
+      "/v1/agent-access/skills-bundle",
+      { schema: { tags: ["agent-access"] } },
+      async () => buildPortableSkillsBundle(`${baseUrl().replace(/\/+$/, "")}/v1/mcp/agents`),
     );
   };
 }

@@ -10,12 +10,14 @@ function planFixture(target: string, overrides: Partial<Parameters<AgentAccessIn
     url: 'http://127.0.0.1:8790/v1/mcp/agents',
     headers: { Authorization: 'Bearer evr_test' },
     mcpConfig: '{}',
+    skillDirs: ['everroom-context', 'everroom-profile-memory'],
     skillFiles: [
-      { path: 'SKILL.md', content: '---\nname: everroom-agent\n---\nbody' },
-      { path: 'references/tools.md', content: '# tools' },
+      { path: 'everroom-context/SKILL.md', content: '---\nname: everroom-context\n---\nhub' },
+      { path: 'everroom-context/references/uri-schema.md', content: '# uri' },
+      { path: 'everroom-profile-memory/SKILL.md', content: '---\nname: everroom-profile-memory\n---\nmem' },
     ],
     skillRoot: target === 'claude-code' || target === 'cursor' || target === 'codex'
-      ? `~/.${target === 'cursor' ? 'cursor' : target === 'codex' ? 'codex' : 'claude'}/skills/everroom-agent/`
+      ? `~/.${target === 'cursor' ? 'cursor' : target === 'codex' ? 'codex' : 'claude'}/skills/`
       : null,
     notes: [],
     ...overrides,
@@ -104,7 +106,8 @@ describe('AgentAccessInstaller', () => {
     installer.apply(planFixture('claude-code'))
 
     const outcome = installer.uninstall('claude-code')
-    expect(outcome.removed.some((path) => path.includes('everroom-agent'))).toBe(true)
+    expect(outcome.removed.some((path) => path.includes('everroom-context'))).toBe(true)
+    expect(outcome.removed.some((path) => path.includes('everroom-profile-memory'))).toBe(true)
     const config = JSON.parse(readFileSync(claudeJson, 'utf8')) as {
       keep: number
       mcpServers: Record<string, unknown>
@@ -112,6 +115,31 @@ describe('AgentAccessInstaller', () => {
     expect(config.keep).toBe(1)
     expect(config.mcpServers.everroom).toBeUndefined()
     expect(config.mcpServers.github).toBeDefined()
+  })
+
+  it('重装时自动清理遗留 everroom-agent 与本次未授权的子 Skill，保留用户自有 Skill', () => {
+    const home = makeHome()
+    const skillsRoot = join(home, '.claude', 'skills')
+    mkdirSync(join(skillsRoot, 'everroom-agent'), { recursive: true })
+    mkdirSync(join(skillsRoot, 'everroom-cloud-drive'), { recursive: true })
+    mkdirSync(join(skillsRoot, 'everroom-timeline-reality'), { recursive: true })
+    mkdirSync(join(skillsRoot, 'everroom-fa-domain'), { recursive: true })
+    mkdirSync(join(skillsRoot, 'my-custom-skill'), { recursive: true })
+    writeFileSync(join(skillsRoot, 'everroom-agent', 'SKILL.md'), 'legacy', 'utf8')
+    writeFileSync(join(skillsRoot, 'everroom-cloud-drive', 'SKILL.md'), 'old-cloud', 'utf8')
+    writeFileSync(join(skillsRoot, 'everroom-timeline-reality', 'SKILL.md'), 'old-timeline', 'utf8')
+    writeFileSync(join(skillsRoot, 'everroom-fa-domain', 'SKILL.md'), 'old-fa', 'utf8')
+    writeFileSync(join(skillsRoot, 'my-custom-skill', 'SKILL.md'), 'keep-me', 'utf8')
+
+    const installer = new AgentAccessInstaller(home)
+    installer.apply(planFixture('claude-code'))
+
+    expect(() => readFileSync(join(skillsRoot, 'everroom-agent', 'SKILL.md'), 'utf8')).toThrow()
+    expect(() => readFileSync(join(skillsRoot, 'everroom-cloud-drive', 'SKILL.md'), 'utf8')).toThrow()
+    expect(() => readFileSync(join(skillsRoot, 'everroom-timeline-reality', 'SKILL.md'), 'utf8')).toThrow()
+    expect(() => readFileSync(join(skillsRoot, 'everroom-fa-domain', 'SKILL.md'), 'utf8')).toThrow()
+    expect(readFileSync(join(skillsRoot, 'my-custom-skill', 'SKILL.md'), 'utf8')).toBe('keep-me')
+    expect(readFileSync(join(skillsRoot, 'everroom-context', 'SKILL.md'), 'utf8')).toContain('everroom-context')
   })
 
   it('宿主无技能机制（cherry-studio）时不写任何文件，只给片段', () => {

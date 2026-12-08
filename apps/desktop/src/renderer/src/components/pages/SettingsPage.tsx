@@ -8,6 +8,7 @@ import {
   Languages,
   LogOut,
   Laptop,
+  Package,
   RefreshCw,
   ShieldCheck,
   ShieldAlert,
@@ -37,6 +38,7 @@ import googleLogo from '@/assets/google-logo.svg'
 import { formatLlmUsd, type AiGatewayStatus, type CloudOidcProvider } from '../../../../shared/sources'
 import { DataManagementSettingsSection } from '../settings/DataManagementSettingsSection'
 import { DataMigrationSettingsSection } from '../settings/DataMigrationSettingsSection'
+import { ExternalSkillsSettingsSection } from '../settings/ExternalSkillsSettingsSection'
 import { FaSyncSettingsSection } from '../settings/FaSyncSettingsSection'
 import { ChangePasswordPanel } from '../settings/ChangePasswordPanel'
 import { AccountAdmission, AccountDevices, AccountFoldRow, AccountIdentity, AccountSecurity, AccountTeamRow, AccountUsage } from '@/components/account/AccountSections'
@@ -65,6 +67,7 @@ const SETTINGS_NAV: SettingsNavItem[] = [
   { id: 'settings-update', label: 'surface:settings.navigationUpdate', icon: RefreshCw },
   { id: 'settings-data-migration', label: 'surface:settings.dataMigrationTitle', icon: DatabaseZap },
   { id: 'settings-fa-sync', label: 'surface:settings.faSyncTitle', icon: RefreshCw },
+  { id: 'settings-external-skills', label: 'surface:settings.externalSkillsTitle', icon: Package },
   { id: 'settings-data-management', label: 'surface:settings.dataManagementTitle', icon: Trash2 },
 ]
 
@@ -508,6 +511,10 @@ export function SettingsPage({ onStartFullOnboarding, lazySections = false }: {
 
       {sectionOn('settings-fa-sync') ? (
         <FaSyncSettingsSection />
+      ) : null}
+
+      {sectionOn('settings-external-skills') ? (
+        <ExternalSkillsSettingsSection />
       ) : null}
 
       {sectionOn('settings-data-management') ? (
