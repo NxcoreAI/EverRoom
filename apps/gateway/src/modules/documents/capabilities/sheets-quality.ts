@@ -67,7 +67,7 @@ function checkExplicitCheckRows(evaluated: WorkbookEvaluationResult): OfficeQual
     severity: 5,
     message: `工作表内显式声明的校验行存在 ${violations.length} 处非零偏差（未配平）`,
     evidence: violations.slice(0, 12),
-    remediation: "对照下方精确坐标映射，检查现金流营运资金变动引用范围、期初/期末现金滚存、筹资借还闭环或跨表行号偏移，仅重传出错的同名工作表修正至全部校验行为 0 后即可一次性落盘",
+    remediation: "对照下方精确坐标映射排查：①若多期出现完全相同的常数偏差，检查 05 表全年期末现金(D列)是否直接等于 C 列期末现金、及基期异常科目在预测期是否保持原值；②检查营运资金变动范围是否误含现金/固定资产、及筹资还款是否重复扣息；仅重传出错的同名工作表修正至全部校验行为 0 即可一次性落盘",
   }];
 }
 
