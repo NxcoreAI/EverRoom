@@ -233,7 +233,7 @@ export async function applyXlsxOps(
     }
   }
 
-  const evalErrors = recalculateFormulaCaches(workbook);
+  const { errors: evalErrors, checkDiffs } = recalculateFormulaCaches(workbook);
   const errorByKey = new Map<string, string>();
   for (const err of evalErrors) {
     errorByKey.set(`${err.sheetName}!${err.address.toUpperCase()}`, `${err.code}(${err.message})`);
@@ -270,6 +270,11 @@ export async function applyXlsxOps(
       .map((err) => `${err.sheetName}!${err.address}(${err.formula})→${err.code}:${err.message}`)
       .join("；");
     changes.push(`全簿公式报错(${evalErrors.length}处)：${sampleErrs}`);
+  }
+  if (checkDiffs.length > 0) {
+    changes.push(`校验行未归零(${checkDiffs.length}处)：${checkDiffs.slice(0, 8).join("；")}`);
+  } else if (evalErrors.length === 0) {
+    changes.push("校验行状态：全部归零");
   }
 
   const output = await workbook.xlsx.writeBuffer();
@@ -310,13 +315,28 @@ function recalculateFormulaCaches(workbook: ExcelJS.Workbook) {
     return { name: ws.name, rows };
   });
 
-  if (inputs.length === 0) return [];
+  if (inputs.length === 0) return { errors: [], checkDiffs: [] };
   const evaluated = evaluateWorkbook(inputs);
+  const checkDiffs: string[] = [];
+  const colAlpha = (c: number): string => {
+    let n = c + 1;
+    let out = "";
+    while (n > 0) {
+      out = String.fromCharCode(65 + ((n - 1) % 26)) + out;
+      n = Math.floor((n - 1) / 26);
+    }
+    return out;
+  };
   evaluated.sheets.forEach((evalSheet, sheetIdx) => {
     const ws = workbook.worksheets[sheetIdx];
     if (!ws) return;
     evalSheet.cells.forEach((row, rIdx) => {
+      const label = typeof row[0]?.value === "string" ? row[0].value.trim() : "";
+      const isCheckRow = rIdx >= 1 && /校验|check/i.test(label);
       row.forEach((cell, cIdx) => {
+        if (isCheckRow && cIdx >= 1 && cell.isFormula && !cell.error && typeof cell.value === "number" && Math.abs(cell.value) > 1) {
+          checkDiffs.push(`${evalSheet.name}!${colAlpha(cIdx)}${rIdx + 1}=${cell.value.toFixed(2)}`);
+        }
         if (!cell.isFormula || cell.error || cell.value === null) return;
         const target = ws.getCell(rIdx + 1, cIdx + 1);
         const raw = target.value;
@@ -329,7 +349,7 @@ function recalculateFormulaCaches(workbook: ExcelJS.Workbook) {
       });
     });
   });
-  return evaluated.errors;
+  return { errors: evaluated.errors, checkDiffs };
 }
 
 // ── 读取 ─────────────────────────────────────────────────────
