@@ -139,7 +139,7 @@ const agent = {
   async listSessionLinks() { return [] },
   async getPermissionMode(id: string) { return { sessionId: id, mode: 'default', available: ['default', 'acceptEdits'], applied: true } },
   async subscribe(id: string) { later(30, () => { listener?.({ type: 'ready', sessionId: id, lastEventSeq: stores.get(id)?.events.length ?? 0 }) }) },
-  async unsubscribe() { /* 同一时刻只订阅一个会话 */ },
+  async unsubscribe(_id?: string) { /* 同一时刻只订阅一个会话 */ },
   onEvent(next: (frame: unknown) => void) {
     listener = next
     return () => { if (listener === next) listener = null }

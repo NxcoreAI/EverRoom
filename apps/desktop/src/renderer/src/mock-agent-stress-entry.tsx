@@ -147,7 +147,7 @@ const stressAgent = {
   getEvents: async (_sid: string, runId: string, _after: number) => historyByRun.get(runId) ?? [],
   listSessionLinks: async () => [],
   subscribe: async () => ({}),
-  unsubscribe: async () => ({}),
+  unsubscribe: async (_id?: string) => ({}),
   onEvent: (listener: Listener) => {
     listeners.add(listener)
     return () => { listeners.delete(listener) }

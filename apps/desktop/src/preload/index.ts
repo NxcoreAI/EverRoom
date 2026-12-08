@@ -982,7 +982,7 @@ const api: NxcoreDesktopApi = {
     getPermissionMode: (sessionId) => invoke('agent:get-permission-mode', sessionId),
     setPermissionMode: (sessionId, mode) => invoke('agent:set-permission-mode', sessionId, mode),
     subscribe: (sessionId) => invoke('agent:subscribe', sessionId),
-    unsubscribe: () => invoke('agent:unsubscribe'),
+    unsubscribe: (sessionId) => invoke('agent:unsubscribe', sessionId),
     onEvent: (listener) => {
       const handleEvent = (_event: Electron.IpcRendererEvent, frame: Parameters<typeof listener>[0]) => {
         listener(frame)

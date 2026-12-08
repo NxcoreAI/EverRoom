@@ -50,10 +50,16 @@ function isRecoverableConnectionError(error: unknown): boolean {
 }
 
 interface Subscription {
+  contents: WebContents
   sessionId: string
   socket: WebSocket | null
   closed: boolean
   reconnectTimer: NodeJS.Timeout | null
+  /**
+   * 订这个会话的对话区个数。渲染层切页时新旧两层的对话区会并存一会儿，
+   * 旧层的退订不能拆掉新层还在用的推流，退到零才真断开。
+   */
+  refs: number
 }
 
 interface RunWatch {
@@ -327,28 +333,50 @@ export class AgentGatewayBridge {
     })
   }
 
+  /**
+   * 渲染层的一个对话区开始看某个会话的推流。
+   * 同一个会话可能被多个对话区同时订（切页交界时新旧两层并存、恢复时重复进入），
+   * 共用一条推流；换会话时先关旧的再开新的。
+   */
   subscribe(contents: WebContents, sessionId: string): void {
+    const existing = this.subscriptions.get(contents.id)
+    if (existing && existing.sessionId === sessionId && !existing.closed) {
+      existing.refs += 1
+      return
+    }
     this.unsubscribe(contents.id)
     const subscription: Subscription = {
+      contents,
       sessionId,
       socket: null,
       closed: false,
       reconnectTimer: null,
+      refs: 1,
     }
     this.subscriptions.set(contents.id, subscription)
     this.contentsLifecycle.observe(contents, () => this.unsubscribe(contents.id))
     try {
-      subscription.socket = this.openSocket(contents, sessionId)
+      subscription.socket = this.openSocket(subscription)
     } catch {
       // 网关尚未就绪：保留订阅，驱动拉起，起来后由重连补上。
       void this.supervisor.ensureConnection().catch(() => undefined)
-      this.scheduleSessionReconnect(contents, sessionId, 750)
+      this.scheduleSessionReconnect(subscription, 750)
     }
   }
 
-  unsubscribe(contentsId: number): void {
+  /**
+   * 退订。带会话名时只退这个会话的那份引用；多个对话区共存时，
+   * 离场那一层的退订不能拆掉新页还在用的推流，退到最后一个才真断开。
+   * 不带会话名全部退掉（换会话、窗口销毁）。
+   */
+  unsubscribe(contentsId: number, sessionId?: string): void {
     const subscription = this.subscriptions.get(contentsId)
     if (!subscription) return
+    if (sessionId && subscription.sessionId !== sessionId) return
+    if (sessionId && subscription.refs > 1) {
+      subscription.refs -= 1
+      return
+    }
     subscription.closed = true
     if (subscription.reconnectTimer) clearTimeout(subscription.reconnectTimer)
     subscription.socket?.close()
@@ -425,48 +453,49 @@ export class AgentGatewayBridge {
     }, delayMs)
   }
 
-  private openSocket(contents: WebContents, sessionId: string): WebSocket {
+  private openSocket(subscription: Subscription): WebSocket {
+    const { contents, sessionId } = subscription
     const connection = this.supervisor.getConnection()
     const url = new URL(connection.baseUrl)
     url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:'
     url.pathname = `/v1/agent/sessions/${encodeURIComponent(sessionId)}/stream`
     const socket = new WebSocket(url, { headers: { Authorization: `Bearer ${connection.token}` } })
     socket.on('message', (data) => {
-      if (contents.isDestroyed()) return
+      // 只管仍然活着的那份订阅：换会话、退订之后旧 socket 迟到的帧不能再推进渲染层。
+      if (subscription.closed || contents.isDestroyed()) return
       try {
         const frame: unknown = JSON.parse(data.toString())
-        if (isAgentSocketFrame(frame)) {
-          contents.send(this.eventChannel, frame)
-          if (frame.type === 'event') {
-            this.activity?.trackEvent(frame.event)
-            this.eventObserver?.(frame.event)
-          }
+        if (!isAgentSocketFrame(frame)) return
+        contents.send(this.eventChannel, frame)
+        if (frame.type === 'event') {
+          this.activity?.trackEvent(frame.event)
+          this.eventObserver?.(frame.event)
         }
       } catch {
         // Invalid runtime frames are ignored and will be recovered from history.
       }
     })
     socket.on('close', () => {
-      this.scheduleSessionReconnect(contents, sessionId, 750)
+      // 换会话时旧 socket 是被主动关掉的，它的 close 不能接手新会话的重连。
+      if (subscription.closed) return
+      this.scheduleSessionReconnect(subscription, 750)
     })
     socket.on('error', () => undefined)
     return socket
   }
 
   /** 网关重启窗口内 getConnection 会抛“尚未就绪”；兜住并驱动 supervisor 拉起网关，订阅保留等下一轮。 */
-  private scheduleSessionReconnect(contents: WebContents, sessionId: string, delayMs: number): void {
-    const subscription = this.subscriptions.get(contents.id)
-    if (!subscription || subscription.closed || contents.isDestroyed()) return
+  private scheduleSessionReconnect(subscription: Subscription, delayMs: number): void {
+    if (subscription.closed) return
     if (subscription.reconnectTimer) clearTimeout(subscription.reconnectTimer)
     subscription.reconnectTimer = setTimeout(() => {
-      const current = this.subscriptions.get(contents.id)
-      if (!current || current.closed || contents.isDestroyed()) return
+      if (subscription.closed) return
       try {
-        current.socket = this.openSocket(contents, sessionId)
-        current.reconnectTimer = null
+        subscription.socket = this.openSocket(subscription)
+        subscription.reconnectTimer = null
       } catch {
         void this.supervisor.ensureConnection().catch(() => undefined)
-        this.scheduleSessionReconnect(contents, sessionId, 750)
+        this.scheduleSessionReconnect(subscription, 750)
       }
     }, delayMs)
   }

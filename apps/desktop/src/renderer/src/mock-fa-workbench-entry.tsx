@@ -366,7 +366,7 @@ const client: FaWorkbenchClient = {
     return {
       project: { roomId, title: listed?.title ?? roomId, summary: listed?.summary ?? null },
       deal: null,
-      step: listed?.step ?? { n: 1, name: '', gate: null, enteredAt: at(0), days: 1 },
+      step: listed?.step ?? { n: 1, name: '项目获取与登记', gate: null, enteredAt: at(0), days: 1 },
       presence: listed?.presence ?? { mood: 'calm', rank: 3, pendingInbox: 0, overdueTasks: 0, owed: 0, soonTasks: 0 },
       counts: fresh
         ? { engagements: 0, pendingFeedback: 0, pendingInbox: 0, openTasks: 0, overdueTasks: 0, owed: 0 }
