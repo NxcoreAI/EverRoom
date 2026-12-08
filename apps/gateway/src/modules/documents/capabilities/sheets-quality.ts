@@ -104,12 +104,69 @@ function checkExplicitCheckRows(evaluated: WorkbookEvaluationResult): OfficeQual
   }];
 }
 
+/**
+ * 通用空分节标题行误引用检测（纳入 SQ-01）：
+ * 若某行仅 A 列有分节标题文本（如「【二、成本与毛利】」）、B 列起全为空，
+ * 但有公式直接引用了该行数据列（如 E3*E11），几乎必然是插入分节行导致的错行 -1 bug。
+ */
+function checkSectionHeaderRefs(evaluated: WorkbookEvaluationResult): OfficeQualityFinding[] {
+  const sheetByName = new Map(evaluated.sheets.map((s) => [s.name, s]));
+  const isEmptySectionRow = (sheetName: string, rowIdx: number): string | null => {
+    const sheet = sheetByName.get(sheetName);
+    if (!sheet || rowIdx < 1 || rowIdx >= sheet.cells.length) return null;
+    const row = sheet.cells[rowIdx] ?? [];
+    const label = typeof row[0]?.value === "string" ? row[0].value.trim() : "";
+    if (!label || !/^【.+】$/.test(label)) return null;
+    for (let c = 1; c < row.length; c += 1) {
+      const v = row[c]?.value;
+      if (v !== null && v !== undefined && v !== "") return null;
+    }
+    return label;
+  };
+
+  const hits: string[] = [];
+  const refRe = /(?:'([^']+)'!|([A-Za-z0-9_\u4e00-\u9fff-]+)!)?\$?([A-Z]{1,3})\$?(\d+)(?!\s*\()/g;
+  for (const sheet of evaluated.sheets) {
+    for (let r = 1; r < sheet.cells.length; r += 1) {
+      const row = sheet.cells[r] ?? [];
+      const rowLabel = typeof row[0]?.value === "string" ? row[0].value.trim() : "";
+      for (let c = 1; c < row.length; c += 1) {
+        const cell = row[c];
+        if (!cell || !cell.isFormula || cell.error || !cell.formula) continue;
+        // 跳过 SUM/MIN/MAX 区域端点，仅抓直接单格运算引用
+        const withoutRanges = cell.formula.replace(/\$?[A-Z]{1,3}\$?\d+:\$?[A-Z]{1,3}\$?\d+/g, "");
+        refRe.lastIndex = 0;
+        let m: RegExpExecArray | null;
+        while ((m = refRe.exec(withoutRanges)) !== null) {
+          const targetSheet = m[1] || m[2] || sheet.name;
+          const targetRow = Number.parseInt(m[4]!, 10) - 1;
+          const headerLabel = isEmptySectionRow(targetSheet, targetRow);
+          if (headerLabel) {
+            hits.push(
+              `${sheet.name}!${colLetters(c)}${r + 1}${rowLabel ? `「${rowLabel.slice(0, 18)}」` : ""} (${cell.raw}) 错误引用了空分节标题行 ${targetSheet}!${m[3]}${m[4]}「${headerLabel}」（行号错位 -1！）`,
+            );
+            break;
+          }
+        }
+      }
+    }
+  }
+  if (hits.length === 0) return [];
+  return [{
+    checkId: "SQ-01",
+    severity: 5,
+    message: `共 ${hits.length} 个公式错误引用了空分节标题行（行号错位）`,
+    evidence: hits.slice(0, 12),
+    remediation: "这些公式引用了【...】空分节标题行导致结果变 0 或错乱！请对照下方精确 1 基行号映射将行号顺移修正（或直接删除空分节标题行），仅重传出错的同名工作表即可",
+  }];
+}
+
 export function inspectSheetsQuality(
   _title: string,
   sheets: readonly FormulaSheetInput[],
   evaluated: WorkbookEvaluationResult = evaluateWorkbook(sheets),
 ): OfficeQualityFinding[] {
-  return [...checkFormulaErrors(evaluated), ...checkExplicitCheckRows(evaluated)];
+  return [...checkFormulaErrors(evaluated), ...checkSectionHeaderRefs(evaluated), ...checkExplicitCheckRows(evaluated)];
 }
 
 export function formatSheetsQualityBlockers(findings: readonly OfficeQualityFinding[]): string {
