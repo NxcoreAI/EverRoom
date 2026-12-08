@@ -597,11 +597,16 @@ export function officePlugin(
     const evaluated = evaluateWorkbook(mergedSheets);
     const qualityFindings = inspectSheetsQuality(title, mergedSheets, evaluated);
     if (qualityFindings.some((finding) => finding.severity >= 5)) {
-      const guideHint = formatCompactCoordinateHint(buildSheetCoordinateGuide(mergedSheets));
+      const fullGuide = buildSheetCoordinateGuide(mergedSheets);
+      const blockerText = formatSheetsQualityBlockers(qualityFindings);
+      // 优先只展示报错涉及的工作表精确行号，避免 9 张表几千字把关键行号淹没
+      const affectedGuide = fullGuide.filter((entry) => blockerText.includes(entry.name));
+      const focusedGuide = affectedGuide.length > 0 ? affectedGuide : fullGuide;
+      const guideHint = formatCompactCoordinateHint(focusedGuide);
       throw new Error(
-        `SHEETS_QUALITY_FAILED: 表格存在公式语法或求值错误，请按以下明细修正后重调 ${opts.toolName}：\n${formatSheetsQualityBlockers(qualityFindings)}\n\n`
-        + `已自动暂存全部 ${mergedSheets.length} 张工作表草稿（${evaluated.sheetNames.join("、")}）：保持相同 title 重调 ${opts.toolName} 时，只需传入需修复的同名工作表，其余工作表会自动保留合并。\n`
-        + `当前全簿坐标映射参考：\n${guideHint}`,
+        `SHEETS_QUALITY_FAILED: 表格存在公式语法、求值或校验行错误，请按以下明细修正后重调 ${opts.toolName}：\n${blockerText}\n\n`
+        + `出错工作表精确 1 基行号映射（请严格按此行号改公式，严禁盲猜）：\n${guideHint}\n\n`
+        + `已自动暂存全部 ${mergedSheets.length} 张工作表草稿（${evaluated.sheetNames.join("、")}）：保持相同 title 重调 ${opts.toolName} 时，只需传入需修复的同名工作表，其余工作表会自动保留合并。`,
       );
     }
 
