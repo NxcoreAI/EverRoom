@@ -317,6 +317,8 @@ const api: NxcoreDesktopApi = {
     showFloatBack: (rect) => ipcRenderer.send('office:float-back-show', rect),
     hideFloatBack: () => ipcRenderer.send('office:float-back-hide'),
     closeFloatBack: () => ipcRenderer.send('office:float-back-close'),
+    /** 悬浮按钮条上的极简开关：切换当前预览实例编辑器操作栏的显隐。 */
+    floatBackToggleChrome: () => ipcRenderer.send('office:float-back-toggle-chrome'),
     onFloatBackClose: (listener) => {
       const handler = () => listener()
       ipcRenderer.on('office:float-back-close', handler)
@@ -608,6 +610,12 @@ const api: NxcoreDesktopApi = {
     setFixedPort: (port: number | null) =>
       invoke<{ fixedPort: number | null; needsRestart: boolean }>('agent-access:settings-set-fixed-port', port),
     restartGateway: () => invoke<{ baseUrl: string }>('agent-access:restart-gateway'),
+    skillsBundleStatus: () =>
+      invokeQuietly<import('../shared/agent-access').AgentAccessSkillsBundleStatusDto>('agent-access:skills-bundle-status'),
+    exportSkillsBundle: () =>
+      invoke<import('../shared/agent-access').AgentAccessSkillsBundleStatusDto>('agent-access:skills-bundle-export'),
+    openSkillsBundleFolder: () =>
+      invoke<import('../shared/agent-access').AgentAccessOpenSkillsBundleOutcomeDto>('agent-access:skills-bundle-open-folder'),
   },
   slides: {
     /** 配图过目卡轮询：后台逐张生成期间按草稿文档拉最新会话快照。 */
@@ -974,7 +982,7 @@ const api: NxcoreDesktopApi = {
     getPermissionMode: (sessionId) => invoke('agent:get-permission-mode', sessionId),
     setPermissionMode: (sessionId, mode) => invoke('agent:set-permission-mode', sessionId, mode),
     subscribe: (sessionId) => invoke('agent:subscribe', sessionId),
-    unsubscribe: () => invoke('agent:unsubscribe'),
+    unsubscribe: (sessionId) => invoke('agent:unsubscribe', sessionId),
     onEvent: (listener) => {
       const handleEvent = (_event: Electron.IpcRendererEvent, frame: Parameters<typeof listener>[0]) => {
         listener(frame)

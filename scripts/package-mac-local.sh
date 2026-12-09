@@ -56,7 +56,9 @@ dotenv_or_default() {
 }
 
 dotenv_or_default NXCORE_AGENT_RUNTIME pi
-dotenv_or_default NXCORE_SAAS_API_URL https://api.perago.vyitec.com
+# SaaS 地址没有兜底：打出来的包连哪台服务，必须由构建机的 .env 明确指定。
+# 缺了直接失败，免得包静默连上别的环境。
+dotenv_or_default NXCORE_SAAS_API_URL ""
 dotenv_or_default NXCORE_KNOWLEDGE_ROUTER_ENABLED true
 dotenv_or_default NXCORE_KNOWLEDGE_INGEST_DEBOUNCE_MS 5000
 dotenv_or_default NXCORE_CONNECTOR_POLL_MS 300000
@@ -69,6 +71,7 @@ dotenv_or_default NXCORE_UPDATE_FALLBACK_URL https://everroom-hu.oss-cn-beijing.
 
 # 密钥只从 .env 读，不要默认值；缺了直接失败，免得打出连不上服务的包。
 missing=()
+if [[ -z "${NXCORE_SAAS_API_URL:-}" ]]; then missing+=("NXCORE_SAAS_API_URL"); fi
 for name in NXCORE_NANGO_URL NXCORE_NANGO_SECRET NXCORE_NANGO_GMAIL_CONFIG_KEY \
   NXCORE_NANGO_GOOGLE_CLIENT_ID NXCORE_NANGO_GOOGLE_CLIENT_SECRET \
   NXCORE_NANGO_NOTION_CLIENT_ID NXCORE_NANGO_NOTION_CLIENT_SECRET \

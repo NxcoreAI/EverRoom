@@ -167,6 +167,7 @@ import { cloudDriveRoutes } from "../modules/cloud-drive/routes.js";
 import { cloudDriveMcpRoutes } from "../modules/cloud-drive/mcp-routes.js";
 import { createCloudDrivePiTools } from "../modules/cloud-drive/pi-tools.js";
 import { FaDataService } from "../modules/fa-data/service.js";
+import { collectProjectFileIds, createProjectDossierPiTool } from "../modules/fa-materials/project-dossier-tool.js";
 import { FaDataError } from "../modules/fa-data/errors.js";
 import { faDataRoutes } from "../modules/fa-data/routes.js";
 import { faSyncRoutes } from "../modules/fa-sync/routes.js";
@@ -1350,7 +1351,17 @@ export async function createServer(config: GatewayConfig, overrides: ServerOverr
         files: () => filesServiceRef.current,
         understanding: () => documentUnderstandingRef.current,
       }),
-      createFileSearchPiTool({ files: () => filesServiceRef.current }),
+      createFileSearchPiTool({
+        files: () => filesServiceRef.current,
+        roomFileIds: (roomId) => collectProjectFileIds(db, roomId, knowledgeService),
+      }),
+      createProjectDossierPiTool({
+        db,
+        faDataService: () => faDataService,
+        knowledgeService: () => knowledgeService,
+        roomOverviewService: () => roomOverviewService,
+        cloudDriveService: () => cloudDriveService,
+      }),
       // BP 赛道模板读取（PPT 直生路径）：主 Agent 写 pptxgenjs 脚本前按赛道取模块骨架。
       createBpTemplatePiTool(),
       ...createRoomOverviewAgentTools(roomOverviewService),
@@ -2043,6 +2054,13 @@ export async function createServer(config: GatewayConfig, overrides: ServerOverr
         db,
         search: searchService,
         memory: memoryService,
+        knowledge: knowledgeService,
+        writingStyle: writingStyleService,
+        cloudDrive: cloudDriveService,
+        diary: diaryService,
+        reality: realityService,
+        screenMemory: screenMemoryService,
+        faData: faDataMcpHost,
         documents: documentService,
         files: filesService,
         agent: agentService,

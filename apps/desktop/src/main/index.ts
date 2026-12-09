@@ -43,6 +43,7 @@ import { AsrGatewayBridge } from './gateway/asr-gateway-bridge'
 import { GatewaySupervisor } from './gateway/gateway-supervisor'
 import { AgentAccessSettingsStore, isValidFixedPort } from './agent-access/settings-store'
 import { AgentAccessInstaller } from './agent-access/installer'
+import { AgentAccessSkillsBundleService } from './agent-access/skills-bundle'
 import { AgentAccessGatewayBridge } from './gateway/agent-access-gateway-bridge'
 import { cleanupStaleProcessRecords, installExitCleanupHook } from './process-cleanup'
 import { startDesktopUpdater } from './updater'
@@ -864,6 +865,9 @@ const AGENT_ACCESS_CHANNELS = {
   settingsGet: 'agent-access:settings-get',
   settingsSetFixedPort: 'agent-access:settings-set-fixed-port',
   restartGateway: 'agent-access:restart-gateway',
+  skillsBundleStatus: 'agent-access:skills-bundle-status',
+  skillsBundleExport: 'agent-access:skills-bundle-export',
+  skillsBundleOpenFolder: 'agent-access:skills-bundle-open-folder',
 } as const
 
 // 窗口先显示、服务后台初始化:所有 IPC 通道提前挂上路由,处理器注册前先等待就绪。
@@ -1028,6 +1032,7 @@ let writingStyleGatewayBridge: WritingStyleGatewayBridge | null = null
 let agentSchedulerGatewayBridge: AgentSchedulerGatewayBridge | null = null
 let agentAccessGatewayBridge: AgentAccessGatewayBridge | null = null
 let agentAccessInstaller: AgentAccessInstaller | null = null
+let agentAccessSkillsBundleService: AgentAccessSkillsBundleService | null = null
 let connectorGatewayBridge: ConnectorGatewayBridge | null = null
 let migrationCoordinator: MigrationCoordinator | null = null
 let recordingStore: RecordingStore | null = null
@@ -2635,7 +2640,7 @@ function registerAgentHandlers(bridge: AgentGatewayBridge, migrationCoordinator:
   handle(AGENT_CHANNELS.getPermissionMode, (_event, sessionId) => bridge.getPermissionMode(sessionId))
   handle(AGENT_CHANNELS.setPermissionMode, (_event, sessionId, mode) => bridge.setPermissionMode(sessionId, mode))
   handle(AGENT_CHANNELS.subscribe, (event, sessionId) => bridge.subscribe(event.sender, sessionId))
-  handle(AGENT_CHANNELS.unsubscribe, (event) => bridge.unsubscribe(event.sender.id))
+  handle(AGENT_CHANNELS.unsubscribe, (event, sessionId) => bridge.unsubscribe(event.sender.id, sessionId))
 }
 
 function registerCursorCompletionAgentHandlers(bridge: AgentGatewayBridge): void {
@@ -4667,6 +4672,34 @@ function registerAgentAccessHandlers(): void {
     const connection = await gatewaySupervisor.start()
     return { baseUrl: connection.baseUrl }
   })
+  handle(AGENT_ACCESS_CHANNELS.skillsBundleStatus, async () => {
+    if (!agentAccessSkillsBundleService) throw new Error('外部技能打包服务尚未就绪。')
+    const current = agentAccessSkillsBundleService.status()
+    if (agentAccessGatewayBridge) {
+      try {
+        const bundle = await agentAccessGatewayBridge.skillsBundle()
+        if (!current.exists) {
+          return await agentAccessSkillsBundleService.exportBundle(bundle)
+        }
+        return agentAccessSkillsBundleService.status({
+          skillDirs: bundle.skillDirs,
+          gatewayUrl: bundle.gatewayUrl,
+        })
+      } catch {
+        return current
+      }
+    }
+    return current
+  })
+  handle(AGENT_ACCESS_CHANNELS.skillsBundleExport, async () => {
+    if (!agentAccessSkillsBundleService) throw new Error('外部技能打包服务尚未就绪。')
+    const bundle = await requireBridge().skillsBundle()
+    return agentAccessSkillsBundleService.exportBundle(bundle)
+  })
+  handle(AGENT_ACCESS_CHANNELS.skillsBundleOpenFolder, async () => {
+    if (!agentAccessSkillsBundleService) throw new Error('外部技能打包服务尚未就绪。')
+    return agentAccessSkillsBundleService.openFolder(() => requireBridge().skillsBundle())
+  })
 }
 
 function isAppWindowNavigationAllowed(url: string): boolean {
@@ -4772,9 +4805,14 @@ function createWindow(): BrowserWindow {
   // 主窗口登记 + 预览的悬浮返回按钮：按钮窗跟着主窗口走，主窗口没了它一起收。
   setPrimaryWindow(window)
   floatBack?.dispose()
-  floatBack = new OfficeFloatBack(window, () => {
-    if (!window.isDestroyed()) window.webContents.send('office:float-back-close')
-  })
+  floatBack = new OfficeFloatBack(
+    window,
+    () => {
+      if (!window.isDestroyed()) window.webContents.send('office:float-back-close')
+    },
+    // 悬浮按钮条上的极简切换：发给当前激活的预览实例（显隐事实在编辑器渲染层）。
+    () => { officePreviewRegistry.toggleActiveChromeHidden() },
+  )
   // 旧窗口晚关（新窗口已经建好）时不能把新窗口的登记和按钮窗一起清掉。
   window.on('closed', () => {
     if (getPrimaryWindow() !== window) return
@@ -5296,6 +5334,7 @@ if (hasSingleInstanceLock) app.whenReady().then(async () => {
     // 冷启动即开连接页时列表加载会超时失败（需点「应用」触发二次加载才成功）。
     agentAccessGatewayBridge = new AgentAccessGatewayBridge(gatewaySupervisor)
     agentAccessInstaller = new AgentAccessInstaller()
+    agentAccessSkillsBundleService = new AgentAccessSkillsBundleService(dataDirectory)
     registerAgentAccessHandlers()
     const gateway = await gatewaySupervisor.start()
     console.info(`NxCore Gateway ready at ${gateway.baseUrl} (pid=${gateway.pid})`)

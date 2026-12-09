@@ -223,7 +223,27 @@
   font-weight: 400;
 }
 
-/* 名单行：徽标、两行文字、右侧天数。平时透明，悬停浮出一层白，选中是一块更实的白。 */
+/* 名单下面的一行“显示更多 / 收起”：一次多列 5 个、收回 5 个。和“近期项目”那一行字同一个字号，悬停铺一层白。 */
+.fa-side-more {
+  display: block;
+  width: calc(100% - 16px);
+  margin: 2px 8px 0;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--fa-side-ink-2);
+  font: 500 12px/1.4 var(--fa-font);
+  text-align: left;
+  cursor: pointer;
+}
+
+.fa-side-more:hover {
+  background: var(--fa-side-hover);
+  color: var(--fa-side-ink);
+}
+
+/* 名单行：徽标、两行文字、右侧项目状态。平时透明，悬停浮出一层白，选中是一块更实的白。 */
 .fa-row {
   --fa-ring: var(--fa-side-bg-mid);
   display: grid;
@@ -316,6 +336,11 @@
   color: var(--fa-side-ink-3);
   font: 400 11px/1 var(--fa-font);
   white-space: nowrap;
+}
+
+/* 右侧是项目状态，例如“执行中”“已交割”。 */
+.fa-row-stage {
+  padding-left: 8px;
 }
 
 /* 已结束的项目：整行变淡，名字不加粗（照原型）。 */
@@ -682,7 +707,7 @@
 }
 
 /* 项目行是一块 52 像素的圆角方块，里面只有头像。悬停和当前项目浮同一层白。
-   一定要把网格的列数改成一列：名字和天数藏着但列还在，方块会被撑成扁的。 */
+   一定要把网格的列数改成一列：名字和状态藏着但列还在，方块会被撑成扁的。 */
 .app-shell[data-fa-nav='rail'] .fa-row {
   display: grid;
   width: 52px;
@@ -912,4 +937,17 @@
     animation: none !important;
     transition: none !important;
   }
+}
+/* 点开项目时：飞回第一行的那一行盖在其余行上面，从它们头顶掠过去，飞行中不会两行字叠在一起。 */
+.fa-side-scroll .fa-row-fly {
+  position: relative;
+  z-index: 2;
+  /* 选中行平时是半透明白；飞行时下面正压着别的行，半透明会把它们的字透上来。飞行期间铺一层实底，
+     底色也不做过渡——过渡途中还是半透明的。 */
+  background: #fbfcfe;
+  transition: none;
+}
+
+.fa-side-scroll .fa-row-behind {
+  z-index: 1;
 }

@@ -1,4 +1,4 @@
-import type { MouseEvent, ReactNode } from 'react'
+import { memo, useRef, type MouseEvent, type ReactNode } from 'react'
 import ReactMarkdown, { defaultUrlTransform } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { FA_LINK_PREFIX } from './brief'
@@ -22,13 +22,21 @@ export function FaMessage({ avatar, messageId, children }: { avatar: ReactNode; 
   )
 }
 
-/** 对话区里的一段 markdown。站内链接（fa:// 开头）交给 onLink，其他链接交给系统浏览器。 */
-export function FaMarkdown({ markdown, onLink }: { markdown: string; onLink?: (href: string) => void }) {
+/**
+ * 对话区里的一段 markdown。站内链接（fa:// 开头）交给 onLink，其他链接交给系统浏览器。
+ *
+ * 流式回复时每来一个字，整条消息流都会重画。这里按 markdown 文本比较，没变的段落不重新解析：
+ * 解析一段要一两毫秒，历史消息一多，每个字都重解析全部段落就会卡。
+ * 回调走 ref，调用方每次重画都给新函数也不影响比较。
+ */
+export const FaMarkdown = memo(function FaMarkdown({ markdown, onLink }: { markdown: string; onLink?: (href: string) => void }) {
+  const linkRef = useRef(onLink)
+  linkRef.current = onLink
   const onAnchor = (event: MouseEvent<HTMLAnchorElement>) => {
     const href = event.currentTarget.getAttribute('href') ?? ''
     if (!href.startsWith(FA_LINK_PREFIX)) return
     event.preventDefault()
-    onLink?.(href)
+    linkRef.current?.(href)
   }
   return (
     <div className="fa-md">
@@ -45,4 +53,4 @@ export function FaMarkdown({ markdown, onLink }: { markdown: string; onLink?: (h
       </ReactMarkdown>
     </div>
   )
-}
+}, (before, after) => before.markdown === after.markdown)

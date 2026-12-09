@@ -1,8 +1,9 @@
 import { createHash } from "node:crypto";
-import { and, eq, isNull } from "drizzle-orm";
+import { and, eq, isNull, ne } from "drizzle-orm";
 import type { GatewayDatabase } from "../../infrastructure/database/client.js";
 import {
   contextRooms,
+  entities,
   knowledgePreferenceSettings,
   knowledgePreferences,
   roomMemoryAttributions,
@@ -10,6 +11,20 @@ import {
   roomSourceMemberships,
   writingStyleSettings,
 } from "../../infrastructure/database/schema.js";
+import { enabledGuideTopics } from "./context-guides.js";
+import { type AgentAccessCloudDriveDeps, readCloudDriveFile } from "./tools-cloud-drive.js";
+import { buildProfileSnapshot, queryRoomGraphData, readEntityDetail } from "./tools-context.js";
+import {
+  type AgentAccessDiaryDeps,
+  type AgentAccessFaDataDeps,
+  type AgentAccessRealityDeps,
+  type AgentAccessScreenMemoryDeps,
+  fetchDiaryDay,
+  fetchFaResource,
+  fetchRealityEvent,
+  fetchScreenInterval,
+  searchTimeline,
+} from "./tools-extensions.js";
 import type {
   AgentAccessCapability,
   AgentAccessState,
@@ -57,7 +72,91 @@ export interface AgentAccessToolDeps {
       query: string,
       limit: number,
     ): Promise<Array<{ memoryId: string; content: string; updatedAt?: string | null }>>;
+    readCore?(): Promise<{ content: string | null; version: number; updatedAt: string }>;
+    listAtomic?(options: {
+      type?: string | undefined;
+      limit: number;
+      offset: number;
+    }): Promise<{
+      items: Array<{
+        id: string;
+        type: string;
+        content: string;
+        background: string | null;
+        createdAt: string;
+        updatedAt: string;
+        roomId: string | null;
+        roomTitle: string | null;
+      }>;
+      total: number;
+    }>;
+    listScenarios?(pathPrefix?: string): Promise<{
+      entries: Array<{
+        path: string;
+        summary: string | null;
+        isDirectory: boolean;
+        createdAt: string;
+        updatedAt: string;
+      }>;
+      total: number;
+    }>;
+    readScenario?(path: string): Promise<{
+      path: string;
+      content: string | null;
+      version?: number;
+      updatedAt?: string | null;
+    } | null>;
+    atomicProvenanceOrNull?(memoryId: string): Promise<{
+      memoryId: string;
+      type: string;
+      content: string;
+      kind: string;
+      room: { roomId: string | null; roomTitle: string | null };
+      session: { sessionId: string | null; sessionKey: string | null } | null;
+      document: {
+        documentId: string;
+        title: string;
+        callerRef: string;
+        version: number;
+        sessionId: string;
+      } | null;
+      anchorMessageIds: string[];
+      anchors: unknown[];
+    } | null>;
   } | null;
+  knowledge?: {
+    listRoomWikiPages(roomId: string): Promise<{
+      status: string;
+      items: Array<{ id: string; path: string; title?: string | null }>;
+      pageCount: number | null;
+      summary: string | null;
+      updatedAt: string | null;
+    }>;
+    readRoomWikiPage(roomId: string, ref: string): Promise<string | null>;
+    wikiGraph(roomId: string): Promise<{
+      nodes: Array<{ id: string; title: string; path: string; inLinks: number }>;
+      edges: Array<{ source: string; target: string }>;
+    }>;
+  } | null;
+  writingStyle?: {
+    getProfileText(): {
+      content: string;
+      userEdited: boolean;
+      systemUpdateAvailable: boolean;
+      updatedAt: string;
+    };
+    confirmedInsightLines(): string[];
+    getSettings(): {
+      completionEnabled: boolean;
+      generationEnabled: boolean;
+      configVersion: number;
+    };
+  } | null;
+  cloudDrive?: AgentAccessCloudDriveDeps | null;
+  diary?: AgentAccessDiaryDeps | null;
+  reality?: AgentAccessRealityDeps | null;
+  screenMemory?: AgentAccessScreenMemoryDeps | null;
+  faData?: AgentAccessFaDataDeps | null;
   documents: {
     get(documentId: string): {
       id: string;
@@ -349,15 +448,204 @@ export function createReadTools(
     memory: "search",
   };
 
+  const decodeSafePath = (raw: string): string | null => {
+    try {
+      const decoded = raw
+        .split("/")
+        .map((segment) => decodeURIComponent(segment))
+        .join("/");
+      const normalized = decoded.trim().replace(/\\/g, "/").replace(/\/+/g, "/").replace(/^\/+|\/+$/g, "");
+      if (!normalized || normalized.includes("\0")) return null;
+      const segments = normalized.split("/");
+      if (segments.some((segment) => !segment || segment === "." || segment === "..")) return null;
+      return segments.join("/");
+    } catch {
+      return null;
+    }
+  };
+
+  const fetchExtendedUri = async (
+    uri: string,
+    basedOnVersion: string | null,
+  ): Promise<AgentAccessState | null> => {
+    const profileMatch = /^everroom:\/\/profile\/(self|writing-style|preferences)$/.exec(uri);
+    if (profileMatch) {
+      const target = profileMatch[1]!;
+      if (target === "self") {
+        if (!hasCapability(connection, "read_profile")) return noPermission("read_profile");
+        return await buildProfileSnapshot(deps, connection);
+      }
+      if (!hasCapability(connection, "read_profile") && !hasCapability(connection, "read_rules")) {
+        return noPermission("read_profile");
+      }
+      return await buildProfileSnapshot(
+        deps,
+        connection,
+        [target === "writing-style" ? "writing_style" : "preferences"],
+      );
+    }
+
+    if (uri === "everroom://memory/core") {
+      if (!hasCapability(connection, "read_memory")) return noPermission("read_memory");
+      if (!deps.memory?.enabled || !deps.memory.readCore) {
+        return state("parse_failed", undefined, "记忆服务未启用或不支持读取核心记忆");
+      }
+      try {
+        const core = await deps.memory.readCore();
+        return versionState(
+          {
+            kind: "memory_core",
+            content: core.content ?? "",
+            version: `v${core.version}`,
+            updatedAt: core.updatedAt,
+            uri: "everroom://memory/core",
+          },
+          basedOnVersion,
+        );
+      } catch (error) {
+        return state("parse_failed", undefined, error instanceof Error ? error.message : String(error));
+      }
+    }
+
+    const scenarioMatch = /^everroom:\/\/memory\/scenarios\/(.+)$/.exec(uri);
+    if (scenarioMatch) {
+      if (!hasCapability(connection, "read_memory")) return noPermission("read_memory");
+      const scenarioPath = decodeSafePath(scenarioMatch[1]!);
+      if (!scenarioPath) return state("invalid_input", undefined, "情景记忆路径不合法");
+      if (!deps.memory?.enabled || !deps.memory.readScenario) {
+        return state("parse_failed", undefined, "记忆服务未启用或不支持读取情景记忆");
+      }
+      try {
+        const scenario = await deps.memory.readScenario(scenarioPath);
+        if (!scenario) return state("source_lost", undefined, "情景记忆节点不存在");
+        return versionState(
+          {
+            kind: "memory_scenario",
+            path: scenario.path,
+            content: scenario.content ?? "",
+            version: scenario.version !== undefined ? `v${scenario.version}` : (scenario.updatedAt ?? "unknown"),
+            updatedAt: scenario.updatedAt ?? null,
+            uri: `everroom://memory/scenarios/${scenarioPath.split("/").map((s) => encodeURIComponent(s)).join("/")}`,
+          },
+          basedOnVersion,
+        );
+      } catch (error) {
+        return state("parse_failed", undefined, error instanceof Error ? error.message : String(error));
+      }
+    }
+
+    const provenanceMatch = /^everroom:\/\/memory\/atomic\/([A-Za-z0-9._:-]+)\/provenance$/.exec(uri);
+    if (provenanceMatch) {
+      if (!hasCapability(connection, "read_memory")) return noPermission("read_memory");
+      const memoryId = provenanceMatch[1]!;
+      if (!deps.memory?.enabled || !deps.memory.atomicProvenanceOrNull) {
+        return state("parse_failed", undefined, "记忆服务未启用或不支持记忆溯源");
+      }
+      try {
+        const provenance = await deps.memory.atomicProvenanceOrNull(memoryId);
+        if (!provenance) return state("source_lost", undefined, "原子记忆不存在或已删除");
+        if (provenance.room.roomId && !roomInScope(connection.scopes, provenance.room.roomId)) {
+          return noPermission("read_memory");
+        }
+        if (!provenance.room.roomId && connection.scopes.roomIds !== "all") {
+          return noPermission("read_memory");
+        }
+        return state("ok", {
+          ...provenance,
+          provenanceKind: provenance.kind,
+          kind: "memory_provenance",
+          uri,
+        });
+      } catch (error) {
+        return state("parse_failed", undefined, error instanceof Error ? error.message : String(error));
+      }
+    }
+
+    const wikiMatch = /^everroom:\/\/wiki\/([A-Za-z0-9._:-]+)\/(.+)$/.exec(uri);
+    if (wikiMatch) {
+      if (!hasCapability(connection, "read_knowledge")) return noPermission("read_knowledge");
+      const roomId = wikiMatch[1]!;
+      if (!roomInScope(connection.scopes, roomId)) return noPermission("read_knowledge");
+      const pagePath = decodeSafePath(wikiMatch[2]!);
+      if (!pagePath) return state("invalid_input", undefined, "Wiki 页面路径不合法");
+      if (!deps.knowledge) return state("parse_failed", undefined, "知识库服务不可用");
+      try {
+        const content = await deps.knowledge.readRoomWikiPage(roomId, pagePath);
+        if (content === null) return state("source_lost", undefined, "Wiki 页面不存在或该 Room 尚无 Wiki");
+        const truncated = content.length > MARKDOWN_CHAR_LIMIT;
+        return state("ok", {
+          kind: "wiki_page",
+          roomId,
+          path: pagePath,
+          markdown: truncated ? content.slice(0, MARKDOWN_CHAR_LIMIT) : content,
+          truncated,
+          uri,
+        });
+      } catch (error) {
+        return state("parse_failed", undefined, error instanceof Error ? error.message : String(error));
+      }
+    }
+
+    const entityMatch = /^everroom:\/\/entities\/([A-Za-z0-9._:-]+)$/.exec(uri);
+    if (entityMatch) {
+      if (!hasCapability(connection, "read_knowledge")) return noPermission("read_knowledge");
+      return readEntityDetail(deps, connection, entityMatch[1]!);
+    }
+
+    const graphMatch = /^everroom:\/\/graph\/rooms\/([A-Za-z0-9._:-]+)$/.exec(uri);
+    if (graphMatch) {
+      if (!hasCapability(connection, "read_knowledge")) return noPermission("read_knowledge");
+      return await queryRoomGraphData(deps, connection, {
+        roomId: graphMatch[1]!,
+        includeFacts: true,
+        includeWikiGraph: true,
+      });
+    }
+
+    const cloudMatch = /^everroom:\/\/cloud-drive\/([A-Za-z0-9._:-]+)\/(.+)$/.exec(uri);
+    if (cloudMatch) {
+      if (!hasCapability(connection, "read_cloud_drive")) return noPermission("read_cloud_drive");
+      const roomId = cloudMatch[1]!;
+      const relPath = decodeSafePath(cloudMatch[2]!);
+      if (!relPath) return state("invalid_input", undefined, "云盘相对路径不合法");
+      return await readCloudDriveFile(deps.cloudDrive, connection, roomId, relPath);
+    }
+
+    const diaryMatch = /^everroom:\/\/diary\/(\d{4}-\d{2}-\d{2})$/.exec(uri);
+    if (diaryMatch) {
+      if (!hasCapability(connection, "read_timeline")) return noPermission("read_timeline");
+      return fetchDiaryDay(deps.diary, connection, diaryMatch[1]!, basedOnVersion);
+    }
+
+    const realityMatch = /^everroom:\/\/reality\/([A-Za-z0-9._:-]+)$/.exec(uri);
+    if (realityMatch) {
+      if (!hasCapability(connection, "read_timeline")) return noPermission("read_timeline");
+      return fetchRealityEvent(deps.reality, realityMatch[1]!, basedOnVersion);
+    }
+
+    const screenMatch = /^everroom:\/\/screen-memory\/([A-Za-z0-9._:-]+)$/.exec(uri);
+    if (screenMatch) {
+      if (!hasCapability(connection, "read_timeline")) return noPermission("read_timeline");
+      return await fetchScreenInterval(deps.screenMemory, screenMatch[1]!);
+    }
+
+    const faMatch = /^everroom:\/\/fa\/(guide|schema)\/([A-Za-z0-9._:-]+)$/.exec(uri);
+    if (faMatch) {
+      return fetchFaResource(deps.faData, connection, faMatch[1] as "guide" | "schema", faMatch[2]!);
+    }
+
+    return null;
+  };
+
   const fetchTool: AgentAccessTool = {
     name: "everroom_fetch",
     title: "按 URI 精读",
     description:
-      "精读 everroom:// URI 指向的原文：会话消息（分页）、文档（markdown+块锚点）、文件、Room 概览与记忆条目。可传 basedOnVersion 校验副本新鲜度：版本过期时返回 stale 并附最新版本，内容仍随 data 返回（未刷新的副本可见）。",
+      "精读 everroom:// URI 指向的原文或结构化节点：会话消息（分页）、文档（markdown+块锚点）、文件、Room 概览、记忆（core/scenarios/atomic/provenance）、用户画像、Wiki 页面、实体与图谱、云盘文件。可传 basedOnVersion 校验副本新鲜度。",
     inputSchema: {
       type: "object",
       properties: {
-        uri: { type: "string", pattern: "^everroom://", maxLength: 300 },
+        uri: { type: "string", pattern: "^everroom://", maxLength: 600 },
         basedOnVersion: { type: "string", maxLength: 128 },
         offset: { type: "integer", minimum: 0, maximum: 100000 },
         limit: { type: "integer", minimum: 1, maximum: 200 },
@@ -367,15 +655,33 @@ export function createReadTools(
       additionalProperties: false,
     },
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
-    capabilities: ["read_conversations", "read_documents", "read_files", "read_metadata", "search"],
+    capabilities: [
+      "read_conversations",
+      "read_documents",
+      "read_files",
+      "read_metadata",
+      "search",
+      "read_memory",
+      "read_profile",
+      "read_knowledge",
+      "read_cloud_drive",
+      "read_timeline",
+      "read_fa_data",
+      "write_fa_data",
+      "read_rules",
+    ],
     execute: async (args) => {
-      const match = FETCH_URI_PATTERN.exec(String(args.uri ?? ""));
+      const uri = String(args.uri ?? "");
+      const basedOnVersion = args.basedOnVersion === undefined ? null : String(args.basedOnVersion);
+      const extended = await fetchExtendedUri(uri, basedOnVersion);
+      if (extended !== null) return extended;
+
+      const match = FETCH_URI_PATTERN.exec(uri);
       if (!match) {
         return state("invalid_input", undefined, "uri 无法解析；合法形如 everroom://conversations/{sessionId}");
       }
       const target = match[1] as FetchTarget;
       const id = match[2]!;
-      const basedOnVersion = args.basedOnVersion === undefined ? null : String(args.basedOnVersion);
       if (!hasCapability(connection, capabilityByTarget[target])) {
         return noPermission(capabilityByTarget[target]);
       }
@@ -433,15 +739,15 @@ export function createReadTools(
     name: "everroom_search",
     title: "跨类型搜索",
     description:
-      "搜索谦恒资本积累：会话消息、文档、文件、Room 与原子记忆。每个命中带稳定对象 ID、版本、everroom:// URI 与精读入口；会话命中含 conversationId 与 messageId，用 everroom_fetch 继续精读原文。",
+      "搜索谦恒资本积累：会话消息、文档、文件、Room、原子记忆、Wiki 页面与实体。每个命中带稳定对象 ID、版本、everroom:// URI 与精读入口；会话命中含 conversationId 与 messageId，用 everroom_fetch 继续精读原文。",
     inputSchema: {
       type: "object",
       properties: {
         query: { type: "string", minLength: 1, maxLength: 500 },
         kinds: {
           type: "array",
-          items: { type: "string", enum: ["room", "conversation", "document", "file", "artifact", "memory"] },
-          maxItems: 6,
+          items: { type: "string", enum: ["room", "conversation", "document", "file", "artifact", "memory", "wiki", "entity", "diary", "reality", "screen"] },
+          maxItems: 11,
         },
         limit: { type: "integer", minimum: 1, maximum: 50 },
         offset: { type: "integer", minimum: 0, maximum: 10000 },
@@ -453,11 +759,27 @@ export function createReadTools(
     capabilities: ["search"],
     execute: async (args) => {
       const query = String(args.query ?? "").trim();
-      const kinds = Array.isArray(args.kinds) && args.kinds.length > 0
+      const explicitKinds = Array.isArray(args.kinds) && args.kinds.length > 0
         ? (args.kinds as string[])
-        : ["room", "conversation", "document", "file", "artifact", "memory"];
+        : null;
+      const kinds = explicitKinds ?? ["room", "conversation", "document", "file", "artifact", "memory", "wiki", "entity", "diary", "reality", "screen"];
       const limit = Math.min(Math.max(Number(args.limit ?? 20), 1), 50);
       const offset = Math.max(Number(args.offset ?? 0), 0);
+
+      if (
+        explicitKinds
+        && explicitKinds.every((kind) => kind === "wiki" || kind === "entity")
+        && !hasCapability(connection, "read_knowledge")
+      ) {
+        return noPermission("read_knowledge");
+      }
+      if (
+        explicitKinds
+        && explicitKinds.every((kind) => kind === "diary" || kind === "reality" || kind === "screen")
+        && !hasCapability(connection, "read_timeline")
+      ) {
+        return noPermission("read_timeline");
+      }
 
       const hits: Array<Record<string, unknown>> = [];
       const typeByKind: Record<string, string> = {
@@ -541,6 +863,80 @@ export function createReadTools(
         } catch {
           // 记忆服务不可用不阻断 FTS 命中；可用性以 everroom_get_status 为准。
         }
+      }
+      const lowerQuery = query.toLowerCase();
+      if (hasCapability(connection, "read_knowledge") && deps.knowledge && kinds.includes("wiki")) {
+        const rooms = deps.db
+          .select({ id: contextRooms.id })
+          .from(contextRooms)
+          .where(isNull(contextRooms.deletedAt))
+          .all()
+          .filter((room) => roomInScope(connection.scopes, room.id))
+          .slice(0, 20);
+        const wikiLists = await Promise.all(
+          rooms.map(async (room) => {
+            try {
+              const res = await deps.knowledge!.listRoomWikiPages(room.id);
+              return { roomId: room.id, updatedAt: res.updatedAt, items: res.items };
+            } catch {
+              return { roomId: room.id, updatedAt: null, items: [] };
+            }
+          }),
+        );
+        for (const group of wikiLists) {
+          for (const page of group.items) {
+            const title = page.title ?? page.path;
+            if (!title.toLowerCase().includes(lowerQuery) && !page.path.toLowerCase().includes(lowerQuery)) continue;
+            const encodedPath = page.path.split("/").filter(Boolean).map((seg) => encodeURIComponent(seg)).join("/");
+            hits.push({
+              kind: "wiki",
+              objectId: page.id,
+              title,
+              snippet: page.path,
+              roomIds: [group.roomId],
+              version: group.updatedAt,
+              updatedAt: group.updatedAt,
+              uri: `everroom://wiki/${group.roomId}/${encodedPath}`,
+              deepLink: deepLink("room", group.roomId),
+            });
+            if (hits.length >= limit * 2) break;
+          }
+        }
+      }
+      if (hasCapability(connection, "read_knowledge") && kinds.includes("entity")) {
+        const entityRows = deps.db
+          .select()
+          .from(entities)
+          .where(ne(entities.status, "suppressed"))
+          .all()
+          .filter((entity) => (
+            entity.roomId
+              ? roomInScope(connection.scopes, entity.roomId)
+              : connection.scopes.roomIds === "all"
+          ))
+          .filter((entity) => {
+            if (entity.name.toLowerCase().includes(lowerQuery)) return true;
+            if (entity.summary && entity.summary.toLowerCase().includes(lowerQuery)) return true;
+            return (entity.aliases ?? []).some((alias) => alias.toLowerCase().includes(lowerQuery));
+          })
+          .slice(0, limit);
+        for (const entity of entityRows) {
+          hits.push({
+            kind: "entity",
+            objectId: entity.id,
+            title: entity.name,
+            snippet: entity.summary ?? (entity.aliases?.join(", ") || entity.kind),
+            roomIds: entity.roomId ? [entity.roomId] : [],
+            version: entity.updatedAt.toISOString(),
+            updatedAt: entity.updatedAt.toISOString(),
+            uri: `everroom://entities/${entity.id}`,
+            ...(entity.roomId ? { deepLink: deepLink("room", entity.roomId) } : {}),
+          });
+        }
+      }
+      if (hasCapability(connection, "read_timeline") && kinds.some((k) => k === "diary" || k === "reality" || k === "screen")) {
+        const timelineHits = await searchTimeline(deps, query, kinds, limit);
+        hits.push(...timelineHits);
       }
       return hits.length === 0
         ? state("empty", { hits: [], query }, "没有匹配结果；可换关键词、放宽类型或补问用户")
@@ -652,9 +1048,17 @@ export function createReadTools(
           memory: deps.memory
             ? { available: true, enabled: deps.memory.enabled }
             : { available: false },
+          knowledge: deps.knowledge ? { available: true } : { available: false },
+          writingStyle: deps.writingStyle ? { available: true } : { available: false },
+          cloudDrive: deps.cloudDrive ? { available: true } : { available: false },
+          diary: deps.diary ? { available: true } : { available: false },
+          reality: deps.reality ? { available: true } : { available: false },
+          screenMemory: deps.screenMemory ? { available: true } : { available: false },
+          faData: deps.faData ? { available: true } : { available: false },
           documents: deps.documents ? { available: true } : { available: false },
           files: deps.files ? { available: true } : { available: false },
         },
+        enabledGuideTopics: enabledGuideTopics(connection.scopes.capabilities),
         scopedRoomCount: scopedRooms.length,
       });
     },

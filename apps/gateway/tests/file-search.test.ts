@@ -415,4 +415,43 @@ describe("file_search pi 工具", () => {
     await expect(tool.execute(runInput(), { query: "x" }))
       .rejects.toThrow(/FILE_SERVICE_UNAVAILABLE/);
   });
+
+  it("绑定 roomId 且提供 roomFileIds 时标出 inCurrentRoom 并把当前项目文件排在前面", async () => {
+    const searchCatalog: SearchCatalogStub = vi.fn(() => ({
+      total: 2,
+      items: [
+        {
+          id: "fe-other",
+          originalName: "其他项目财务表.xlsx",
+          displayName: null,
+          updatedAt: "2026-10-30T11:00:00.000Z",
+          dataType: "office-sheet",
+          contentHash: "11".repeat(32),
+          sourceKind: "manual-upload",
+        },
+        {
+          id: "fe-mine",
+          originalName: "本项目财务表.xlsx",
+          displayName: null,
+          updatedAt: "2026-10-30T10:00:00.000Z",
+          dataType: "office-sheet",
+          contentHash: "22".repeat(32),
+          sourceKind: "manual-upload",
+        },
+      ],
+    }));
+    const tool = createFileSearchPiTool({
+      files: () => ({ searchCatalog }),
+      roomFileIds: (roomId) => roomId === "room-1" ? new Set(["fe-mine"]) : new Set(),
+    });
+    const res = JSON.parse((await tool.execute({ ...runInput(), roomId: "room-1" }, { query: "财务表" })).content) as {
+      items: Array<{ fileId: string; inCurrentRoom?: boolean }>;
+      hint: string;
+    };
+    expect(res.items.map((item) => [item.fileId, item.inCurrentRoom])).toEqual([
+      ["fe-mine", true],
+      ["fe-other", false],
+    ]);
+    expect(res.hint).toContain("inCurrentRoom=true");
+  });
 });

@@ -11,7 +11,7 @@ import { FileText, X } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
 import { useLocale } from '@/i18n/LocaleContext'
 import type { FaChatAside } from '../chat/FaChat'
-import { toggleFaChatPanel } from '../chat/chatPanel'
+import { faChatSwitching, toggleFaChatPanel } from '../chat/chatPanel'
 import { FaGeneralFace } from '../avatar'
 import { FaMessage } from '../thread'
 import type { FaBriefFile, FaBriefLine, FaMeetingBrief, FaMeetingReportBlock } from '../../../../shared/fa-meeting'
@@ -36,10 +36,12 @@ let current: BriefSourceState | null = null
 const listeners = new Set<() => void>()
 const emit = (): void => { listeners.forEach((listener) => listener()) }
 
-/** 点了一个来源图标：记下这一句的来源，把对话栏放出来。 */
+/** 点了一个来源图标：记下这一句的来源，把对话栏放出来。
+ *  换页那一帧里最上面还是滑走的旧层：先记下“打开到的那一页要开着”，那一层退出去时换成底下那一层。 */
 export function showBriefSources(eventId: string, title: string, sources: FaBriefSource[]): void {
   current = { eventId, title, sources }
   emit()
+  if (faChatSwitching()) return
   toggleFaChatPanel(true, null)
 }
 

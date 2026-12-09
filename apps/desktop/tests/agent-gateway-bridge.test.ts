@@ -1,5 +1,7 @@
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import type { AddressInfo } from 'node:net'
+import type { WebContents } from 'electron'
+import { WebSocketServer } from 'ws'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 vi.mock('../src/main/monitoring/sentry', () => ({ captureSentryLog: vi.fn() }))
@@ -173,5 +175,130 @@ describe('AgentGatewayBridge requests', () => {
       roomTitle: null,
       messages: [{ role: 'user', text: '你是谁' }],
     })).rejects.toThrow('AI 额度不足')
+  })
+})
+
+describe('AgentGatewayBridge event stream', () => {
+  const streamServers: WebSocketServer[] = []
+  afterEach(async () => {
+    await Promise.all(streamServers.splice(0).map((server) => new Promise<void>((resolve) => {
+      for (const client of server.clients) client.terminate()
+      server.close(() => resolve())
+    })))
+  })
+
+  async function streamServer(): Promise<{ sockets: import('ws').WebSocket[]; supervisor: GatewaySupervisor }> {
+    const server = createServer()
+    const port = await listen(server)
+    const wss = new WebSocketServer({ server })
+    const sockets: import('ws').WebSocket[] = []
+    wss.on('connection', (socket) => { sockets.push(socket) })
+    streamServers.push(wss)
+    const connection = { pid: 1, baseUrl: `http://127.0.0.1:${String(port)}`, token: 'test-token', version: 'test' }
+    const supervisor = {
+      getConnection: () => connection,
+      ensureConnection: async () => connection,
+    } as unknown as GatewaySupervisor
+    return { sockets, supervisor }
+  }
+
+  function fakeContents(id: number): { contents: WebContents; sent: unknown[] } {
+    const sent: unknown[] = []
+    const target = {
+      id,
+      isDestroyed: () => false,
+      send: (_channel: string, payload: unknown) => { sent.push(payload) },
+      once: () => target,
+    }
+    return { contents: target as unknown as WebContents, sent }
+  }
+
+  function eventOf(sessionId: string, seq: number): Record<string, unknown> {
+    return {
+      type: 'event',
+      protocol: 1,
+      event: {
+        id: `event-${sessionId}-${String(seq)}`,
+        sessionId,
+        runId: `run-${sessionId}`,
+        seq,
+        type: 'tool.started',
+        occurredAt: new Date().toISOString(),
+        payload: {},
+      },
+    }
+  }
+
+  function waitFor(condition: () => boolean, timeoutMs = 2_000): Promise<void> {
+    const startedAt = Date.now()
+    return new Promise((resolve, reject) => {
+      const tick = (): void => {
+        if (condition()) return resolve()
+        if (Date.now() - startedAt > timeoutMs) return reject(new Error('waitFor timeout'))
+        setTimeout(tick, 10)
+      }
+      tick()
+    })
+  }
+
+  it('keeps streaming when another view subscribes and the first one leaves', async () => {
+    const { sockets, supervisor } = await streamServer()
+    const bridge = new AgentGatewayBridge(supervisor)
+    const { contents, sent } = fakeContents(1)
+
+    // 新旧两层对话区都订同一个项目会话；旧层先卸。
+    bridge.subscribe(contents, 'session-1')
+    bridge.subscribe(contents, 'session-1')
+    bridge.unsubscribe(contents.id, 'session-1')
+    await waitFor(() => sockets.length === 1)
+    expect(sockets[0]?.readyState).toBe(1)
+
+    sockets[0]!.send(JSON.stringify(eventOf('session-1', 1)))
+    await waitFor(() => sent.length === 1)
+
+    // 最后一个也走了才断开。
+    bridge.unsubscribe(contents.id, 'session-1')
+    await waitFor(() => sockets[0]?.readyState !== 1)
+    bridge.dispose()
+  })
+
+  it('ignores an unsubscribe for a different session', async () => {
+    const { sockets, supervisor } = await streamServer()
+    const bridge = new AgentGatewayBridge(supervisor)
+    const { contents, sent } = fakeContents(1)
+
+    bridge.subscribe(contents, 'session-1')
+    await waitFor(() => sockets.length === 1)
+    // 旧层的退订晚到，带的还是它自己的会话名：不能拆掉新层的推流。
+    bridge.unsubscribe(contents.id, 'session-0')
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(sockets[0]?.readyState).toBe(1)
+
+    sockets[0]!.send(JSON.stringify(eventOf('session-1', 1)))
+    await waitFor(() => sent.length === 1)
+    bridge.dispose()
+  })
+
+  it('switches sessions and the closed old socket does not touch the new one', async () => {
+    const { sockets, supervisor } = await streamServer()
+    const bridge = new AgentGatewayBridge(supervisor)
+    const { contents, sent } = fakeContents(1)
+
+    bridge.subscribe(contents, 'session-1')
+    await waitFor(() => sockets.length === 1)
+    bridge.subscribe(contents, 'session-2')
+    await waitFor(() => sockets.length === 2)
+    const [oldSocket, newSocket] = sockets
+    await waitFor(() => oldSocket?.readyState !== 1)
+
+    newSocket!.send(JSON.stringify(eventOf('session-2', 1)))
+    await waitFor(() => sent.length === 1)
+    expect((sent[0] as { event: { sessionId: string } }).event.sessionId).toBe('session-2')
+
+    // 旧连接迟到的帧也不能推进渲染层。
+    oldSocket!.send(JSON.stringify(eventOf('session-1', 2)), () => undefined)
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(sent).toHaveLength(1)
+    bridge.dispose()
   })
 })

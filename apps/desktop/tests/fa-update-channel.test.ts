@@ -50,4 +50,12 @@ describe('updater: fa 渠道隔离', () => {
     delete process.env.NXCORE_UPDATE_CHANNEL
     expect(new DesktopUpdater(null).getStatus().channel).toBe('stable')
   })
+
+  it('没有 SaaS 客户端时不设更新源，也不回落到写死的地址', async () => {
+    delete process.env.NXCORE_UPDATE_CHANNEL
+    const updater = new DesktopUpdater(null)
+    expect(updater.getStatus().hasFeed).toBe(false)
+    expect(updater.getStatus().supported).toBe(false)
+    await expect(updater.checkNow()).resolves.toBe('error')
+  })
 })

@@ -22,6 +22,7 @@ export function createCloudDrivePiTools(service: CloudDriveService): PiAgentRunt
       const outcome = await executeCloudDriveTool(service, definition.name, params, {
         kind: "run",
         roomId: input.roomId ?? null,
+        runId: input.runId,
       });
       // 失败时把错误码带给运行时：轨迹里不再把失败显示成“已完成”。
       return outcome.ok ? { content: outcome.text } : { content: outcome.text, details: { ok: false, code: outcome.code, retryable: outcome.retryable } };

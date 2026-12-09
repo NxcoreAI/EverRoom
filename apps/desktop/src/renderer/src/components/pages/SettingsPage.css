@@ -97,6 +97,7 @@
 .settings-content[data-active-setting='settings-data-migration'] > #settings-data-migration { display: block; }
 .settings-content[data-active-setting='settings-data-management'] > #settings-data-management { display: block; }
 .settings-content[data-active-setting='settings-fa-sync'] > #settings-fa-sync { display: block; }
+.settings-content[data-active-setting='settings-external-skills'] > #settings-external-skills { display: block; }
 /* 数据迁移：跳过的行逐条列出来 */
 .settings-skip-list { margin: 4px 0 0; padding-left: 18px; color: var(--text-secondary, #666); font-size: 12px; line-height: 1.6; }
 .browser-extension-settings { min-height: 320px; }

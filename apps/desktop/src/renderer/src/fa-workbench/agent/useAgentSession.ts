@@ -287,6 +287,10 @@ export function useAgentSession(
   }, [])
   const messageStartedRunIdsRef = useRef(new Set<string>())
   const sessionIdRef = useRef<string | null>(null)
+  /** 这个对话区还挂着。卸载后的异步回调不能再替它订阅，否则推流成了没人认领的。 */
+  const mountedRef = useRef(true)
+  /** 这个对话区当前订着的会话：卸载时只退这一份，别把新页刚订上的推流拆掉。 */
+  const subscribedSessionRef = useRef<string | null>(null)
   const scopeRef = useRef(scope)
   scopeRef.current = scope
   const activeScopeRef = useRef(sessionScopeKey(scope))
@@ -794,12 +798,15 @@ export function useAgentSession(
     sessionIdRef.current = session.id
     channelAgentRef.current = session.channelAgentId ?? null
     try {
-      await api.unsubscribe()
+      // 已有对话区可能还占着（切页交界时新旧两层并存）：主进程按会话记引用，
+      // 同会话只是加一份，另一个对话区退订也不会拆掉这里的推流。
+      if (!mountedRef.current) return
+      await api.subscribe(session.id)
+      subscribedSessionRef.current = session.id
       const snapshot = await api.getSession(session.id)
       const hydrated = await hydrateSnapshot(snapshot, pendingMessages, expectedScope)
       if (!hydrated || expectedScope !== activeScopeRef.current) return
       storeSession(scopeRef.current, session.id)
-      await api.subscribe(session.id)
     } catch (requestError) {
       if (expectedScope === activeScopeRef.current && session.id === sessionIdRef.current) {
         setConnected(false)
@@ -813,6 +820,7 @@ export function useAgentSession(
 
   useLayoutEffect(() => {
     let alive = true
+    mountedRef.current = true
     activeScopeRef.current = sessionScopeKey(scopeRef.current)
     setScopeReady(false)
     setMessages([])
@@ -898,13 +906,15 @@ export function useAgentSession(
 
     return () => {
       alive = false
+      mountedRef.current = false
       removeListener?.()
       if (agentEventFlushRef.current !== null) {
         window.clearTimeout(agentEventFlushRef.current)
       }
       agentEventFlushRef.current = null
       pendingEventsRef.current = []
-      void api?.unsubscribe()
+      void api?.unsubscribe(subscribedSessionRef.current ?? undefined)
+      subscribedSessionRef.current = null
     }
   }, [api, applyEvent, hydrateSnapshot, reloadNonce, selectSession, scheduleAgentEventFlush])
 
@@ -955,7 +965,8 @@ export function useAgentSession(
   /** 新建对话＝回到草稿态：不建会话，首条消息发出时（ensureSession）才用当前档位/渠道默认创建。 */
   const startNewConversation = useCallback(async (): Promise<void> => {
     if (activeRunId) throw new Error(t('surface:useAgentSession.stopBeforeCreating'))
-    await api?.unsubscribe()
+    await api?.unsubscribe(subscribedSessionRef.current ?? undefined)
+    subscribedSessionRef.current = null
     setSessionId(null)
     sessionIdRef.current = null
     storeSession(scopeRef.current, null)
@@ -1055,7 +1066,8 @@ export function useAgentSession(
       const remaining = sessions.filter((item) => item.id !== session.id)
       setSessions(remaining)
       if (session.id === sessionIdRef.current) {
-        await api.unsubscribe()
+        await api.unsubscribe(subscribedSessionRef.current ?? undefined)
+        subscribedSessionRef.current = null
         const next = remaining[0]
         if (next) await selectSession(next)
         else {

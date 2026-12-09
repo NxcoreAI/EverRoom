@@ -507,17 +507,9 @@ export function taskPlugin(
 ): DocumentCapabilityPlugin {
   return {
     manifest: manifest("task.pipeline", "mutation", null, null, true, false),
-    promptGuidelines: [
-      "内容生产任务（做 PPT、写长文档）一律走任务管线：context_room_task_start 开任务（建任务夹 + workplan.md），"
-      + `按阶段推进并用 context_room_task_update 落盘。${STAGE_GUIDE}`,
-      "profile 阶段必须用 context_room_task_clarify 弹结构化表单向用户确认风格/布局决策"
-      + "（受众语气、版式模式、配色方向、信息密度偏好），收到作答后写入 profile 再推进；"
-      + "弹表单后本轮立即收尾。",
-      "PPT 产出进入 produce 阶段：先 context_room_task_update 把页面计划表填好（页序 = outline），"
-      + "再 context_room_slides_create 建骨架、逐页 set_page；每页生成完把该页 status 标 done。"
-      + "所有产物（PPT 文件、草稿文档）用 context_room_task_attach 归入任务夹。",
-      "workplan.md 用户可以直接编辑表格——续做时先 context_room_task_read，以读到的内容为准，不要凭记忆改。",
-    ],
+    // 不向主 Agent 全局注入旧版“先开任务夹并弹表单收尾”的规则，避免打断直接生成交付物；
+    // 工具定义本身仍保留给需要任务夹的场景调用。
+    promptGuidelines: [],
     tools: [
       buildTaskStart(backend, folders),
       buildTaskRead(backend),

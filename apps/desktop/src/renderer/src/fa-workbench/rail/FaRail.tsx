@@ -272,15 +272,21 @@ export function FaProjectRail({
   useEffect(() => {
     if (preview.target && block !== 'resources') preview.close(false)
   }, [block, preview])
-  // 预览默认走极简模式：顺手把这一页的对话区收起来，内容栏铺到窗口右边；关掉预览时恢复原样。
+  // 预览默认走极简模式：预览「打开」的那一下把这一页的对话区收起来，内容栏铺到窗口右边。
+  // 预览开着的时候用户要是又展开对话区，就顺着用户：预览铺窄一点，对话区照常显示；
+  // 关预览时只恢复「由预览收起的」那一次。
   const { open: chatOpen, setOpen: setChatOpen } = useFaChatOpen()
   // 只记预览打开时是谁把对话区收起的；用户自己收着的不算，关预览时不能替用户打开。
   const collapsedChat = useRef(false)
+  const hadPreview = useRef(false)
   useEffect(() => {
-    if (preview.target && chatOpen) {
+    const opening = preview.target !== null && !hadPreview.current
+    const closing = preview.target === null && hadPreview.current
+    hadPreview.current = preview.target !== null
+    if (opening && chatOpen) {
       collapsedChat.current = true
       setChatOpen(false)
-    } else if (!preview.target && collapsedChat.current) {
+    } else if (closing && collapsedChat.current) {
       collapsedChat.current = false
       setChatOpen(true)
     }

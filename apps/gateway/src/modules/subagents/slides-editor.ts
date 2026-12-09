@@ -701,26 +701,6 @@ export function mergeRepairedPages(
   };
 }
 
-/** 取 invocation 的结构化 storyboard；失败/未提交返回 null（影子模式只告警，不阻塞）。 */
-export function storyboardFromInvocation(
-  invocation: SubagentInvocation,
-  draftPages: EditorDraftPage[],
-  options: StoryboardCheckOptions = {},
-): { storyboard: EditorStoryboard | null; errors: string[] } {
-  if (invocation.status !== "completed") {
-    return { storyboard: null, errors: [`editor ${invocation.status}${invocation.errorCode ? `: ${invocation.errorCode}` : ""}`] };
-  }
-  const structured = invocation.result?.structuredOutput;
-  const raw = structured !== null && typeof structured === "object" && !Array.isArray(structured)
-    ? structured
-    : (invocation.result?.text ?? "");
-  const normalized = normalizeStoryboard(raw);
-  if (!normalized.storyboard) return { storyboard: null, errors: normalized.errors };
-  const check = checkStoryboard(normalized.storyboard, draftPages, options);
-  return { storyboard: normalized.storyboard, errors: [...normalized.errors, ...check.errors] };
-}
-
-
 /** planner arrange 的 plan page → editor 输入页（白名单，避免把 materials 等未知字段塞进 input schema）。 */
 export function editorPagesFromPlan(plan: Record<string, unknown>): EditorDraftPage[] {
   const pages = Array.isArray(plan.pages) ? plan.pages : [];

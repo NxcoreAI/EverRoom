@@ -54,21 +54,34 @@ function renderTrackBrief(trackId: BpTrackId, stage: "early" | "growth" | "matur
 }
 
 export function createBpTemplatePiTool(): PiAgentRuntimeTool {
+  const trackIds = BP_TRACKS.map((t) => t.id);
+  const trackSummary = BP_TRACKS.map((t) => `${t.id}=${t.name}`).join("；");
+  const addonIdsList = BP_ADDONS.map((a) => a.id);
   return {
     name: "bp_template_get",
     label: "读取 BP 赛道模板",
     description: "生成融资 BP（商业计划书）PPT 前读取赛道模板：返回模块骨架（13 模块顺序与各模块应填内容/证据图表/检查重点）、赛道专项要求、优先指标、常见错误、发展阶段口径与讲述顺序调整。"
       + "参数：trackId（T01-T18，按项目主营业务选）、stage（early 早期与非共识 / growth 增长与规模复制 / mature 成熟经营与较后期，按已验证程度而非轮次）、narrativeOrderIndex 可选（0 需求尚未形成共识 / 1 产品与数据已验证 / 2 技术与工程验证驱动 / 3 服务或资产交付驱动）。"
-      + "选型须用户确认后再调用；返回的模块骨架即写 pptxgenjs 脚本的逐页依据，一个模块一页（相邻可合并），不得增删模块。"
-      + "资产运营类项目另传 includeX01=true 叠加资产模块；专项叠加（跨境与全球化/政府与大型机构客户/AI与数据能力/农业与生物投入品）传 addonIds。",
+      + "用户已指定赛道/阶段时按指定值调用；未指定时由你根据项目主营业务与验证成熟度直接选定最匹配的 trackId 与 stage 立即调用，无需停下询问用户（仅当项目业务完全未知且无任何资料时才向用户确认）。"
+      + "返回的模块骨架即写 pptxgenjs 脚本的逐页依据，一个模块一页（相邻可合并），不得增删模块。"
+      + "资产运营类项目另传 includeX01=true 叠加资产模块；专项叠加（" + addonIdsList.join("/") + "）传 addonIds。",
     parameters: {
       type: "object",
       properties: {
-        trackId: { type: "string", description: "赛道模板 ID：T01-T18" },
+        trackId: {
+          type: "string",
+          enum: trackIds,
+          description: `赛道模板 ID：${trackSummary}`,
+        },
         stage: { type: "string", enum: ["early", "growth", "mature"], description: "发展阶段档位（按已验证程度）" },
         narrativeOrderIndex: { type: "integer", minimum: 0, maximum: 3, description: "可选：讲述顺序序号" },
         includeX01: { type: "boolean", description: "可选：叠加 X01 资产运营扩展模块" },
-        addonIds: { type: "array", items: { type: "string" }, maxItems: 3, description: "可选：专项叠加 ID" },
+        addonIds: {
+          type: "array",
+          items: { type: "string", enum: addonIdsList },
+          maxItems: 3,
+          description: `可选：专项叠加 ID（${addonIdsList.join(" / ")}）`,
+        },
       },
       required: ["trackId", "stage"],
     },

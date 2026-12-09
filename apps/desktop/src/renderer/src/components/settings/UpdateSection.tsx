@@ -7,6 +7,7 @@ interface UpdateStatus {
   installId: string
   supported: boolean
   lastError: string | null
+  hasFeed?: boolean
 }
 type CheckResult = 'update-found' | 'no-update' | 'busy' | 'error'
 
@@ -101,7 +102,9 @@ export function UpdateSection() {
             {status?.supported === false
               ? status?.channel === 'fa'
                 ? 'FA 试点构建不启用应用内更新，请从 GitHub Releases 手动下载新版本'
-                : '开发模式不支持更新检查'
+                : status?.hasFeed === false
+                  ? '构建时未配置 SaaS 地址，无法检查更新'
+                  : '开发模式不支持更新检查'
               : updateError
                 ? `更新失败：${updateError}`
                 : downloaded

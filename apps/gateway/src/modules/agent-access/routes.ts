@@ -1,5 +1,6 @@
 import type { FastifyPluginAsyncTypebox } from "@fastify/type-provider-typebox";
 import { Type } from "@sinclair/typebox";
+import { buildPortableSkillsBundle } from "./context-guides.js";
 import { buildInstallPlan } from "./install.js";
 import type { AgentAccessMcpHost } from "./mcp-host.js";
 import type { AgentAccessService } from "./service.js";
@@ -17,7 +18,7 @@ const ScopesSchema = Type.Object({
     Type.Literal("all"),
     Type.Array(Type.String({ minLength: 1, maxLength: 128 }), { maxItems: 500 }),
   ]),
-  capabilities: Type.Array(Type.String({ minLength: 1, maxLength: 40 }), { minItems: 1, maxItems: 20 }),
+  capabilities: Type.Array(Type.String({ minLength: 1, maxLength: 40 }), { minItems: 1, maxItems: 30 }),
   writebackRoomId: Type.Union([Type.String({ minLength: 1, maxLength: 128 }), Type.Null()]),
 }, { additionalProperties: false });
 
@@ -129,6 +130,7 @@ export function agentAccessRoutes(
             ...(request.body.scopes !== undefined ? { scopes: parseScopes(request.body.scopes) } : {}),
             ...(request.body.status !== undefined ? { status: request.body.status } : {}),
           });
+          await host.invalidateConnection(request.params.id);
           return { connection: updated };
         } catch (error) {
           const message = error instanceof Error ? error.message : String(error);
@@ -146,6 +148,7 @@ export function agentAccessRoutes(
       async (request, reply) => {
         const revoked = service.revokeConnection(request.params.id);
         if (!revoked) return reply.code(404).send({ error: "not_found" });
+        await host.invalidateConnection(request.params.id);
         return { connection: revoked };
       },
     );
@@ -156,6 +159,7 @@ export function agentAccessRoutes(
       async (request, reply) => {
         const rotated = service.rotateToken(request.params.id);
         if (!rotated) return reply.code(404).send({ error: "not_found" });
+        await host.invalidateConnection(request.params.id);
         return rotated;
       },
     );
@@ -285,6 +289,13 @@ export function agentAccessRoutes(
           }),
         };
       },
+    );
+
+    // 全量便携 Skills 包（供桌面端设置页一键打 zip 导出给外部 Agent 使用）。
+    app.get(
+      "/v1/agent-access/skills-bundle",
+      { schema: { tags: ["agent-access"] } },
+      async () => buildPortableSkillsBundle(`${baseUrl().replace(/\/+$/, "")}/v1/mcp/agents`),
     );
   };
 }

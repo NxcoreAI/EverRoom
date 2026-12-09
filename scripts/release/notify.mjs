@@ -46,7 +46,8 @@ if (kind === 'start') {
   body = [
     `提交：${commit || '-'}`,
     page ? `下载页：${page}` : '下载页：已更新',
-    '本机安装并启动验证：通过',
+    // 没跑过本机安装验证的续跑（比如只补上传）不能报“通过”：用 --verify-note 写明实际情况。
+    `本机安装并启动验证：${arg('--verify-note') || '通过'}`,
     `完成时间：${new Date().toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai' })}`,
   ].join('\n');
 } else if (kind === 'failure') {

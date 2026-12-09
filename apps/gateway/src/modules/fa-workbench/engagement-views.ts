@@ -161,8 +161,24 @@ export function ensureFirmRowOfRoom(db: GatewayDatabase, institutionRoomId: stri
 
 function extrasOf(db: GatewayDatabase, ids: readonly string[]): Map<string, ExtTracklogRow> {
   if (ids.length === 0) return new Map();
-  const rows = db.select().from(faExtDealTracklog).where(inArray(faExtDealTracklog.recordId, [...ids])).all();
-  return new Map(rows.map((row) => [row.recordId, row]));
+  // 一次查询带上的编号不能超过 SQLite 的绑定参数上限；真实库里对方回话会持续累积，没有上限的 in 迟早会撞上。
+  const out = new Map<string, ExtTracklogRow>();
+  for (let at = 0; at < ids.length; at += SQL_IN_CHUNK) {
+    const rows = db.select().from(faExtDealTracklog)
+      .where(inArray(faExtDealTracklog.recordId, ids.slice(at, at + SQL_IN_CHUNK))).all();
+    for (const row of rows) out.set(row.recordId, row);
+  }
+  return out;
+}
+
+/** 一条查询里最多带多少个编号。SQLite 老版本的上限是 999，留一点余量。 */
+const SQL_IN_CHUNK = 500;
+
+/** 按块查：编号多到超过一条查询的上限时，分成几条查再拼起来。 */
+function inChunks<T>(ids: readonly string[], run: (ids: string[]) => T[]): T[] {
+  const out: T[] = [];
+  for (let at = 0; at < ids.length; at += SQL_IN_CHUNK) out.push(...run(ids.slice(at, at + SQL_IN_CHUNK)));
+  return out;
 }
 
 interface TracklogRelatives {
@@ -175,15 +191,9 @@ function relateOf(db: GatewayDatabase, rows: readonly TracklogRow[]): TracklogRe
   const dealIds = [...new Set(rows.map((row) => row.dealId))];
   const firmIds = [...new Set(rows.map((row) => row.firmId))];
   const contactIds = [...new Set(rows.flatMap((row) => row.contactId ? [row.contactId] : []))];
-  const projectRows = dealIds.length
-    ? db.select().from(faProjects).where(inArray(faProjects.id, dealIds)).all()
-    : [];
-  const firmRows = firmIds.length
-    ? db.select().from(faInvestmentFirms).where(inArray(faInvestmentFirms.id, firmIds)).all()
-    : [];
-  const contactRows = contactIds.length
-    ? db.select().from(faInvestorContacts).where(inArray(faInvestorContacts.id, contactIds)).all()
-    : [];
+  const projectRows = inChunks(dealIds, (ids) => db.select().from(faProjects).where(inArray(faProjects.id, ids)).all());
+  const firmRows = inChunks(firmIds, (ids) => db.select().from(faInvestmentFirms).where(inArray(faInvestmentFirms.id, ids)).all());
+  const contactRows = inChunks(contactIds, (ids) => db.select().from(faInvestorContacts).where(inArray(faInvestorContacts.id, ids)).all());
   return {
     projects: new Map(projectRows.map((row) => [row.id, row])),
     firms: new Map(firmRows.map((row) => [row.id, row])),

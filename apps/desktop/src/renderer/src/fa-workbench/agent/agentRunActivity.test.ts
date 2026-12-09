@@ -126,7 +126,7 @@ describe('Agent run activity', () => {
     'subagent_submit_result', 'agent_schedule_list', 'agent_schedule_run', 'everroom',
     'everroom_fetch', 'everroom_list_rooms', 'everroom_search', 'everroom_read_file',
     'everroom_get_rules', 'everroom_get_status', 'everroom_register_file', 'everroom_submit',
-    'everroom_submit_status', 'read_file', 'read', 'write_file',
+    'everroom_submit_status', 'project_dossier', 'bp_template_get', 'read_file', 'read', 'write_file',
     'write', 'edit', 'patch', 'apply_patch',
     'glob', 'grep', 'list_dir', 'ls',
     'bash', 'shell', 'command', 'terminal',

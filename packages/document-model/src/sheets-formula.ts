@@ -843,9 +843,12 @@ export function evaluateWorkbook(sheets: readonly FormulaSheetInput[]): Workbook
               error: null,
             };
           } catch (err) {
-            // 说明/计算口径列中的非合法公式叙述文本（如 `=销量×单价`、`=毛利-费用`）剥离前导 `=` 按纯文本保留，
-            // 防止在 Excel 中触发 `#NAME?`；多区块工作表同一列下方的合法 Excel 公式则已在上一步正常解析保留。
-            if (isDocumentationColumn(sheet.rows, rowIndex, colIndex)) {
+            // 说明/计算口径列中的非合法公式叙述文本（如 `=销量×单价`、`=单价-单位 BOM`），
+            // 或任意列中不含任何单元格坐标、纯中文语义叙述且无法解析的伪公式，剥离前导 `=` 按纯文本保留，
+            // 防止在多区块堆叠表中因列头不在第 1 行而触发 `#NAME?`；合法 Excel 公式已在上一步正常解析保留。
+            const looksLikeProseExplanation =
+              /[\u4e00-\u9fff]/.test(body) && !/(?:^|[^A-Za-z0-9_])\$?[A-Z]{1,3}\$?\d+\b/.test(body);
+            if (isDocumentationColumn(sheet.rows, rowIndex, colIndex) || looksLikeProseExplanation) {
               return {
                 raw,
                 isFormula: false,

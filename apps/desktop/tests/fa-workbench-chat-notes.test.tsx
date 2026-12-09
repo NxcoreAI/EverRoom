@@ -281,6 +281,7 @@ describe('文件里选中的内容发给助手', () => {
     await settle()
     expect(view.agent.startRun).not.toHaveBeenCalled()
     expect(seen.at(-1)).toBe(true)
+// 开合按页记（v3 起存的是“页面记号 → 开合”的映射）：直接挂起来的这段对话算首页那一页。
     expect(store.get('everroom:fa:chat-open:v3')).toBe('{"general:overview":"open"}')
   })
 

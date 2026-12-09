@@ -993,7 +993,7 @@ export interface NxcoreDesktopApi {
   }
   updater: {
     /** 当前版本、渠道与安装标识（诊断/白名单登记用） */
-    getStatus(): Promise<{ version: string; channel: 'stable' | 'nightly' | 'fa'; installId: string; supported: boolean; lastError: string | null }>
+    getStatus(): Promise<{ version: string; channel: 'stable' | 'nightly' | 'fa'; installId: string; supported: boolean; lastError: string | null; hasFeed?: boolean }>
     /** 手动检查更新：update-found=有新版正在后台下载（完成后弹窗）；no-update=已是最新 */
     checkNow(): Promise<'update-found' | 'no-update' | 'busy' | 'error'>
     /** 订阅下载进度（percent 0-100、bytesPerSecond），返回取消函数 */
@@ -1022,6 +1022,8 @@ export interface NxcoreDesktopApi {
     /** 资料页预览：把悬浮返回按钮摆到内容区里这块位置（相对窗口内容区的 CSS 像素）。 */
     showFloatBack(rect: OfficeWorkspaceBounds): void
     hideFloatBack(): void
+    /** 悬浮按钮条上的极简开关：切换当前预览实例编辑器操作栏的显隐。 */
+    floatBackToggleChrome(): void
     /** 悬浮返回按钮窗里按了返回：告诉主窗口收起预览。 */
     closeFloatBack(): void
     /** 主窗口侧：给按钮窗发的唯一一条消息。 */
@@ -1289,6 +1291,9 @@ export interface NxcoreDesktopApi {
     settingsGet(): Promise<import('./agent-access').AgentAccessSettingsDto>
     setFixedPort(port: number | null): Promise<{ fixedPort: number | null; needsRestart: boolean }>
     restartGateway(): Promise<{ baseUrl: string }>
+    skillsBundleStatus(): Promise<import('./agent-access').AgentAccessSkillsBundleStatusDto>
+    exportSkillsBundle(): Promise<import('./agent-access').AgentAccessSkillsBundleStatusDto>
+    openSkillsBundleFolder(): Promise<import('./agent-access').AgentAccessOpenSkillsBundleOutcomeDto>
   }
   slides: {
     pageImagesStatus(documentId: string): Promise<import('./slides').SlidesPageImagesStatus | null>
@@ -1507,7 +1512,11 @@ export interface NxcoreDesktopApi {
     getPermissionMode(sessionId: string): Promise<AgentPermissionModeState>
     setPermissionMode(sessionId: string, mode: AgentPermissionMode): Promise<{ mode: AgentPermissionMode; applied: boolean }>
     subscribe(sessionId: string): Promise<void>
-    unsubscribe(): Promise<void>
+    /**
+     * 退订。带会话名只退这个会话的那份；多个对话区共存时旧层退订不能拆掉新页的推流。
+     * 不带会话名全部退掉。
+     */
+    unsubscribe(sessionId?: string): Promise<void>
     onEvent(listener: (frame: AgentSocketFrame) => void): () => void
   }
   cursorCompletionAgent: {

@@ -299,6 +299,8 @@ const AGENT_TOOL_PRESENTATIONS: Record<string, AgentToolPresentation> = {
   cloud_drive_write: { kind: 'file', zh: ['写云盘文件', '已写云盘文件'], keys: ['surface:agentExecutionTimeline.cloudDriveWrite', 'surface:agentExecutionTimeline.cloudDriveWriteDone'] },
   cloud_drive_images: { kind: 'image', zh: ['列云盘图片', '已列云盘图片'], keys: ['surface:agentExecutionTimeline.cloudDriveImages', 'surface:agentExecutionTimeline.cloudDriveImagesDone'] },
   cloud_drive_material: { kind: 'image', zh: ['云盘图片存为配图素材', '已把云盘图片存为配图素材'], keys: ['surface:agentExecutionTimeline.cloudDriveMaterial', 'surface:agentExecutionTimeline.cloudDriveMaterialDone'] },
+  project_dossier: { kind: 'analysis', zh: ['盘点项目资料', '已盘点项目资料'], keys: ['surface:agentExecutionTimeline.projectDossier', 'surface:agentExecutionTimeline.projectDossierDone'] },
+  bp_template_get: { kind: 'document', zh: ['读取 BP 赛道模板', '已读取 BP 赛道模板'], keys: ['surface:agentExecutionTimeline.bpTemplateGet', 'surface:agentExecutionTimeline.bpTemplateGetDone'] },
   // Office 活文档
   word_agent_read: { kind: 'document', zh: ['读 Word 文档结构', '已读 Word 文档结构'], keys: ['surface:agentExecutionTimeline.wordAgentRead', 'surface:agentExecutionTimeline.wordAgentReadDone'] },
   sheets_agent_read: { kind: 'document', zh: ['读 Excel 工作簿', '已读 Excel 工作簿'], keys: ['surface:agentExecutionTimeline.sheetsAgentRead', 'surface:agentExecutionTimeline.sheetsAgentReadDone'] },
@@ -430,6 +432,7 @@ const AGENT_TOOL_SUBJECTS: Record<string, AgentToolSubjectSpec> = {
   cloud_drive_write: { keys: ['fileName'] },
   cloud_drive_images: { keys: ['path'] },
   cloud_drive_material: { keys: ['fileName'] },
+  bp_template_get: { keys: ['trackId'] },
   read_file: { keys: ['path', 'filePath', 'file_path'] },
   read: { keys: ['path', 'filePath', 'file_path'] },
   write_file: { keys: ['path', 'filePath', 'file_path'] },

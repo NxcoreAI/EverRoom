@@ -687,6 +687,8 @@
   "nav.investors": "Investors",
   "nav.name": "Main navigation",
   "nav.projects": "Projects",
+  "nav.more": "Show more ({n} left)",
+  "nav.less": "Show fewer",
   "newProject.cancel": "Cancel",
   "newProject.create": "Create",
   "newProject.namePlaceholder": "Name your project",

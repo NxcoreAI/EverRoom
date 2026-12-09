@@ -11,6 +11,7 @@ import type {
   FaTimelineEntry,
   FaTodayView,
 } from '../src/shared/fa-workbench'
+import type { FaDataApi, FaDeal } from '../src/shared/fa-data'
 import { desktopFaWorkbenchClient, type FaWorkbenchClient } from '../src/renderer/src/fa-workbench/api'
 import { FaWorkbenchPage } from '../src/renderer/src/fa-workbench/FaWorkbenchPage'
 import { faDialogKind } from '../src/renderer/src/fa-workbench/dialogs/store'
@@ -27,6 +28,7 @@ import { FaDialogs } from '../src/renderer/src/fa-workbench/dialogs/FaDialogs'
 import { FaSidebarNav } from '../src/renderer/src/fa-workbench/FaSidebarNav'
 import { FaWorkbenchProvider, nextProjectTitle, useFaWorkbench } from '../src/renderer/src/fa-workbench/FaWorkbenchContext'
 import { FaOwnershipProvider } from '../src/renderer/src/fa-workbench/ownership/FaOwnershipContext'
+import { resetFaChatOpenForTests } from '../src/renderer/src/fa-workbench/chat/chatPanel'
 
 // 新建项目要往房间状态里加一行：给一个最小的状态仓，照 React 的方式应用更新。
 const roomStore = vi.hoisted(() => {
@@ -153,6 +155,20 @@ const profile: FaInstitutionProfileView = {
   signals: [{ id: 'sig-1', scope: 'person', roomTitle: '王珉', content: '关注客户集中度', createdAt: at(-5), sourceKind: 'reality-event' }],
 }
 
+/** 名单行尾的项目状态取自项目表；这里只给名单测试要的两个项目。 */
+const dealRows = [
+  { id: 'deal-1', room_id: XINGXI, short_name: '星析科技', status: '执行中' },
+  { id: 'deal-2', room_id: 'proj-yaotu', short_name: '曜途科技', status: 'Pitch' },
+] as unknown as FaDeal[]
+
+/** 数据底座的最小替身：只回列表，写入用不到；fail 时照本机没有数据通道的样子报错。 */
+const dataOf = (fail = false): FaDataApi => ({
+  list: async (resource) => {
+    if (fail) throw new Error('没有数据通道')
+    return { items: resource === 'deals' ? dealRows : [], total: 0, page: 1, pageSize: 2000 }
+  },
+} as unknown as FaDataApi)
+
 const clientOf = (overrides: Partial<FaWorkbenchClient> = {}): FaWorkbenchClient => ({
   sidebar: async () => sidebar,
   today: async () => today,
@@ -228,6 +244,7 @@ beforeEach(() => {
   roomStore.reset()
   openInstitution.length = 0
   roomStore.setState.mockClear()
+  resetFaChatOpenForTests()
 })
 
 /** 按页面上的先后顺序取出一个节点下的全部文字。 */
@@ -237,11 +254,11 @@ const textOf = (node: TestRenderer.ReactTestInstance): string => stringsOf(node)
 
 const flush = async () => { await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)) }) }
 
-async function mount(client: FaWorkbenchClient, onOpenDocument = vi.fn()) {
+async function mount(client: FaWorkbenchClient, onOpenDocument = vi.fn(), data: FaDataApi = dataOf()) {
   const onNavigate = vi.fn()
   const renderer = TestRenderer.create(
     <FaOwnershipProvider>
-    <FaWorkbenchProvider client={client}>
+    <FaWorkbenchProvider client={client} data={data}>
       <FaSidebarNav activePage="home" onNavigate={onNavigate} />
       <FaWorkbenchPage onOpenDocument={onOpenDocument} />
       <FaDialogs />
@@ -276,10 +293,11 @@ describe('FA 工作台：名单', () => {
   it('列出首页和项目，没有录音和设置的入口，不列投资人；点一行就切到对应的视图', async () => {
     const { renderer, click, onNavigate } = await mount(clientOf())
     const rows = renderer.root.findAll((node) => node.type === 'button' && node.props.className === 'fa-row')
-    // 行首是头像：没有 logo 的项目放名字的缩写；行下面是项目的真实融资轮次，没填轮次的不写这一行。
+    // 行首是头像：没有 logo 的项目放名字的缩写；行下面是项目的真实融资轮次，没填轮次的不写这一行；
+    // 行尾是项目状态，不再写第几天。
     expect(rows.map(textOf)).toEqual([
-      '星析星析科技B 轮第 38 天',
-      '曜途曜途科技第 21 天',
+      '星析星析科技B 轮执行中',
+      '曜途曜途科技Pitch',
     ])
 
     // 侧栏里是首页的六个标签和近期项目；机构不再单列一栏，投资人由「投资人」那一页去看。
@@ -304,6 +322,33 @@ describe('FA 工作台：名单', () => {
     expect(onNavigate.mock.calls.length).toBeGreaterThan(0)
   })
 
+  it('项目页的收放按钮按项目这一页算：首页开着也不串，点一下项目页的对话区就展开', async () => {
+    const { renderer, click } = await mount(clientOf())
+    const layerOf = (key: string) => renderer.root
+      .findAll((node) => node.type === 'section' && node.props['data-stage-key'] === key)[0]!
+    const toggleOf = () => renderer.root
+      .findAll((node) => node.type === 'button' && node.props.className === 'fa-chat-reopen')[0]!
+    // 首页概览那一页把对话区展开。
+    await act(async () => { toggleOf().props.onClick() })
+    await flush()
+    expect(layerOf('general').props['data-chat']).toBe('open')
+    // 切到一个没记过的项目：那一页默认收起，按钮跟着项目这一页，显示“展开对话”。
+    await click('星析科技', 'side')
+    expect(layerOf('project:proj-xingxi').props['data-chat']).toBe('closed')
+    expect(toggleOf().props['aria-label']).toBe('展开对话')
+    await act(async () => { toggleOf().props.onClick() })
+    await flush()
+    expect(layerOf('project:proj-xingxi').props['data-chat']).toBe('open')
+    expect(toggleOf().props['aria-label']).toBe('收起对话')
+    // 回首页：首页那一页仍按自己记着的开合画（开着）。
+    await act(async () => {
+      const tab = renderer.root.findAll((node) => node.type === 'button' && node.props['data-general-tab'] === 'overview')[0]
+      tab?.props.onClick()
+    })
+    await flush()
+    expect(layerOf('general').props['data-chat']).toBe('open')
+  })
+
   it('没有项目时给一句空状态；名单加载失败时如实显示原因', async () => {
     const empty = clientOf({ sidebar: async () => ({ pendingCount: 0, steps, projects: [], institutions: [] }) })
     const first = await mount(empty)
@@ -319,7 +364,7 @@ describe('FA 工作台：名单', () => {
 
 describe('FA 工作台：首页', () => {
   it('对话区只有真实对话：今天的简报不再写成一串消息，内容区照常', async () => {
-    const { renderer } = await mount(clientOf())
+    const { renderer } = await mount(clientOf({ today: async () => { throw new Error('网关忙') } }))
     expect(textOf(renderer.root.findByProps({ className: 'fa-chat' }))).not.toContain('今天有 2 项等你确认')
     expect(textOf(renderer.root.findByProps({ className: 'fa-chat' }))).not.toContain('建议记为「强兴趣」')
     // 内容区还在：身份行照常（内容区的标签在侧栏那一排）。
@@ -383,7 +428,8 @@ describe('FA 工作台：项目', () => {
 
   // 内容区换成五块以后，“动态”里不再按今天、更早分组；资料那块下面单独有测试。
   it('内容区的资料按类型筛选，文档和文件点了各走各的打开方式', async () => {
-    const { renderer, onOpenDocument, pageText } = await mount(clientOf())
+    // 这一条只验读不到时的样子：数据底座照本机没有数据通道时报错，整页不崩。
+    const { renderer, onOpenDocument, pageText } = await mount(clientOf(), vi.fn(), dataOf(true))
     const pageButton = async (label: string) => {
       const node = renderer.root
         .findAll((item) => item.type === 'button' && item.props.className !== 'fa-row' && item.props.className !== 'fa-tab')

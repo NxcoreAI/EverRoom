@@ -1,10 +1,13 @@
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import {
   CallToolRequestSchema,
+  ListResourcesRequestSchema,
   ListToolsRequestSchema,
+  ReadResourceRequestSchema,
   type JSONRPCMessage,
 } from "@modelcontextprotocol/sdk/types.js";
 import { ExchangeTransport } from "../agent/channel-mcp-host.js";
+import { listSkillResourcesForConnection } from "./context-guides.js";
 import type { AgentAccessService } from "./service.js";
 import type { AgentAccessTool } from "./tools-read.js";
 import type { AgentAccessState, ResolvedAgentConnection } from "./types.js";
@@ -23,11 +26,10 @@ import type { AgentAccessState, ResolvedAgentConnection } from "./types.js";
  */
 
 const SERVER_INSTRUCTIONS = [
-  "本服务器把谦恒资本的积累（Room、会话、文档、文件、记忆）按授权范围提供给外部 Agent。",
-  "推荐工作流：everroom_list_rooms 了解范围 → everroom_search 检索 → 命中项用 everroom_fetch 按 everroom:// URI 精读原文 → 引用时携带返回的 version 字段。",
-  "所有工具返回 structuredContent.status：ok / empty（换关键词或补问用户）/ no_permission（范围外，附所需能力）/ source_lost（换来源）/ parse_failed（换变体或来源）/ stale（版本过期，data 仍是最新内容）/ duplicate（提交重放，返回原结果）。",
-  "回写用 everroom_submit：submissionId 由你生成并在重试时复用（幂等）；候选（记忆/Wiki/偏好）进入待确认队列，未经用户确认不会写入长期记忆。",
-  "遇到失败先调用 everroom_get_status 判断是能力未开还是服务暂不可用，避免盲目重试。",
+  "本服务器作为 EverRoom Context 聚合层，把记忆层、用户画像层、知识管理/Room 层、文档文件与云盘层按授权范围提供给外部 Agent。",
+  "推荐工作流：先调用 everroom_get_status / everroom_guide 了解已授权层与指引 → everroom_get_profile 读取画像与偏好 → everroom_list / everroom_search / everroom_query_graph 收敛定位 → everroom_fetch 按 everroom:// URI 精读原文（引用时携带 version）。",
+  "所有工具返回 structuredContent.status：ok / empty / no_permission / source_lost / parse_failed / stale / duplicate / pending_review / invalid_input。",
+  "云盘读写（everroom_cloud_write / everroom_cloud_to_material）严格绑定 Room 挂载目录；回写用 everroom_submit（复用 submissionId 保证幂等），候选仅进待确认队列。",
 ].join(" ");
 
 /** isError 语义：ok/empty/stale/duplicate/pending_review 是正常业务结果，其余按工具错误上抛。 */
@@ -78,6 +80,13 @@ export class AgentAccessMcpHost {
     }
     const session = await this.sessions.get(connection.id)!;
     return (await session.transport.exchange(message as JSONRPCMessage)) as Record<string, unknown>[];
+  }
+
+  /** 连接范围/状态/令牌变更后失效进程内会话缓存，下次请求按新 scopes 重建工具面。 */
+  async invalidateConnection(connectionId: string): Promise<void> {
+    const session = this.sessions.get(connectionId);
+    this.sessions.delete(connectionId);
+    if (session) await (await session).server.close().catch(() => undefined);
   }
 
   /** DELETE /v1/mcp/agents：只结束进程内会话；连接本身与凭证不受影响。 */
@@ -133,7 +142,7 @@ export class AgentAccessMcpHost {
 
     const server = new Server(
       { name: "everroom-agent-access", version: "1.0.0" },
-      { capabilities: { tools: {} }, instructions: SERVER_INSTRUCTIONS },
+      { capabilities: { tools: {}, resources: {} }, instructions: SERVER_INSTRUCTIONS },
     );
     holder.server = server;
 
@@ -146,6 +155,46 @@ export class AgentAccessMcpHost {
         annotations: tool.annotations,
       })),
     }));
+
+    server.setRequestHandler(ListResourcesRequestSchema, async () => ({
+      resources: listSkillResourcesForConnection(connection).map((res) => ({
+        uri: res.uri,
+        name: res.name,
+        description: res.description,
+        mimeType: "text/markdown",
+      })),
+    }));
+
+    server.setRequestHandler(ReadResourceRequestSchema, async (request) => {
+      const uri = request.params.uri;
+      if (uri.startsWith("skill://everroom/")) {
+        const match = listSkillResourcesForConnection(connection).find((res) => res.uri === uri);
+        if (!match) {
+          throw new Error(`Resource not found or not permitted: ${uri}`);
+        }
+        return {
+          contents: [{ uri: match.uri, mimeType: "text/markdown", text: match.text }],
+        };
+      }
+      if (uri.startsWith("everroom://")) {
+        const fetchTool = tools.find((entry) => entry.name === "everroom_fetch");
+        if (!fetchTool) {
+          throw new Error(`everroom_fetch tool unavailable for resource: ${uri}`);
+        }
+        const startedAt = Date.now();
+        const result = await fetchTool.execute({ uri });
+        this.service.recordEvent(connection.id, "call", {
+          tool: "everroom_fetch",
+          status: result.status,
+          durationMs: Date.now() - startedAt,
+          detail: { resourceRead: true },
+        });
+        return {
+          contents: [{ uri, mimeType: "application/json", text: JSON.stringify(result) }],
+        };
+      }
+      throw new Error(`Unsupported resource URI: ${uri}`);
+    });
 
     server.setRequestHandler(CallToolRequestSchema, async (request) => {
       const name = request.params.name;

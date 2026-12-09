@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "everroom": {
+      "type": "http",
+      "url": "http://127.0.0.1:8790/v1/mcp/agents",
+      "headers": {
+        "Authorization": "Bearer <YOUR_EVR_TOKEN>"
+      }
+    }
+  }
+}

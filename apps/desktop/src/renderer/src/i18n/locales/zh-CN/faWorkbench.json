@@ -687,6 +687,8 @@
   "nav.investors": "投资人",
   "nav.name": "主导航",
   "nav.projects": "近期项目",
+  "nav.more": "显示更多（还有 {n} 个）",
+  "nav.less": "收起",
   "newProject.cancel": "取消",
   "newProject.create": "创建",
   "newProject.namePlaceholder": "给你的项目起个名字",
