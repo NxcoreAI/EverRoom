@@ -75,10 +75,7 @@ export function useFaSearchOpen(deps: FaSearchOpenDeps): (hit: FaSearchHit) => v
         return
       case 'message': {
         // 对话区收起着的时候看不见消息，先放回来（它只是藏着，会话还在）。
-        // 换页那一帧里最上面还是滑走的旧层：先记下“打开到的那一页要开着”，换好以后按它画。
-        if (faChatSwitching()) toggleFaChatPanel(true, null)
-        else if (target.roomId) toggleFaChatPanel(true, null)
-        else if (faChatTopScope() === 'general:overview') toggleFaChatPanel(true, null)
+        toggleFaChatPanel(true, null)
         if (target.roomId) openProject(target.roomId)
         else openGeneral()
         if (target.messageId) revealNode(`[data-fa-msg="${target.messageId}"]`, 6000)
