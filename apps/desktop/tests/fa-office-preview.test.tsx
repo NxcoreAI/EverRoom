@@ -4,7 +4,7 @@ import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { FaMaterialItem, FaProjectWorkbenchView, FaSidebarView, FaTodayView } from '../src/shared/fa-workbench'
-import { getEmbeddedOffice, releaseEmbeddedOffice } from '../src/renderer/src/components/context-room/ported/embeddedOffice'
+import { getEmbeddedOffice, releaseEmbeddedOffice } from '../src/renderer/src/fa-workbench/workspace/embeddedOffice'
 import { resetFaChatOpenForTests } from '../src/renderer/src/fa-workbench/chat/chatPanel'
 import { requestFaBlock } from '../src/renderer/src/fa-workbench/content/blockRequest'
 import { FaWorkbenchPage } from '../src/renderer/src/fa-workbench/FaWorkbenchPage'
@@ -14,7 +14,7 @@ import { FaOfficePreview } from '../src/renderer/src/fa-workbench/preview/FaOffi
 import { listenFaOfficeOpen, takeOverOfficeOpen } from '../src/renderer/src/fa-workbench/preview/officeOpen'
 import { LocaleProvider } from '../src/renderer/src/i18n/LocaleContext'
 
-vi.mock('../src/renderer/src/components/context-room/ContextRoomStateProvider', () => ({
+vi.mock('../src/renderer/src/fa-workbench/workspace/ContextRoomStateProvider', () => ({
   useContextRoomState: () => ({
     state: { rooms: [], deletedRooms: [] },
     setState: vi.fn(),

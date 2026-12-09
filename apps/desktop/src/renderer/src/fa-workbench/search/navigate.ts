@@ -3,9 +3,7 @@
  * “把那一行展开、滚到它”交给 reveal.ts。
  */
 import { useCallback } from 'react'
-import type { PageId } from '@/data/navigation'
-import type { SearchHitDto } from '../../../../shared/search'
-import { faChatSwitching, faChatTopScope, toggleFaChatPanel } from '../chat/chatPanel'
+import { toggleFaChatPanel } from '../chat/chatPanel'
 import { requestFaBlock } from '../content/blockRequest'
 import { clearFaReturn, setFaGeneralTab, type FaGeneralTab } from '../content/general/generalState'
 import { useFaWorkbench } from '../FaWorkbenchContext'
@@ -14,11 +12,8 @@ import { requestFaReveal, revealNode, whenDrawn } from './reveal'
 import type { FaSearchHit } from './types'
 
 export interface FaSearchOpenDeps {
-  onNavigate: (page: PageId) => void
   onOpenDocument: (target: { roomId: string; documentId: string }) => void
-  /** 不是工作台里的对话（全局面板自己的会话）：照原来的办法打开。 */
-  onOpenSession: (hit: SearchHitDto) => void
-  /** 文件库里不归任何项目的文件：去文件页，定位到它。 */
+  /** 文件库里不归任何项目的文件：直接打开发给系统应用。 */
   onOpenFile: (fileId: string) => void
 }
 
@@ -27,7 +22,7 @@ const OFFICE_OPEN_EVENT = 'nxcore:office:open'
 /** 返回“打开这一条”的函数。调用的地方在 React 的事件里，所以这里改了状态，事件结束时界面就画好了。 */
 export function useFaSearchOpen(deps: FaSearchOpenDeps): (hit: FaSearchHit) => void {
   const { view, openGeneral, openProject, openInstitution } = useFaWorkbench()
-  const { onNavigate, onOpenDocument, onOpenSession, onOpenFile } = deps
+  const { onOpenDocument, onOpenFile } = deps
   return useCallback((hit: FaSearchHit): void => {
     const { doc } = hit
     const target = doc.target
@@ -41,7 +36,6 @@ export function useFaSearchOpen(deps: FaSearchOpenDeps): (hit: FaSearchHit) => v
         // 搜索结果打开的项目不在来处那一摞里：以前记的来处不算数。
         clearFaReturn()
         openProject(target.roomId)
-        onNavigate('home')
         if (target.reveal) requestFaReveal(target.reveal)
         if (target.preview) {
           // 进了项目再把文件交给内容区：文件的原位预览只认挂在当前项目上的那一块。
@@ -59,7 +53,6 @@ export function useFaSearchOpen(deps: FaSearchOpenDeps): (hit: FaSearchHit) => v
         // 首页的内容区已经挂着：直接切页。还没挂（在项目里、机构页里，或者在应用的别的页上）：
         // 整摞换成首页，再切到这一页。
         const drawn = typeof document !== 'undefined' && document.querySelector('.fa-rail') !== null
-        onNavigate('home')
         if (view.kind === 'general' && drawn) {
           setFaGeneralTab(tab)
         } else {
@@ -73,20 +66,14 @@ export function useFaSearchOpen(deps: FaSearchOpenDeps): (hit: FaSearchHit) => v
       case 'institution':
         clearFaReturn()
         openInstitution(target.roomId)
-        onNavigate('home')
         return
       case 'libraryFile':
-        onNavigate('files')
         onOpenFile(target.fileId)
         return
       case 'document':
         onOpenDocument({ roomId: target.roomId, documentId: target.documentId })
         return
       case 'message': {
-        if (target.legacy) {
-          onOpenSession(target.legacy)
-          return
-        }
         // 对话区收起着的时候看不见消息，先放回来（它只是藏着，会话还在）。
         // 换页那一帧里最上面还是滑走的旧层：先记下“打开到的那一页要开着”，换好以后按它画。
         if (faChatSwitching()) toggleFaChatPanel(true, null)
@@ -94,10 +81,9 @@ export function useFaSearchOpen(deps: FaSearchOpenDeps): (hit: FaSearchHit) => v
         else if (faChatTopScope() === 'general:overview') toggleFaChatPanel(true, null)
         if (target.roomId) openProject(target.roomId)
         else openGeneral()
-        onNavigate('home')
         if (target.messageId) revealNode(`[data-fa-msg="${target.messageId}"]`, 6000)
         return
       }
     }
-  }, [onNavigate, onOpenDocument, onOpenFile, onOpenSession, openGeneral, openInstitution, openProject, view.kind])
+  }, [onOpenDocument, onOpenFile, openGeneral, openInstitution, openProject, view.kind])
 }

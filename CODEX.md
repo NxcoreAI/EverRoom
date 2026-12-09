@@ -10,7 +10,7 @@
 ## Component Architecture
 
 - Pages orchestrate state and routing. They should not contain large reusable views or long repeated markup blocks.
-- Put feature code under a feature directory, for example `components/context-room/`, with separate files for configuration, shared primitives, page views, panels, dialogs, and data adapters.
+- Put feature code under a feature directory, for example `fa-workbench/`, with separate files for configuration, shared primitives, page views, panels, dialogs, and data adapters.
 - Extract a component when it is reused, owns state, has a distinct layout responsibility, or makes its parent difficult to scan.
 - Prefer typed configuration arrays for navigation items, tabs, actions, and semantic icon tones.
 - Keep IPC and data access in page or feature controllers. Presentational components receive typed props and emit callbacks.

@@ -1,5 +1,5 @@
 import type { Translate } from '@/i18n/LocaleContext'
-import type { DisplayAgentToolCall } from '@/components/agent/agentRunActivity'
+import type { DisplayAgentToolCall } from '@/fa-workbench/agent/agentRunActivity'
 import { faMd } from '../brief'
 
 export type FaChatOutputKind = 'document' | 'file'

@@ -6,11 +6,12 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { FaProjectChat } from '../src/renderer/src/fa-workbench/chat/FaProjectChat'
 import { resetFaChatOpenForTests, toggleFaChatPanel, useFaChatOpen } from '../src/renderer/src/fa-workbench/chat/chatPanel'
 import { resetHandOffs } from '../src/renderer/src/fa-workbench/chat/handoff'
+import { addFaNoteDraft, clearFaNoteDraftsForTests, faNoteDraftsNow } from '../src/renderer/src/fa-workbench/chat/noteDrafts'
 import { noteExcerpt, noteWords, withNotes, type FaNoteDraft } from '../src/renderer/src/fa-workbench/chat/notes'
 import { listenFaOfficeAsk, takeOverOfficeAsk } from '../src/renderer/src/fa-workbench/preview/officeAsk'
 import { translate } from '../src/renderer/src/i18n/LocaleContext'
 
-vi.mock('../src/renderer/src/components/context-room/ContextRoomStateProvider', () => ({
+vi.mock('../src/renderer/src/fa-workbench/workspace/ContextRoomStateProvider', () => ({
   useContextRoomState: () => ({
     state: { rooms: [], deletedRooms: [] },
     setState: vi.fn(),
@@ -88,20 +89,19 @@ afterEach(() => {
   renderers.splice(0).forEach((renderer) => act(() => { renderer.unmount() }))
   resetHandOffs()
   resetFaChatOpenForTests()
+  clearFaNoteDraftsForTests()
   vi.unstubAllGlobals()
 })
 
 async function mount(options: { notes?: FaNoteDraft[] } = {}) {
   const fake = setup()
-  const onRemoveNote = vi.fn()
+  options.notes?.forEach((draft) => { addFaNoteDraft(draft) })
   let renderer!: Renderer
   await act(async () => {
     renderer = TestRenderer.create(
       <FaProjectChat
         roomId={ROOM}
         title="星析科技"
-        notes={options.notes}
-        onRemoveNote={onRemoveNote}
         onOpenDocument={vi.fn()}
       />,
     )
@@ -127,7 +127,7 @@ async function mount(options: { notes?: FaNoteDraft[] } = {}) {
     })
     await settle()
   }
-  return { ...fake, root, text, button, type, pressEnter, onRemoveNote }
+  return { ...fake, root, text, button, type, pressEnter }
 }
 
 /** 第几次 startRun 收到的两句话：交给助手的和给用户看的。 */
@@ -186,7 +186,7 @@ describe('项目对话里的待发送批注', () => {
     await view.pressEnter()
     expect(view.agent.startRun).toHaveBeenCalledTimes(1)
     expect(runInput(view.agent)).toEqual({ prompt: FIRST.message, displayPrompt: WORDS })
-    expect(view.onRemoveNote).toHaveBeenCalledWith('n1')
+    expect(faNoteDraftsNow().map((draft) => draft.id)).not.toContain('n1')
     // 气泡里是用户自己的原话，不是带着文件名和块号的那句。
     expect(view.text()).toContain(WORDS)
     expect(view.text()).not.toContain('我在 Word《')
@@ -198,15 +198,14 @@ describe('项目对话里的待发送批注', () => {
     await view.pressEnter()
     expect(runInput(view.agent).prompt).toBe(`都看看\n\n我在打开的文件的 2 处内容上做了批注，请逐条看原话处理：\n1) ${FIRST.message}\n2) ${note('n2', '这里的数字核对一下。').message}`)
     expect(runInput(view.agent).displayPrompt).toBe('都看看 我对这几处做了批注：① 这段改成更正式的说法 ② 这里的数字核对一下')
-    expect(view.onRemoveNote).toHaveBeenCalledWith('n1')
-    expect(view.onRemoveNote).toHaveBeenCalledWith('n2')
+    expect(faNoteDraftsNow()).toHaveLength(0)
   })
 
   it('发不出去时批注留在清单里，原因照旧显示在对话里', async () => {
     const view = await mount({ notes: [FIRST] })
     view.agent.startRun.mockRejectedValueOnce(new Error('模型没有配置'))
     await view.pressEnter()
-    expect(view.onRemoveNote).not.toHaveBeenCalled()
+    expect(faNoteDraftsNow().map((draft) => draft.id)).toEqual(['n1'])
     expect(view.text()).toContain('模型没有配置')
     expect(view.text()).toContain(WORDS)
   })
@@ -214,7 +213,7 @@ describe('项目对话里的待发送批注', () => {
   it('每条批注右边可以移除', async () => {
     const view = await mount({ notes: [FIRST] })
     await act(async () => { view.button('移除这条批注').props.onClick() })
-    expect(view.onRemoveNote).toHaveBeenCalledWith('n1')
+    expect(faNoteDraftsNow().map((draft) => draft.id)).not.toContain('n1')
   })
 
   it('没有批注时输入框空着不能发，和原来一样', async () => {
@@ -282,7 +281,7 @@ describe('文件里选中的内容发给助手', () => {
     await settle()
     expect(view.agent.startRun).not.toHaveBeenCalled()
     expect(seen.at(-1)).toBe(true)
-    // 开合按页记（v3 起存的是“页面记号 → 开合”的映射）：直接挂起来的这段对话算首页那一页。
+// 开合按页记（v3 起存的是“页面记号 → 开合”的映射）：直接挂起来的这段对话算首页那一页。
     expect(store.get('everroom:fa:chat-open:v3')).toBe('{"general:overview":"open"}')
   })
 

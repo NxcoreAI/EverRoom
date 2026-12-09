@@ -10,7 +10,7 @@ import type { FaCalendarEvent, FaDataApi, FaDeal, FaDealCallReport, FaDealTodo, 
 import type { FaWorkbenchClient } from '../src/renderer/src/fa-workbench/api'
 import { at } from '../src/renderer/src/mock-fa-data'
 
-vi.mock('../src/renderer/src/components/context-room/ContextRoomStateProvider', () => ({
+vi.mock('../src/renderer/src/fa-workbench/workspace/ContextRoomStateProvider', () => ({
   useContextRoomState: () => ({ state: { rooms: [], deletedRooms: [] }, setState: vi.fn(), backendReady: true, refreshFromBackend: async () => null }),
 }))
 
@@ -235,13 +235,11 @@ describe('档案：负责人、内部来源、团队、通话报告的参会人'
     expect(api.update.mock.calls.map((call) => call.slice(1, 3))).toEqual([['d-1', { deal_owner: 'user-3' }], ['d-1', { internal_source: 'user-1' }], ['d-1', { internal_source: null }]])
   })
 
-  it('通话报告的参会人：写的是名字；加一个人、移除一个人，存的都是登录账号的编号', async () => {
-    const rows = rowsOf([deal('d-1')], [report('d-1')])
+  it('通话报告的参会人：写的是名字；移除一个人，存的还是登录账号的编号', async () => {
+    const rows = rowsOf([deal('d-1')], [report('d-1', { internal_attendees: ['user-2', 'user-1'] })])
     const { renderer, api } = await mountProfile(rows, 'd-1')
     expect(textOf(renderer.root)).toContain('周岚')
-    await choose(renderer, '加一位参会人', 'user-1')
-    expect(api.update.mock.calls[0]?.slice(0, 3)).toEqual(['deal_call_reports', 'report-d-1', { internal_attendees: ['user-2', 'user-1'] }])
     await press(renderer, '移除 周岚')
-    expect(api.update.mock.calls[1]?.slice(0, 3)).toEqual(['deal_call_reports', 'report-d-1', { internal_attendees: ['user-1'] }])
+    expect(api.update.mock.calls[0]?.slice(0, 3)).toEqual(['deal_call_reports', 'report-d-1', { internal_attendees: ['user-1'] }])
   })
 })

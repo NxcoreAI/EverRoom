@@ -22,7 +22,7 @@ const roomStore = vi.hoisted(() => {
     }),
   }
 })
-vi.mock('../src/renderer/src/components/context-room/ContextRoomStateProvider', () => ({
+vi.mock('../src/renderer/src/fa-workbench/workspace/ContextRoomStateProvider', () => ({
   useContextRoomState: () => ({
     state: { rooms: roomStore.rooms(), deletedRooms: [] },
     setState: roomStore.setState,

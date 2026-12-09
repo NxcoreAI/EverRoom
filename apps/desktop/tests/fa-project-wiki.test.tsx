@@ -81,9 +81,9 @@ afterEach(() => {
 })
 
 describe('项目页的 wiki 标签', () => {
-  it('五个原有标签之外多一个 wiki，排在最后', () => {
-    expect(FA_CONTENT_BLOCKS.map((block) => block.id)).toEqual(['overview', 'progress', 'investors', 'resources', 'activity', 'wiki'])
-    expect(FA_CONTENT_BLOCKS.at(-1)?.label).toBe('faWorkbench:content.tab.wiki')
+  it('五个原有标签之外还有 wiki 和云盘', () => {
+    expect(FA_CONTENT_BLOCKS.map((block) => block.id)).toEqual(['overview', 'progress', 'investors', 'resources', 'activity', 'wiki', 'cloud'])
+    expect(FA_CONTENT_BLOCKS.find((block) => block.id === 'wiki')?.label).toBe('faWorkbench:content.tab.wiki')
   })
 
   it('有 wiki 时：默认落在概览页，左目录列出全部页面', async () => {

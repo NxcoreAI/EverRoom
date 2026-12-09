@@ -1,6 +1,6 @@
 import { ArrowLeftFromLine, PanelLeft, Plus, Search } from 'lucide-react'
 import { useCallback, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
-import type { PageId } from '@/data/navigation'
+import type { PageId } from './page'
 import { useLocale } from '@/i18n/LocaleContext'
 import type { FaSidebarProject } from '../../../shared/fa-workbench'
 import { FaFace } from './avatar'

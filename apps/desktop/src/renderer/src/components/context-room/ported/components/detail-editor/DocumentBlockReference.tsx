@@ -33,7 +33,7 @@ import {
   documentBlockReferenceInvalidationMatches,
   invalidateDocumentBlockReferences,
   type DocumentBlockReferenceInvalidation,
-} from './documentBlockReferenceInvalidation'
+} from '@/fa-workbench/workspace/documentBlockReferenceInvalidation'
 import { resolveDocumentBlockReference } from './documentBlockReferenceResolver'
 import './DocumentBlockReference.css'
 

@@ -7,8 +7,6 @@
  */
 import { createStore, useStore } from './store'
 import { FA_INBOX_OPEN_EVENT, requestInboxOpen } from '../inbox-details'
-import { pageLabels, type PageId } from '@/data/navigation'
-import { useFaWorkbench } from '../../FaWorkbenchContext'
 
 export type FaGeneralTab = 'overview' | 'projects' | 'investors' | 'events' | 'calendar' | 'contacts'
 
@@ -21,11 +19,10 @@ export const FA_GENERAL_TABS: ReadonlyArray<{ readonly id: FaGeneralTab; readonl
   { id: 'contacts', label: 'faWorkbench:g.tab.contacts' },
 ]
 
-/** 二级页的「返回」回到哪：首页的某一页、某个项目，或者应用的别的页（文件、资料、记忆……）。 */
+/** 二级页的「返回」回到哪：首页的某一页，或者某个项目。 */
 export type FaReturn =
   | { kind: 'general'; tab: FaGeneralTab }
   | { kind: 'project'; roomId: string }
-  | { kind: 'page'; page: PageId }
 
 /** 压在上面的那一层是什么：二层页或项目页。 */
 export type FaNavTarget =
@@ -88,7 +85,7 @@ export function rememberFromTab(): void {
  */
 export function rememberEntry(
   target: FaNavTarget | null,
-  where: { homeLaidOut: boolean; root: FaNavTarget | null; away?: PageId | null },
+  where: { homeLaidOut: boolean; root: FaNavTarget | null },
   /**
    * 同一层里换了一条（机构档案点进它的投资人、换一家机构）：来处不变。
    * investors 是投资人分区里的几层之间；layer 是这一层自己换家。
@@ -98,9 +95,7 @@ export function rememberEntry(
   const { back, target: last } = tabStore.get()
   const base: FaReturn = where.homeLaidOut
     ? { kind: 'general', tab: tabStore.get().tab }
-    : where.away
-      ? { kind: 'page', page: where.away }
-      : where.root?.kind === 'project'
+    : where.root?.kind === 'project'
         ? { kind: 'project', roomId: where.root.roomId }
         : { kind: 'general', tab: 'overview' }
   if (target === null) {
@@ -138,15 +133,7 @@ export function faReturnLabel(back: FaReturn | null, t: (key: string, params?: R
   if (!back) return undefined
   const name = back.kind === 'general'
     ? t(FA_GENERAL_TABS.find((option) => option.id === back.tab)?.label ?? 'faWorkbench:g.tab.overview')
-    : back.kind === 'project'
-      ? null
-      : t(pageLabels[back.page])
+    : null
   return name === null ? t('faWorkbench:obj.backProject') : t('faWorkbench:obj.backTo', { name })
 }
 
-/** 走「返回」：从应用的别的页进来时，请应用把页面换回去。 */
-export function useFaReturnAction(): { back: FaReturn | null; run: () => void } {
-  const back = useFaReturn()
-  const { navigate } = useFaWorkbench()
-  return { back, run: () => { if (back?.kind === 'page') navigate?.(back.page) } }
-}

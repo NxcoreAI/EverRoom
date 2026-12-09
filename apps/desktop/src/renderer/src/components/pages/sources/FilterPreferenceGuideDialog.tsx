@@ -2,7 +2,6 @@ import { useEffect, useState } from 'react'
 import { ArrowRight, Settings2, X } from 'lucide-react'
 import { useLocale } from '@/i18n/LocaleContext'
 import { useConnectorProviders } from './useConnectorProviders'
-import { MEMORY_TAB_EVENT } from '../../MemoryPipelineStatus'
 
 /**
  * 首次连接某类连接器（gmail / google-calendar / google-docs / notion …）后的
@@ -95,8 +94,6 @@ export function FilterPreferenceGuideDialog({ provider, onClose }: {
         <footer className="filter-guide-foot">
           <button type="button" className="ghost" onClick={() => {
             onClose()
-            window.dispatchEvent(new CustomEvent('nxcore:app:navigate', { detail: { page: 'memory' } }))
-            window.dispatchEvent(new CustomEvent(MEMORY_TAB_EVENT, { detail: { tab: 'filter-rules' } }))
           }}>
             <ArrowRight aria-hidden="true" strokeWidth={1.7} />
             {t('surface:filterGuide.goToRules')}

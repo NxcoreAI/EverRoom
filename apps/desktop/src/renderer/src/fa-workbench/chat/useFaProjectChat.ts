@@ -1,9 +1,9 @@
 import { useMemo } from 'react'
 import type { AgentActiveDocumentContext, AgentRoomReference } from '@nxcore/agent-contract'
-import { useContextRoomState } from '@/components/context-room/ContextRoomStateProvider'
-import type { ContextRoomRecord } from '@/components/context-room/ported/types'
-import { SCOPED_CONVERSATION_PAGE_LABEL_PREFIX, type AgentSessionScope } from '@/components/agent/agentSessionScope'
-import { useAgentSession } from '@/components/agent/useAgentSession'
+import { useContextRoomState } from '@/fa-workbench/workspace/ContextRoomStateProvider'
+import type { ContextRoomRecord } from '@/fa-workbench/workspace/roomTypes'
+import { SCOPED_CONVERSATION_PAGE_LABEL_PREFIX, type AgentSessionScope } from '@/fa-workbench/agent/agentSessionScope'
+import { useAgentSession } from '@/fa-workbench/agent/useAgentSession'
 
 /** FA 项目对话在网关里的页面名。全局面板的会话叫“Agent”，两边互不列出。 */
 export const FA_CHAT_PAGE_LABEL = `${SCOPED_CONVERSATION_PAGE_LABEL_PREFIX}项目`

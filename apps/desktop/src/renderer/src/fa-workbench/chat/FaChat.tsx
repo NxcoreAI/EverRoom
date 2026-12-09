@@ -8,14 +8,15 @@ import {
   findPendingAgentDocumentSelection,
   type AgentDocumentSelectionItem,
   type PendingAgentDocumentSelection,
-} from '@/components/agent/agentDocumentSelection'
-import type { useAgentSession } from '@/components/agent/useAgentSession'
+} from '@/fa-workbench/agent/agentDocumentSelection'
+import type { useAgentSession } from '@/fa-workbench/agent/useAgentSession'
 import { useLocale } from '@/i18n/LocaleContext'
 import { faLinkTarget } from '../brief'
 import { FA_MATERIALS_CHANGED_EVENT } from '../rail/FaMaterialsList'
 import { FaMarkdown, FaMessage, FaThread } from '../thread'
 import { FaTrace } from './FaTrace'
 import { noteExcerpt, noteWords, withNotes, type FaChatNote } from './notes'
+import { removeFaNoteDraft } from './noteDrafts'
 import { friendlyRunError } from './runError'
 import {
   dismissedRequests, findPendingProjectRequest, rememberDismissal, type FaChatProject, type FaProjectRequest,
@@ -129,7 +130,6 @@ export function FaChat({
   projects,
   onOpenDocument,
   notes,
-  onRemoveNote,
   onHandOff,
   onOpenProject,
   onOpenInstitution,
@@ -149,7 +149,6 @@ export function FaChat({
   roomTitle: string | null
   /** 攒着还没发给助手的批注：在文件里选中一段写下的话。发下一条消息时一并带过去。 */
   notes?: readonly FaChatNote[]
-  onRemoveNote?: (id: string) => void
   /** 工作台里的项目。 */
   projects: FaChatProject[]
   onOpenDocument: (roomId: string, documentId: string) => void
@@ -402,7 +401,7 @@ export function FaChat({
       return
     }
     // 返回 null 是排队（或会话还在起步），还没真正发出：批注留着，发出以后再移除。
-    if (withQueued && result !== null) queued.forEach((note) => onRemoveNote?.(note.id))
+    if (withQueued && result !== null) queued.forEach((note) => removeFaNoteDraft(note.id))
   }
 
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
@@ -591,7 +590,7 @@ export function FaChat({
                   className="fa-note-remove"
                   aria-label={t('faWorkbench:chat.noteRemove')}
                   title={t('faWorkbench:chat.noteRemove')}
-                  onClick={() => { onRemoveNote?.(note.id) }}
+                  onClick={() => { removeFaNoteDraft(note.id) }}
                 >
                   <X strokeWidth={1.8} aria-hidden="true" />
                 </button>

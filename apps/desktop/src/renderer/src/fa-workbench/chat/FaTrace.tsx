@@ -37,8 +37,8 @@ import {
   type AgentRunActivity,
   type AgentToolKind,
   type DisplayAgentToolCall,
-} from '@/components/agent/agentRunActivity'
-import { localizeAgentActivityText } from '@/components/agent/AgentExecutionTimeline'
+} from '@/fa-workbench/agent/agentRunActivity'
+import { localizeAgentActivityText } from './activityText'
 import './chat.css'
 
 const KIND_ICON: Record<AgentToolKind, typeof Wrench> = {

@@ -113,9 +113,7 @@ export function contentGroups(
         note: when,
         alert: false,
         avatar: project && roomId ? { type: 'face', roomId, name: project.title } : { type: 'general' },
-        target: mine
-          ? { kind: 'message', roomId: project && roomId ? roomId : null, messageId: item.refId }
-          : { kind: 'message', roomId: null, messageId: null, legacy: item },
+        target: { kind: 'message', roomId: mine && project && roomId ? roomId : null, messageId: item.refId },
         rank, at, fields: [], hay: '',
       }
       chat.push(hitOf(doc, named(doc.title) ? NAME_SCORE : CONTENT_SCORE))

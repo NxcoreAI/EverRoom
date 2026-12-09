@@ -1,8 +1,8 @@
 import { LayoutGrid, PanelLeft, Plus, Server } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 
-import type { PageId } from '@/data/navigation'
-import { SourceIcon } from '@/components/pages/sources/SourceIcon'
+import type { PageId } from './page'
+import { SourceIcon } from './SourceIcon'
 import { useAccount } from '@/state/AccountContext'
 import type { GatewayState, GatewayStatus } from '../../../shared/sources'
 import { useLocale } from '@/i18n/LocaleContext'
@@ -42,12 +42,18 @@ export function FaSidebar({
   navMode = 'full',
   onToggleNav,
   onOpenSearch,
+  onOpenSettings,
+  onOpenConnect,
 }: {
   activePage: PageId
   onNavigate: (page: PageId) => void
   navMode?: FaNavMode
   onToggleNav?: () => void
   onOpenSearch?: () => void
+  /** 左下角的头像：打开设置弹窗。 */
+  onOpenSettings?: () => void
+  /** 底部的“连接应用”：打开连接应用弹窗。 */
+  onOpenConnect?: () => void
 }) {
   const { t } = useLocale()
   const [gatewayStatus, setGatewayStatus] = useState<GatewayStatus>(INITIAL_GATEWAY_STATUS)
@@ -127,12 +133,12 @@ export function FaSidebar({
   const settingsLabel = t('surface:navigation.settings')
   const connectLabel = t('faWorkbench:connect.title')
   const meButton = (
-    <button type="button" className="fa-side-me" title={settingsLabel} aria-label={settingsLabel} onClick={() => onNavigate('settings')}>
+    <button type="button" className="fa-side-me" title={settingsLabel} aria-label={settingsLabel} onClick={onOpenSettings}>
       <span aria-hidden="true">{accountName.slice(0, 1).toUpperCase()}</span>
     </button>
   )
   const connectButton = (
-    <button type="button" className="fa-side-connect" title={connectLabel} aria-label={connectLabel} onClick={() => onNavigate('sources')}>
+    <button type="button" className="fa-side-connect" title={connectLabel} aria-label={connectLabel} onClick={onOpenConnect}>
       {collapsed ? (
         <LayoutGrid strokeWidth={1.8} aria-hidden="true" />
       ) : (

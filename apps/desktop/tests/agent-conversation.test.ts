@@ -1,12 +1,12 @@
 import type { AgentMessage } from '@nxcore/agent-contract'
 import { describe, expect, it } from 'vitest'
 
-import { parseAgentRoomSelectionResult } from '../src/renderer/src/components/agent/agentRoomSelection'
-import { parseAgentDocumentIntentResult } from '../src/renderer/src/components/agent/agentDocumentIntent'
+import { parseAgentRoomSelectionResult } from '../src/renderer/src/fa-workbench/agent/agentRoomSelection'
+import { parseAgentDocumentIntentResult } from '../src/renderer/src/fa-workbench/agent/agentDocumentIntent'
 import {
   mergePendingAgentMessages,
-} from '../src/renderer/src/components/agent/useAgentSession'
-import { buildAgentRunContext } from '../src/renderer/src/components/agent/agentRunContext'
+} from '../src/renderer/src/fa-workbench/agent/useAgentSession'
+import { buildAgentRunContext } from '../src/renderer/src/fa-workbench/agent/agentRunContext'
 
 function message(id: string, content: string): AgentMessage {
   return {

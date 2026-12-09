@@ -10,10 +10,9 @@
  */
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ChangeEvent, type CompositionEvent, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
 import { ChevronRight, Search, X } from 'lucide-react'
-import type { PageId } from '@/data/navigation'
+import type { PageId } from '../page'
 import '@/components/search/search-i18n'
 import { useLocale } from '@/i18n/LocaleContext'
-import type { SearchHitDto } from '../../../../shared/search'
 import type { FaPresenceMood } from '../../../../shared/fa-workbench'
 import { useFaLibrary } from '../content/FaLibrary'
 import { useFaProjectList } from '../content/FaProjectList'
@@ -32,9 +31,7 @@ import './search.css'
 export interface SearchPaletteProps {
   open: boolean
   onClose: () => void
-  onNavigate: (page: PageId) => void
   onOpenDocument: (target: { roomId: string; documentId: string }) => void
-  onOpenSession: (hit: SearchHitDto) => void
   onOpenFile: (fileId: string) => void
 }
 
@@ -78,7 +75,7 @@ export function SearchPalette({ open, ...rest }: SearchPaletteProps): ReactNode 
   return open ? <FaSearchPanel {...rest} /> : null
 }
 
-function FaSearchPanel({ onClose, onNavigate, onOpenDocument, onOpenSession, onOpenFile }: PanelProps) {
+function FaSearchPanel({ onClose, onOpenDocument, onOpenFile }: PanelProps) {
   const { t, locale } = useLocale()
   const { rows, error: rowsError } = useFaLibrary()
   const projects = useFaProjectList()
@@ -100,7 +97,7 @@ function FaSearchPanel({ onClose, onNavigate, onOpenDocument, onOpenSession, onO
   const rootRef = useRef<HTMLDivElement>(null)
   // 关掉以后焦点还给它原来的地方（侧栏的搜索按钮、刚才在用的输入框）。点了结果跳走的不管。
   const opener = useRef<HTMLElement | null>(typeof document !== 'undefined' ? (document.activeElement as HTMLElement | null) : null)
-  const openHit = useFaSearchOpen({ onNavigate, onOpenDocument, onOpenSession, onOpenFile })
+  const openHit = useFaSearchOpen({ onOpenDocument, onOpenFile })
 
   useEffect(() => {
     inputRef.current?.focus()

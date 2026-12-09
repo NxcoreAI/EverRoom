@@ -1,8 +1,8 @@
 import { ArrowLeft } from 'lucide-react'
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { useLocale } from '@/i18n/LocaleContext'
-import { releaseEmbeddedOffice, setEmbeddedOffice } from '@/components/context-room/ported/embeddedOffice'
-import { attachOfficeViewport, type OfficeViewportAttachment } from '@/components/context-room/ported/officeViewport'
+import { releaseEmbeddedOffice, setEmbeddedOffice } from '@/fa-workbench/workspace/embeddedOffice'
+import { attachOfficeViewport, type OfficeViewportAttachment } from '@/fa-workbench/workspace/officeViewport'
 import './preview.css'
 
 type Failure =

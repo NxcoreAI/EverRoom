@@ -27,7 +27,7 @@ import { faDataFailureMessage } from '../src/shared/fa-data'
 import { at, day } from '../src/renderer/src/mock-fa-data'
 
 // 新建项目的弹窗要读房间状态；这里给一个最小的状态仓。
-vi.mock('../src/renderer/src/components/context-room/ContextRoomStateProvider', () => ({
+vi.mock('../src/renderer/src/fa-workbench/workspace/ContextRoomStateProvider', () => ({
   useContextRoomState: () => ({ state: { rooms: [], deletedRooms: [] }, setState: vi.fn(), backendReady: true, refreshFromBackend: async () => null }),
 }))
 
@@ -824,14 +824,14 @@ describe('首页“通讯录”页、标签栏、档案页的进出', () => {
     expect(names()).toHaveLength(9)
   })
 
-  it('打开二级页时记来处：从应用的别的页进来就是那一页；打开另一层时重记', async () => {
+  it('打开二级页时记来处：首页挂着就是首页那一页；打开另一层时重记', async () => {
     const m = await load()
     m.setFaGeneralTab('events')
     m.rememberEntry({ kind: 'event', eventId: 'e-1' }, { homeLaidOut: true, root: null })
     expect(m.faReturnNow()).toEqual({ kind: 'general', tab: 'events' })
-    // 首页没挂着、从应用的别的页进来：来处是那一页
-    m.rememberEntry({ kind: 'institution', roomId: 'inst-1' }, { homeLaidOut: false, root: null, away: 'files' })
-    expect(m.faReturnNow()).toEqual({ kind: 'page', page: 'files' })
+    // 首页没挂着、上面也没有项目：来处换成首页的概览
+    m.rememberEntry({ kind: 'institution', roomId: 'inst-1' }, { homeLaidOut: false, root: null })
+    expect(m.faReturnNow()).toEqual({ kind: 'general', tab: 'overview' })
     m.clearFaReturn()
     expect(m.faReturnNow()).toBeNull()
   })

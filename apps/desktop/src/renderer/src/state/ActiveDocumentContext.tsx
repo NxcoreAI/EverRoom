@@ -14,7 +14,7 @@ import {
   normalizeCursorAnchorCandidate,
   type ActiveDocumentAnchorMode,
   type ActiveDocumentDescriptor,
-} from '@/components/agent/activeDocumentContext'
+} from '@/fa-workbench/agent/activeDocumentContext'
 
 export interface ActiveDocumentFlushResult {
   title?: string

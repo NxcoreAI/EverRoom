@@ -14,7 +14,7 @@ const roomStore = vi.hoisted(() => {
   const setState = vi.fn()
   return { setState, rooms: [] as Array<Record<string, unknown>> }
 })
-vi.mock('../src/renderer/src/components/context-room/ContextRoomStateProvider', () => ({
+vi.mock('../src/renderer/src/fa-workbench/workspace/ContextRoomStateProvider', () => ({
   useContextRoomState: () => ({
     state: { rooms: roomStore.rooms, deletedRooms: [] },
     setState: roomStore.setState,
@@ -85,12 +85,13 @@ async function mount(element: React.ReactElement) {
 }
 
 describe('FA 名单一栏', () => {
-  it('底部是账号和“连接应用”；点账号进设置，点胶囊进连接应用；没有录音、设置、导入资料的行', async () => {
-    const onNavigate = vi.fn()
+  it('底部是账号和“连接应用”；点账号和胶囊各开一个弹窗；没有录音、设置、导入资料的行', async () => {
+    const onOpenSettings = vi.fn()
+    const onOpenConnect = vi.fn()
     const renderer = await mount(
       <FaOwnershipProvider>
         <FaWorkbenchProvider client={client}>
-          <FaSidebar activePage="home" onNavigate={onNavigate} />
+          <FaSidebar activePage="home" onNavigate={vi.fn()} onOpenSettings={onOpenSettings} onOpenConnect={onOpenConnect} />
         </FaWorkbenchProvider>
       </FaOwnershipProvider>,
     )
@@ -106,12 +107,12 @@ describe('FA 名单一栏', () => {
     expect(textOf(me!)).toBe('林')
     expect(me!.props['aria-label']).toBe('设置')
     await act(async () => { me!.props.onClick() })
-    expect(onNavigate.mock.calls).toEqual([['settings']])
+    expect(onOpenSettings).toHaveBeenCalledTimes(1)
 
     const connect = renderer.root.findAll((node) => node.type === 'button').find((node) => node.props.className === 'fa-side-connect')
     expect(textOf(connect!)).toBe('连接应用')
     await act(async () => { connect!.props.onClick() })
-    expect(onNavigate.mock.calls).toEqual([['settings'], ['sources']])
+    expect(onOpenConnect).toHaveBeenCalledTimes(1)
   })
 
   it('胶囊上带已连接应用的图标，最多三个', async () => {
@@ -187,12 +188,13 @@ describe('FA 名单一栏', () => {
   })
 
   it('收成窄栏后，底部从上到下是展开、新建项目、连接应用、账号头像；加号打开新建项目弹窗', async () => {
-    const onNavigate = vi.fn()
+    const onOpenSettings = vi.fn()
+    const onOpenConnect = vi.fn()
     const onToggleNav = vi.fn()
     const renderer = await mount(
       <FaOwnershipProvider>
         <FaWorkbenchProvider client={client}>
-          <FaSidebar activePage="home" onNavigate={onNavigate} navMode="rail" onToggleNav={onToggleNav} />
+          <FaSidebar activePage="home" onNavigate={vi.fn()} navMode="rail" onToggleNav={onToggleNav} onOpenSettings={onOpenSettings} onOpenConnect={onOpenConnect} />
         </FaWorkbenchProvider>
       </FaOwnershipProvider>,
     )
@@ -206,7 +208,8 @@ describe('FA 名单一栏', () => {
     closeFaDialog()
     await act(async () => { buttons[2]!.props.onClick() })
     await act(async () => { buttons[3]!.props.onClick() })
-    expect(onNavigate.mock.calls).toEqual([['sources'], ['settings']])
+    expect(onOpenConnect).toHaveBeenCalledTimes(1)
+    expect(onOpenSettings).toHaveBeenCalledTimes(1)
     // 窄栏里的“连接应用”只有一个图标，没有文字。
     expect(textOf(buttons[2]!)).toBe('')
   })

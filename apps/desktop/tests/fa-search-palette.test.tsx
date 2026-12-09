@@ -16,7 +16,7 @@ import { SearchPalette } from '../src/renderer/src/fa-workbench/search/FaSearchP
 import { LocaleProvider } from '../src/renderer/src/i18n/LocaleContext'
 import { at, mockFaData } from '../src/renderer/src/mock-fa-data'
 
-vi.mock('../src/renderer/src/components/context-room/ContextRoomStateProvider', () => ({
+vi.mock('../src/renderer/src/fa-workbench/workspace/ContextRoomStateProvider', () => ({
   useContextRoomState: () => ({ state: { rooms: [], deletedRooms: [] }, setState: vi.fn(), backendReady: true, refreshFromBackend: async () => null }),
 }))
 
@@ -27,7 +27,6 @@ interface Calls {
   close: number
   navigate: string[]
   documents: unknown[]
-  sessions: unknown[]
   files: string[]
   searches: SearchRequestDto[]
 }
@@ -42,7 +41,7 @@ const hasClass = (node: Node, name: string): boolean => typeof node.props?.class
 const CALLS_KEY = '__faSearchPaletteCalls'
 type WithCalls = typeof globalThis & { [CALLS_KEY]?: Calls; __faSearchHits?: SearchPageDto['items'] }
 const globals = globalThis as WithCalls
-const calls = (): Calls => globals[CALLS_KEY] ?? (globals[CALLS_KEY] = { close: 0, navigate: [], documents: [], sessions: [], files: [], searches: [] })
+const calls = (): Calls => globals[CALLS_KEY] ?? (globals[CALLS_KEY] = { close: 0, navigate: [], documents: [], files: [], searches: [] })
 
 const storage = new Map<string, string>()
 /** 焦点、滚动这些落在元素上的动作，测试环境里给一个什么都接的假节点。 */
@@ -110,9 +109,7 @@ async function mount(open = true, prepare?: () => void): Promise<TestRenderer> {
           <SearchPalette
             open={open}
             onClose={() => { calls().close += 1 }}
-            onNavigate={(page) => { calls().navigate.push(String(page)) }}
             onOpenDocument={(target) => { calls().documents.push(target) }}
-            onOpenSession={(hit) => { calls().sessions.push(hit) }}
             onOpenFile={(fileId) => { calls().files.push(fileId) }}
           />
         </FaWorkbenchProvider>
@@ -202,7 +199,6 @@ describe('搜索面板', () => {
     await press(renderer, 'ArrowUp')
     expect(pickedKey(renderer)).toBe(keys[0])
     await press(renderer, 'Enter')
-    expect(calls().navigate).toEqual(['home'])
     expect(calls().close).toBe(1)
     expect(probe(renderer)).toBe('general:investors')
   })
@@ -212,7 +208,6 @@ describe('搜索面板', () => {
     await type(renderer, '尽调问题清单')
     await press(renderer, 'Enter')
     expect(probe(renderer)).toBe('project:proj-jianshan')
-    expect(calls().navigate).toEqual(['home'])
   })
 
   it('Esc 关掉；用输入法选字时的回车和 Esc 是给输入法的', async () => {
@@ -312,10 +307,9 @@ describe('搜索面板', () => {
     await flush(60)
     const dispatched = (window.dispatchEvent as unknown as { mock: { calls: unknown[][] } }).mock.calls.map(([event]) => event as { type: string; detail: { fileId: string; originalName: string } })
     expect(dispatched.map((event) => `${event.type} ${String(event.detail?.fileId ?? '')}`)).toContain('nxcore:office:open file-teaser')
-    expect(calls().navigate).toEqual(['home'])
   })
 
-  it('不是工作台里的对话：照原来的办法交给外壳打开', async () => {
+  it('不是工作台里的对话：同样回到工作台首页', async () => {
     globals.__faSearchHits = [
       { id: 'm:9', itemType: 'message', refId: 'msg-9', title: '产品调研', snippet: '定价方案要改。', sourceKind: null, roomIds: [], occurredAt: null, ingestedAt: at(1), timeBasis: 'ingested', versionLabel: null, fileVersionId: null, status: 'indexed', sessionId: 'legacy-1', pageId: 'home' },
     ]
@@ -324,7 +318,6 @@ describe('搜索面板', () => {
     await flush(320)
     expect(groups(renderer)).toEqual(['对话'])
     await press(renderer, 'Enter')
-    expect(calls().sessions).toEqual([expect.objectContaining({ sessionId: 'legacy-1' })])
     expect(calls().close).toBe(1)
   })
 })

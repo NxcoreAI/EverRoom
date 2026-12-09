@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
-import { providerIconKind } from '@/components/pages/sources/sourceKinds'
-import type { SourceIconKind } from '@/components/pages/sources/SourceIcon'
+import { providerIconKind } from './sourceKinds'
+import type { SourceIconKind } from './SourceIcon'
 
 const REFRESH_MS = 30_000
 

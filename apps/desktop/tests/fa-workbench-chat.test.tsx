@@ -25,7 +25,7 @@ import { projectLine } from '../src/renderer/src/fa-workbench/chat/runContext'
 import { resetStarterPromptsForTests } from '../src/renderer/src/fa-workbench/chat/starterPrompts'
 import { translate } from '../src/renderer/src/i18n/LocaleContext'
 
-vi.mock('../src/renderer/src/components/context-room/ContextRoomStateProvider', () => ({
+vi.mock('../src/renderer/src/fa-workbench/workspace/ContextRoomStateProvider', () => ({
   useContextRoomState: () => ({
     state: { rooms: [], deletedRooms: [] },
     setState: vi.fn(),

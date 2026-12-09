@@ -8,6 +8,9 @@
 
 .app-shell[data-shell='fa'] {
   --fa-side-rail: 86px;
+  /* 完整一栏的宽度由外壳按窗口给（--fa-nav-width）；窄栏按 --fa-side-rail 固定。 */
+  --nav-width: var(--fa-nav-width, var(--fa-sidebar));
+  --fa-sidebar: var(--nav-width, 248px);
 }
 
 /* ===== 底色 ===== */
@@ -54,13 +57,6 @@
 
 .app-shell[data-shell='fa'][data-fa-bare='true'][data-mac-desktop='true'] .fa-side-top {
   padding-left: 80px;
-}
-
-/* 顶上的横版标识：谦恒资本 HKirin。 */
-.fa-side-brand {
-  display: block;
-  height: 22px;
-  margin-right: auto;
 }
 
 /* 工具按钮：28 像素的圆角方块，平时透明，悬停时浮出一层半透明白。 */
