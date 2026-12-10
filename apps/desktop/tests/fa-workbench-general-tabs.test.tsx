@@ -702,6 +702,33 @@ describe('首页“日历”页', () => {
     expect(rowsOf(renderer).map((node) => node.props['data-cal-row'])).toEqual(['e-proj', 'e-later'])
   })
 
+  it('参会人：离职的人不出现在新选的名单里；旧日程里已有的离职参会人仍显示、点得掉；名单里没有的编号也显示', async () => {
+    const m = await load()
+    const withGone = [...profiles, profile('p-gone', '钱锋', { in_directory: false })]
+    const rows = {
+      ...calRows,
+      profiles: withGone,
+      calendar_events: [
+        event('e-old', at(0, 8), at(0, 9), { meeting_name: '以前开的会', attendees: ['p-me', 'p-gone', 'p-left'] }),
+        ...(calRows.calendar_events as FaCalendarEvent[]),
+      ],
+    } as unknown as FaLibraryRows
+    const renderer = await mount(m, apiOf(rows), <m.CalendarPage onOpenProject={vi.fn()} />)
+    const CAL_FORM = 'fa-g-cal-form'
+    const pills = () => byClass(renderer, 'fa-g-cal-pills')[1]!.findAll((node) => node.type === 'button')
+    // 旧日程：已有的离职参会人还在，而且连着
+    await clickNode(rowsOf(renderer).find((node) => node.props['data-cal-row'] === 'e-old'), '旧日程')
+    expect(pills().map(textOf)).toEqual(['李展萍', '周岚', '钱锋', 'p-left'])
+    expect(pills().filter((node) => node.props['aria-pressed'] === true).map(textOf)).toEqual(['李展萍', '钱锋', 'p-left'])
+    // 点掉离职的那位：从这一场里去掉，旁边那位名单里没有的还连着
+    await clickNode(pills()[2], '钱锋')
+    expect(pills().map(textOf)).toEqual(['李展萍', '周岚', 'p-left'])
+    expect(pills().filter((node) => node.props['aria-pressed'] === true).map(textOf)).toEqual(['李展萍', 'p-left'])
+    // 新建日程：名单里只有在职的人
+    await click(renderer, '添加日程')
+    expect(pills().map(textOf)).toEqual(['李展萍', '周岚'])
+  })
+
   it('添加日程：开始改了结束跟着挪；新的一场不挂项目；存完回到那一场', async () => {
     const m = await load()
     const data = apiOf(calRows)
