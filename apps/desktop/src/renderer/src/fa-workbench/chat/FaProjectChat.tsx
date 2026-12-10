@@ -90,6 +90,7 @@ export function FaProjectChat({
       onOpenDocument={(owner, documentId) => { onOpenDocument({ roomId: owner, documentId }) }}
       onOpenInstitution={onOpenInstitution}
       asides={briefOpen ? briefSourceAsides(new Date().toISOString()) : []}
+      materials
     />
   )
 }
