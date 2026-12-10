@@ -106,6 +106,15 @@ function EventForm({ event, date, types, places, rows, confirming, onCancel, onS
   const patch = <K extends keyof FaEventDraft>(key: K, value: FaEventDraft[K]): void => { setDraft((current) => ({ ...current, [key]: value })) }
   // 这一场原来的类型不在可选的几种里时也列进来，免得一保存就丢了
   const allTypes = draft.type && !types.includes(draft.type) ? [...types, draft.type] : types
+  // 参会人：离职的人不再出现在新选的名单里；已经选上的人即使后来离职也留着，同 PeopleSelect 的“名单外的值也留得住”。
+  // 排在一场里的会上、但同事表里已经没有的编号，也补成一个胶囊，让人看得见、点得掉。
+  const inDirectory = rows.profiles.filter((profile) => profile.in_directory !== false)
+  const shown = new Set(inDirectory.map(personKey))
+  const kept = draft.attendees.filter((id) => !shown.has(id))
+  const attendeeChoices: Array<{ id: string; key: string; name: string }> = [
+    ...inDirectory.map((profile) => ({ id: profile.id, key: personKey(profile), name: personName(rows, personKey(profile), t) })),
+    ...kept.map((id) => ({ id: `kept:${id}`, key: id, name: personName(rows, id, t) })),
+  ]
   const [online = ONLINE, offline = '线下'] = places
 
   const onStart = (value: string): void => {
@@ -185,12 +194,11 @@ function EventForm({ event, date, types, places, rows, confirming, onCancel, onS
       <div className="fa-g-cal-opt">
         <span className="fa-g-cal-lab">{t('faWorkbench:g.cal.attendees')}</span>
         <span className="fa-g-cal-pills">
-          {rows.profiles.map((profile) => {
-            const key = personKey(profile)
-            const on = draft.attendees.includes(key)
+          {attendeeChoices.map((choice) => {
+            const on = draft.attendees.includes(choice.key)
             return (
-              <FaPill key={profile.id} on={on} onClick={() => { patch('attendees', on ? draft.attendees.filter((id) => id !== key) : [...draft.attendees, key]) }}>
-                {personName(rows, key, t)}
+              <FaPill key={choice.id} on={on} onClick={() => { patch('attendees', on ? draft.attendees.filter((id) => id !== choice.key) : [...draft.attendees, choice.key]) }}>
+                {choice.name}
               </FaPill>
             )
           })}
