@@ -9,6 +9,7 @@ skills:
   - ./skills/document-export
   - ./skills/pptx
   - ./skills/financial-modeling
+  - ./skills/teaser-fixed-structure
 
 capabilities:
   - conversation.respond
