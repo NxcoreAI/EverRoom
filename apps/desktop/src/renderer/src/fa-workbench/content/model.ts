@@ -308,6 +308,68 @@ export function tickFields(key: FaTickKey, day: string | null): FaFields<'deal_t
   return { [key]: day !== null, [`${key}_at`]: day === null ? null : new Date(`${day}T12:00:00`).toISOString() }
 }
 
+/* ── 投资状态卡片 ── */
+
+/** 一家机构有没有回过话：条目化的反馈，或者导进来的旧单段反馈。 */
+export function hasReply(row: Pick<FaDealTracklog, 'investor_feedbacks' | 'investor_feedback'>): boolean {
+  if (Array.isArray(row.investor_feedbacks) && row.investor_feedbacks.length > 0) return true
+  return typeof row.investor_feedback === 'string' && row.investor_feedback.trim() !== ''
+}
+
+/** 一家机构算不算接触过：发出过材料，或者跟进状态已经走过“待推荐”。 */
+export const isContacted = (row: Pick<FaDealTracklog, 'follow_status' | 'teaser_sent'>): boolean =>
+  row.follow_status !== '待推荐' || row.teaser_sent === true
+
+export interface FaInvestorStatus {
+  /** 已接触的机构数（按机构去重）。 */
+  contacted: number
+  /** 有回复的机构，最近联系过的在前。 */
+  replied: Array<{ tracklogId: string; name: string }>
+  /** 下一步在等谁：最近该有动静、还没被拒的一家。 */
+  waiting: { tracklogId: string; name: string; action: string; dueAt: string | null } | null
+  /** 带着下一步、还没被拒的机构一共几家。 */
+  waitingCount: number
+}
+
+/**
+ * 进展页“投资状态”卡片要的三个数：已接触几家、哪几家有回复、下一步等谁。
+ * 都从项目自己的对接记录算，不另存。被拒（Pass）的不算在等谁里；同名的几行按机构去重。
+ */
+export function investorStatusOf(tracklog: readonly FaDealTracklog[], firmName: (firmId: string) => string): FaInvestorStatus {
+  const contacted = new Set<string>()
+  const replied = new Map<string, { tracklogId: string; name: string; last: string }>()
+  const waiting = new Map<string, { tracklogId: string; name: string; action: string; dueAt: string | null; last: string }>()
+  for (const row of tracklog) {
+    const name = firmName(row.firm_id)
+    if (isContacted(row)) contacted.add(row.firm_id)
+    if (hasReply(row)) {
+      const last = row.last_contact_at ?? ''
+      const seen = replied.get(row.firm_id)
+      if (!seen || seen.last < last) replied.set(row.firm_id, { tracklogId: row.id, name, last })
+    }
+    const action = row.next_action?.trim()
+    if (action && row.follow_status !== 'Pass') {
+      const last = row.last_contact_at ?? ''
+      const seen = waiting.get(row.firm_id)
+      if (!seen || (seen.dueAt ?? '9999') > (row.next_due_at ?? '9999') || ((seen.dueAt ?? '9999') === (row.next_due_at ?? '9999') && seen.last < last)) {
+        waiting.set(row.firm_id, { tracklogId: row.id, name, action, dueAt: row.next_due_at, last })
+      }
+    }
+  }
+  const repliedList = [...replied.values()]
+    .sort((a, b) => b.last.localeCompare(a.last) || a.name.localeCompare(b.name, 'zh'))
+    .map(({ tracklogId, name }) => ({ tracklogId, name }))
+  const waitingList = [...waiting.values()]
+    .sort((a, b) => (a.dueAt ?? '9999').localeCompare(b.dueAt ?? '9999') || b.last.localeCompare(a.last) || a.name.localeCompare(b.name, 'zh'))
+  const first = waitingList[0]
+  return {
+    contacted: contacted.size,
+    replied: repliedList,
+    waiting: first ? { tracklogId: first.tracklogId, name: first.name, action: first.action, dueAt: first.dueAt } : null,
+    waitingCount: waitingList.length,
+  }
+}
+
 export type FaOptionsLike = Record<string, readonly string[]>
 
 /** 跟进状态的固定先后，下标越小越靠前。选项表里存的就是这个顺序；表里没有时用线上的那一套。 */

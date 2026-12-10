@@ -2,7 +2,8 @@
  * 项目甘特图：节点 × 状态的点选表。
  * 一行一个工作节点：名字下面是超期天数和备注，右边是计划完成日，再右边五个状态圆点，当前状态是实心。
  * 点别的圆点直接改状态；改成重做或不适用要先填一句原因，填在行下面。点计划日能原地改日期。
- * 签约前三项收成一行放在最上面，点开逐项列出。已交割多一项“复盘”，确认后算完成。
+ * 行按阶段分组：默认只展开当前所处的阶段（第一个有未完成项的组），其余阶段点阶段名展开；
+ * 本次会话里手工展开过的阶段保持展开。签约前三项仍收成一行放在最上面（openPre），最后一组是复盘。
  */
 import { useEffect, useRef, useState } from 'react'
 import { useLocale } from '@/i18n/LocaleContext'
@@ -18,7 +19,7 @@ import {
   REVIEW_ITEM,
   type FaItemState,
 } from './model'
-import { PICK_ORDER, lateOf, needsPlan, stateOf, tallyOf } from './gantt-status'
+import { PICK_ORDER, currentGroup, lateOf, needsPlan, stageGroups, stateOf, tallyOf } from './gantt-status'
 import { FaButton, FaCxError, FaInput, FaSection } from './atoms'
 
 interface NodeRow {
@@ -30,11 +31,13 @@ interface NodeRow {
   isReview: boolean
 }
 
-export function GanttSection({ project }: { project: FaListedProject }) {
+export function GanttSection({ project, steps = [] }: { project: FaListedProject; steps?: ReadonlyArray<{ name: string; gate: string | null }> }) {
   const { t } = useLocale()
   const { reload } = useFaLibrary()
   const write = useFaWrite()
   const [openPre, setOpenPre] = useState(false)
+  /** 本次会话里手工开合过的阶段：显式的开合优先于默认（当前那一组默认展开）。 */
+  const [overrides, setOverrides] = useState<Readonly<Record<string, boolean>>>({})
   const [asking, setAsking] = useState<{ phase: string; mode: 'redo' | 'na' } | null>(null)
   const [planEditing, setPlanEditing] = useState<string | null>(null)
   const [reason, setReason] = useState('')
@@ -53,9 +56,18 @@ export function GanttSection({ project }: { project: FaListedProject }) {
     return [parts, unrecorded ? t('faWorkbench:item.unrecorded', { n: unrecorded }) : ''].filter(Boolean).join(' · ')
   }
   const tally = t('faWorkbench:item.count', { n: all.length, tally: tallyOfRows(all) })
-  const body = plan.folded ? plan.items : plan.pre
-  // 这一帧画出来的行。没存成的那一行被收起来了（签约前那一组）时，报错退到表尾。
-  const shown = new Set([...body, ...(plan.folded && openPre ? plan.pre : []), ...(plan.review ? [REVIEW_ITEM] : [])])
+  // 行按阶段分组：默认只展开当前所处的阶段；手工展开过的保持展开
+  const groups = stageGroups(plan, steps, REVIEW_ITEM)
+  const current = currentGroup(groups, progress)
+  const isOpen = (group: { key: string; kind: string }): boolean =>
+    group.kind === 'pre' ? openPre : overrides[group.key] ?? group.key === current
+  const toggle = (group: { key: string; kind: string }): void => {
+    if (group.kind === 'pre') { setOpenPre(!openPre); return }
+    const open = isOpen(group)
+    setOverrides((seen) => ({ ...seen, [group.key]: !open }))
+  }
+  // 这一帧画出来的行。没存成的那一行被折叠起来时，报错退到表尾。
+  const shown = new Set(groups.filter(isOpen).flatMap((group) => group.items))
   const atTail = write.error !== null && !(failed !== null && shown.has(failed))
 
   // 点的是贴着窗口下沿的那一行，或者报错刚从行下面挪到表尾时，报错会落在窗口外，滚进来一点。
@@ -250,20 +262,6 @@ export function GanttSection({ project }: { project: FaListedProject }) {
   return (
     <FaSection title={t('faWorkbench:item.title')} trailing={<span className="fa-cx-item-meta">{tally}</span>}>
       <div className="fa-gantt" data-can-edit={canEdit}>
-        {/* 收起的那一组（签约前的工作）放在表格最上面：它是在做的这几项之前的铺垫，收起来的入口也要在它们之前 */}
-        {plan.folded && plan.pre.length ? (
-          openPre ? (
-            <button type="button" className="fa-gantt-fold" onClick={() => { setOpenPre(false) }}>
-              <span aria-hidden="true">▾</span>{t('faWorkbench:item.preSigning')}
-              <span className="fa-gantt-fold-n">{tallyOfRows(plan.pre)}</span>
-            </button>
-          ) : (
-            <button type="button" className="fa-gantt-fold" aria-expanded="false" onClick={() => { setOpenPre(true) }}>
-              <span aria-hidden="true">▸</span>{t('faWorkbench:item.preSigning')}
-              {tallyOf(plan.pre, progress, (state) => t(FA_ITEM_STATE_LABEL[state])).parts ? <span className="fa-gantt-fold-n">{tallyOfRows(plan.pre)}</span> : null}
-            </button>
-          )
-        ) : null}
         <div className="fa-gantt-head" aria-hidden="true">
           <span>{t('faWorkbench:item.workItem')}</span>
           <span className="fa-gantt-head-plan">{t('faWorkbench:item.plannedShort')}</span>
@@ -271,20 +269,49 @@ export function GanttSection({ project }: { project: FaListedProject }) {
             <span className="fa-gantt-head-pick" key={state}>{t(FA_ITEM_STATE_LABEL[state])}</span>
           ))}
         </div>
-        {plan.folded && plan.pre.length && openPre ? plan.pre.map((phase) => row(rowOf(phase, false))) : null}
-        {body.map((phase) => row(rowOf(phase, false)))}
-        {reviewRow ? (
-          <>
-            {row(reviewRow)}
-            {reviewRow.state !== 'done' && reviewRow.row ? (
-              <div className="fa-gantt-more">
-                <FaButton size="sm" variant="primary" disabled={write.busy} onClick={() => { void confirmReview() }}>
-                  {t('faWorkbench:status.confirmReview')}
-                </FaButton>
-              </div>
-            ) : null}
-          </>
-        ) : null}
+        {groups.map((group) => {
+          if (!isOpen(group)) {
+            // 收起的阶段：一行，点了展开。签约前那一组沿用原来的布局，只写做完了的那几项
+            const parts = group.kind === 'pre'
+              ? tallyOf(group.items, progress, (state) => t(FA_ITEM_STATE_LABEL[state])).parts
+              : ''
+            return (
+              <button
+                key={group.key} type="button" className="fa-gantt-fold" data-group={group.key} aria-expanded={false}
+                aria-label={t('faWorkbench:stage.expand', { name: t(group.label) })} onClick={() => { toggle(group) }}
+              >
+                <span aria-hidden="true">▸</span>{t(group.label)}
+                {parts ? <span className="fa-gantt-fold-n">{tallyOfRows(group.items)}</span> : null}
+              </button>
+            )
+          }
+          return (
+            <div className="fa-gantt-group-wrap" key={group.key}>
+              <button
+                type="button" className="fa-gantt-fold" data-group={group.key} aria-expanded
+                aria-label={t('faWorkbench:stage.collapse', { name: t(group.label) })} onClick={() => { toggle(group) }}
+              >
+                <span aria-hidden="true">▾</span>{t(group.label)}
+                <span className="fa-gantt-fold-n">{tallyOfRows(group.items)}</span>
+              </button>
+              {group.kind === 'review' ? (() => {
+                const node = reviewRow
+                return node ? (
+                  <>
+                    {row(node)}
+                    {node.state !== 'done' && node.row ? (
+                      <div className="fa-gantt-more">
+                        <FaButton size="sm" variant="primary" disabled={write.busy} onClick={() => { void confirmReview() }}>
+                          {t('faWorkbench:status.confirmReview')}
+                        </FaButton>
+                      </div>
+                    ) : null}
+                  </>
+                ) : null
+              })() : group.items.map((phase) => row(rowOf(phase, false)))}
+            </div>
+          )
+        })}
         {write.error && atTail ? (
           <div className="fa-gantt-fail fa-gantt-fail-tail" ref={failedNote}><FaCxError>{write.error.message}</FaCxError></div>
         ) : null}
