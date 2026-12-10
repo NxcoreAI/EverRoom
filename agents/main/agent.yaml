@@ -50,6 +50,7 @@ tools:
   - slides_create
   - slides_read
   - slides_edit
+  - slides_export_pdf
   - sheets_create
   - sheets_read
   - sheets_edit
