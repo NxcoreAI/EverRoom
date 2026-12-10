@@ -83,7 +83,8 @@ export function TodoSection({ project }: { project: FaListedProject }) {
       ? ` · ${t('faWorkbench:todo.overdue', { n: Math.max(1, Math.ceil((now.getTime() - new Date(todo.deadline).getTime()) / 86_400_000)) })}`
       : dueToday ? ` · ${t('faWorkbench:todo.dueToday')}` : ''
     return (
-      <div key={todo.id} className={`fa-cx-trow2${late ? ' fa-cx-is-late' : ''}${todo.completed ? ' fa-cx-is-done' : ''}`} data-fa-todo={todo.id}>
+      // 会议卡上点一条待办会滚到这里、把焦点给它。
+      <div key={todo.id} className={`fa-cx-trow2${late ? ' fa-cx-is-late' : ''}${todo.completed ? ' fa-cx-is-done' : ''}`} data-fa-todo={todo.id} tabIndex={-1}>
         <button
           type="button"
           className={`fa-cx-tck${todo.completed ? ' fa-cx-is-on' : ''}`}

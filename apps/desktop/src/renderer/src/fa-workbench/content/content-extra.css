@@ -1141,3 +1141,229 @@
     align-items: flex-start;
   }
 }
+
+/* ===== 会议卡（content/MeetingCards.tsx）=====
+ * 概览最上面（确认后的会议和产生的待办）和动态页最上面（会议记录）都用它。
+ * 一张卡一场会：圆角、描边、浅底；展开以后一张紧排的小表，左边是名目。
+ * 和普通清单卡（fa-sheet）同一个画法，只是卡片单独浮起来，不再一张接一张连成一片。 */
+.fa-mcards {
+  display: grid;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.fa-mcard {
+  border: 1px solid var(--fa-rule);
+  border-radius: 10px;
+  background: #fff;
+  overflow: hidden;
+}
+
+.fa-mcard-top {
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr) 16px;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 12px 14px;
+  border: 0;
+  background: none;
+  text-align: left;
+  cursor: pointer;
+  color: inherit;
+}
+
+.fa-mcard-top:hover {
+  background: var(--fa-well);
+}
+
+.fa-mcard-ico {
+  display: grid;
+  place-items: center;
+  color: var(--fa-ink-3);
+}
+
+.fa-mcard-chev {
+  transition: transform var(--fa-cx-motion);
+}
+
+.fa-mcard[data-open='true'] .fa-mcard-chev {
+  transform: rotate(180deg);
+}
+
+.fa-mcard-text {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+
+.fa-mcard-title {
+  font-size: 14.5px;
+  font-weight: 600;
+  line-height: 1.4;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.fa-mcard-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  color: var(--fa-ink-2);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+.fa-mcard-people {
+  overflow-wrap: anywhere;
+}
+
+.fa-mcard-todos {
+  color: var(--fa-live-ink);
+  font-weight: 500;
+}
+
+.fa-mcard-body {
+  display: grid;
+  gap: 8px;
+  padding: 12px 14px 14px;
+  border-top: 1px solid var(--fa-rule);
+}
+
+.fa-mcard-row {
+  display: grid;
+  grid-template-columns: 76px minmax(0, 1fr);
+  gap: 10px;
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+.fa-mcard-k {
+  color: var(--fa-ink-3);
+  white-space: nowrap;
+}
+
+.fa-mcard-v {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.fa-mcard-line {
+  display: block;
+}
+
+.fa-mcard-todo {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--fa-live-ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.fa-mcard-todo:hover {
+  text-decoration: underline;
+}
+
+.fa-mcard-todo[data-done='true'] {
+  color: var(--fa-ink-3);
+  text-decoration: line-through;
+}
+
+.fa-mcard-note {
+  margin: 0;
+  color: var(--fa-ink-3);
+  font-size: 12.5px;
+}
+
+/* 自动总结的下一步：文字后面跟一个“建成待办”，点开就地补负责人和截止日。 */
+.fa-cx-sum-step {
+  position: relative;
+}
+
+.fa-cx-sum-add {
+  margin-left: 8px;
+  font-size: 12.5px;
+  white-space: nowrap;
+}
+
+.fa-cx-sum-done {
+  margin-left: 8px;
+  color: var(--fa-ink-3);
+  font-size: 12.5px;
+}
+
+.fa-cx-sum-form {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  gap: 10px 14px;
+  margin: 8px 0 4px;
+  padding: 12px;
+  border-radius: 10px;
+  background: var(--fa-well);
+}
+
+.fa-cx-sum-form .fa-cx-acts {
+  grid-column: 1 / -1;
+  justify-content: flex-start;
+}
+
+/* 进展页「等你确认」旁边的“最近会议”：默认收起，点开才是卡片。 */
+.fa-recent {
+  margin-top: 10px;
+}
+
+.fa-recent-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 10px 14px;
+  border: 1px solid var(--fa-rule);
+  border-radius: 10px;
+  background: #fff;
+  color: var(--fa-ink);
+  font-size: 13.5px;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+}
+
+.fa-recent-toggle:hover {
+  background: var(--fa-well);
+}
+
+.fa-recent-toggle .fa-cx-ico {
+  margin-left: auto;
+  display: grid;
+  place-items: center;
+  color: var(--fa-ink-3);
+  transition: transform var(--fa-cx-motion);
+}
+
+.fa-recent[data-open='true'] .fa-recent-toggle .fa-cx-ico {
+  transform: rotate(180deg);
+}
+
+.fa-recent-count {
+  color: var(--fa-ink-3);
+  font-weight: 400;
+  font-size: 12.5px;
+}
+
+.fa-recent .fa-mcards {
+  margin-top: 8px;
+}
+
+/* 从会议卡跳到一条待办：给那一行焦点，看得见落在哪。 */
+.fa-cx-trow2:focus,
+.fa-cx-trow2:focus-visible {
+  outline: 2px solid var(--fa-live);
+  outline-offset: -2px;
+  border-radius: 8px;
+}

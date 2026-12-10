@@ -10,6 +10,7 @@ import {
   type FaMeetingBriefExports,
   type FaMeetingBriefReport,
   type FaMeetingDraft,
+  type FaMeetingEntrySummary,
   type FaMeetingInboxView,
   type FaMeetingProjectEntry,
   type FaMeetingProvider,
@@ -148,6 +149,15 @@ const record = (
     documentId: HAS_DOCUMENT.has(state) ? `doc-${id}` : null, error: null, ...extra,
   },
   draft: draftOf(at, truncated),
+})
+
+/** 确认以后写进对接记录的那几段，会议卡摘要用。 */
+const summaryOfDraft = (draft: FaMeetingDraft): FaMeetingEntrySummary => ({
+  minutes: draft.minutes.map((point) => point.text),
+  nextSteps: draft.nextSteps.filter((step) => step.owner === 'us').map((step) => `${step.text}${step.due ? `（${step.due} 前）` : ''}`),
+  owed: draft.owed.filter((item) => item.owner === 'us').map((item) => item.what),
+  disposition: draft.attitude?.disposition ?? null,
+  reason: draft.attitude?.reason ?? null,
 })
 
 const itemOf = (record: MockRecord): MockItem | null => {
@@ -432,10 +442,16 @@ export function mockMeetings(
       const entries: FaMeetingProjectEntry[] = []
       for (const { view, draft } of records.values()) {
         if (view.dealId !== dealId || view.state === 'unmatched' || view.state === 'ignored') continue
+        const confirmed = view.state === 'confirmed' && draft !== null
         entries.push({
           kind: 'record', id: view.id, title: view.title, at: view.startTime, provider: view.provider, state: view.state, documentId: view.documentId,
           eventId: view.eventId, inboxItemId: view.inboxItemId, inboxStatus: view.inboxStatus, error: view.error,
           minutes: view.state === 'confirmed' ? draft?.minutes.map((point) => point.text) ?? null : null,
+          participants: view.participants,
+          todoCount: confirmed ? draft.todos.length : 0,
+          // 验证页里已确认的会关联这个项目现有的待办，用来看卡片上的待办链接。
+          todoIds: confirmed ? ['todo-t3', 'todo-t2', 'todo-t1'] : [],
+          summary: confirmed ? summaryOfDraft(draft) : null,
         })
       }
       for (const one of world.meetings) {
@@ -443,6 +459,7 @@ export function mockMeetings(
         entries.push({
           kind: 'brief', id: one.id, title: one.title, at: one.startedAt, provider: null, state: 'ready', documentId: null,
           eventId: one.id, inboxItemId: null, inboxStatus: null, error: null, minutes: null,
+          participants: [], todoCount: 0, todoIds: [], summary: null,
         })
       }
       return { items: entries.sort((left, right) => (right.at ?? '').localeCompare(left.at ?? '')) }

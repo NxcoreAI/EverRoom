@@ -20,6 +20,7 @@ import { GanttSection } from './GanttSection'
 import { ClosingTotalLine, TodoSection } from './ProgressBits'
 import { OverviewFigures, OverviewFacts, type InvestorCardTarget } from './ProgressOverview'
 import { InsightsBlock } from './InsightsBlock'
+import { RecentMeetingsEntry } from './RecentMeetings'
 import { ProjectInvestorsList } from './ProjectInvestorsList'
 import { InvestorsBlock } from './InvestorsBlock'
 import { useCallReport } from './ProfileBlock'
@@ -175,10 +176,31 @@ export function FaProjectContent({
     onOpenBlock(target)
     window.setTimeout(() => { scrollTo(JUMP_IDS[to]) }, 40)
   }
+  // 会议卡上点一条待办：切到进展页，滚到那一条待办并聚焦它。
+  // 切页以后要等一会儿进展页才画出来，所以试几次，拿到了就不再试。
+  const openTodo = (todoId: string) => {
+    let tries = 0
+    const focus = (): void => {
+      tries += 1
+      const node = typeof document === 'undefined' ? null : document.querySelector<HTMLElement>(`[data-fa-todo="${todoId}"]`)
+      if (node) {
+        node.scrollIntoView({ block: 'center', behavior: tries === 1 ? 'smooth' : 'auto' })
+        node.focus({ preventScroll: true })
+        if (document.activeElement === node) return
+      }
+      if (tries < 4 && typeof window !== 'undefined') window.setTimeout(focus, 120)
+    }
+    if (block !== 'progress') {
+      onOpenBlock('progress')
+      window.setTimeout(focus, 80)
+      return
+    }
+    focus()
+  }
   return (
     <div className="fa-cx fa-cx-cbody" data-block={block}>
       {block === 'overview' ? (
-        <InsightsBlock project={project} items={insights} onOpenDocument={onOpenDocument} onOpenBrief={(eventId) => { brief.open(eventId) }} />
+        <InsightsBlock project={project} items={insights} onOpenDocument={onOpenDocument} onOpenBrief={(eventId) => { brief.open(eventId) }} onOpenTodo={openTodo} />
       ) : null}
       {block === 'progress' ? (
         <>
@@ -191,6 +213,12 @@ export function FaProjectContent({
               items={pendingItems}
               onOpenDocument={onOpenDocument}
               state={{ busy: confirmBusy, error: confirmError, onConfirm, onReject, settle: onSettle }}
+            />
+            {/* 「等你确认」旁边：本项目最近 3 场会。 */}
+            <RecentMeetingsEntry
+              dealId={project.dealId}
+              onOpenDocument={(target) => { onOpenDocument({ roomId: project.roomId, documentId: target.documentId }) }}
+              onOpenTodo={openTodo}
             />
           </div>
           <div id="fa-sec-todo" tabIndex={-1}><TodoSection project={project} /></div>
@@ -218,6 +246,8 @@ export function FaProjectContent({
               if (entry.kind === 'brief' && entry.eventId) brief.open(entry.eventId)
               else if (entry.kind === 'record' && entry.documentId) onOpenDocument({ roomId: project.roomId, documentId: entry.documentId })
             }}
+            onOpenDocument={(target) => { onOpenDocument({ roomId: project.roomId, documentId: target.documentId }) }}
+            onOpenTodo={openTodo}
           />
         </div>
       ) : null}

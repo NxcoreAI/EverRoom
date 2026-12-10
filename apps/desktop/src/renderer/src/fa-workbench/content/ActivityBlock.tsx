@@ -6,7 +6,7 @@
  * 旧的“时间线”只给一条“进入环节 1”，每个项目都一样，已经不用了；原因见
  * docs/design/fa-progress-activity-review.zh-CN.md。
  */
-import { useCallback, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { CalendarDays, Check, FileText, Flag, Inbox, Link2, Mic } from 'lucide-react'
 import { useLocale } from '@/i18n/LocaleContext'
 import type { FaDealTracklog } from '../../../../shared/fa-data'
@@ -17,9 +17,9 @@ import { bundleOf } from './bundle'
 import { faClock, faDayBucket, faMoney, faMonthDay, type FaDayBucket } from '../format'
 import type { AppLocale } from '@/i18n/LocaleContext'
 import { FA_TICKS, itemMoves, tickDateOf } from './model'
-import { useFaMeeting } from '../meeting/api'
 import { FaSection } from './atoms'
-import { useFaResource } from '../FaWorkbenchContext'
+import { useFaMeetingEntries } from '../FaWorkbenchContext'
+import { MeetingCard, isMeetingCardEntry } from './MeetingCards'
 import type { FaMeetingProjectEntry } from '../../../../shared/fa-meeting'
 
 /** 一类记录：决定图标、归到哪个筛选项。 */
@@ -248,16 +248,25 @@ function actsOf(project: FaListedProject, bundle: FaProjectBundleRows, rows: FaL
 /** 动态留最近这么多条。再往前的用不上，也不拖慢这一页。 */
 const LIMIT = 120
 
-export function ActivityBlock({ project, onOpenMeeting }: { project: FaListedProject; onOpenMeeting: (entry: FaMeetingProjectEntry) => void }) {
+export function ActivityBlock({ project, onOpenMeeting, onOpenDocument, onOpenTodo }: {
+  project: FaListedProject
+  onOpenMeeting: (entry: FaMeetingProjectEntry) => void
+  /** 点会议卡上的“看记录原文”：打开这场会的会议记录文档。 */
+  onOpenDocument: (target: { documentId: string }) => void
+  /** 点会议卡里产生的待办：跳进展页的那一条。 */
+  onOpenTodo: (todoId: string) => void
+}) {
   const { t, locale } = useLocale()
   const { rows } = useFaLibrary()
   const [filter, setFilter] = useState<ActFilter>('all')
   const t2 = t as Translate
   const bundle = useMemo(() => bundleOf(rows ?? ({} as FaLibraryRows), project.dealId), [rows, project.dealId])
-  const meetingApi = useFaMeeting()
-  const loadMeetings = useCallback(() => meetingApi.projectMeetings(project.dealId), [meetingApi, project.dealId])
-  const { data: meetingData } = useFaResource<{ items: FaMeetingProjectEntry[] }>(`fa-meeting-entries:${project.dealId}`, loadMeetings)
+  const { data: meetingData } = useFaMeetingEntries(project.dealId)
   const meetings = useMemo(() => meetingData?.items ?? [], [meetingData])
+  // 会议记录提到最上面：一场会一张卡，新的在前；会前简报不算“会议记录”，留在下面的时间线里。
+  const records = useMemo(() => meetings
+    .filter(isMeetingCardEntry)
+    .sort((left, right) => (right.at ?? '').localeCompare(left.at ?? '')), [meetings])
   const acts = useMemo(() => actsOf(project, bundle, rows, meetings, t2, locale), [project, bundle, rows, meetings, t2, locale])
   const shown = acts.filter((act) => filter === 'all' || GROUP_OF[act.kind] === filter)
   const has = new Set(acts.map((act) => GROUP_OF[act.kind]))
@@ -270,49 +279,65 @@ export function ActivityBlock({ project, onOpenMeeting }: { project: FaListedPro
   }
 
   return (
-    <FaSection title={t('faWorkbench:act.count', { n: acts.length })}>
-      <div className="fa-filters">
-        {(['all', 'status', 'item', 'meeting', 'log'] as ActFilter[])
-          .filter((kind) => kind === 'all' || has.has(kind))
-          .map((kind) => (
-            <button key={kind} type="button" className="fa-flt" aria-pressed={filter === kind} onClick={() => { setFilter(kind) }}>{t(FILTER_LABEL[kind])}</button>
-          ))}
-      </div>
-      {shown.length ? groups.map((group) => (
-        <div key={group.key}>
-          <div className="fa-ghead">{t(GROUP_LABEL[group.key])}</div>
-          {group.items.map((act) => {
-            const Icon = ICON_OF[act.kind]
-            const inner = (
-              <>
-                <Icon strokeWidth={1.8} aria-hidden="true" />
-                <span className="fa-ri-text">
-                  <span className="fa-ri-title">{act.title}</span>
-                  {act.sub ? <span className="fa-ri-sub">{act.sub}</span> : null}
-                </span>
-                <span className="fa-ri-time">
-                  {group.key === 'earlier' ? faMonthDay(act.at) : faClock(act.at, locale)}
-                </span>
-              </>
-            )
-            return act.open ? (
-              <button
-                key={act.id}
-                type="button"
-                className="fa-rowitem"
-                data-kind={act.kind}
-                data-fa-brief={act.open.entry.kind === 'brief' ? act.open.entry.eventId : undefined}
-                onClick={() => { if (act.open) onOpenMeeting(act.open.entry) }}
-              >
-                {inner}
-              </button>
-            ) : (
-              <div key={act.id} className="fa-rowitem-static" data-kind={act.kind}>{inner}</div>
-            )
-          })}
+    <>
+      {records.length ? (
+        <FaSection title={t('faWorkbench:mtg.card.section')} count={records.length}>
+          <div className="fa-mcards">
+            {records.map((entry) => (
+              <MeetingCard
+                key={entry.id}
+                entry={entry}
+                onOpenDocument={(target) => { onOpenDocument(target) }}
+                onOpenTodo={onOpenTodo}
+              />
+            ))}
+          </div>
+        </FaSection>
+      ) : null}
+      <FaSection title={t('faWorkbench:act.count', { n: acts.length })}>
+        <div className="fa-filters">
+          {(['all', 'status', 'item', 'meeting', 'log'] as ActFilter[])
+            .filter((kind) => kind === 'all' || has.has(kind))
+            .map((kind) => (
+              <button key={kind} type="button" className="fa-flt" aria-pressed={filter === kind} onClick={() => { setFilter(kind) }}>{t(FILTER_LABEL[kind])}</button>
+            ))}
         </div>
-      )) : <p className="fa-empty">{t('faWorkbench:act.empty')}</p>}
-    </FaSection>
+        {shown.length ? groups.map((group) => (
+          <div key={group.key}>
+            <div className="fa-ghead">{t(GROUP_LABEL[group.key])}</div>
+            {group.items.map((act) => {
+              const Icon = ICON_OF[act.kind]
+              const inner = (
+                <>
+                  <Icon strokeWidth={1.8} aria-hidden="true" />
+                  <span className="fa-ri-text">
+                    <span className="fa-ri-title">{act.title}</span>
+                    {act.sub ? <span className="fa-ri-sub">{act.sub}</span> : null}
+                  </span>
+                  <span className="fa-ri-time">
+                    {group.key === 'earlier' ? faMonthDay(act.at) : faClock(act.at, locale)}
+                  </span>
+                </>
+              )
+              return act.open ? (
+                <button
+                  key={act.id}
+                  type="button"
+                  className="fa-rowitem"
+                  data-kind={act.kind}
+                  data-fa-brief={act.open.entry.kind === 'brief' ? act.open.entry.eventId : undefined}
+                  onClick={() => { if (act.open) onOpenMeeting(act.open.entry) }}
+                >
+                  {inner}
+                </button>
+              ) : (
+                <div key={act.id} className="fa-rowitem-static" data-kind={act.kind}>{inner}</div>
+              )
+            })}
+          </div>
+        )) : <p className="fa-empty">{t('faWorkbench:act.empty')}</p>}
+      </FaSection>
+    </>
   )
 }
 

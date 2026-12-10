@@ -189,6 +189,30 @@ describe("会议模块：一场会从头到尾", () => {
     expect(recordOf("rec-1")?.state).toBe("confirmed");
     expect(json(recordOf("rec-1")!.result)).toMatchObject({ minutes: ["对方对企业服务方向有兴趣，认可续约率", "对方要求说明去年毛利率口径"], by: ME, todoIds: expect.any(Array) });
     expect(service.statesOf([seeded.eventId]).get(seeded.eventId)).toMatchObject({ state: "confirmed", inboxStatus: "confirmed", briefReady: false });
+
+    // 项目的会议条目给会议卡用：参会人、产生的待办数和编号、摘要里那几段。
+    const entry = service.projectEntries(seeded.dealId).find((item) => item.kind === "record")!;
+    expect(entry.participants).toEqual(["李岸", "王珉"]);
+    expect(entry.todoCount).toBe(2);
+    expect(entry.todoIds.sort()).toEqual(todos.map((todo) => todo.id).sort());
+    expect(entry.summary).toMatchObject({
+      disposition: "interest",
+      reason: "方向匹配、续约率靠前，但对毛利率口径有疑问",
+      nextSteps: ["我方发送数据包（2026-12-04 前）"],
+      owed: ["数据包"],
+      minutes: ["对方对企业服务方向有兴趣，认可续约率", "对方要求说明去年毛利率口径"],
+    });
+  });
+
+  it("待办删掉一条以后，会议卡上的待办数跟着少", async () => {
+    const { service, inbox, seeded, itemId } = await drafted();
+    inbox.confirm(itemId, ME);
+    const before = service.projectEntries(seeded.dealId).find((item) => item.kind === "record")!;
+    expect(before.todoCount).toBe(2);
+    execute(sql`delete from fa_deal_todos where id = ${before.todoIds[0]!}`);
+    const after = service.projectEntries(seeded.dealId).find((item) => item.kind === "record")!;
+    expect(after.todoCount).toBe(1);
+    expect(after.todoIds).toEqual([before.todoIds[1]]);
   });
 
   it("确认时去掉一条待办、不要新日程、改态度：只写留下的", async () => {
