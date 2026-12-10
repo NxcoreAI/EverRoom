@@ -69,6 +69,20 @@
 .fa-cx-ov-stat-n { color: var(--fa-ink-3); font-size: 12px; }
 button.fa-cx-ov-stat-go { cursor: pointer; }
 button.fa-cx-ov-stat-go:hover { color: var(--fa-ink); }
+/* 投资状态卡片：已接触、有回复、下一步等谁，三格并排；窄窗口换行，名字和下一步省略成一行 */
+.fa-cx-inv-card { display: flex; flex-wrap: wrap; gap: 0; margin-top: 12px; overflow: hidden; border-radius: var(--fa-radius); background: var(--fa-well); }
+.fa-cx-inv-cell { display: flex; min-width: 0; flex: 1 1 0; flex-direction: column; gap: 1px; padding: 8px 12px; border: 0; background: none; color: inherit; font: inherit; text-align: left; }
+.fa-cx-inv-cell + .fa-cx-inv-cell { box-shadow: inset 1px 0 0 var(--fa-line); }
+button.fa-cx-inv-cell { cursor: pointer; }
+button.fa-cx-inv-cell:hover { background: var(--fa-well-2); }
+button.fa-cx-inv-cell:hover .fa-cx-inv-k { color: var(--fa-ink); }
+.fa-cx-inv-k { color: var(--fa-ink-3); font-size: 11.5px; line-height: 1.4; }
+.fa-cx-inv-cell b { color: var(--fa-ink); font-size: 15px; font-weight: 600; line-height: 1.35; }
+.fa-cx-inv-cell b.fa-cx-inv-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fa-cx-inv-n { min-width: 0; overflow: hidden; color: var(--fa-ink-3); font-size: 12px; line-height: 1.4; text-overflow: ellipsis; white-space: nowrap; }
+.fa-cx-inv-names { max-width: 22em; }
+/* 等谁那一格要放下机构名和下一步，占两份宽 */
+.fa-cx-inv-wide { flex: 2 1 0; }
 .fa-cx-ov-facts { display: flex; flex-wrap: wrap; gap: 4px 18px; margin-top: 14px; font-size: 13px; line-height: 1.55; }
 .fa-cx-ov-fact { display: inline-flex; align-items: baseline; gap: 6px; min-width: 0; max-width: 100%; }
 .fa-cx-ov-fact .fa-cx-sum-v { overflow-wrap: anywhere; }

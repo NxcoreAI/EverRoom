@@ -10,10 +10,15 @@ import { useLocale } from '@/i18n/LocaleContext'
 import type { FaInboxItemView } from '../../../../shared/fa-workbench'
 import type { FaListedProject } from './FaProjectList'
 import { isPerson, optionsOf, personName, useFaLibrary, useFaWrite } from './FaLibrary'
-import { faDay, FA_FOLLOWING_AFTER_ROADSHOW, openTodos, tickIsOn } from './model'
+import { faDay, openTodos, investorStatusOf } from './model'
 import { FaCxError, FaInline } from './atoms'
 
-export type OverviewTarget = 'confirm' | 'investors' | 'todo'
+/** 投资状态卡片上点哪一处：看全部机构、看有回复的那几家（给出最近一家的对接记录）、看等谁那一家。 */
+export type InvestorCardTarget = { kind: 'list' } | { kind: 'replied'; tracklogId: string | null } | { kind: 'waiting'; tracklogId: string }
+
+const shortDay = (iso: string | null | undefined): string => (iso ? faDay(new Date(iso)).slice(5) : '')
+
+export type OverviewTarget = 'confirm' | 'todo'
 
 /** 一行里的一项数字：名目、值、一句补充。 */
 function Stat({ label, value, note }: { label: string; value: ReactNode; note: ReactNode }) {
@@ -47,22 +52,74 @@ function useDealSave(dealId: string) {
   return { save, error: write.error }
 }
 
+/** 列几个名字；多了只列前几个，总数看上面那个数。窄窗口里截断时也读得通。 */
+function nameList(names: readonly string[], max = 3): string {
+  return names.slice(0, max).join('、')
+}
+
+/**
+ * 投资状态卡片：已接触几家、哪几家有回复、下一步等谁，直接写在上面，不再只给一个总数。
+ * 三个数字点了去投资人页：已接触去机构清单，有回复去那几家里最近的一家，等谁去那一家的跟进页。
+ */
+function InvestorCard({ project, onOpen }: { project: FaListedProject; onOpen: (to: InvestorCardTarget) => void }) {
+  const { t } = useLocale()
+  const { rows } = useFaLibrary()
+  const firms = rows?.investment_firms ?? []
+  const status = investorStatusOf(project.tracklog, (firmId) => firms.find((firm) => firm.id === firmId)?.org_name ?? t('faWorkbench:inv.unknownFirm'))
+  if (project.life === 'leads') return null
+  const repliedNames = status.replied.map((entry) => entry.name)
+  const waiting = status.waiting
+  return (
+    <div className="fa-cx-inv-card">
+      <button type="button" className="fa-cx-inv-cell" title={t('faWorkbench:ov.go')} onClick={() => { onOpen({ kind: 'list' }) }}>
+        <span className="fa-cx-inv-k">{t('faWorkbench:invCard.contacted')}</span>
+        <b>{status.contacted}</b>
+        <span className="fa-cx-inv-n">{status.contacted ? t('faWorkbench:invCard.contactedUnit') : t('faWorkbench:ov.noInvestorsYet')}</span>
+      </button>
+      {status.replied.length ? (
+        <button type="button" className="fa-cx-inv-cell" title={t('faWorkbench:ov.go')} onClick={() => { onOpen({ kind: 'replied', tracklogId: status.replied[0]?.tracklogId ?? null }) }}>
+          <span className="fa-cx-inv-k">{t('faWorkbench:invCard.replied')}</span>
+          <b>{status.replied.length}</b>
+          <span className="fa-cx-inv-n fa-cx-inv-names" title={repliedNames.join('、')}>{nameList(repliedNames)}</span>
+        </button>
+      ) : (
+        <span className="fa-cx-inv-cell">
+          <span className="fa-cx-inv-k">{t('faWorkbench:invCard.replied')}</span>
+          <b>0</b>
+          <span className="fa-cx-inv-n">{t('faWorkbench:invCard.noReply')}</span>
+        </span>
+      )}
+      {waiting ? (
+        <button type="button" className="fa-cx-inv-cell fa-cx-inv-wide" title={t('faWorkbench:ov.go')} onClick={() => { onOpen({ kind: 'waiting', tracklogId: waiting.tracklogId }) }}>
+          <span className="fa-cx-inv-k">{t('faWorkbench:invCard.waiting')}</span>
+          <b className="fa-cx-inv-name">{waiting.name}</b>
+          <span className="fa-cx-inv-n">{waiting.action}{waiting.dueAt ? ` · ${shortDay(waiting.dueAt)}` : ''}{status.waitingCount > 1 ? ` · ${t('faWorkbench:invCard.moreWaiting', { n: status.waitingCount - 1 })}` : ''}</span>
+        </button>
+      ) : (
+        <span className="fa-cx-inv-cell fa-cx-inv-wide">
+          <span className="fa-cx-inv-k">{t('faWorkbench:invCard.waiting')}</span>
+          <span className="fa-cx-inv-n">{t('faWorkbench:invCard.nobody')}</span>
+        </span>
+      )}
+    </div>
+  )
+}
+
 export function OverviewFigures({
-  project, pending, onOpen,
+  project, pending, onOpen, onOpenInvestor,
 }: {
   project: FaListedProject
   /** 等你确认的事。 */
   pending: readonly FaInboxItemView[]
   onOpen: (to: OverviewTarget) => void
+  /** 投资状态卡片上的数字：去投资人页的对应位置。 */
+  onOpenInvestor?: (to: InvestorCardTarget) => void
 }) {
   const { t } = useLocale()
   const { rows } = useFaLibrary()
   const { save, error } = useDealSave(project.dealId)
   const deal = project.deal
   const options = optionsOf(rows)
-  const ts = project.tracklog.filter((row) => tickIsOn(row, 'ts_issued')).length
-  // 在接触 = 投资人那一块的“路演后跟进中”：路演以后还在跟的，再加上已经拿到 TS 的（TS 在路演之后才出）
-  const inPlay = project.tracklog.filter((row) => FA_FOLLOWING_AFTER_ROADSHOW.includes(row.follow_status) || tickIsOn(row, 'ts_issued')).length
   const single = pending.filter((item) => item.tier === 'single').length
   const open = openTodos(project.todos)
   const completed = project.todos.length - open.length
@@ -94,19 +151,13 @@ export function OverviewFigures({
           />
         </span>
       </div>
-      {/* 没有数据的数字不摆：等你确认、未完成的待办都没有的时候，这两格不画（2026-12-01 用户定的）。
-          投资人那一格例外：那是去机构清单的入口，还没有收到 TS 也留着 */}
+      {/* 投资状态：一张小卡，已接触、有回复、等谁直接写在上面；数字点了去投资人页对应位置。
+          线索阶段还没有投资人那一页，这一格只写一句说明 */}
+      {project.life === 'leads'
+        ? <Stat label={t('faWorkbench:ov.investors')} value="0" note={t('faWorkbench:ov.noInvestorsYet')} />
+        : <InvestorCard project={project} onOpen={(to) => { onOpenInvestor?.(to) }} />}
+      {/* 没有数据的数字不摆：等你确认、未完成的待办都没有的时候，这两格不画（2026-12-01 用户定的） */}
       <div className="fa-cx-ov-stats">
-        {project.life === 'leads' ? (
-          <Stat label={t('faWorkbench:ov.investors')} value="0" note={t('faWorkbench:ov.noInvestorsYet')} />
-        ) : (
-          // 没东西可看的时候也留着这个数字：投资人那一块在那里，点过去至少能看到“还没有收到 TS”
-          <button type="button" className="fa-cx-ov-stat fa-cx-ov-stat-go" {...go(t('faWorkbench:ov.go'), () => { onOpen('investors') })}>
-            <span className="fa-cx-ov-stat-k">{t('faWorkbench:ov.inPlay')}</span>
-            <b>{inPlay}</b>
-            <span className="fa-cx-ov-stat-n">{ts ? t('faWorkbench:ov.tsValue', { n: ts }) : t('faWorkbench:ov.noTs')}</span>
-          </button>
-        )}
         {pending.length ? (
           <button type="button" className="fa-cx-ov-stat fa-cx-ov-stat-go" {...go(t('faWorkbench:ov.go'), () => { onOpen('confirm') })}>
             <span className="fa-cx-ov-stat-k">{t('faWorkbench:confirm.title')}</span>

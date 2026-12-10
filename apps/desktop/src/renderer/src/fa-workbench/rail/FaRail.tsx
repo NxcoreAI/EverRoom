@@ -14,7 +14,7 @@ import type {
 } from '../../../../shared/fa-workbench'
 import { useEffect, useRef, useState, type RefObject } from 'react'
 import { FaContentArea } from '../content/FaContentArea'
-import { useFaInboxSettle } from '../FaWorkbenchContext'
+import { useFaInboxSettle, useFaWorkbench } from '../FaWorkbenchContext'
 import { FaGeneralTabIcon, FaGeneralTabPage } from '../content/general/FaGeneralTabs'
 import { FaReturnLink } from '../content/general/FaReturnLink'
 import { FA_GENERAL_TABS, useFaGeneralTab } from '../content/general/generalState'
@@ -259,6 +259,8 @@ export function FaProjectRail({
 }) {
   const { t } = useLocale()
   const listed = useFaProjectList()
+  // 十五个环节的名称随名单接口来；甘特图按它们分阶段，不能只拿项目当前那一个环节。
+  const { sidebar: sidebarView } = useFaWorkbench()
   const current = listed.find((entry) => entry.roomId === project.projectRoomId) ?? null
   // 文件的原位预览：预览打开时，整个内容栏都让给预览（连身份行一起收起），返回才回到那一块。
   const preview = useFaOfficePreview(() => { onBlockChange('resources') })
@@ -366,7 +368,7 @@ export function FaProjectRail({
             view={{ kind: 'project', roomId: project.projectRoomId, title: project.title }}
             today={today}
             legacyView={view}
-            steps={current?.plan ? (view?.step ? [view.step] : []) : []}
+            steps={current?.plan ? (sidebarView?.steps ?? (view?.step ? [view.step] : [])) : []}
             block={block}
             onBlockChange={onBlockChange}
             onOpenInstitution={onOpenInstitution}

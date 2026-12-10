@@ -12,6 +12,7 @@ import {
   faShortDay,
   followRank,
   ganttPlan,
+  investorStatusOf,
   itemState,
   lifeKind,
   lifeOf,
@@ -128,5 +129,54 @@ describe('投资人', () => {
     expect(tickIsOn(row({ bp_sent_at: '2026-11-27T04:00:00.000Z' }), 'bp_sent')).toBe(true)
     expect(tickIsOn(row({ bp_sent: false }), 'bp_sent')).toBe(false)
     expect(tickDateOf(row({ bp_sent_at: '2026-11-27T04:00:00.000Z' }), 'bp_sent')).toBe('2026-11-27T04:00:00.000Z')
+  })
+})
+
+describe('投资状态', () => {
+  const row = (values: Partial<FaDealTracklog> = {}): FaDealTracklog => ({
+    id: 't', deal_id: 'deal', firm_id: 'firm', contact_id: null, priority: null, follow_status: '待推荐', investor_feedback: null,
+    feedback_updated_at: null, feedback_updated_by: null, teaser_sent: null, teaser_sent_at: null, bp_sent: null, bp_sent_at: null,
+    dp_sent: null, dp_sent_at: null, fm_sent: null, fm_sent_at: null, dd_materials_sent: null, dd_materials_sent_at: null,
+    ts_sent: null, ts_sent_at: null, spa_sha_sent: null, spa_sha_sent_at: null, payment_sent: null, payment_sent_at: null,
+    ts_issued: null, ts_issued_at: null, ts_signed: null, ts_signed_at: null, spa_sha_issued: null, spa_sha_issued_at: null,
+    spa_sha_signed: null, spa_sha_signed_at: null, nda_sent: null, nda_sent_at: null, contact_ids: [], investor_feedbacks: [],
+    created_by: null, created_at: '2026-10-01T00:00:00.000Z', updated_at: '2026-10-01T00:00:00.000Z', updated_by: null,
+    disposition: null, reasons: [], next_action: null, next_due_at: null, owed: null, reopen_condition: null, note: null,
+    step: null, last_contact_at: null, ...values,
+  })
+  const names = (firmId: string) => ({ 'f-1': '澜峰资本', 'f-2': '青楝资本', 'f-3': '峰瑞远帆' })[firmId] ?? firmId
+
+  it('已接触 = 发出过材料，或跟进状态已经走过“待推荐”；按机构去重', () => {
+    const status = investorStatusOf([
+      row({ id: 'a', firm_id: 'f-1', follow_status: '待推荐', teaser_sent: false }),
+      row({ id: 'b', firm_id: 'f-2', follow_status: '待推荐', teaser_sent: true }),
+      row({ id: 'c', firm_id: 'f-3', follow_status: '已推荐' }),
+      // 同一家多行只算一家
+      row({ id: 'd', firm_id: 'f-2', follow_status: '持续跟进中' }),
+    ], names)
+    expect(status.contacted).toBe(2)
+  })
+
+  it('有回复：条目化的反馈和导进来的旧单段反馈都算；同一家取最近联系的那一行', () => {
+    const status = investorStatusOf([
+      row({ id: 'a', firm_id: 'f-1', follow_status: '持续跟进中', investor_feedbacks: [{ date: '2026-11-20', text: '有兴趣' }], last_contact_at: '2026-11-20' }),
+      row({ id: 'b', firm_id: 'f-2', follow_status: '持续跟进中', investor_feedback: '251125：愿意跟投', last_contact_at: '2026-11-25' }),
+      row({ id: 'c', firm_id: 'f-2', follow_status: '持续跟进中', investor_feedback: '251201：补了数据室', last_contact_at: '2026-12-01' }),
+      row({ id: 'd', firm_id: 'f-3', follow_status: '已推荐', last_contact_at: '2026-12-02' }),
+    ], names)
+    expect(status.replied).toEqual([{ tracklogId: 'c', name: '青楝资本' }, { tracklogId: 'a', name: '澜峰资本' }])
+  })
+
+  it('下一步等谁：最到期的一家；被拒的不算；没有下一步的不算；同一家只算一家', () => {
+    const status = investorStatusOf([
+      row({ id: 'a', firm_id: 'f-1', follow_status: '持续跟进中', next_action: '发数据室清单', next_due_at: '2026-12-05T10:00:00' }),
+      row({ id: 'b', firm_id: 'f-2', follow_status: '持续跟进中', next_action: '收跟投意向函', next_due_at: '2026-12-03T10:00:00' }),
+      row({ id: 'c', firm_id: 'f-3', follow_status: 'Pass', teaser_sent: true, next_action: '明年再看' }),
+      row({ id: 'd', firm_id: 'f-2', follow_status: '持续跟进中', next_action: '补材料' }),
+    ], names)
+    expect(status.waiting).toEqual({ tracklogId: 'b', name: '青楝资本', action: '收跟投意向函', dueAt: '2026-12-03T10:00:00' })
+    expect(status.waitingCount).toBe(2)
+    // 都没有时返回 null
+    expect(investorStatusOf([row({ id: 'x', firm_id: 'f-1' })], names)).toMatchObject({ waiting: null, waitingCount: 0, replied: [] })
   })
 })

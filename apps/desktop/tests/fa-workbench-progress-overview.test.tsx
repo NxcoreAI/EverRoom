@@ -1,6 +1,6 @@
 /**
  * 项目“进展”最上面的概览带：状态和正在做的工作、改状态的按钮、四个关键数字、负责人、创始人、赛道和计划。
- * 进展从上到下：概览带、等你确认、项目甘特图、待办、交割合计。
+ * 进展从上到下：概览带（含投资状态卡片）、等你确认、待办、项目甘特图、交割合计。
  * 2026-11-28 用户说进展页“视觉中心不对、核心数据展示有问题”。原来页面一开头是等你确认的清单和一张几乎空着的状态卡，
  * 轮次、负责人这些在页面最下面的一行小字里。现在最上面是一条概览带，照原型 demo 的 overviewBand。
  * 测试环境没有 DOM，用的是 react-test-renderer。文字取自 faWorkbench.json（中文），所以断言里写的是中文。
@@ -86,9 +86,9 @@ const todo = (id: string, dealId: string, deadline: string, done = false): FaDea
   created_at: at(3), updated_at: at(1), completed: done, completed_at: done ? at(1) : null, updated_by: null,
 })
 
-const rowsOf = (deals: FaDeal[], progressOfDeals: FaDealProgress[], todos: FaDealTodo[], tracklogs: FaDealTracklog[]): FaLibraryRows => ({
+const rowsOf = (deals: FaDeal[], progressOfDeals: FaDealProgress[], todos: FaDealTodo[], tracklogs: FaDealTracklog[], firms: Array<{ id: string; org_name: string }> = []): FaLibraryRows => ({
   profiles, deals, deal_progress: progressOfDeals, deal_tracklog: tracklogs, deal_todos: todos, deal_state_changes: [], deal_call_reports: [], calendar_events: [],
-  deal_documents: [], deal_closings: [], deal_roadshow_summaries: [], investment_firms: [], investor_contacts: [], custom_options: [], track_categories: [],
+  deal_documents: [], deal_closings: [], deal_roadshow_summaries: [], investment_firms: firms, investor_contacts: [], custom_options: [], track_categories: [],
 } as unknown as FaLibraryRows)
 
 function apiOf(rows: FaLibraryRows): FaDataApi & { update: ReturnType<typeof vi.fn> } {
@@ -153,6 +153,7 @@ async function mountProgress(options: { rows: FaLibraryRows; pending?: FaInboxIt
   vi.stubGlobal('window', { dispatchEvent: vi.fn(() => true), addEventListener: vi.fn(), removeEventListener: vi.fn(), setTimeout, clearTimeout })
   const api = apiOf(options.rows)
   const onOpenBlock = vi.fn()
+  const onOpenFollowup = vi.fn()
   let renderer!: TestRenderer
   await act(async () => {
     renderer = TestRenderer.create(
@@ -161,7 +162,7 @@ async function mountProgress(options: { rows: FaLibraryRows; pending?: FaInboxIt
         <FaProjectContent
           roomId={ROOM} title="星析科技" legacyView={options.legacy ?? null} steps={sidebar.steps} timeline={null}
           pendingItems={options.pending ?? []} block="progress" jump={null}
-          onOpenInstitution={vi.fn()} onOpenDocument={vi.fn()} onConfirm={async () => true} onReject={async () => true} onSettle={async () => true}
+          onOpenInstitution={vi.fn()} onOpenDocument={vi.fn()} onOpenFollowup={onOpenFollowup} onConfirm={async () => true} onReject={async () => true} onSettle={async () => true}
           confirmBusy={null} confirmError={null} onJumpHandled={vi.fn()} onOpenBlock={onOpenBlock}
         />
       </FaWorkbenchProvider>
@@ -171,7 +172,7 @@ async function mountProgress(options: { rows: FaLibraryRows; pending?: FaInboxIt
   await flush()
   await flush()
   renderers.push(renderer)
-  return { renderer, api, onOpenBlock }
+  return { renderer, api, onOpenBlock, onOpenFollowup }
 }
 
 const plan = { deal: { plan: '寻领投；老股东青楝资本拟跟投 5,000 万' } } as unknown as FaProjectWorkbenchView
@@ -188,12 +189,11 @@ describe('进展最上面的概览带', () => {
     expect(textOf(byClass(renderer, 'fa-cx-ov-state')[0]!)).toBe(`执行中${RUN_ITEMS[10]}`)
     expect(textOf(byClass(renderer, 'fa-cx-ov-meta')[0]!)).toBe('第 1 天 · 关口 路演材料定稿')
     expect(byClass(renderer, 'fa-cx-ov-plan').map(textOf)).toEqual(['寻领投；老股东青楝资本拟跟投 5,000 万'])
-    // 原来最下面的汇总行没有了；下面几段的先后
+    // 原来最下面的汇总行没有了；下面几段的先后：等你确认、待办、甘特图（2026-12-10 按方案 A2 调）
     expect(byClass(renderer, 'fa-cx-summary-line')).toHaveLength(0)
-    expect(after.slice(0, 2).map((node) => node.props.id)).toEqual(['fa-sec-confirm', 'fa-sec-gantt'])
-    // 待办是进展页的最后一段；动态又是单独的一页了，不在这里
+    expect(after.slice(0, 2).map((node) => node.props.id)).toEqual(['fa-sec-confirm', 'fa-sec-todo'])
     expect(after.map((node) => node.type)).toEqual(['div', 'div', 'div'])
-    expect(after.map((node) => node.props.id)).toEqual(['fa-sec-confirm', 'fa-sec-gantt', 'fa-sec-todo'])
+    expect(after.map((node) => node.props.id)).toEqual(['fa-sec-confirm', 'fa-sec-todo', 'fa-sec-gantt'])
   })
 
   it('主数版：轮次和拟融资是主数，在接触的投资人、等你确认、待办收成一行', async () => {
@@ -202,8 +202,9 @@ describe('进展最上面的概览带', () => {
       pending: [emptyItem('s1', 'single'), emptyItem('b1', 'batch'), emptyItem('b2', 'batch')],
     })
     expect(textOf(byClass(renderer, 'fa-cx-ov-main')[0]!)).toBe('B轮拟融资2 亿')
+    // 投资状态收成独立一张卡：已接触、有回复、下一步等谁
+    expect(byClass(renderer, 'fa-cx-inv-card').map(textOf)).toEqual(['已接触3家机构有回复0还没有回复下一步等没有在等的下一步'])
     expect(byClass(renderer, 'fa-cx-ov-stat').map(textOf)).toEqual([
-      '在接触的投资人3收到 TS 1 份',
       '等你确认3逐条 1 · 可批量 2',
       '未完成的待办2超期 1 项',
     ])
@@ -211,36 +212,72 @@ describe('进展最上面的概览带', () => {
     expect(facts).toEqual(['负责人李展萍、陈曦', '创始人程叙', '赛道企业服务、产业 AI'])
   })
 
-  it('有事的数字能点：点了滚到对应的那一段，或者切到投资人那一块；融资这一格不能点', async () => {
-    const { renderer, onOpenBlock } = await mountProgress({
+  it('有事的数字能点：点了滚到对应的那一段；投资状态卡片上的三个数各去各的位置', async () => {
+    const { renderer } = await mountProgress({
       rows: rowsOf([deal('d1', '执行中')], runProgress('d1'), [todo('t1', 'd1', day(3))], [tracklog('a', 'd1')]),
       pending: [emptyItem('s1', 'single')],
     })
     const figures = byClass(renderer, 'fa-cx-ov-stat')
-    expect(figures.map((node) => node.type)).toEqual(['button', 'button', 'button'])
+    expect(figures.map((node) => node.type)).toEqual(['button', 'button'])
     // 测试环境里没有页面：给两段各放一个会记下调用的“滚过去”，看是不是滚到了对应的那一段
     const scrolled: string[] = []
     vi.stubGlobal('document', { getElementById: (id: string) => ({ scrollIntoView: () => { scrolled.push(id) } }) })
-    await clickNode(figures[0], '“在接触的投资人”')
-    // 投资人单独一页：数字点了换到投资人页
-    expect(onOpenBlock).toHaveBeenCalledWith('investors')
-    await clickNode(figures[1], '“等你确认”')
-    await clickNode(figures[2], '“待办”')
+    await clickNode(figures[0], '“等你确认”')
+    await clickNode(figures[1], '“待办”')
     expect(scrolled).toEqual(['fa-sec-confirm', 'fa-sec-todo'])
   })
 
-  it('没有事的数字不摆：等你确认、未完成的待办都没有的时候不画这两格；投资人那一格再少也留着（去看那一块）', async () => {
+  it('投资状态卡片：已接触几家、哪几家有回复、下一步等谁；三个数点了各去投资人页的对应位置', async () => {
+    const firms = [
+      { id: 'firm-a', org_name: '澜峰资本' }, { id: 'firm-b', org_name: '青楝资本' },
+      { id: 'firm-c', org_name: '峰瑞远帆' }, { id: 'firm-d', org_name: '恒曜资本' }, { id: 'firm-e', org_name: '启林创投' },
+    ]
+    const { renderer, onOpenBlock, onOpenFollowup } = await mountProgress({
+      rows: rowsOf(
+        [deal('d1', '执行中')], runProgress('d1'), [],
+        [
+          // 已接触、有一条反馈、下一步后天才到期
+          tracklog('a', 'd1', { firm_id: 'firm-a', follow_status: '持续跟进中', investor_feedbacks: [{ date: day(-2), text: '有兴趣' }], next_action: '发数据室清单', next_due_at: `${day(2)}T10:00:00`, last_contact_at: day(0) }),
+          // 已接触、旧单段反馈也算回复、下一步明天到期：卡上写这一家
+          tracklog('b', 'd1', { firm_id: 'firm-b', follow_status: '持续跟进中', investor_feedback: '251125：愿意跟投', next_action: '收跟投意向函', next_due_at: `${day(1)}T10:00:00`, last_contact_at: day(-1) }),
+          // 还没发出材料，不算接触过；但已经排了下一步
+          tracklog('c', 'd1', { firm_id: 'firm-c', follow_status: '待推荐', teaser_sent: false, next_action: '打电话', last_contact_at: day(-9) }),
+          // 被拒的不算在等谁里
+          tracklog('d', 'd1', { firm_id: 'firm-d', follow_status: 'Pass', teaser_sent: true, next_action: '明年再看', last_contact_at: day(-5) }),
+          // 已推荐但没反馈
+          tracklog('e', 'd1', { firm_id: 'firm-e', follow_status: '已推荐', teaser_sent: true, last_contact_at: day(-3) }),
+        ],
+        firms,
+      ),
+    })
+    expect(byClass(renderer, 'fa-cx-inv-cell').map(textOf)).toEqual([
+      '已接触4家机构',
+      '有回复2澜峰资本、青楝资本',
+      `下一步等青楝资本收跟投意向函 · ${day(1).slice(5)} · 另等待 2 家`,
+    ])
+    // 三个数都能点：已接触去机构清单；有回复去最近联系的那一家；等谁去最到期的那一家
+    await clickNode(byClass(renderer, 'fa-cx-inv-cell')[0], '“已接触”')
+    expect(onOpenBlock).toHaveBeenCalledWith('investors')
+    await clickNode(byClass(renderer, 'fa-cx-inv-cell')[1], '“有回复”')
+    await clickNode(byClass(renderer, 'fa-cx-inv-cell')[2], '“下一步等”')
+    expect(onOpenFollowup.mock.calls.map((call) => call[0])).toEqual(['a', 'b'])
+  })
+
+  it('没有事的数字不摆：等你确认、未完成的待办都没有的时候不画这两格；投资状态卡片再少也留着（去看那一块）', async () => {
     const { renderer } = await mountProgress({ rows: rowsOf([deal('d1', '执行中')], runProgress('d1'), [], []) })
     expect(textOf(byClass(renderer, 'fa-cx-ov-main')[0]!)).toBe('B轮拟融资2 亿')
-    const figures = byClass(renderer, 'fa-cx-ov-stat')
-    expect(figures.map(textOf)).toEqual(['在接触的投资人0还没有收到 TS'])
-    expect(figures.map((node) => node.type)).toEqual(['button'])
+    expect(byClass(renderer, 'fa-cx-ov-stat')).toHaveLength(0)
+    // 还没有对接记录：三个数都是零，各写一句说明；已接触那一格还是去机构清单的入口
+    expect(byClass(renderer, 'fa-cx-inv-cell').map(textOf)).toEqual(['已接触0还没有开始接触', '有回复0还没有回复', '下一步等没有在等的下一步'])
+    expect(byClass(renderer, 'fa-cx-inv-cell').map((node) => node.type)).toEqual(['button', 'span', 'span'])
   })
 
   it('线索：没有“投资人”那一块，这一格写“还没有开始接触”，不能点；按钮是不接、生成评估、去争取（灰的）', async () => {
     const { renderer } = await mountProgress({ rows: rowsOf([deal('d1', 'Leads')], leadProgress('d1'), [], []) })
     expect(textOf(byClass(renderer, 'fa-cx-ov-state')[0]!)).toBe('Leads项目获取与登记')
     expect(textOf(byClass(renderer, 'fa-cx-ov-meta')[0]!)).toBe('')
+    // 线索没有投资人那一页：投资状态的卡片不画，只写一句说明
+    expect(byClass(renderer, 'fa-cx-inv-card')).toHaveLength(0)
     const figures = byClass(renderer, 'fa-cx-ov-stat')
     expect(figures.map(textOf)[0]).toBe('投资人0还没有开始接触')
     expect(figures[0]!.type).toBe('span')

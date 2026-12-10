@@ -1,7 +1,7 @@
 /**
  * 项目的内容区：按选中的那一页画。顶部（头像、名称、状态、五页的切换）在外面的 FaProjectRail。
  * 概览 = 助手做完的事：总结、起草、整理、登记文件，按时间倒序；没有助手成果就没有内容。
- * 进展 = 会变的进度：概览带（状态、正在做的工作、关键数字、负责人）、等你确认、项目甘特图、待办、交割合计。
+ * 进展 = 会变的进度：概览带（状态、正在做的工作、关键数字、负责人）、等你确认、待办、项目甘特图、交割合计。
  * 投资人 = 机构清单、分发、按周的安排。
  * 资料 = 静态的资料：档案（身份、创始人、来源、协议、团队、判断、缺失、立项评估、交割明细）、文档和项目文件。
  * 动态 = 时间线，加打开会前简报和会议记录。
@@ -18,7 +18,7 @@ import { InboxConfirmSection } from './ConfirmBlock'
 import { StatusBlock } from './StatusBlock'
 import { GanttSection } from './GanttSection'
 import { ClosingTotalLine, TodoSection } from './ProgressBits'
-import { OverviewFigures, OverviewFacts } from './ProgressOverview'
+import { OverviewFigures, OverviewFacts, type InvestorCardTarget } from './ProgressOverview'
 import { InsightsBlock } from './InsightsBlock'
 import { ProjectInvestorsList } from './ProjectInvestorsList'
 import { InvestorsBlock } from './InvestorsBlock'
@@ -161,6 +161,13 @@ export function FaProjectContent({
   }
   // 投资人独立成一页，切换过去就行
   const openInvestors = () => { onOpenBlock('investors') }
+  /** 投资状态卡片上的数字：有回复去那几家里最近的一家；等谁去那一家的跟进页；已接触去机构清单。 */
+  const openInvestorTarget = (to: InvestorCardTarget) => {
+    if (to.kind === 'list') { openInvestors(); return }
+    if (to.kind === 'waiting') { onOpenFollowup(to.tracklogId); return }
+    if (to.tracklogId) onOpenFollowup(to.tracklogId)
+    else openInvestors()
+  }
   const openProfile = () => { onOpenBlock('resources'); scrollTo(RESOURCE_SECTIONS.profile) }
   const jumpToSection = (to: Exclude<FaContentJump['target'], 'owed'>) => {
     const target = JUMP_BLOCK[to]
@@ -176,10 +183,7 @@ export function FaProjectContent({
       {block === 'progress' ? (
         <>
           <StatusBlock project={project} report={report} steps={steps} onGenerateEval={() => { generateEval(); openProfile() }}>
-            <OverviewFigures project={project} pending={pendingItems} onOpen={(to) => {
-              if (to === 'investors') { openInvestors(); return }
-              jumpToSection(to as Exclude<FaContentJump['target'], 'owed'>)
-            }} />
+            <OverviewFigures project={project} pending={pendingItems} onOpen={(to) => { jumpToSection(to as Exclude<FaContentJump['target'], 'owed'>) }} onOpenInvestor={openInvestorTarget} />
             <OverviewFacts project={project} plan={legacyView?.deal?.plan ?? null} />
           </StatusBlock>
           <div id="fa-sec-confirm" tabIndex={-1}>
@@ -189,8 +193,8 @@ export function FaProjectContent({
               state={{ busy: confirmBusy, error: confirmError, onConfirm, onReject, settle: onSettle }}
             />
           </div>
-          <div id="fa-sec-gantt" tabIndex={-1}><GanttSection project={project} /></div>
           <div id="fa-sec-todo" tabIndex={-1}><TodoSection project={project} /></div>
+          <div id="fa-sec-gantt" tabIndex={-1}><GanttSection project={project} steps={steps} /></div>
           {project.life === 'won' ? <ClosingTotalLine project={project} onOpenProfile={openProfile} /> : null}
         </>
       ) : null}

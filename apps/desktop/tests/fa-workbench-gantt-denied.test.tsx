@@ -35,7 +35,6 @@ const ROOM = 'proj-xingxi'
 const ITEMS = FALLBACK_WORK_ITEMS
 // 执行中的项目：签约前三项收成一行，主体是后面十六项。
 const PRE = ITEMS.slice(0, 3)
-const BODY = ITEMS.slice(3)
 
 /* ── 假数据 ── */
 
@@ -65,7 +64,10 @@ const rows: FaLibraryRows = {
 /** 主进程把网关的拒绝这样带给渲染层：文字前面带一个记号，里面是代码、说明和出错的列。 */
 const DENIED = new Error(faDataFailureMessage({ code: 'forbidden', message: '权限不足', field: null }))
 
-const sidebar = { pendingCount: 0, steps: [{ n: 11, name: ITEMS[10] ?? '', gate: null, enteredAt: at(0), days: 1 }], projects: [], institutions: [] } as unknown as FaSidebarView
+const STEPS = ['项目获取与登记', '初筛与创始人访谈', '评估与内部立项', '委托签约与启动', '材料收集与核验', '行业研究与融资定位',
+  'BP 与融资材料制作', '投资人筛选与匹配', '定向触达与约见', '路演与会前准备', '会后反馈与跟进', '尽调与问答',
+  '条款与谈判准备', '签约交割与收费', '复盘与持续积累']
+const sidebar = { pendingCount: 0, steps: STEPS, projects: [], institutions: [] } as unknown as FaSidebarView
 const client: FaWorkbenchClient = {
   sidebar: async () => sidebar,
   today: async () => ({ date: 'today', timezone: 'Asia/Shanghai', single: [], batch: [], meetings: [], dueTasks: [], autoWrites: [], handled: [] }) as unknown as FaTodayView,
@@ -144,85 +146,121 @@ const failNotes = (renderer: ReactTestRenderer): string[] => byClass(renderer, '
 const tailNotes = (renderer: ReactTestRenderer): string[] => byClass(renderer, 'fa-gantt-fail')
   .filter((note) => !rowOfNote(note) && ganttOf(renderer).children[ganttOf(renderer).children.length - 1] === note)
   .map(textOf)
-const foldButton = (renderer: ReactTestRenderer): Node | undefined => byClass(renderer, 'fa-gantt-fold')[0]
+const foldButton = (renderer: ReactTestRenderer, group = 'pre'): Node | undefined =>
+  byClass(renderer, 'fa-gantt-fold').find((node) => node.props['data-group'] === group)
+/** 这条用例里第十一项“路演培训”在做的这一段（路演培训、投资人预沟通）；它的名字取自第九个环节“定向触达与约见”。 */
+const CURRENT = ITEMS[10] ?? ''
+const DEFAULT_ROWS = ITEMS.slice(10, 12)
+const CURRENT_GROUP = 'stage:7'
 
 describe('甘特图：签约前的工作收成一行，放在表头上方', () => {
-  it('收起的时候这一行在表头上面；点开以后行在表头下面，点收起又回到表头上面', async () => {
+  it('表头下面先是签约前那一行，再是当前这一段的标题；点开签约前，三项排在表头下面、当前这一段前面', async () => {
     const { renderer } = await mountGantt(() => DENIED)
-    const gantt = byClass(renderer, 'fa-gantt')[0]!
-    const kinds = () => gantt.children.filter((child): child is Node => typeof child !== 'string')
-      .map((child) => (typeof child.props.className === 'string' && child.props.className.includes('fa-gantt-head') ? 'head'
-        : typeof child.props.className === 'string' && child.props.className.includes('fa-gantt-fold') ? 'fold'
-          : child.props.className === 'fa-gantt-block' ? 'row' : 'other'))
-    const at = kinds()
-    expect(at[0]).toBe('fold')
-    expect(at[1]).toBe('head')
-    // 点开：行排在表头下面，收起的那一行还在表头上面（文字换成“签约前的工作”）。
+    // 展开的一组外面有一层容器，段落的标记取里面那行标题按钮上的
+    const kinds = () => byClass(renderer, 'fa-gantt')[0]!.children.filter((child): child is Node => typeof child !== 'string')
+      .map((child) => {
+        if (typeof child.props.className === 'string' && child.props.className.includes('fa-gantt-head')) return 'head'
+        if (child.props.className === 'fa-gantt-fold') return `fold:${String(child.props['data-group'])}`
+        const fold = child.findAll?.((node) => node.props?.className === 'fa-gantt-fold')[0]
+        return fold ? `open:${String(fold.props['data-group'])}` : 'other'
+      })
+    expect(kinds()).toEqual(['head', 'fold:pre', 'fold:stage:0', 'fold:stage:1', 'fold:stage:3', 'fold:stage:6',
+      `open:${CURRENT_GROUP}`, 'fold:stage:9', 'fold:stage:10', 'fold:close'])
+    // 当前这一段默认展开：路演培训在做，投资人预沟通排着
+    expect(rowNodes(renderer).map((row) => row.props['data-phase'])).toEqual(DEFAULT_ROWS)
+    // 点开签约前：三项排在表头下面、当前这一段前面，收起的那一行还在表头上面
     await fire(foldButton(renderer), '签约前的工作', () => { foldButton(renderer)!.props.onClick() })
-    const open = kinds()
-    expect(open[0]).toBe('fold')
-    expect(open[1]).toBe('head')
-    expect(open.slice(2, 2 + 3)).toEqual(['row', 'row', 'row'])
+    expect(kinds().slice(0, 4)).toEqual(['head', 'open:pre', 'fold:stage:0', 'fold:stage:1'])
     expect(rowNodes(renderer).slice(0, 3).map((row) => row.props['data-phase'])).toEqual(PRE)
+  })
+})
+
+describe('甘特图：默认只展开当前所处的阶段', () => {
+  it('当前这一段（有未完成的项、前面都做完了的那一段）默认展开；别的阶段只有一行标题，点开以后列出它的项', async () => {
+    const { renderer } = await mountGantt(() => DENIED)
+    // 默认：只有当前这一段的行
+    expect(rowNodes(renderer).map((row) => row.props['data-phase'])).toEqual(DEFAULT_ROWS)
+    for (const key of ['pre', 'stage:0', 'stage:1', 'stage:3', 'stage:6', 'stage:9', 'stage:10']) {
+      expect(foldButton(renderer, key)?.props['aria-expanded'], key).toBe(false)
+    }
+    expect(foldButton(renderer, CURRENT_GROUP)?.props['aria-expanded']).toBe(true)
+    // 点开开头那一段：它的项排在表头下面、当前这一段前面
+    await fire(foldButton(renderer, 'stage:0'), '阶段：委托签约与启动', () => { foldButton(renderer, 'stage:0')!.props.onClick() })
+    expect(foldButton(renderer, 'stage:0')?.props['aria-expanded']).toBe(true)
+    expect(rowNodes(renderer).map((row) => row.props['data-phase']).slice(0, 1)).toEqual(ITEMS.slice(3, 4))
+    // 手工展开过的，在这张表下次重画时还展开着：上面的行顺序断言已经重画过好几轮
+    expect(rowNodes(renderer).map((row) => row.props['data-phase'])).toContain(CURRENT)
+    // 点它自己收起；当前这一段点一下也收起，再点又展开
+    await fire(foldButton(renderer, 'stage:0'), '阶段：委托签约与启动', () => { foldButton(renderer, 'stage:0')!.props.onClick() })
+    expect(foldButton(renderer, 'stage:0')?.props['aria-expanded']).toBe(false)
+    await fire(foldButton(renderer, CURRENT_GROUP), '当前这一段', () => { foldButton(renderer, CURRENT_GROUP)!.props.onClick() })
+    expect(foldButton(renderer, CURRENT_GROUP)?.props['aria-expanded']).toBe(false)
+    expect(rowNodes(renderer)).toHaveLength(0)
+    await fire(foldButton(renderer, CURRENT_GROUP), '当前这一段', () => { foldButton(renderer, CURRENT_GROUP)!.props.onClick() })
+    expect(rowNodes(renderer).map((row) => row.props['data-phase'])).toEqual(DEFAULT_ROWS)
   })
 })
 
 describe('甘特图：保存被拦下时报错画在点过的那一行下面', () => {
   it('点“进行中”被拦下：报错就在这一行下面，写着“权限不足”；表尾没有；圆点还是未开始', async () => {
     const { renderer, update } = await mountGantt(() => DENIED)
-    expect(rowNodes(renderer).map((row) => row.props['data-phase'])).toEqual(BODY)
-    const row = rowNodes(renderer)[10]!
-    expect(row.props['data-phase']).toBe(ITEMS[13])
+    // 当前这一段第二项（投资人预沟通）没开始
+    const row = rowNodes(renderer)[1]!
+    expect(row.props['data-phase']).toBe(ITEMS[11])
     expect(pressed(row)).toEqual([true, false, false, false, false])
     await fire(dots(row)[1], '进行中的圆点', () => { dots(row)[1]!.props.onClick() })
     expect(update).toHaveBeenCalledTimes(1)
-    expect(failNotes(renderer)).toEqual([`${ITEMS[13]}=权限不足`])
+    expect(failNotes(renderer)).toEqual([`${ITEMS[11]}=权限不足`])
     expect(tailNotes(renderer)).toEqual([])
-    expect(pressed(rowNodes(renderer)[10]!)).toEqual([true, false, false, false, false])
+    expect(pressed(rowNodes(renderer)[1]!)).toEqual([true, false, false, false, false])
   })
 
   it('再点另一行：报错跟着挪到那一行，全程只有一条', async () => {
     const { renderer } = await mountGantt(() => DENIED)
-    await fire(dots(rowNodes(renderer)[10]!)[1], '第一行的圆点', () => { dots(rowNodes(renderer)[10]!)[1]!.props.onClick() })
-    await fire(dots(rowNodes(renderer)[13]!)[3], '第二行的圆点', () => { dots(rowNodes(renderer)[13]!)[3]!.props.onClick() })
-    expect(failNotes(renderer)).toEqual([`${ITEMS[16]}=权限不足`])
+    await fire(foldButton(renderer, 'pre'), '签约前的工作', () => { foldButton(renderer, 'pre')!.props.onClick() })
+    // 第一行是签约前的“项目获取与登记”（做完了），点“进行中”
+    await fire(dots(rowNodes(renderer)[0]!)[1], '第一行的圆点', () => { dots(rowNodes(renderer)[0]!)[1]!.props.onClick() })
+    expect(failNotes(renderer)).toEqual([`${ITEMS[0]}=权限不足`])
+    // 第二行“初筛与创始人访谈”，也点“进行中”：报错挪到这一行
+    await fire(dots(rowNodes(renderer)[1]!)[1], '第二行的圆点', () => { dots(rowNodes(renderer)[1]!)[1]!.props.onClick() })
+    expect(failNotes(renderer)).toEqual([`${ITEMS[1]}=权限不足`])
     expect(tailNotes(renderer)).toEqual([])
   })
 
   it('网关别的报错也画在点过的那一行下面，文字照网关的原话', async () => {
     const other = new Error(faDataFailureMessage({ code: 'rule_blocked', message: '先把立项评估补齐', field: 'deal_progress' }))
     const { renderer } = await mountGantt(() => other)
-    await fire(dots(rowNodes(renderer)[11]!)[1], '圆点', () => { dots(rowNodes(renderer)[11]!)[1]!.props.onClick() })
-    expect(failNotes(renderer)).toEqual([`${ITEMS[14]}=先把立项评估补齐`])
+    await fire(dots(rowNodes(renderer)[1]!)[1], '圆点', () => { dots(rowNodes(renderer)[1]!)[1]!.props.onClick() })
+    expect(failNotes(renderer)).toEqual([`${ITEMS[11]}=先把立项评估补齐`])
   })
 
   it('改计划完成日被拦下：报错在日期框下面', async () => {
     const { renderer } = await mountGantt(() => DENIED)
     // 未开始、进行中、重做中能改计划日。
-    const row = rowNodes(renderer)[10]!
+    const row = rowNodes(renderer)[1]!
     const plan = row.findAll((node) => node.type === 'button' && typeof node.props.className === 'string' && node.props.className.includes('fa-gantt-plan'))[0]
     await fire(plan, '计划日', () => { plan!.props.onClick() })
     const block = row.parent!
     expect(textOf(block)).toContain('计划完成日')
     const save = block.findAll((node) => node.type === 'button').find((node) => textOf(node) === '保存')
     await fire(save, '保存', () => { save!.props.onClick({ currentTarget: { parentElement: { querySelector: () => ({ value: '2026-12-10' }) } } }) })
-    expect(failNotes(renderer)).toEqual([`${ITEMS[13]}=权限不足`])
+    expect(failNotes(renderer)).toEqual([`${ITEMS[11]}=权限不足`])
     expect(tailNotes(renderer)).toEqual([])
   })
 
   it('填“为什么重做”时被拦下：报错在原因框下面，原因还在；取消只收起原因框', async () => {
     const { renderer } = await mountGantt(() => DENIED)
-    const row = rowNodes(renderer)[12]!
+    const row = rowNodes(renderer)[1]!
     await fire(dots(row)[2], '重做中的圆点', () => { dots(row)[2]!.props.onClick() })
-    let block = rowNodes(renderer)[12]!.parent!
+    let block = rowNodes(renderer)[1]!.parent!
     expect(textOf(block)).toContain('为什么重做')
     const input = block.findAll((node) => node.type === 'input')[0]
     await fire(input, '原因框', () => { input!.props.onChange({ currentTarget: { value: '数据包要重做' } }) })
-    block = rowNodes(renderer)[12]!.parent!
+    block = rowNodes(renderer)[1]!.parent!
     const save = block.findAll((node) => node.type === 'button').find((node) => textOf(node) === '保存')
     await fire(save, '保存', () => { save!.props.onClick() })
-    expect(failNotes(renderer)).toEqual([`${ITEMS[15]}=权限不足`])
-    block = rowNodes(renderer)[12]!.parent!
+    expect(failNotes(renderer)).toEqual([`${ITEMS[11]}=权限不足`])
+    block = rowNodes(renderer)[1]!.parent!
     // 报错排在原因框后面；写了一半的原因还在。
     expect(textOf(block)).toContain('为什么重做')
     expect(block.findAll((node) => node.type === 'input')[0]!.props.value).toBe('数据包要重做')
@@ -231,9 +269,9 @@ describe('甘特图：保存被拦下时报错画在点过的那一行下面', (
     const cancel = block.findAll((node) => node.type === 'button').find((node) => textOf(node) === '取消')
     await fire(cancel, '取消', () => { cancel!.props.onClick() })
     // 取消只收起原因框，报错留着。
-    block = rowNodes(renderer)[12]!.parent!
+    block = rowNodes(renderer)[1]!.parent!
     expect(textOf(block)).not.toContain('为什么重做')
-    expect(failNotes(renderer)).toEqual([`${ITEMS[15]}=权限不足`])
+    expect(failNotes(renderer)).toEqual([`${ITEMS[11]}=权限不足`])
   })
 
   it('签约前那一组里的行：报错画在那一组的行下面；把这一组收起来以后，报错退到表尾', async () => {
@@ -241,7 +279,8 @@ describe('甘特图：保存被拦下时报错画在点过的那一行下面', (
     expect(foldButton(renderer)).toBeDefined()
     await fire(foldButton(renderer), '签约前的工作', () => { foldButton(renderer)!.props.onClick() })
     const expanded = rowNodes(renderer)
-    expect(expanded.map((row) => row.props['data-phase'])).toEqual([...PRE, ...BODY])
+    // 签约前三项排在最前，后面跟着当前这一段
+    expect(expanded.map((row) => row.props['data-phase'])).toEqual([...PRE, ...DEFAULT_ROWS])
     // 签约前三项都做完了。
     expect(pressed(expanded[1]!)).toEqual([false, false, false, true, false])
     // 点“进行中”：这一种直接写。做完的项点“未开始”会先问为什么重做，不写，见甘特图的走查
@@ -249,13 +288,13 @@ describe('甘特图：保存被拦下时报错画在点过的那一行下面', (
     expect(failNotes(renderer)).toEqual([`${ITEMS[1]}=权限不足`])
     expect(rowOfNote(byClass(renderer, 'fa-gantt-fail')[0]!)).toBe(expanded[1])
     await fire(foldButton(renderer), '收起签约前的工作', () => { foldButton(renderer)!.props.onClick() })
-    expect(rowNodes(renderer).map((row) => row.props['data-phase'])).toEqual(BODY)
+    expect(rowNodes(renderer).map((row) => row.props['data-phase'])).toEqual(DEFAULT_ROWS)
     expect(failNotes(renderer)).toEqual(['表尾=权限不足'])
     expect(tailNotes(renderer)).toEqual(['权限不足'])
 
     // 再点开：报错回到那一组的行下面，表尾没有。
     await fire(foldButton(renderer), '再点开签约前的工作', () => { foldButton(renderer)!.props.onClick() })
-    expect(rowNodes(renderer).map((row) => row.props['data-phase'])).toEqual([...PRE, ...BODY])
+    expect(rowNodes(renderer).map((row) => row.props['data-phase'])).toEqual([...PRE, ...DEFAULT_ROWS])
     expect(failNotes(renderer)).toEqual([`${ITEMS[1]}=权限不足`])
     expect(tailNotes(renderer)).toEqual([])
   })
@@ -263,10 +302,10 @@ describe('甘特图：保存被拦下时报错画在点过的那一行下面', (
   it('被拦下以后有了权限，再点一次：报错没有了', async () => {
     let denied: Error | null = DENIED
     const { renderer } = await mountGantt(() => denied)
-    await fire(dots(rowNodes(renderer)[10]!)[1], '圆点', () => { dots(rowNodes(renderer)[10]!)[1]!.props.onClick() })
-    expect(failNotes(renderer)).toEqual([`${ITEMS[13]}=权限不足`])
+    await fire(dots(rowNodes(renderer)[1]!)[1], '圆点', () => { dots(rowNodes(renderer)[1]!)[1]!.props.onClick() })
+    expect(failNotes(renderer)).toEqual([`${ITEMS[11]}=权限不足`])
     denied = null
-    await fire(dots(rowNodes(renderer)[10]!)[1], '圆点', () => { dots(rowNodes(renderer)[10]!)[1]!.props.onClick() })
+    await fire(dots(rowNodes(renderer)[1]!)[1], '圆点', () => { dots(rowNodes(renderer)[1]!)[1]!.props.onClick() })
     expect(failNotes(renderer)).toEqual([])
     expect(tailNotes(renderer)).toEqual([])
     expect(byClass(renderer, 'fa-cx-err')).toHaveLength(0)
