@@ -29,6 +29,7 @@ import {
   type FaWriteSource,
 } from "./rules.js";
 import { columnOf, identifier, resourceOf, tableName, type FaResource, type FaResourceName } from "./resources.js";
+import { cardFieldsOf, mergeNotes } from "./call-report-note.js";
 import { deleteRow, insertRow, selectById, toApiRow, updateRow, type FaDb, type FaRow } from "./rows.js";
 import { validateMoneyValue } from "./money.js";
 import { escapeLike, isUuid, parseFilterValue, toDbValue, validateValue } from "./values.js";
@@ -154,6 +155,11 @@ export function validateBody(resource: FaResource, body: unknown, mode: "create"
     if (mode === "update" && ruleInputsOf(resource).includes(key)) {
       if (typeof value !== "string") throw new FaDataError("invalid_value", "要是一段文字", key);
       if (value !== undefined) values[key] = value;
+      continue;
+    }
+    // 立项评估判断卡的几个字段不在表里：交给 call-report-note 并回备注列。只收认识的字段。
+    if (resource.derived.includes("review_card") && Object.hasOwn(cardFieldsOf({ [key]: value }) ?? {}, key)) {
+      values[key] = value;
       continue;
     }
     const ref = columnOf(resource, key);
@@ -291,6 +297,11 @@ export class FaDataService {
         updated_at: ctx.now.toISOString(),
       };
       prepareCreate(ctx, resource, row);
+      // 立项评估的判断卡：几个字段并回本地备注列。
+      if (resource.derived.includes("review_card")) {
+        const notes = mergeNotes(undefined, row, true);
+        if (notes !== undefined) row.other_notes = notes;
+      }
       insertRow(db, resource, row);
       afterCreate(ctx, resource, selectById(db, resource, id)!);
       const saved = selectById(db, resource, id)!;
@@ -316,6 +327,11 @@ export class FaDataService {
         }
       }
       if (resource.name === "watermark_logs") assertDocumentAccessible(db, patch.document_id ?? before.document_id, ctx.actor);
+      // 立项评估的判断卡：只给了卡上字段时，并回本地备注列一起写。
+      if (resource.derived.includes("review_card")) {
+        const notes = mergeNotes(before.other_notes, patch, false);
+        if (notes !== undefined) patch.other_notes = notes;
+      }
       prepareUpdate(ctx, resource, before, patch);
       updateRow(db, resource, id, { ...patch, updated_at: ctx.now.toISOString(), updated_by: ctx.actor.id });
       afterUpdate(ctx, resource, before, selectById(db, resource, id)!, patch);

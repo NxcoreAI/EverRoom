@@ -914,3 +914,361 @@ button.fa-fu-listrow:hover .fa-fu-chev {
     min-width: 600px;
   }
 }
+
+/* ===== 一家机构在一个项目里的推进进度（2026-12-10 按第三阶段方案 C2） ===== */
+
+/* 进度条：十一段横着排，段与段之间细线。当前位置整段高亮，做过的打勾。 */
+.fa-prog {
+  display: flex;
+  align-items: flex-start;
+  margin: 0;
+  padding: 12px 14px 10px;
+  list-style: none;
+  border-radius: 14px;
+  background: var(--fa-paper);
+  box-shadow: inset 0 0 0 1px var(--fa-line);
+  overflow-x: auto;
+}
+
+.fa-prog-step {
+  position: relative;
+  display: grid;
+  grid-template-rows: 18px auto auto;
+  justify-items: center;
+  gap: 5px;
+  flex: 1 0 0;
+  min-width: 56px;
+  padding: 0 2px;
+  color: var(--fa-ink-3);
+  text-align: center;
+}
+
+.fa-prog-btn {
+  display: grid;
+  grid-template-rows: 18px auto auto;
+  justify-items: center;
+  gap: 5px;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.fa-prog-btn:hover .fa-prog-label {
+  color: var(--fa-ink);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.fa-prog-dot {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--fa-paper);
+  box-shadow: inset 0 0 0 1.5px var(--fa-well-2);
+  color: var(--fa-ink-3);
+  font: 600 10px/1 var(--fa-mono);
+}
+
+.fa-prog-line {
+  position: absolute;
+  top: 9px;
+  left: calc(50% + 12px);
+  right: calc(-50% + 12px);
+  height: 1.5px;
+  background: var(--fa-line);
+}
+
+.fa-prog-step:last-child .fa-prog-line {
+  display: none;
+}
+
+.fa-prog-label {
+  font-size: 11.5px;
+  line-height: 1.3;
+}
+
+.fa-prog-date {
+  font-size: 10.5px;
+  color: var(--fa-ink-3);
+}
+
+.fa-prog-done {
+  color: var(--fa-ink-2);
+}
+
+.fa-prog-done .fa-prog-btn {
+  display: grid;
+  grid-template-rows: 18px auto auto;
+  justify-items: center;
+  gap: 5px;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.fa-prog-btn:hover .fa-prog-label {
+  color: var(--fa-ink);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.fa-prog-dot {
+  background: var(--fa-ink);
+  box-shadow: none;
+  color: #fff;
+}
+
+.fa-prog-done .fa-prog-line {
+  background: var(--fa-ink);
+}
+
+.fa-prog-current {
+  color: var(--fa-ink);
+}
+
+.fa-prog-current .fa-prog-btn {
+  display: grid;
+  grid-template-rows: 18px auto auto;
+  justify-items: center;
+  gap: 5px;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.fa-prog-btn:hover .fa-prog-label {
+  color: var(--fa-ink);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.fa-prog-dot {
+  background: var(--fa-live);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--fa-live) 22%, transparent);
+  color: #fff;
+}
+
+.fa-prog-current .fa-prog-label {
+  font-weight: 650;
+}
+
+/* 三张小卡：跟进状态、下一步、待交付事项。 */
+.fa-fu-cards {
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) minmax(0, .8fr);
+  gap: 10px;
+  margin-top: 14px;
+}
+
+.fa-fu-card {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: var(--fa-paper);
+  box-shadow: inset 0 0 0 1px var(--fa-line);
+}
+
+.fa-fu-card .fa-fu-head {
+  margin: 0 0 10px;
+}
+
+.fa-fu-card-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.fa-fu-card-sel {
+  min-width: 0;
+}
+
+.fa-fu-card-acts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
+  margin-top: auto;
+  padding-top: 4px;
+}
+
+.fa-fu-card .fa-fu-fact span {
+  display: block;
+  color: var(--fa-ink-3);
+  font-size: 11px;
+}
+
+.fa-fu-card .fa-fu-fact b {
+  display: block;
+  margin-top: 3px;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.fa-fu-owed {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.fa-fu-owed-empty {
+  color: var(--fa-ink-3);
+}
+
+.fa-fu-fbs .fa-fu-fb b {
+  font-weight: 600;
+}
+
+@media (max-width: 760px) {
+  .fa-fu-cards {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* 配对后的推进卡：刚配对的一行，给当前环节、负责人、下一步、约定时间 */
+.fa-fu-pairs {
+  margin-top: 14px;
+}
+
+.fa-fu-pair {
+  position: relative;
+  display: flex;
+  align-items: stretch;
+  margin-top: 8px;
+  border-radius: 14px;
+  background: var(--fa-paper);
+  box-shadow: inset 0 0 0 1px var(--fa-line);
+  transition: box-shadow .12s ease;
+}
+
+.fa-fu-pair:hover {
+  box-shadow: inset 0 0 0 1px var(--fa-well-2), 0 1px 3px rgb(0 0 0 / 4%);
+}
+
+.fa-fu-pair-main {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  padding: 12px 14px;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.fa-fu-pair-mark {
+  flex: none;
+  width: 3px;
+  align-self: stretch;
+  border-radius: 2px;
+  background: var(--fa-live);
+}
+
+.fa-fu-pair-body {
+  display: grid;
+  flex: 1;
+  gap: 3px;
+  min-width: 0;
+}
+
+.fa-fu-pair-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+}
+
+.fa-fu-pair-name {
+  font-size: 13.5px;
+  font-weight: 650;
+}
+
+.fa-fu-pair-stage {
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--fa-well);
+  color: var(--fa-ink-2);
+  font-size: 11.5px;
+}
+
+.fa-fu-pair-meta {
+  color: var(--fa-ink-3);
+  font-size: 11.5px;
+}
+
+.fa-fu-pair-next {
+  color: var(--fa-ink-2);
+  font-size: 12.5px;
+  overflow-wrap: anywhere;
+}
+
+.fa-fu-pair-k {
+  margin-right: 6px;
+  color: var(--fa-ink-3);
+  font-size: 11px;
+}
+
+.fa-fu-pair-go {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+  color: var(--fa-ink-3);
+  font-size: 12px;
+}
+
+.fa-fu-pair:hover .fa-fu-pair-go {
+  color: var(--fa-ink);
+}
+
+.fa-fu-pair-x {
+  flex: none;
+  width: 32px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--fa-ink-3);
+  font-size: 16px;
+  cursor: pointer;
+}
+
+.fa-fu-pair-x:hover {
+  color: var(--fa-ink);
+}
+
+/* 推进卡点了“打开”：清单里那一行亮一下 */
+.fa-fu-listrow.fa-fu-is-reveal {
+  background: color-mix(in srgb, var(--fa-live) 10%, transparent);
+  box-shadow: inset 3px 0 0 var(--fa-live);
+}
+
+/* 下一场的约定时间已经过了：下一步那一卡亮红 */
+.fa-fu-due-late {
+  color: var(--fa-alert-ink);
+}
