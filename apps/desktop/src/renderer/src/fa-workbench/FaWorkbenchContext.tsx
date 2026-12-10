@@ -21,7 +21,7 @@ import type {
   FaTodayView,
 } from '../../../shared/fa-workbench'
 import type { FaDataApi } from '../../../shared/fa-data'
-import type { FaMeetingApi } from '../../../shared/fa-meeting'
+import type { FaMeetingApi, FaMeetingProjectEntry } from '../../../shared/fa-meeting'
 import { desktopFaWorkbenchClient, type FaWorkbenchClient } from './api'
 import { useFaOwnership } from './ownership/FaOwnershipContext'
 import { FaMeetingProvider, faMeetingErrorText, useFaMeeting } from './meeting/api'
@@ -390,6 +390,8 @@ function FaWorkbenchStateProvider({ client, activePage, children }: { client: Fa
   const meeting = useFaMeeting()
   const afterInboxChange = useCallback(() => {
     reload()
+    // 确认一场会写进了待办：概览和进展页的会议卡跟着重取。
+    bumpMeetingEntries()
     refreshSidebar()
     setTodayVersion((value) => value + 1)
   }, [reload, refreshSidebar])
@@ -478,6 +480,26 @@ export function useFaInboxSettle(): {
     return outcome.ok
   }, [settleInbox, t])
   return { busy, error, settle }
+}
+
+/** 会议条目在别处变了（刚确认了一场会、写进了待办）：让挂着会议条目的地方重取一次。 */
+const meetingEntryListeners = new Set<() => void>()
+
+export function bumpMeetingEntries(): void {
+  for (const listener of meetingEntryListeners) listener()
+}
+
+/** 项目里的会议条目（会议记录和会前简报）。确认以后待办数会变，所以确认以后跟着重取。 */
+export function useFaMeetingEntries(dealId: string): { data: { items: FaMeetingProjectEntry[] } | null } {
+  const meeting = useFaMeeting()
+  const [version, setVersion] = useState(0)
+  useEffect(() => {
+    const listener = (): void => { setVersion((value) => value + 1) }
+    meetingEntryListeners.add(listener)
+    return () => { meetingEntryListeners.delete(listener) }
+  }, [])
+  const load = useCallback(() => meeting.projectMeetings(dealId), [meeting, dealId])
+  return useFaResource<{ items: FaMeetingProjectEntry[] }>(`fa-meeting-entries:${dealId}`, load, String(version))
 }
 
 export function useFaToday() {

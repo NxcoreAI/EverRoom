@@ -343,4 +343,23 @@ export interface FaMeetingProjectEntry {
   error: string | null;
   /** 人确认过的纪要。 */
   minutes: string[] | null;
+  /** 参会人：演讲者文件名里的名字，或者平台给的参会人。 */
+  participants: string[];
+  /** 这场会确认以后建成的待办数。没确认、或者待办已经删掉的都是 0。 */
+  todoCount: number;
+  /** 这场会确认以后建成的待办，已经删掉的不在内。 */
+  todoIds: string[];
+  /** 确认时写进对接记录、摘要那一块用的几段：纪要、下一步、待交付事项、态度和原因。没确认时都是空的。 */
+  summary: FaMeetingEntrySummary | null;
+}
+
+/** 确认这场会时写进对接记录的内容，给项目动态和概览的会议卡用。 */
+export interface FaMeetingEntrySummary {
+  minutes: string[];
+  /** 我方的下一步，带截止日时写成“某日前”。 */
+  nextSteps: string[];
+  /** 我方要交的东西。 */
+  owed: string[];
+  disposition: string | null;
+  reason: string | null;
 }

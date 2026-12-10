@@ -34,6 +34,11 @@ export interface FaMeetingApplyResult {
   eventId: string | null;
   /** 写进对接记录的反馈原文。 */
   feedback: string | null;
+  /** 会议卡上摘要那一块：我方的下一步、待交付事项、态度和原因。 */
+  nextSteps: string[];
+  owed: string[];
+  disposition: string | null;
+  reason: string | null;
 }
 
 export interface FaMeetingApplyDeps {
@@ -157,15 +162,18 @@ export function applyDraft(deps: FaMeetingApplyDeps, record: FaMeetingApplyRecor
     // 2) 对接记录：追加一条反馈，改态度、下一步、待交付事项、跟进状态和勾。
     let tracklogId: string | null = null;
     let feedback: string | null = null;
+    // 会议卡摘要用的几段：下一步和待交付事项只算我方的，和写进对接记录的取舍一致。
+    const disposition = dispositionOf(draft, selection);
+    const reason = draft.attitude?.reason ?? null;
+    const ours = draft.nextSteps.filter((step) => step.owner === "us");
+    const owedSummary = draft.owed.filter((item) => item.owner === "us").map((item) => item.what);
+    const nextSteps = ours.map((step) => `${step.text}${step.due ? `（${step.due} 前）` : ""}`);
     try {
       if (record.dealId && record.firmId) {
         const existing = tracklogOf(db, record.dealId, record.firmId);
         const entries = existing ? feedbackEntriesOf(existing) : [];
-        const disposition = dispositionOf(draft, selection);
-        const reason = draft.attitude?.reason ?? null;
         feedback = feedbackTextOf(draft, disposition, reason);
         if (feedback) entries.push({ date: day, text: feedback, created_by: myKey });
-        const ours = draft.nextSteps.filter((step) => step.owner === "us");
         const dueDays = ours.map((step) => step.due).filter((value): value is string => value !== null).sort();
         const owedNow = draft.owed.filter((item) => item.owner === "us").map((item) => item.what);
         const patch: Record<string, unknown> = {
@@ -232,6 +240,6 @@ export function applyDraft(deps: FaMeetingApplyDeps, record: FaMeetingApplyRecor
       throw blocked(error);
     }
 
-    return { tracklogId, todoIds, eventId, feedback };
+    return { tracklogId, todoIds, eventId, feedback, nextSteps, owed: owedSummary, disposition, reason };
   });
 }

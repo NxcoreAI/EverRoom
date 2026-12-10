@@ -14,7 +14,7 @@ import { FaMeetingError } from "./errors.js";
 import { asList, asRecord, asText, columnTimeIso } from "./text.js";
 import type { FaMeetingRecord } from "./store.js";
 import type {
-  FaMeetingCitedSegment, FaMeetingDraft, FaMeetingInboxPayload, FaMeetingInboxView, FaMeetingProjectEntry,
+  FaMeetingCitedSegment, FaMeetingDraft, FaMeetingEntrySummary, FaMeetingInboxPayload, FaMeetingInboxView, FaMeetingProjectEntry,
   FaMeetingRecordView, FaMeetingSegment, FaMeetingSelection, FaMeetingState, FaMeetingTracklogChange, FaMeetingTracklogState,
 } from "./types.js";
 
@@ -188,20 +188,28 @@ export function projectEntriesOf(
     : selectAllWhere(db, resourceOf("calendar_events"), sql`id in (${sql.join(briefs.map((brief) => sql`${brief.eventId}`), sql`, `)})`);
   const entries: FaMeetingProjectEntry[] = records
     .filter((record) => record.state !== "unmatched" && record.state !== "ignored")
-    .map((record) => ({
-      kind: "record" as const,
-      id: record.id,
-      title: record.title,
-      at: iso(record.startTime),
-      provider: record.provider,
-      state: record.state,
-      documentId: record.documentId,
-      eventId: record.eventId,
-      inboxItemId: record.inboxItemId,
-      inboxStatus: statusOfState(record.state),
-      error: record.error,
-      minutes: list(asRecord(record.result)?.minutes),
-    }));
+    .map((record) => {
+      const result = asRecord(record.result);
+      const todoIds = existingTodoIdsOf(db, list(result?.todoIds));
+      return {
+        kind: "record" as const,
+        id: record.id,
+        title: record.title,
+        at: iso(record.startTime),
+        provider: record.provider,
+        state: record.state,
+        documentId: record.documentId,
+        eventId: record.eventId,
+        inboxItemId: record.inboxItemId,
+        inboxStatus: statusOfState(record.state),
+        error: record.error,
+        minutes: list(result?.minutes),
+        participants: meetingParticipantsOf(db, record),
+        todoCount: todoIds.length,
+        todoIds,
+        summary: summaryOf(result),
+      };
+    });
   // 简报只列出过要点的那些：还没到点、还在写的不算这个项目的一件事。
   for (const event of events) {
     const brief = briefs.find((row) => row.eventId === String(event.id));
@@ -209,7 +217,33 @@ export function projectEntriesOf(
     entries.push({
       kind: "brief", id: String(event.id), title: meetingTitle(event), at: columnTimeIso(event.start_time), provider: null,
       state: brief.state, documentId: null, eventId: String(event.id), inboxItemId: null, inboxStatus: null, error: null, minutes: null,
+      participants: [], todoCount: 0, todoIds: [], summary: null,
     });
   }
   return entries.sort((a, b) => (b.at ?? "").localeCompare(a.at ?? ""));
+}
+
+/** 这场会的参会人：转写的演讲者，和平台上给的参会人，去重后按出现的顺序。 */
+function meetingParticipantsOf(db: GatewayDatabase, record: FaMeetingRecord): string[] {
+  const speakers = segmentsOf(record).map((segment) => segment.speaker).filter(Boolean);
+  return [...new Set([...list(record.participants), ...speakers])];
+}
+
+/** 确认时建成的待办里还在的那些。待办已经删掉的不再算。 */
+function existingTodoIdsOf(db: GatewayDatabase, ids: string[]): string[] {
+  if (ids.length === 0) return [];
+  const live = new Set(selectAllWhere(db, resourceOf("deal_todos"), sql`id in (${sql.join(ids.map((id) => sql`${id}`), sql`, `)})`).map((row) => String(row.id)));
+  return ids.filter((id) => live.has(id));
+}
+
+/** 确认时写进对接记录的那几段。确认以前是 null。 */
+function summaryOf(result: FaRow | null): FaMeetingEntrySummary | null {
+  if (!result || !list(result.minutes).length) return null;
+  return {
+    minutes: list(result.minutes),
+    nextSteps: list(result.nextSteps),
+    owed: list(result.owed),
+    disposition: text(result.disposition),
+    reason: text(result.reason),
+  };
 }

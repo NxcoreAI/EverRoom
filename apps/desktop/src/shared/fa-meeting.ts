@@ -235,6 +235,25 @@ export interface FaMeetingProjectEntry {
   error: string | null
   /** 人确认过的纪要。 */
   minutes: string[] | null
+  /** 参会人：转写的演讲者，或者平台给的参会人。 */
+  participants: string[]
+  /** 这场会确认以后建成的待办数。没确认、或者待办已经删掉的都是 0。 */
+  todoCount: number
+  /** 这场会确认以后建成的待办，已经删掉的不在内。点开一场会跳到这些待办。 */
+  todoIds: string[]
+  /** 确认时写进对接记录的那几段。会议卡摘要用。没确认时是 null。 */
+  summary: FaMeetingEntrySummary | null
+}
+
+/** 确认这场会时写进对接记录的内容。 */
+export interface FaMeetingEntrySummary {
+  minutes: string[]
+  /** 我方的下一步，带截止日时写成“某日前”。 */
+  nextSteps: string[]
+  /** 我方要交的东西。 */
+  owed: string[]
+  disposition: string | null
+  reason: string | null
 }
 
 export interface FaMeetingStatus {
