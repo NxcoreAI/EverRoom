@@ -553,6 +553,66 @@ const intentTool = (result: unknown, completedAt = '2026-11-27T03:00:02.000Z') =
   id: 't1', runId: 'run-1', name: 'context_room_document_intent', args: {}, result, status: 'completed', startedAt: AT, completedAt,
 })
 
+describe('FA 项目对话：材料快捷按钮', () => {
+  const LABELS = ['写 BP', '写 Teaser', '出会前简报', '项目一页纸', '投资亮点', '新闻稿', '问答清单', '投委会材料']
+  const materialButtons = (view: Awaited<ReturnType<typeof show>>) => view.root()
+    .findAll((node) => node.type === 'button' && node.props.className === 'fa-material')
+
+  it('输入框上方挂八个固定按钮；点一个等于发一条预置意图，每一轮都带着这个项目', async () => {
+    const { agent } = setup()
+    const view = await mount()
+    expect(materialButtons(view).map((node) => node.children.join(''))).toEqual(LABELS)
+    // 都是原生按钮，没被移出 Tab 顺序。
+    for (const button of materialButtons(view)) {
+      expect(button.props.disabled).toBe(false)
+      expect(button.props.tabIndex).toBeUndefined()
+    }
+    await view.click(materialButtons(view)[0])
+    expect(agent.startRun).toHaveBeenCalledTimes(1)
+    const input = agent.startRun.mock.calls[0]![1] as { prompt: string; context: { selectedRoomId: string } }
+    expect(input.prompt).toContain('融资 BP')
+    expect(input.context.selectedRoomId).toBe(ROOM)
+    expect(view.text()).toContain('融资 BP')
+  })
+
+  it('八个按钮各发各的意图，都和按钮名字对得上', async () => {
+    const expected = [
+      ['写 BP', '融资 BP'],
+      ['写 Teaser', 'Teaser'],
+      ['出会前简报', '会前简报'],
+      ['项目一页纸', '项目一页纸'],
+      ['投资亮点', '投资亮点'],
+      ['新闻稿', '新闻稿'],
+      ['问答清单', '问答应答清单'],
+      ['投委会材料', '投委会材料'],
+    ]
+    for (const [label, keyword] of expected) {
+      const { agent } = setup()
+      const view = await show(<FaProjectChat roomId={ROOM} title="星析科技" onOpenDocument={vi.fn()} />)
+      const button = materialButtons(view).find((node) => node.children.join('') === label)
+      await view.click(button)
+      expect(agent.startRun).toHaveBeenCalledTimes(1)
+      expect(agent.startRun.mock.calls[0]![1].prompt).toContain(keyword!)
+      act(() => { renderers.pop()!.unmount() })
+    }
+  })
+
+  it('这一轮还在回复时再点，不给发，提示等这一轮说完', async () => {
+    const { agent } = setup()
+    const view = await mount()
+    await view.click(materialButtons(view)[0])
+    expect(agent.startRun).toHaveBeenCalledTimes(1)
+    await view.click(materialButtons(view)[1])
+    expect(agent.startRun).toHaveBeenCalledTimes(1)
+    expect(view.text()).toContain(t('faWorkbench:chat.busyHint'))
+  })
+
+  it('首页对话不挂材料按钮', async () => {
+    const view = await mountGeneral()
+    expect(materialButtons(view)).toHaveLength(0)
+  })
+})
+
 describe('FA 首页对话', () => {
   it('有自己的一段对话：会话归在“FA 首页”名下，不归属项目；每一轮都带着全部项目', async () => {
     const view = await mountGeneral()

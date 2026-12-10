@@ -330,6 +330,44 @@
   height: 15px;
 }
 
+/* 输入框上面挂着的材料按钮：一行固定的八项，点一个等于发一条预置意图的句子。
+   放不下就整颗换到下一行，不压输入框；每颗自身不换行，宽度跟着字数走。 */
+.fa-materials {
+  display: flex;
+  flex: 0 0 100%;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 4px 4px 5px 0;
+}
+
+.fa-material {
+  flex: none;
+  height: 28px;
+  padding: 0 11px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--fa-well);
+  color: var(--fa-ink-2);
+  font: 500 12.5px/1 var(--fa-font);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.fa-material:hover {
+  background: var(--fa-well-2);
+  color: var(--fa-ink);
+}
+
+.fa-material:disabled {
+  color: var(--fa-ink-3);
+  cursor: default;
+}
+
+.fa-material:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 1.5px var(--fa-ink);
+}
+
 /* 空对话时悬浮在消息区正中的开场建议：几条胶囊竖着排，点了直接发出去。
    建议从后台模型来，生成要等一会儿；没生成好之前这块不画，对话区看着和平时一样。 */
 .fa-starters {

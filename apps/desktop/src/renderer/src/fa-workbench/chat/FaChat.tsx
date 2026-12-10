@@ -17,6 +17,7 @@ import { FaMarkdown, FaMessage, FaThread } from '../thread'
 import { FaTrace } from './FaTrace'
 import { noteExcerpt, noteWords, withNotes, type FaChatNote } from './notes'
 import { removeFaNoteDraft } from './noteDrafts'
+import { MATERIAL_PROMPT_IDS, materialLabel, materialPrompt, type MaterialPromptId } from './materialPrompts'
 import { friendlyRunError } from './runError'
 import {
   dismissedRequests, findPendingProjectRequest, rememberDismissal, type FaChatProject, type FaProjectRequest,
@@ -134,6 +135,7 @@ export function FaChat({
   onOpenProject,
   onOpenInstitution,
   asides,
+  materials = false,
 }: {
   title: string
   /** 助手的头像。live 为真表示这一轮还在跑。 */
@@ -159,6 +161,8 @@ export function FaChat({
   onOpenInstitution?: (roomId: string) => void
   /** 插在对话里的旁白（首页的转交记录），按时间和消息排在一起。 */
   asides?: FaChatAside[]
+  /** 输入框上方挂一排固定的材料按钮。只在项目对话打开：首页没有固定的项目。 */
+  materials?: boolean
 }) {
   const { t, locale } = useLocale()
   const {
@@ -374,6 +378,8 @@ export function FaChat({
   }
 
   const queued = notes ?? []
+  /** 输入框上方那排材料按钮这一轮能不能点：会话在加载时不能发。 */
+  const materialsReady = materials && !loading
   const submit = async (
     prompt: string,
     activeDocument?: AgentActiveDocumentContext,
@@ -412,6 +418,12 @@ export function FaChat({
     if (loading) { setPickError(t('faWorkbench:chat.busyHint')); return }
     if (busy) { setPickError(t('faWorkbench:chat.busyHint')); return }
     void submit(prompt)
+  }
+
+  // 点材料按钮：等于发一条预置意图的句子。这一轮正忙时发不出去，给一句提示。
+  const pickMaterial = async (id: MaterialPromptId) => {
+    if (busy) { setPickError(t('faWorkbench:chat.busyHint')); return }
+    await submit(materialPrompt(id, t))
   }
 
   const pickDocument = async (selection: PendingAgentDocumentSelection, document: AgentDocumentSelectionItem) => {
@@ -577,6 +589,22 @@ export function FaChat({
         ) : null}
       </div>
       <div className="fa-composer">
+        {materials ? (
+          <div className="fa-materials" role="group" aria-label={t('faWorkbench:chat.materialsLabel')}>
+            {MATERIAL_PROMPT_IDS.map((id) => (
+              <button
+                key={id}
+                type="button"
+                className="fa-material"
+                disabled={!materialsReady}
+                title={materialLabel(id, t)}
+                onClick={() => { void pickMaterial(id) }}
+              >
+                {materialLabel(id, t)}
+              </button>
+            ))}
+          </div>
+        ) : null}
         {queued.length ? (
           <ul className="fa-notes" aria-label={t('faWorkbench:chat.notes')}>
             {queued.map((note) => (
