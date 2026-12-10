@@ -457,6 +457,11 @@ export interface GenOfficeSlidesRuntime {
     webContentsId: number,
     slideIndex: number,
   ): Promise<{ pngBase64: string } | { error: string }>
+  /** Agent 导出 PPT → PDF（宿主侧无对话框）：整册 2x 栅格化后按页面比例 printToPDF 写盘。 */
+  exportAgentDeckPdf(
+    webContentsId: number,
+    outPath: string,
+  ): Promise<{ ok: true; path: string } | { ok: false; error: string }>
 }
 
 /** @genoffice/markdown embed 入口（feat/everroom-ai-tab 8d98310 起）。 */

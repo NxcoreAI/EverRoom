@@ -155,6 +155,8 @@ export interface OfficeOpenResult {
  */
 export interface OfficeExportPdfRequest {
   fileId: string
+  /** 源文件形态：缺省 docx（旧调用方）或 slides（slides_export_pdf）。 */
+  kind?: 'docx' | 'slides' | null
   /** 输出文件名（可选，默认取原文件名 .pdf）。 */
   fileName?: string | null
   roomId?: string | null
@@ -164,6 +166,7 @@ function validExportPdfBody(value: unknown): value is OfficeExportPdfRequest {
   if (!value || typeof value !== 'object') return false
   const input = value as Partial<OfficeExportPdfRequest>
   if (typeof input.fileId !== 'string' || !input.fileId.trim()) return false
+  if (input.kind !== undefined && input.kind !== null && input.kind !== 'docx' && input.kind !== 'slides') return false
   if (input.fileName !== undefined && input.fileName !== null && typeof input.fileName !== 'string') return false
   if (input.roomId !== undefined && input.roomId !== null && typeof input.roomId !== 'string') return false
   return true

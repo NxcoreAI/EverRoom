@@ -845,6 +845,41 @@ export class OfficePreviewRegistry {
       : { ok: false, error: rendered.error }
   }
 
+  /**
+   * Agent 导出 PPT → PDF（slides_export_pdf）：已打开实例优先（导的是用户正看到的版式），
+   * 未打开则转后台隐藏会话；两者都走 genoffice 整册栅格化 + printToPDF，无对话框。
+   */
+  async exportSlidesPdf(
+    fileId: string,
+    outPath: string,
+  ): Promise<{ ok: true; pdfPath: string } | { ok: false; reason: string; message: string }> {
+    const resolvedId = fileId === 'active' ? this.resolveActiveSlides() : fileId
+    let instance = resolvedId === null ? undefined : this.instances.get(resolvedId)
+    if (!instance && fileId !== 'active') {
+      instance = await this.waitForInstance(fileId)
+    }
+    const wcId = instance?.view.webContentsId
+    if (!instance || !this.runtime || typeof wcId !== 'number') {
+      const headless = fileId === 'active' ? null : this.ensureAgentSlides()
+      if (!headless) {
+        return { ok: false, reason: 'not_open', message: '没有打开的 PPT 实例，也无法启动后台编辑器。' }
+      }
+      const outcome = await headless.exportPdf(fileId, outPath)
+      if (!outcome.ok) {
+        return { ok: false, reason: outcome.reason, message: outcome.message ?? 'PPT 导出 PDF 失败。' }
+      }
+      return { ok: true, pdfPath: outcome.path }
+    }
+    if (instance.descriptor.kind !== 'slides') {
+      return { ok: false, reason: 'not_slides', message: '这个文件不是 PPT，无法按 PPT 导出 PDF。' }
+    }
+    const exported = await this.runtime.slides.exportAgentDeckPdf(wcId, outPath)
+    if (!exported.ok) {
+      return { ok: false, reason: 'export_failed', message: exported.error }
+    }
+    return { ok: true, pdfPath: exported.path }
+  }
+
   /** 'active' 的解析：焦点实例优先；无焦点时该 kind 唯一打开的实例兜底。 */
   private resolveActiveKind(kind: 'docx' | 'spreadsheet' | 'pdf'): string | null {
     if (this.activeId) {

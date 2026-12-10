@@ -77,6 +77,8 @@ export interface OfficeApplyBytesResult {
 /** /v1/office-export-pdf：把文件库里的 .docx 导出成 PDF 并作为新文件入库。 */
 export interface OfficeExportPdfInput {
   fileId: string;
+  /** 源文件形态：缺省 docx（旧调用方）或 slides（slides_export_pdf）。 */
+  kind?: "docx" | "slides";
   /** 输出文件名（可选，默认取原文件名 .pdf）；桌面端校验 .pdf 后缀。 */
   fileName?: string | null;
   roomId?: string | null;

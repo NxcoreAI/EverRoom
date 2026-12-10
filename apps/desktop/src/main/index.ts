@@ -5156,19 +5156,34 @@ if (hasSingleInstanceLock) app.whenReady().then(async () => {
           const legacyEntry = catalogEntry ? null : await files.get(req.fileId).catch(() => null)
           const originalName = catalogEntry?.originalName ?? legacyEntry?.originalName ?? ''
           if (!originalName) return { ok: false, message: `文件 ${req.fileId} 不在文件库中（可能已删除）。` }
-          if (!/\.docx$/i.test(originalName)) {
-            return { ok: false, message: `《${originalName}》不是 Word 文档，无法导出 PDF。` }
+          // 源文件形态：slides = PPT → PDF（genoffice 整册栅格化）；缺省 docx。
+          const isSlides = req.kind === 'slides'
+          if (isSlides ? !/\.pptx$/i.test(originalName) : !/\.docx$/i.test(originalName)) {
+            return { ok: false, message: `《${originalName}》不是 ${isSlides ? 'PPT' : 'Word'} 文档，无法导出 PDF。` }
           }
-          const storagePath = await files.storagePath(req.fileId)
           const exportDirectory = join(app.getPath('userData'), 'office-exports')
-          const converted = await exportDocxToPdf({
-            registry: officePreviewRegistry,
-            fileId: req.fileId,
-            storagePath,
-            originalName,
-            targetDir: exportDirectory,
-            ...(req.roomId ? { hints: { roomId: req.roomId } } : {}),
-          })
+          let converted: { ok: true; pdfPath: string } | { ok: false; message: string }
+          if (isSlides) {
+            await mkdir(exportDirectory, { recursive: true })
+            const slidesOut = join(
+              exportDirectory,
+              `${basename(originalName, extname(originalName)) || 'presentation'}.pdf`,
+            )
+            const outcome = await officePreviewRegistry.exportSlidesPdf(req.fileId, slidesOut)
+            converted = outcome.ok
+              ? { ok: true, pdfPath: outcome.pdfPath }
+              : { ok: false, message: outcome.message }
+          } else {
+            const storagePath = await files.storagePath(req.fileId)
+            converted = await exportDocxToPdf({
+              registry: officePreviewRegistry,
+              fileId: req.fileId,
+              storagePath,
+              originalName,
+              targetDir: exportDirectory,
+              ...(req.roomId ? { hints: { roomId: req.roomId } } : {}),
+            })
+          }
           if (!converted.ok) {
             return { ok: false, message: converted.message }
           }
@@ -5184,8 +5199,8 @@ if (hasSingleInstanceLock) app.whenReady().then(async () => {
               filePath: converted.pdfPath,
               originalName: pdfName,
               sourceKey: reuseEntryId
-                ? `agent:word:pdf:update:${reuseEntryId}`
-                : `agent:word:pdf:${req.fileId}:${Date.now()}`,
+                ? `agent:${isSlides ? 'slides' : 'word'}:pdf:update:${reuseEntryId}`
+                : `agent:${isSlides ? 'slides' : 'word'}:pdf:${req.fileId}:${Date.now()}`,
               ...(reuseEntryId ? { fileEntryId: reuseEntryId } : {}),
               ...(req.roomId ? { roomId: req.roomId } : {}),
             })

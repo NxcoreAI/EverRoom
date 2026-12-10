@@ -124,6 +124,30 @@ export class AgentSlidesSessionManager {
     return { ok: true, result }
   }
 
+  /**
+   * Agent 导出 PPT → PDF（用户没打开这份 PPT 时）：ensure 后台会话 → 整册 2x
+   * 栅格化 → 隐藏窗口 printToPDF 写盘，与编辑器内「导出 PDF」同一条链路。
+   */
+  async exportPdf(
+    fileId: string,
+    outPath: string,
+  ): Promise<{ ok: true; path: string } | { ok: false; reason: AgentSlidesFailureReason; message?: string }> {
+    const ensured = await this.ensure(fileId)
+    if (!ensured.ok) return ensured
+    const { session } = ensured
+    const result = await this.options.slides.exportAgentDeckPdf(session.view.webContents.id, outPath)
+    this.touch(session)
+    if (!result.ok) {
+      logDesktop('office', 'warn', {
+        event: 'office.agent-slides.export-pdf-failed',
+        fileId,
+        error: result.error,
+      })
+      return failure('open_failed', result.error)
+    }
+    return { ok: true, path: result.path }
+  }
+
   async dispose(fileId: string): Promise<void> {
     const session = this.sessions.get(fileId)
     if (session) await this.disposeSession(session)

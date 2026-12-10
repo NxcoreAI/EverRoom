@@ -1790,6 +1790,64 @@ export function officePlugin(
   };
 
   /**
+   * PPT → PDF：桌面端 genoffice 整册栅格化 + printToPDF 并入库；网关只传 fileId/命名/归属，
+   * 不搬文档字节（PDF 由桌面端 import 进文件库后返回新 fileId）。
+   */
+  const slidesExportPdf: DocumentCapabilityTool = {
+    name: "slides_export_pdf",
+    title: "把 PPT 导出为 PDF 并加入文件库",
+    description: "把任意已入库 .pptx 导出为 PDF（桌面端进程内渲染；同名 PDF 已存在时按版本更新那一份，不新增重复文件），"
+      + "适合“导出 PDF / 发我一份 PDF / 转成 PDF”这类请求，以及 Teaser、BP 这类要求 pptx + pdf 两份交付的场景。"
+      + "fileId 省略 = 用户当前浏览的文件；不需要文件已经在界面上打开。返回 PDF 的 fileId 与 originalName（原 .pptx 不受影响、不会改版本）。"
+      + "fileName 可选，必须以 .pdf 结尾（默认沿用原文件名）。",
+    inputSchema: {
+      type: "object",
+      additionalProperties: false,
+      properties: {
+        fileId: { type: "string", minLength: 1, description: "要导出的 PPT 文件 id；省略 = 当前正在浏览的文件" },
+        fileName: {
+          type: "string",
+          minLength: 6,
+          maxLength: 120,
+          description: "可选输出文件名，必须以 .pdf 结尾（默认取原文件名）",
+        },
+      },
+      required: [],
+    },
+    annotations: annotations(false, false),
+    execute: async (args, context) => {
+      const target = await resolveOfficeTarget(args, context);
+      const title = target.entry.displayName ?? target.entry.originalName;
+      if (!/\.pptx$/i.test(target.entry.originalName)) {
+        throw new Error(`INVALID_TARGET: slides_export_pdf 只支持 .pptx；《${target.entry.originalName}》不是 PPT 文档`);
+      }
+      const fileName = optionalFileName(args, ".pdf");
+      let exported: Awaited<ReturnType<OfficeBridgeClient["exportPdf"]>>;
+      try {
+        exported = await bridge.exportPdf({
+          fileId: target.fileId,
+          kind: "slides",
+          ...(fileName ? { fileName } : {}),
+          roomId: context.roomId ?? null,
+        });
+      } catch (error) {
+        throw new Error(
+          `EXPORT_PDF_FAILED: 《${title}》导出 PDF 失败：${error instanceof Error ? error.message : String(error)}`,
+        );
+      }
+      if (!exported.fileId) throw new Error("EXPORT_PDF_FAILED: 桌面端未返回 PDF 文件条目");
+      return success({
+        fileId: exported.fileId,
+        sourceFileId: target.fileId,
+        originalName: exported.originalName,
+        ...(exported.contentHash ? { contentHash: exported.contentHash } : {}),
+        nextAction: "report_result",
+        hint: "PDF 已生成并加入文件库（原 PPT 未改动）；回复里告知 PDF 文件名即可，不要重复导出。",
+      });
+    },
+  };
+
+  /**
    * 在界面打开文件：把资料库/产物里的文件用应用内预览页签打开给用户看
    * （与资料库「打开」按钮同一条链路），非 Office 形态交给系统默认应用。
    * 填补的能力缺口：此前 Agent 只能读/改文件内容，用户说「打开那份文档」
@@ -2570,7 +2628,9 @@ export function officePlugin(
       + "回复只讲关键差异（改了什么/新增/删除了什么），不要罗列 same 条目，entries 截断时以 summary 计数说明总量。"
       + "只比段落文本；格式/表格结构差异要如实说明该工具看不到。",
       "用户要把 Word 转成 PDF（“导出 PDF / 给我一份 PDF”）时用 word_export_pdf（先 file_search 拿 fileId，省略 fileId 即当前文件）；"
-      + "导出后告知新 PDF 文件名即可，不要用 office_create 重建一份、也不要假装改动原 .docx。",
+      + "导出后告知新 PDF 文件名即可，不要用 office_create 重建一份、也不要假装改动原 .docx。"
+      + "用户要把 PPT 转成 PDF、或 Teaser/BP 这类要求 pptx + pdf 两份交付时用 slides_export_pdf（同样先 file_search 拿 fileId）；"
+      + "导出后告知新 PDF 文件名即可，原 .pptx 不受影响，不要用 slides_create 重建。",
       "用户要在界面看某份文件（“打开/看一下/给我看看资料库里的 XX”）时用 file_open：先 file_search 拿 fileId，"
       + "再 file_open（要接着改就带 editable=true）。这是真实打开动作，不要回答“我没有打开文件的能力”，"
       + "也不要让用户自己去资料库翻；file_open 只负责呈现，改内容仍走 word_agent_* / sheets_agent_* / slides_edit。",
@@ -2597,7 +2657,7 @@ export function officePlugin(
       contextRoomSlidesEdit,
       ...(files ? [officeRead, officeEdit, sheetsRead, sheetsEdit] : []),
       ...(files
-        ? [wordAgentRead, wordAgentEdit, wordAgentOps, wordAgentRevert, wordCompare, wordExportPdf, sheetsAgentRead, sheetsAgentEdit, pdfAgentRead, pdfAgentEdit]
+        ? [wordAgentRead, wordAgentEdit, wordAgentOps, wordAgentRevert, wordCompare, wordExportPdf, slidesExportPdf, sheetsAgentRead, sheetsAgentEdit, pdfAgentRead, pdfAgentEdit]
         : []),
       fileOpen,
       ...(files && wordAgentIllustration ? [wordAgentIllustration] : []),
