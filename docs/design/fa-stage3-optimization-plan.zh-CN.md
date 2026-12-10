@@ -245,6 +245,8 @@ FA 版帮用户管好两件事：
 
 本机已完成：B2 Teaser skill 接线、PPT 转 PDF 导出工具（slides_export_pdf），以及本方案的编写。
 
+**合并结果（2026-12-10）**：六个代码分支全部有提交，与 FA 逐个比较无冲突，已全部合并回本地 FA。合并顺序 A2 → D2 → A1+A3 → C1-C3 → B3 → B1。合并后类型检查、lint（0 error）、PR 门槛测试、桌面 219 条与网关 18 条相关用例、skill 一致性检查全过。所有界面改动只做过浏览器 mock 走查，真实 Electron 窗口还没看过，下次启动应用要按各页逐个过目。D1 设计文档在 everroom_fa_saas 仓库 `docs/design/fa-wiki-cloud-plan.zh-CN.md`（本地 main 提交 15587a6，未推远端），实施要先排 SaaS 侧排期。
+
 ## 7. 待确认事项
 
 1. Wiki 云端共用要改 SaaS 仓库，SaaS 侧已在单独仓库出设计（会话 fa-wiki-cloud-design），设计定稿后要排期实施。
