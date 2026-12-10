@@ -649,3 +649,159 @@
     font-size: 12px;
   }
 }
+/* ── 立项判断卡（2026-12-10 按第三阶段方案 C1） ── */
+.fa-rc {
+  margin-top: 14px;
+  padding: 14px 16px 12px;
+  border-radius: 14px;
+  background: var(--fa-paper);
+  box-shadow: inset 0 0 0 1px var(--fa-line);
+}
+.fa-rc-muted {
+  color: var(--fa-ink-3);
+}
+.fa-rc-verdict {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+}
+.fa-rc-verdict-k {
+  color: var(--fa-ink-3);
+  font-size: 11.5px;
+}
+.fa-rc-verdict-picks {
+  display: inline-flex;
+  gap: 6px;
+  padding: 3px;
+  border-radius: 999px;
+  background: var(--fa-well);
+}
+.fa-rc-pick {
+  height: 28px;
+  padding: 0 16px;
+  font-weight: 600;
+}
+.fa-rc-pick-invest[aria-pressed="true"] {
+  background: var(--fa-good-ink);
+}
+.fa-rc-pick-pass[aria-pressed="true"] {
+  background: var(--fa-ink-2);
+}
+.fa-rc-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 40px;
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--fa-line);
+}
+.fa-rc-fact {
+  display: grid;
+  gap: 2px;
+}
+.fa-rc-fact-k {
+  color: var(--fa-ink-3);
+  font-size: 11px;
+}
+.fa-rc-fact b {
+  font-size: 13.5px;
+  font-weight: 600;
+}
+.fa-rc-fact-sub {
+  color: var(--fa-ink-3);
+  font-size: 11.5px;
+}
+.fa-rc-block {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--fa-line);
+}
+.fa-rc-block-head {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+.fa-rc-block-k {
+  color: var(--fa-ink-2);
+  font-size: 12px;
+  font-weight: 600;
+}
+.fa-rc-reasons {
+  display: grid;
+  gap: 4px;
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.fa-rc-reason {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  font-size: 13.5px;
+  line-height: 1.6;
+}
+.fa-rc-reason-n {
+  flex: none;
+  width: 16px;
+  color: var(--fa-ink-3);
+  font-size: 11px;
+}
+.fa-rc-reason .fa-cx-fval {
+  text-decoration-color: transparent;
+}
+.fa-rc-reason .fa-cx-fval:hover {
+  text-decoration-color: var(--fa-ink);
+}
+.fa-rc-risks {
+  margin: 6px 0 0;
+  font-size: 13.5px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+}
+.fa-rc-decided {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+}
+.fa-rc-detail {
+  margin-top: 14px;
+  border-top: 1px solid var(--fa-line);
+}
+.fa-rc-detail-toggle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: 11px 0 2px;
+  border: 0;
+  background: none;
+  color: var(--fa-ink-2);
+  font: inherit;
+  font-size: 12.5px;
+  text-align: left;
+  cursor: pointer;
+}
+.fa-rc-detail-toggle:hover {
+  color: var(--fa-ink);
+}
+.fa-rc-detail-score {
+  color: var(--fa-ink);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+.fa-rc-detail-sub {
+  color: var(--fa-ink-3);
+  font-size: 11.5px;
+}
+.fa-rc-detail-body {
+  padding-top: 8px;
+}
+.fa-rc-note {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 12px 0 0;
+  color: var(--fa-ink-3);
+  font-size: 12px;
+}

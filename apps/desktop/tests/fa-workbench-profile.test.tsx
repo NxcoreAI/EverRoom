@@ -92,6 +92,11 @@ type Node = TestRenderer.ReactTestInstance
 const stringsOf = (node: Node): string[] => node.children.flatMap((child) => (typeof child === 'string' ? [child] : stringsOf(child as Node)))
 const textOf = (node: Node): string => stringsOf(node).join('')
 const byClass = (renderer: TestRenderer, name: string): Node[] => renderer.root.findAll((node) => typeof node.props?.className === 'string' && node.props.className.split(' ').includes(name))
+/** 判断卡的评估构成默认收起；要用里面的字段先展开。 */
+async function openComposition(renderer: TestRenderer) {
+  await act(async () => { byClass(renderer, 'fa-rc-detail-toggle')[0]!.props.onClick() })
+  await flush()
+}
 
 async function mountProfile(rows: FaLibraryRows) {
   vi.stubGlobal('window', { dispatchEvent: vi.fn(() => true), addEventListener: vi.fn(), removeEventListener: vi.fn(), setTimeout, clearTimeout })
@@ -128,7 +133,8 @@ describe('资料页：摘要带和五段', () => {
     const page = textOf(renderer.root)
     expect(page).toContain('预计融资')
     expect(page).toContain('已交割')
-    expect(page).toContain('立项评估')
+    expect(page).toContain('投资逻辑与立项判断')
+    await openComposition(renderer)
     expect(page).toContain('交割')
     expect(page).toContain('公司与创始人')
     // 立项评估的两个金额只有资料页那一段在画
@@ -137,6 +143,7 @@ describe('资料页：摘要带和五段', () => {
 
   it('立项评估的两个金额按元缩写显示，不露出原始整数', async () => {
     const { renderer } = await mountProfile(rowsOf({ deal_call_reports: [report()] }))
+    await openComposition(renderer)
     const page = textOf(renderer.root)
     expect(page).toContain('2亿元')
     expect(page).toContain('16亿元')
@@ -163,17 +170,21 @@ describe('资料页：摘要带和五段', () => {
   it('立项评估行缺 internal_attendees 时照常画出来', async () => {
     const bareReport = { ...report(), internal_attendees: undefined, client_attendees: undefined } as unknown as FaDealCallReport
     const { renderer } = await mountProfile(rowsOf({ deal_call_reports: [bareReport] }))
-    expect(textOf(renderer.root)).toContain('立项评估')
+    await openComposition(renderer)
+    expect(textOf(renderer.root)).toContain('投资逻辑与立项判断')
+    expect(textOf(renderer.root)).toContain('客户参会人')
   })
 
   it('五项评分是同一张卡上一行，不每项占一块', async () => {
     const { renderer } = await mountProfile(rowsOf({ deal_call_reports: [report()] }))
+    await openComposition(renderer)
     expect(byClass(renderer, 'fa-cx-scores')).toHaveLength(1)
   })
 
   it('纪要默认收起；点“纪要”展开，网页格式显示成文字，空段落不算填过', async () => {
     const { renderer } = await mountProfile(rowsOf({ deal_call_reports: [report()] }))
     expect(renderer.root.findAll((node) => node.type === 'button' && node.props['aria-label'] === '融资计划与风险')).toHaveLength(0)
+    await openComposition(renderer)
     const toggle = renderer.root.findAll((node) => node.type === 'button' && textOf(node) === '纪要')
     expect(toggle).toHaveLength(1)
     await act(async () => { toggle[0]!.props.onClick({ stopPropagation: vi.fn(), preventDefault: vi.fn() }) })

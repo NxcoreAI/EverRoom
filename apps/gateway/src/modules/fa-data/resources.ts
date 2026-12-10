@@ -213,6 +213,7 @@ export const FA_RESOURCES: Readonly<Record<FaResourceName, FaResource>> = {
     defaultSort: ["meeting_date", "desc"],
     projectScoped: true,
     logged: true,
+    derived: ["review_card"],
   }),
   deal_closings: define("deal_closings", {
     table: faDealClosings,

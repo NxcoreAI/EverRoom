@@ -2,9 +2,9 @@
  * 投资人块共用的几样东西：跟进状态的颜色、态度、反馈条目、称呼日期这类小工具。
  * 明细、面板、按周安排几个文件都从这里取，免得各写一份。
  */
-import type { FaDealTracklog, FaInvestmentFirm } from '../../../../shared/fa-data'
+import type { FaCalendarEvent, FaDealTracklog, FaInvestmentFirm } from '../../../../shared/fa-data'
 import { faClock } from '../format'
-import { faDay } from './model'
+import { faDay, tickDateOf, tickIsOn } from './model'
 
 const FOLLOW_TONE: Record<string, string> = {
   已交割: 'strong_interest', 三方尽调中: 'watch', 持续跟进中: 'live', 已路演: 'live', 待路演: 'pending',
@@ -76,5 +76,91 @@ function legacyFeedbackOf(row: FaDealTracklog): FeedbackEntry[] {
 const MEETING_DEFAULTS: readonly string[] = ['投资人约见公司', '本机构约见投资人', '管理层访谈']
 const meetingTypesOf = (listed: readonly string[]): string[] => [...listed, ...MEETING_DEFAULTS.filter((type) => !listed.includes(type))]
 
-export { DISPOSITION_LABEL, DISPOSITIONS, FOLLOW_TONE, clockOf, dayOf, feedbacksOf, firmNameOf, legacyFeedbackOf, meetingTypesOf, snapshotOf, weekdayOf }
+/* ── 一家机构在一个项目里的推进进度 ── */
+
+/** 交接环节本身的状态：还没开始、正在这里、做完了、这一环不走。 */
+export type StageState = 'done' | 'current' | 'todo' | 'skip'
+
+export interface StageStep {
+  /** 这一条进度条上的一段；提前打勾会一下补满这一段。 */
+  keys: readonly string[]
+  state: StageState
+  /** 这一段的日期：开始日，不是结束日。打了勾的环节用打勾的日期。 */
+  date: string | null
+}
+
+/** 环节的先后：和跟进状态一致，从刚接触走到交割。 */
+export const STAGE_KEYS = [
+  { key: 'nda_sent', label: 'faWorkbench:tick.nda' },
+  { key: 'teaser_sent', label: 'faWorkbench:tick.teaser' },
+  { key: 'bp_sent', label: 'faWorkbench:tick.bp' },
+  { key: 'fm_sent', label: 'faWorkbench:tick.fm' },
+  { key: 'dp_sent', label: 'faWorkbench:tick.dp' },
+  { key: 'dd_materials_sent', label: 'faWorkbench:tick.dd' },
+  { key: 'ts_issued', label: 'faWorkbench:tick.tsIssued' },
+  { key: 'ts_signed', label: 'faWorkbench:tick.tsSigned' },
+  { key: 'spa_sha_issued', label: 'faWorkbench:tick.spaIssued' },
+  { key: 'spa_sha_signed', label: 'faWorkbench:tick.spaSigned' },
+  { key: 'payment_sent', label: 'faWorkbench:tick.pay' },
+] as const
+
+/**
+ * 十一个环节各在哪一步。勾是按文件披露记的，TS 和 SPA 各分“机构发出”和“完成签署”两步，共十一项。
+ * 还没打勾时看跟进状态落在哪：Hold、Pass、已推荐这类没有对应环节的，按上一次到了哪一段算。
+ */
+const STAGE_OF_STATUS: ReadonlyArray<readonly [readonly string[], string]> = [
+  [['已交割'], 'payment_sent'],
+  [['三方尽调中'], 'dd_materials_sent'],
+  [['持续跟进中'], 'bp_sent'],
+  [['已路演', '待路演'], 'teaser_sent'],
+  [['已推荐', '待推荐'], 'nda_sent'],
+]
+
+const STAGE_INDEX = new Map<string, number>(STAGE_KEYS.map((stage, index) => [stage.key, index]))
+
+/**
+ * 时间线：每个环节在什么时候开始。一轮推进里先谈保密再发材料（线上版的惯例），
+ * 所以匿名概要之前补一段保密协议，十一个环节排成这条线。
+ */
+const STAGE_TIMELINE: readonly string[] = STAGE_KEYS.map((stage) => stage.key)
+/** 一段进度条对应一个环节：提前打了后面的勾，前面的环节一并算做完，并画一条线。 */
+const STAGE_SEGMENTS: ReadonlyArray<readonly string[]> = STAGE_TIMELINE.map((key) => [key])
+
+function stageIndexOf(key: string): number {
+  return STAGE_INDEX.get(key) ?? -1
+}
+
+/** 现在走到第几个环节（0–10）。先看碰到的第一个没打勾的勾；都打了就是最后一个。 */
+function currentStageIndex(row: FaDealTracklog): number {
+  const firstOpen = STAGE_TIMELINE.findIndex((key) => !tickIsOn(row, key as never))
+  if (firstOpen < 0) return STAGE_TIMELINE.length - 1
+  const byStatus = STAGE_OF_STATUS.find(([statuses]) => statuses.includes(row.follow_status))?.[1] ?? ''
+  const statusAt = stageIndexOf(byStatus)
+  // 跟进状态已经往前走了（规则会自动前进），以状态为准；否则就是下一个还没打的勾。
+  if (statusAt > firstOpen && byStatus) return Math.min(statusAt, STAGE_TIMELINE.length - 1)
+  return firstOpen
+}
+
+/** 推进进度：十一个环节，每个给状态和日期。已交割的机构整条走完。 */
+export function followProgress(row: FaDealTracklog): { steps: StageStep[]; current: number } {
+  const closed = row.follow_status === '已交割'
+  const landed = closed ? STAGE_SEGMENTS.length - 1 : currentStageIndex(row)
+  const doneUntil = STAGE_TIMELINE.reduce((top, key, index) => (tickIsOn(row, key as never) && index > top ? index : top), -1)
+  const steps = STAGE_SEGMENTS.map((keys) => {
+    const head = keys[0]!
+    const covered = keys.some((key) => stageIndexOf(key) <= doneUntil)
+    const before = keys.every((key) => stageIndexOf(key) < landed)
+    const on = !closed && keys.some((key) => stageIndexOf(key) === landed)
+    const state: StageState = closed || covered || before ? 'done' : on ? 'current' : 'todo'
+    const dateKey = keys.find((key) => tickIsOn(row, key as never)) ?? head
+    const date = tickIsOn(row, dateKey as never) ? tickDateOf(row, dateKey as never) : null
+    return { keys, state, date: state === 'done' || state === 'current' ? date : null }
+  })
+  return { steps, current: landed }
+}
+
+/** 这一段的日期按天写；时刻统一按天显示。 */
+const dayLabel = (iso: string | null): string => (iso ? faDay(new Date(iso)) : '')
+
+export { DISPOSITION_LABEL, DISPOSITIONS, FOLLOW_TONE, STAGE_TIMELINE, clockOf, dayLabel, dayOf, feedbacksOf, firmNameOf, legacyFeedbackOf, meetingTypesOf, snapshotOf, weekdayOf }
 export type { FeedbackEntry }

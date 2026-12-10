@@ -14,6 +14,7 @@ import { ChevronDown, ChevronRight, Lightbulb, Search, Sparkles } from 'lucide-r
 import { useLocale } from '@/i18n/LocaleContext'
 import { showToast } from '@/state/toast'
 import type { FaProjectMatchView, FaMatchCandidateView, FaMatchTier } from '../../../../shared/fa-workbench'
+import type { FaDealTracklog } from '../../../../shared/fa-data'
 import type { FaListedProject } from './FaProjectList'
 import { faInitials } from '../roster'
 import { useFaLibrary, useFaWrite } from './FaLibrary'
@@ -34,8 +35,8 @@ export function MatchDrawer({
   project: FaListedProject
   readOnly: boolean
   onClose: () => void
-  /** 写回清单成功以后由这一页重取数据。 */
-  onAdded: () => void
+  /** 写回清单成功以后由这一页重取数据；参数是刚建好的那几条对接记录。 */
+  onAdded: (added: ReadonlyArray<FaDealTracklog>) => void
 }) {
   const { t } = useLocale()
   useFaLibrary()
@@ -125,6 +126,7 @@ export function MatchDrawer({
   const addSelected = async (): Promise<void> => {
     const picked = match?.candidates.filter((candidate) => selected.has(candidate.firmId) && !isInList(candidate)) ?? []
     if (picked.length === 0) return
+    const createdRows: FaDealTracklog[] = []
     const ok = await write.run(async (client, rows) => {
       for (const candidate of picked) {
         const contactId = candidate.contacts[0]?.id ?? null
@@ -134,13 +136,14 @@ export function MatchDrawer({
           contact_id: contactId,
           follow_status: '待推荐',
         } as never)
+        createdRows.push(saved)
         rows.apply('deal_tracklog', saved)
       }
     })
     if (!ok) return
     setAdded((current) => new Set([...current, ...picked.map((candidate) => candidate.firmId)]))
     setSelected(new Set())
-    onAdded()
+    onAdded(createdRows)
     showToast({ title: t('faWorkbench:match.addedToast', { n: picked.length }) })
   }
 

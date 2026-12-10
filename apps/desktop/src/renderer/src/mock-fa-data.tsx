@@ -324,7 +324,7 @@ const sent = (daysAgo: number): string => at(daysAgo, 11)
 
 const tracklogs: FaDealTracklog[] = [
   tracklog('deal-xingxi', 'firm-lanfeng', '持续跟进中', {
-    contact_id: 'contacts-wang', contact_ids: ['contacts-wang'], next_action: '发数据室清单', step: '二次会议', owed: '数据室清单 · 对方本周内要',
+    contact_id: 'contacts-wang', contact_ids: ['contacts-wang'], next_action: '发数据室清单', next_due_at: sent(-1), step: '二次会议', owed: '数据室清单 · 对方本周内要',
     teaser_sent: true, teaser_sent_at: sent(25), nda_sent: true, nda_sent_at: sent(17), bp_sent: true, bp_sent_at: sent(15),
     investor_feedbacks: [fb(2, '整体有兴趣，可以往下推；这周要数据室清单，12-02 上立项会。'), fb(7, '本期基金优先看企业服务；先看前五大客户的集中度和续约。')],
     investor_feedback: '251125：整体有兴趣，请往下推\n251120：本期基金优先看企业服务',
@@ -470,7 +470,8 @@ const callReports: FaDealCallReport[] = [
     score_industry_na: false, score_team_na: false, score_competitiveness_na: false, score_financials_na: false, score_valuation_na: true,
     meeting_notes: '创始人希望 2027Q1 关闭；老股东青楝资本愿意跟投。', team_background: '创始人做过 8 年产线自动化，团队 60 人，研发占一半。',
     business_details: '质检是产线上少数愿意按产线付费的环节，付费客户 87 家。', funding_history_expectation: '2024-06 A 轮 8,000 万，这一轮投前 16 亿。',
-    other_notes: '', core_shareholders: [{ name: '青楝资本', stake: '12%', follow: true }], created_by: 'p-lizp', created_at: at(40), updated_at: at(20), updated_by: 'p-lizp',
+    other_notes: JSON.stringify({ verdict: 'invest', review_reasons: ['产线质检已到复购阶段，87 家付费客户', '团队做过 8 年产线自动化，研发占一半', '投前 16 亿，这一轮窗口够'], review_risks: '客户集中度偏高，前五大客户占收入一半以上。', review_decided_at: day(38) }),
+    core_shareholders: [{ name: '青楝资本', stake: '12%', follow: true }], created_by: 'p-lizp', created_at: at(40), updated_at: at(20), updated_by: 'p-lizp',
   },
   {
     id: 'report-hengwei', deal_id: 'deal-hengwei', meeting_date: day(4), client_attendees: '王铭', internal_attendees: ['p-lizp'],
@@ -524,6 +525,25 @@ const store: { [K in FaResourceName]: FaRow<K>[] } = {
   actor: [{ id: 'p-lizp', name: '李展萍', super_admin: true } satisfies FaActor],
 }
 
+/** 备注列里的判断卡：和网关的 call-report-note 同口径，拆出四样。 */
+function cardOf(notes: string): Record<string, unknown> {
+  const empty = { verdict: '', review_reasons: [], review_risks: '', review_decided_at: '' }
+  if (!notes.trim()) return empty
+  try {
+    const parsed: unknown = JSON.parse(notes)
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return empty
+    const record = parsed as Record<string, unknown>
+    return {
+      verdict: typeof record.verdict === 'string' ? record.verdict : '',
+      review_reasons: Array.isArray(record.review_reasons) ? record.review_reasons.filter((item): item is string => typeof item === 'string') : [],
+      review_risks: typeof record.review_risks === 'string' ? record.review_risks : '',
+      review_decided_at: typeof record.review_decided_at === 'string' ? record.review_decided_at : '',
+    }
+  } catch {
+    return empty
+  }
+}
+
 /** 假接口：数据在内存里，写法照网关的同形接口。用户取消保存时 saved 是空的。
  *  deny 里的资源一写就报“权限不足”，照网关对不是项目成员的人的报法，用来走查被拦下时的界面。
  *  superAdmin 给 false 时本地当前用户不是超级管理员（没导过备份的库），机构和投资人删不了。
@@ -536,12 +556,32 @@ export function mockFaData(options: { deny?: readonly FaResourceName[]; superAdm
   const forbidden = (message: string): never => { throw new Error(faDataFailureMessage({ code: 'forbidden', message, field: null })) }
   /** 交出去的机构那一行：开了 firmPages 时带着房间编号。库里存的那份不动。 */
   function shown<K extends FaResourceName>(resource: K, row: FaRow<K>): FaRow<K> {
-    return (resource === 'investment_firms' && options.firmPages ? { ...row, room_id: FIRM_ROOMS[row.id] ?? null } : row) as FaRow<K>
+    if (resource === 'investment_firms' && options.firmPages) return { ...row, room_id: FIRM_ROOMS[row.id] ?? null } as FaRow<K>
+    // 立项评估的判断卡：和网关一样，从备注列里拆成单独字段。
+    if (resource === 'deal_call_reports') return { ...row, ...cardOf(String((row as { other_notes?: unknown }).other_notes ?? '')) } as FaRow<K>
+    return row
+  }
+  /** 写回时把判断卡字段并进备注列，和网关的 call-report-note 一个口径。 */
+  function merged<K extends FaResourceName>(resource: K, row: FaRow<K>, fields: Record<string, unknown>): FaRow<K> {
+    if (resource !== 'deal_call_reports') return { ...row, ...fields } as FaRow<K>
+    const keys = ['verdict', 'review_reasons', 'review_risks', 'review_decided_at']
+    const cardKeys = keys.filter((key) => Object.hasOwn(fields, key))
+    if (cardKeys.length === 0) return { ...row, ...fields } as FaRow<K>
+    const current = cardOf(String((row as { other_notes?: unknown }).other_notes ?? ''))
+    const next: Record<string, unknown> = { ...current, ...Object.fromEntries(cardKeys.map((key) => [key, fields[key]])) }
+    const notes = JSON.stringify({
+      verdict: String(next.verdict ?? ''),
+      review_reasons: Array.isArray(next.review_reasons) ? (next.review_reasons as string[]).slice(0, 3) : [],
+      review_risks: String(next.review_risks ?? ''),
+      review_decided_at: String(next.review_decided_at ?? ''),
+    })
+    const bare = !String(next.verdict ?? '') && !(Array.isArray(next.review_reasons) && next.review_reasons.length) && !String(next.review_risks ?? '') && !String(next.review_decided_at ?? '')
+    return { ...row, ...fields, ...next, other_notes: bare ? '' : notes } as FaRow<K>
   }
   const api: FaDataApi = {
     list: async <K extends FaResourceName>(resource: K, query?: FaListQuery): Promise<FaPage<FaRow<K>>> => {
       let rows = [...((resource === 'actor' && !superAdmin ? [] : store[resource]) as FaRow<K>[])]
-      if (resource === 'investment_firms' && options.firmPages) rows = rows.map((row) => shown(resource, row))
+      if (resource === 'investment_firms' || resource === 'deal_call_reports') rows = rows.map((row) => shown(resource, row))
       const conditions = query ?? {}
       for (const [key, value] of Object.entries(conditions)) {
         if (['page', 'pageSize', 'q', 'sort', 'order'].includes(key) || value === undefined || value === '') continue
@@ -556,7 +596,7 @@ export function mockFaData(options: { deny?: readonly FaResourceName[]; superAdm
     },
     create: async <K extends FaResourceName>(resource: K, fields: FaFields<K>): Promise<FaRow<K>> => {
       deny(resource)
-      const row = { id: `${resource}-${crypto.randomUUID()}`, created_at: NOW, updated_at: NOW, ...fields } as unknown as FaRow<K>
+      const row = merged(resource, { id: `${resource}-${crypto.randomUUID()}`, created_at: NOW, updated_at: NOW } as unknown as FaRow<K>, { ...fields })
       ;(store[resource] as FaRow<K>[]).unshift(row)
       return shown(resource, row)
     },
@@ -565,7 +605,7 @@ export function mockFaData(options: { deny?: readonly FaResourceName[]; superAdm
       const list = store[resource] as FaRow<K>[]
       const at = list.findIndex((item) => item.id === id)
       if (at < 0) throw new Error('record_not_found')
-      const row = { ...list[at]!, ...fields, updated_at: NOW } as FaRow<K>
+      const row = merged(resource, { ...list[at]!, updated_at: NOW } as FaRow<K>, { ...fields })
       list[at] = row
       return shown(resource, row)
     },

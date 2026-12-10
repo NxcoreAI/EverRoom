@@ -6,6 +6,7 @@ import { sql, type SQL } from "drizzle-orm";
 import { identifier, tableName, type FaColumn, type FaResource } from "./resources.js";
 import { toApiValue, toDbValue } from "./values.js";
 import { storedInYuan, yuanInStorage } from "./money.js";
+import { withCard } from "./call-report-note.js";
 
 export type FaRow = Record<string, unknown>;
 type RawRow = Record<string, unknown>;
@@ -32,7 +33,9 @@ export function toApiRow(resource: FaResource, base: RawRow, ext: RawRow | null)
     const inYuan = storedInYuan(resource.name, column.name, value);
     if (inYuan !== value) row[column.name] = inYuan;
   }
-  return row;
+  // 立项评估的判断卡：结论、三条理由、风险、决定日期存在备注列里，接口上拆成单独的字段。
+  const shaped = resource.derived.includes("review_card") ? withCard(row) : row;
+  return shaped;
 }
 
 /** 接口上的值转成库里的值，只收这几列里、调用方给了的。金额列按登记表换回旧库的记法。 */

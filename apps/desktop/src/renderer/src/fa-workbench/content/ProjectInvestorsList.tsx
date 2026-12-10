@@ -7,7 +7,7 @@ import { useMemo, useState } from 'react'
 import { Sparkles } from 'lucide-react'
 import { useLocale } from '@/i18n/LocaleContext'
 import { showToast } from '@/state/toast'
-import type { FaInvestorContact } from '../../../../shared/fa-data'
+import type { FaDealTracklog, FaInvestorContact } from '../../../../shared/fa-data'
 import type { FaListedProject } from './FaProjectList'
 import { optionsOf, useFaLibrary } from './FaLibrary'
 import {
@@ -28,8 +28,16 @@ import { FOLLOW_TONE, dayOf, firmNameOf } from './investor-shared'
 import { WeeklySection } from './InvestorWeekly'
 import { DistributionLog, DistributeDrawer, ImportDrawer, AddFirmsDrawer } from './investorDrawers'
 import { MatchDrawer } from './MatchDrawer'
+import { PairCards, usePairedRows } from './PairCards'
 
 type DrawerKind = 'add' | 'import' | 'dist' | null
+
+/** 刚建好的那几条对接记录先并进项目里；清单重取以后同编号自动换成新数据。 */
+function mergeAdded(project: FaListedProject, added: readonly FaDealTracklog[]): FaListedProject {
+  if (added.length === 0) return project
+  const missing = added.filter((row) => !project.tracklog.some((one) => one.id === row.id))
+  return missing.length === 0 ? project : { ...project, tracklog: [...project.tracklog, ...missing] }
+}
 
 export function ProjectInvestorsList({
   project,
@@ -46,6 +54,21 @@ export function ProjectInvestorsList({
   const [drawer, setDrawer] = useState<DrawerKind>(null)
   const [matchOpen, setMatchOpen] = useState(false)
   const [exporting, setExporting] = useState(false)
+  // 刚配对的那几行：抽屉配对完先放一组编号。清单要等重取才有这几行；
+  // 先记下刚建好的那几条对接记录，重取前后卡片都能画（新数据到了会换成同一行）。
+  const paired = usePairedRows()
+  const [justAdded, setJustAdded] = useState<FaDealTracklog[]>([])
+  // 推进卡点了“打开”：清单里对应那一行亮一下，并滚到它。
+  const [reveal, setReveal] = useState<string | null>(null)
+  const revealRow = (tracklogId: string) => {
+    setReveal(tracklogId)
+    setFilter('all')
+    window.setTimeout(() => {
+      // 推进卡和清单里的行都带这个编号，取清单里的那一行（最后出现的那个）。
+      const hits = document.querySelectorAll(`[data-fa-tracklog="${tracklogId}"]`)
+      hits[hits.length - 1]?.scrollIntoView({ block: 'center', behavior: 'smooth' })
+    }, 0)
+  }
 
   const options = optionsOf(rows)
   const firms = rows?.investment_firms ?? []
@@ -102,6 +125,14 @@ export function ProjectInvestorsList({
 
   return (
     <>
+      <PairCards
+        project={mergeAdded(project, justAdded)}
+        ids={paired.ids}
+        onOpen={revealRow}
+        onDismiss={paired.forget}
+        onSettled={() => { setJustAdded((current) => (current.every((row) => project.tracklog.some((one) => one.id === row.id)) ? [] : current)) }}
+      />
+
       <section className="fa-fu-sec">
         <div className="fa-fu-kpis">
           {seven.map(([label, value]) => (
@@ -152,7 +183,7 @@ export function ProjectInvestorsList({
               <button
                 key={row.id}
                 type="button"
-                className="fa-fu-list fa-fu-listrow"
+                className={`fa-fu-list fa-fu-listrow${reveal === row.id ? ' fa-fu-is-reveal' : ''}`}
                 data-fa-tracklog={row.id}
                 onClick={() => { onOpenFollowup(row.id) }}
               >
@@ -187,7 +218,17 @@ export function ProjectInvestorsList({
 
       <AddFirmsDrawer open={drawer === 'add'} project={project} firms={firms} contacts={contacts} onClose={() => { setDrawer(null) }} onDone={done} />
       <ImportDrawer open={drawer === 'import'} project={project} firms={firms} contacts={contacts} onClose={() => { setDrawer(null) }} onDone={done} />
-      <MatchDrawer open={matchOpen} project={project} readOnly={readOnly} onClose={() => { setMatchOpen(false) }} onAdded={reload} />
+      <MatchDrawer
+        open={matchOpen}
+        project={project}
+        readOnly={readOnly}
+        onClose={() => { setMatchOpen(false) }}
+        onAdded={(added) => {
+          paired.remember(added.map((row) => row.id))
+          setJustAdded((current) => [...added, ...current.filter((row) => !added.some((one) => one.id === row.id))])
+          reload()
+        }}
+      />
       {distributable.length ? (
         <DistributeDrawer
           open={drawer === 'dist'}

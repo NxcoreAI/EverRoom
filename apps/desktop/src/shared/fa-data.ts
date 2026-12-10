@@ -181,6 +181,14 @@ export interface FaDealCallReport {
   business_details: string
   funding_history_expectation: string
   other_notes: string
+  /**
+   * 判断卡的四样由网关在读的时候从本地备注列里拆出来（见 call-report-note）。表里没有这几列，
+   * 所以标成可选：旧数据、测试里的构造器不用都补一遍，缺了按空值读。
+   */
+  verdict?: string
+  review_reasons?: string[]
+  review_risks?: string
+  review_decided_at?: string
   core_shareholders: unknown[]
   created_by: string | null
   created_at: string
