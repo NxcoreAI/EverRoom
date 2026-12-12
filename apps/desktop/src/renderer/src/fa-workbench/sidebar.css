@@ -8,9 +8,13 @@
 
 .app-shell[data-shell='fa'] {
   --fa-side-rail: 86px;
-  /* 完整一栏的宽度由外壳按窗口给（--fa-nav-width）；窄栏按 --fa-side-rail 固定。 */
-  --nav-width: var(--fa-nav-width, var(--fa-sidebar));
-  --fa-sidebar: var(--nav-width, 248px);
+  /* 完整一栏的宽度由外壳按窗口给（--fa-nav-width）；窄栏按 --fa-side-rail 固定。
+     这两个变量只能单向引用：--fa-sidebar 可以读 --nav-width，反过来不行。
+     外壳的网格列宽用的是 --nav-width（第三列是 --agent-width），两者互相引用会被
+     浏览器当成循环，两个都算不出来，网格就退回 220 + 360 去分窗口宽度，
+     右边多出一条没有内容的空列。 */
+  --nav-width: var(--fa-nav-width, 248px);
+  --fa-sidebar: var(--nav-width);
 }
 
 /* ===== 底色 ===== */
@@ -662,10 +666,6 @@
 
 .app-shell[data-shell='fa'][data-fa-nav='rail'] {
   --nav-width: var(--fa-side-rail);
-  grid-template-columns: var(--fa-side-rail) minmax(0, 1fr) var(--agent-width);
-}
-
-.app-shell[data-shell='fa'][data-fa-nav='rail'][data-agent-open='false'] {
   grid-template-columns: var(--fa-side-rail) minmax(0, 1fr) 0;
 }
 

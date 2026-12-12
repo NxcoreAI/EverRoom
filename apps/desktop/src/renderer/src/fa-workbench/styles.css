@@ -5,9 +5,10 @@
 
 /* ===== 外壳 ===== */
 
-/* FA 版的侧栏比通用版宽。 */
+/* FA 版的外壳只有侧栏和主区两列：没有右侧 AI 面板，第三列永远给 0。
+   宽度变量和侧栏一栏宽度的定义放在 sidebar.css 的 [data-shell='fa'] 一节，只定义一次。 */
 .app-shell[data-shell='fa'] {
-  --nav-width: var(--fa-sidebar);
+  grid-template-columns: var(--nav-width) minmax(0, 1fr) 0;
 }
 
 /* 工作台页面不出顶栏：侧栏和主区从窗口顶端排起。 */

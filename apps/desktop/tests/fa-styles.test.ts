@@ -30,6 +30,12 @@ function faClasses(source: string): Set<string> {
   return used
 }
 
+/** 某个选择器的每条规则体。只看单条选择器的规则，不看注释。 */
+function cssBlocks(source: string, selector: string): string[] {
+  const css = source.replace(/\/\*[\s\S]*?\*\//g, '')
+  return [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter((match) => match[1]!.trim() === selector).map((match) => match[2]!)
+}
+
 /** 样式里某个选择器的 z-index（只看单条选择器的规则，不看注释）。 */
 function zIndexOf(source: string, selector: string): number | null {
   const css = source.replace(/\/\*[\s\S]*?\*\//g, '')
@@ -46,6 +52,22 @@ describe('名单一栏和两个弹窗的样式', () => {
     const defined = new Set(STYLES.flatMap((file) => [...read(file).matchAll(/\.([a-zA-Z][\w-]*)/g)].map((match) => match[1]!)))
     const missing = COMPONENTS.flatMap((file) => [...faClasses(read(file))].filter((name) => !defined.has(name)).map((name) => `${file}: ${name}`))
     expect(missing).toEqual([])
+  })
+
+  it('FA 外壳的列宽变量不互相引用，第三列固定为 0', () => {
+    // 2026-12-10：--nav-width 读 --fa-sidebar、--fa-sidebar 又读 --nav-width，浏览器按循环处理，
+    // 两个变量都算不出来。网格退回 220 + 360 去分窗口宽度，右边多出一条没有内容的空列，
+    // 对话卡离窗口边越来越远。变量只能单向引用；FA 没有右侧面板，第三列恒为 0。
+    const sidebarCss = read('fa-workbench/sidebar.css')
+    const shellBlock = cssBlocks(sidebarCss, ".app-shell[data-shell='fa']")
+      .map((body) => body.match(/(?:^|;)\s*--nav-width:\s*([^;]+)/)?.[1]?.trim())
+      .filter(Boolean)
+    expect(shellBlock.length).toBeGreaterThan(0)
+    for (const value of shellBlock) expect(value).not.toContain('--fa-sidebar')
+
+    const workbenchCss = read('fa-workbench/styles.css')
+    expect(workbenchCss).toContain('grid-template-columns: var(--nav-width) minmax(0, 1fr) 0;')
+    expect(sidebarCss).not.toMatch(/\[data-shell='fa'\][^{]*\{[^}]*grid-template-columns[^;]*--agent-width/)
   })
 
   it('弹窗排在遮罩上面；从弹窗里打开、挂在窗口上的几层排在弹窗上面', () => {
