@@ -64,7 +64,7 @@ describe("FA 内容区：八种状态之间怎么转", () => {
     for (const status of ["执行中", "Hold", "已交割"]) {
       expect(codeOf(attempt(() => test.service.update("deals", id, { status }))), status).toBe("rule_blocked");
     }
-    expect(codeOf(attempt(() => test.service.update("deals", id, { status: "Lose", lose_reason: "估值谈不拢" })))).toBe("rule_blocked");
+    expect(codeOf(attempt(() => test.service.update("deals", id, { status: "Lose" })))).toBe("rule_blocked");
     expect(fieldOf(attempt(() => test.service.update("deals", id, { status: "Pitch" })))).toBe("deal_call_reports");
     expect(test.service.get("deals", id).status).toBe("Leads");
   });
@@ -79,12 +79,11 @@ describe("FA 内容区：八种状态之间怎么转", () => {
     expect(rule.source).toBe("rule");
   });
 
-  it("不接要先选原因，记下原因；不接是终点", () => {
+  it("不接不用选原因：直接改就成，不记理由；不接是终点", () => {
     const deal = createProject(test, "life-pass", "不接");
     const id = String(deal.id);
-    expect(fieldOf(attempt(() => test.service.update("deals", id, { status: "Pass" })))).toBe("rejection_reason");
-    expect(test.service.update("deals", id, { status: "Pass", rejection_reason: "赛道不看" }).status).toBe("Pass");
-    expect(lastChange(id)).toMatchObject({ to_status: "Pass", reason: "赛道不看" });
+    expect(test.service.update("deals", id, { status: "Pass" }).status).toBe("Pass");
+    expect(lastChange(id)).toMatchObject({ to_status: "Pass", reason: "" });
     expect(codeOf(attempt(() => test.service.update("deals", id, { status: "Pitch" })))).toBe("rule_blocked");
   });
 
@@ -112,29 +111,28 @@ describe("FA 内容区：八种状态之间怎么转", () => {
     expect(progress(id, "正式启动")).toMatchObject({ started: true, started_at: "2026-11-27", ended: false });
   });
 
-  it("执行中可以暂停、转等进展、转已交割、标为丢失；暂停要先写原因，原因记在状态变更里", () => {
+  it("执行中可以暂停、转等进展、转已交割、标为丢失；暂停不用写原因，状态变更里不记理由", () => {
     const deal = createProject(test, "life-run", "执行", { status: "执行中" });
     const id = String(deal.id);
-    expect(fieldOf(attempt(() => test.service.update("deals", id, { status: "Hold" })))).toBe("transition_note");
-    expect(codeOf(attempt(() => test.service.update("deals", id, { status: "Pass", rejection_reason: "阶段不符" })))).toBe("rule_blocked");
+    expect(codeOf(attempt(() => test.service.update("deals", id, { status: "Pass" })))).toBe("rule_blocked");
     expect(codeOf(attempt(() => test.service.update("deals", id, { status: "Pitch" })))).toBe("rule_blocked");
 
-    // 说明不是表里的列：存不进项目那一行，只记在状态变更里。
-    const held = test.service.update("deals", id, { status: "Hold", transition_note: "创始人决定等 2027 Q1 再启动，预计 2027 Q1 恢复" });
+    const held = test.service.update("deals", id, { status: "Hold" });
     expect(held.status).toBe("Hold");
     expect(Object.hasOwn(held, "transition_note")).toBe(false);
-    expect(lastChange(id)).toMatchObject({ from_status: "执行中", to_status: "Hold", reason: "创始人决定等 2027 Q1 再启动，预计 2027 Q1 恢复" });
+    expect(lastChange(id)).toMatchObject({ from_status: "执行中", to_status: "Hold", reason: "" });
     // 暂停以后只能恢复到执行中。
     expect(codeOf(attempt(() => test.service.update("deals", id, { status: "Follow" })))).toBe("rule_blocked");
     expect(test.service.update("deals", id, { status: "执行中" }).status).toBe("执行中");
 
     expect(test.service.update("deals", id, { status: "Follow" }).status).toBe("Follow");
-    expect(codeOf(attempt(() => test.service.update("deals", id, { status: "Hold", transition_note: "x" })))).toBe("rule_blocked");
+    expect(codeOf(attempt(() => test.service.update("deals", id, { status: "Hold" })))).toBe("rule_blocked");
     expect(test.service.update("deals", id, { status: "执行中" }).status).toBe("执行中");
 
-    test.service.create("deal_call_reports", { deal_id: id, competing_fa: "某机构" });
-    expect(test.service.update("deals", id, { status: "Lose", lose_reason: "估值谈不拢" }).status).toBe("Lose");
-    expect(codeOf(attempt(() => test.service.update("deals", id, { status: "执行中" })))).toBe("rule_blocked");
+    // 标为丢失也不要求先定竞争 FA、不用先选原因；标错了能撤回，回到改成 Lose 以前的状态
+    expect(test.service.update("deals", id, { status: "Lose" }).status).toBe("Lose");
+    expect(test.service.update("deals", id, { status: "执行中" }).status).toBe("执行中");
+    expect(lastChange(id)).toMatchObject({ from_status: "Lose", to_status: "执行中" });
   });
 
   it("转已交割：没做完的工作项都记完成，另起一行复盘在进行中；确认复盘就是把它记完成", () => {
