@@ -178,6 +178,7 @@ import { tracklogExportRoutes } from "../modules/fa-data/tracklog-export-routes.
 import { watermarkRoutes } from "../modules/fa-data/watermark-routes.js";
 import { FaInboxService } from "../modules/fa-workbench/inbox.js";
 import { faWorkbenchRoutes } from "../modules/fa-workbench/routes.js";
+import { systemTimezone } from "../modules/fa-workbench/shared.js";
 import { FaSummaryScheduler, FaSummaryService } from "../modules/fa-summary/service.js";
 import { FaDraftScheduler, FaDraftService } from "../modules/fa-draft/service.js";
 import { invokeAgent } from "../modules/agent/invoke.js";
@@ -2598,9 +2599,9 @@ export async function createServer(config: GatewayConfig, overrides: ServerOverr
   // 表（rooms/room_entity_facts）与 bp-template 配置库，不依赖外部 knowledge
   // 服务，因此不做 knowledge 门控——独立 `pnpm dev` 网关也能用控制台。
   await app.register(faConsoleRoutes(db));
-  // 项目概览的自动总结：后台 fa-summary Agent 按项目资料写一段，不靠用户先聊天。
-  // 没配后台模型时只读现有的总结，不排重写。闸门跟着后台模型档走，热替换时打开。
-  const faSummaryService = new FaSummaryService(db, faDataService, () => new Date());
+  // 项目概览的自动总结：后台 fa-summary Agent 按项目资料写一段，不靠用户先聊天；
+// 写完把下一步逐条建成待办。没配后台模型时只读现有的总结，不排重写。闸门跟着后台模型档走，热替换时打开。
+  const faSummaryService = new FaSummaryService(db, faDataService, () => new Date(), systemTimezone());
   const faSummaryScheduler = new FaSummaryScheduler({
     info: (bindings, message) => app.log.info(bindings, message),
     warn: (bindings, message) => app.log.warn(bindings, message),

@@ -363,6 +363,31 @@ describe("database migrations", () => {
     expect(adopted).toEqual(canonicalEntries.map(({ when }) => ({ created_at: when })));
   });
 
+  it("repairs the interrupted fa summary step todo migration", async () => {
+    const dataDir = await mkdtemp(join(tmpdir(), "nxcore-fa-summary-step-todos-migration-test-"));
+    temporaryDirectories.push(dataDir);
+    const databasePath = join(dataDir, "gateway.sqlite");
+    const migrationsDir = resolve("drizzle");
+    const beforeRestart = createDatabase(databasePath, migrationsDir);
+    // 模拟 0110 在两条 ADD COLUMN 之间被打断：游标记成已应用，后一列缺失。
+    beforeRestart.sqlite.exec("ALTER TABLE fa_ext_deal_summaries DROP COLUMN step_todo_steps");
+    beforeRestart.sqlite.close();
+
+    const repaired = createDatabase(databasePath, migrationsDir);
+    const columns = (repaired.sqlite.prepare("PRAGMA table_info(fa_ext_deal_summaries)").all() as Array<{ name: string }>)
+      .map((row) => row.name);
+    repaired.sqlite.prepare(
+      "INSERT INTO fa_ext_deal_summaries (deal_id, overview, status, next_steps, step_todos, step_todo_steps, generated_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+    ).run("deal-1", "概览", "进行中", "[]", "[]", "[]", Date.now());
+    const row = repaired.sqlite.prepare(
+      "SELECT step_todo_steps FROM fa_ext_deal_summaries WHERE deal_id = 'deal-1'",
+    ).get() as { step_todo_steps: string };
+    repaired.sqlite.close();
+
+    expect(columns).toEqual(expect.arrayContaining(["step_todos", "step_todo_steps"]));
+    expect(row.step_todo_steps).toBe("[]");
+  });
+
   it("upgrades databases from the connector migration branch", async () => {
     const dataDir = await mkdtemp(join(tmpdir(), "nxcore-connector-migration-test-"));
     temporaryDirectories.push(dataDir);

@@ -2882,6 +2882,21 @@ export const faExtDealSummaries = sqliteTable(
     overview: text("overview").notNull().default(""),
     status: text("status").notNull().default(""),
     nextSteps: faObject<string[]>("next_steps"),
+    /**
+     * 每条下一步对应的待办行编号，按 nextSteps 的顺序；还没有记录的那一条记 null。
+     * 写完总结就按这一列和待办表逐条核对：这一条建过（包括勾掉的）就跳过，没建过才建。
+     */
+    stepTodos: faObject<Array<string | null>>("step_todos"),
+    /**
+     * 和上面对齐的原话：建待办时的下一步文字。用户删了待办，下次核对按这句话找同一句的待办，不重复建。
+     */
+    stepTodoSteps: faObject<Array<string | null>>("step_todo_steps"),
+    /**
+     * 这一轮概览的下一步建的待办：编号、原话、到期（时刻）。概览卡上不画下一步，这一列是给下一次写概览的提示词用的：
+     * 助手已经按上一轮概览建了这些待办，写新一轮时看它们还在不在、做没做、有没有新变化，不重复提。
+     * stepTodos 仍是这一轮的核对记录（删掉、勾掉的记着，不再建）；这一列只增不减，删掉的、勾掉的照样留着。
+     */
+    stepTodoHistory: faObject<Array<{ id: string; step: string; createdAt: string }>>("step_todo_history"),
     note: text("note"),
     /** 写这段总结时读进去的资料指纹。和现在的不一样就是过时了。 */
     sourceFingerprint: text("source_fingerprint").notNull().default(""),

@@ -349,6 +349,30 @@ function repairIncompleteRoomDuplicateMigration(
   })();
 }
 
+/** 0110 的两条 ADD COLUMN 中间有语句断点；升级库在断点处被打断时，
+ * 迁移游标已记成已应用，但后一列缺失，查询按列名读会报 no such column。
+ * 按 PRAGMA 探测补齐，语义与其它 additive 修复一致。 */
+function repairIncompleteFaSummaryStepTodosMigration(
+  sqlite: Database.Database,
+  migrationsDir: string,
+): void {
+  const hasTable = Boolean(sqlite.prepare(
+    "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'fa_ext_deal_summaries' LIMIT 1",
+  ).get());
+  if (!hasTable) return;
+  const columns = new Set(
+    (sqlite.prepare("PRAGMA table_info(fa_ext_deal_summaries)").all() as Array<{ name: string }>)
+      .map((row) => row.name),
+  );
+  if (columns.has("step_todos") && columns.has("step_todo_steps")) return;
+  const entry = readMigrationJournal(migrationsDir).find((item) => item.tag === "0110_fa_summary_step_todos");
+  if (!entry?.tag || typeof entry.when !== "number") return;
+  sqlite.transaction(() => {
+    runAdditiveMigrationIdempotently(sqlite, migrationsDir, entry.tag!);
+    recordMigration(sqlite, migrationsDir, entry);
+  })();
+}
+
 /** Adopt late development migrations when their complete schema was already
  * applied under a discarded migration cursor. This prevents duplicate ALTER
  * statements while still allowing partially upgraded databases to migrate. */
@@ -574,6 +598,7 @@ export function createDatabase(databasePath: string, migrationsDir: string): Dat
   adoptPreMergeContextRoomMigrations(sqlite, migrationsDir);
   repairContextRoomSchema(sqlite);
   repairWritingStyleUserContentColumns(sqlite);
+  repairIncompleteFaSummaryStepTodosMigration(sqlite, migrationsDir);
   // Compatibility repairs may create file_entries from the current schema,
   // including source_path, before the canonical additive migration runs.
   // Apply/record it idempotently so Drizzle never repeats ADD COLUMN.

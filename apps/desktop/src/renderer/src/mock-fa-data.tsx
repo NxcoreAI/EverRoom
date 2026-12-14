@@ -681,8 +681,14 @@ export function mockSummary(roomId: string) {
     overview: '做工业视觉检测，客户是锂电和光伏产线。正在融 B 轮。',
     status: '在跟澜峰资本等几家机构，还没有拿到 TS；数据室清单还欠澜峰资本。',
     nextSteps: ['补齐数据室清单，发给澜峰资本', '周四路演前更新一页纸'],
+    // 后台已经按这两步建了待办：验证页上显示“已自动建成待办”。
+    stepTodos: [
+      { id: 'mock-todo-step-1', title: '补齐数据室清单，发给澜峰资本' },
+      { id: 'mock-todo-step-2', title: '周四路演前更新一页纸' },
+    ],
     note: '',
     generatedAt: at(0, 8),
     stale: false,
+    todoMissing: false,
   }
 }

@@ -418,10 +418,17 @@ export interface FaProjectMatchView {
 export interface FaProjectSummaryView {
   overview: string
   status: string
+  /** 概览卡上不画下一步（助手已经建成待办）。字段还在，别的读者用。 */
   nextSteps: string[]
+  /** 旧字段：每条下一步对应的待办。概览卡不再用。 */
+  stepTodos: Array<{ id: string; title: string } | null>
   /** 没写过总结、也没有助手成果时的一句说明。 */
   note: string
   generatedAt: string | null
+  /** 补建待办、或者待办刚有变动时的一句话；平时是空串。 */
+  notice?: string
   /** 写总结时读进去的资料和现在的不一样：正在等后台重写。 */
   stale: boolean
+  /** 有下一步还没建成待办：打开页面时排一次补建。 */
+  todoMissing: boolean
 }

@@ -181,6 +181,8 @@ export function faWorkbenchRoutes(
           const dealId = dealIdOfRoom(db, request.params.roomId);
           if (dealId) options.summary.kick(dealId, "page-open");
         }
+        // 概览的下一步在后台自动建成待办。还没建成的顺带补建；建过的被删掉、勾掉了，说明用户处理过，重写一次概览。不花模型调用。
+        if (summary?.todoMissing || summary?.notice) options.summary?.service.advanceStepTodos(request.params.roomId, (dealId) => options.summary?.kick(dealId, "step-todos-changed"));
         return { summary };
       } catch (error) {
         sendError(reply, error);
