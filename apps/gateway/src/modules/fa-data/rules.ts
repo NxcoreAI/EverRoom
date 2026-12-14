@@ -20,6 +20,11 @@ export interface FaRuleContext {
   readonly source: FaWriteSource;
   /** 依据是哪一段。人工直接改的没有。 */
   readonly evidence: unknown;
+  /**
+   * 这次写入的来路（云端拉取、读接口顺带的修复、别处）。规则转出来的写入继承它：
+   * 云端拉下来的行连带跑出的规则写入，也不能再推回云端。
+   */
+  readonly origin?: "cloud" | "repair" | "other";
 }
 
 export interface FaChange {
@@ -168,7 +173,8 @@ const STATUS_MOVES: Readonly<Record<string, readonly string[]>> = {
   Follow: ["执行中", "已交割", "Lose"],
   Hold: ["执行中"],
   已交割: [],
-  Lose: [],
+  // 标错了可以撤回：从 Lose 退回，具体退到哪由 applyStatusMove 按改成 Lose 之前的状态补。
+  Lose: ["Pitch", "执行中", "Follow", "Hold"],
   Pass: [],
 };
 
@@ -189,23 +195,15 @@ export interface FaBoardMove {
   readonly competingFa?: string;
 }
 
-/** 拖一下要补的那一句话：让用户可以只拖不等，规则里要求的那句说明在这里补上。 */
-function boardMoveNote(columns: readonly string[], from: string, to: string, move: FaBoardMove): string {
-  const note = typeof move.reason === "string" ? move.reason.trim() : "";
-  if (note) return note;
-  const label = to === "执行中" ? "执行中" : to;
-  if (from === "Leads" && to === "Pitch") return `看板拖到${columns[1]}前的首次访谈`;
-  if (to === "执行中") return `看板拖到${label}，签约启动`;
-  if (to === "Follow") return `看板拖到${label}，进入持续跟进`;
-  if (to === "已交割") return `看板拖到${label}，这笔交易完成`;
-  if (to === "Hold") return `看板拖到${label}`;
-  return "";
+/** 拖一下只记调用方给的那一句；没给就空着，不替用户编理由。 */
+function boardMoveNote(move: FaBoardMove): string {
+  return typeof move.reason === "string" ? move.reason.trim() : "";
 }
 
 /**
  * 看板里把一张卡片拖到某列、某个位置。
- * 同一列只是调排位，不碰状态。换列就按状态转换的规则走：要原因的那几种，用户没写就用一句默认的说明，
- * 因为拖这一下本身就是他的决定。规则照旧检查，检查不过在写入前就拦下，状态和排位都不变。
+ * 同一列只是调排位，不碰状态。换列就按状态转换的规则走，规则照旧检查，
+ * 检查不过在写入前就拦下，状态和排位都不变。原因不自动填：调用方给了才记。
  * 返回和状态一起要写的字段；同列移动返回 null。
  */
 export function prepareBoardMove(ctx: FaRuleContext, deal: FaRow, move: FaBoardMove): FaRow | null {
@@ -215,22 +213,25 @@ export function prepareBoardMove(ctx: FaRuleContext, deal: FaRow, move: FaBoardM
   if (!Number.isInteger(move.rank) || move.rank < 0 || move.rank > 100_000) throw new FaDataError("invalid_value", "位置要是正整数", "rank");
   const from = text(deal.status);
   if (from === to) return null;
-  const values: FaRow = { status: to, transition_note: boardMoveNote(columns, from, to, move) };
-  if (to === "Lose" || to === "Pass") {
-    const category = to === "Lose" ? "lose_reason" : "pass_reason";
-    const reason = text(move.reason) || optionLabels(ctx.db, category)[0] || "";
+  const values: FaRow = { status: to, transition_note: boardMoveNote(move) };
+  const reason = text(move.reason);
+  if (reason) {
     if (to === "Lose") values.lose_reason = reason;
-    else values.rejection_reason = reason;
+    else if (to === "Pass") values.rejection_reason = reason;
   }
   checkStatusChange(ctx, deal, to, values);
   return values;
 }
 
+/** 从 Lose 撤回时接口上送的占位状态：规则收到它就按改成 Lose 以前的那一种补上。 */
+export const REVERT_FROM_LOSE = "执行中";
+
 /**
  * 改项目状态的检查。不通过就拦下，状态不变。
- * 哪些状态之间能转见 STATUS_MOVES：照原型 demo 状态块上的按钮。
- * 线索转争取中以前，立项评估要先填完（线上版 V1）。不接要先选原因。标为丢失要先定竞争 FA、再选原因，线索不能标丢失（demo 里定的）。
- * 线上版标 Lose 走不通：填原因的输入框只在已经是 Lose 时才出现。这里原因和竞争 FA 可以和状态在同一次修改里给。
+ * 哪些状态之间能转见 STATUS_MOVES：照原型 demo 状态块上的按钮，Lose 可以撤回。
+ * 2026-12-14 用户要求状态变更简单干脆：操作就是操作，不需要任何理由。
+ * 不接、丢失、暂停都不要求原因或竞争 FA，也不替用户编一句理由；一起给了才照记。
+ * 线索转争取中以前，立项评估要先填完（线上版 V1）。
  */
 function checkStatusChange(ctx: FaRuleContext, deal: FaRow, next: string, patch: FaRow): void {
   const from = text(deal.status);
@@ -239,16 +240,6 @@ function checkStatusChange(ctx: FaRuleContext, deal: FaRow, next: string, patch:
   if (!(STATUS_MOVES[from] ?? []).includes(next)) {
     throw new FaDataError("rule_blocked", `${from} 不能直接改成 ${next}`, "status");
   }
-  if (next === "Pass" && !text(patch.rejection_reason ?? deal.rejection_reason)) {
-    throw new FaDataError("rule_blocked", "不接要先选原因", "rejection_reason");
-  }
-  if (next === "Lose") {
-    if (!text(callReportOf(ctx.db, String(deal.id))?.competing_fa)) {
-      throw new FaDataError("rule_blocked", "标为丢失之前，要先在立项评估里定竞争 FA", "competing_fa");
-    }
-    if (!text(patch.lose_reason ?? deal.lose_reason)) throw new FaDataError("rule_blocked", "标为丢失要先选原因", "lose_reason");
-  }
-  if (next === "Hold" && !text(patch.transition_note)) throw new FaDataError("rule_blocked", "暂停要先写原因", "transition_note");
   // 签约启动以前要先立项通过，立项通过就是“评估与内部立项”这一项记了完成。
   if (next === "执行中" && from === "Pitch" && progressOf(ctx.db, String(deal.id), "评估与内部立项")?.ended !== true) {
     throw new FaDataError("rule_blocked", "签约启动以前要先立项通过", "deal_progress");
@@ -257,6 +248,15 @@ function checkStatusChange(ctx: FaRuleContext, deal: FaRow, next: string, patch:
     const gaps = callReportGaps(callReportOf(ctx.db, String(deal.id)));
     if (gaps.length > 0) throw new FaDataError("rule_blocked", `线索往下走之前，立项评估还差：${gaps.join("、")}`, "deal_call_reports");
   }
+}
+
+/** 从 Lose 撤回时退到哪：看最早一次转进 Lose 的记录，找不到就当是执行中。 */
+function statusBeforeLoss(ctx: FaRuleContext, dealId: string): string {
+  const row = ctx.db.get(sql`select from_status from fa_ext_deal_state_changes
+    where deal_id = ${dealId} and to_status = 'Lose'
+    order by created_at limit 1`) as { from_status: string | null } | undefined;
+  const from = text(row?.from_status);
+  return from && from !== "Lose" ? from : "执行中";
 }
 
 function statusReason(status: string, row: FaRow, note: string): string {
@@ -627,6 +627,10 @@ function assertOwnerKept(resource: FaResource, before: FaRow, patch: FaRow): voi
 /** 改以前：按规则检查，补上跟着变的字段。patch 是接口上的形式，可以就地改。 */
 export function prepareUpdate(ctx: FaRuleContext, resource: FaResource, before: FaRow, patch: FaRow): void {
   assertOwnerKept(resource, before, patch);
+  // 从 Lose 撤回：退到改成 Lose 以前的那一种。
+  if (resource.name === "deals" && patch.status !== undefined && text(before.status) === "Lose") {
+    patch.status = statusBeforeLoss(ctx, String(before.id));
+  }
   switch (resource.name) {
     case "deals":
       if (patch.status !== undefined) checkStatusChange(ctx, before, text(patch.status), patch);

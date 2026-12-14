@@ -53,20 +53,20 @@ function completeEvaluation(dealId: string): FaRow {
 const offset = (hours: number): string => new Date(new Date(NOW).getTime() + hours * 3_600_000).toISOString();
 
 describe("FA 内容区规则：改项目状态", () => {
-  it("不接要先选原因。原因和状态可以在同一次修改里给，定了就留一条状态变更", () => {
+  it("不接不用选原因：直接改就成，状态变更里不记理由；一起给了原因才照记", () => {
     const deal = createProject(test, "proj-pass", "不接的项目");
     const id = String(deal.id);
 
-    const blocked = attempt(() => test.service.update("deals", id, { status: "Pass" }));
-    expect(codeOf(blocked)).toBe("rule_blocked");
-    expect(fieldOf(blocked)).toBe("rejection_reason");
-    expect(test.service.get("deals", id).status).toBe("Leads");
-
-    const saved = test.service.update("deals", id, { status: "Pass", rejection_reason: "赛道不看" });
+    const saved = test.service.update("deals", id, { status: "Pass" });
     expect(saved.status).toBe("Pass");
     const stateChanges = test.service.list("deal_state_changes", { deal_id: id }).items;
     expect(stateChanges).toHaveLength(1);
-    expect(stateChanges[0]).toMatchObject({ from_status: "Leads", to_status: "Pass", reason: "赛道不看" });
+    expect(stateChanges[0]).toMatchObject({ from_status: "Leads", to_status: "Pass", reason: "" });
+
+    const withReason = createProject(test, "proj-pass-2", "写了原因的不接");
+    const rid = String(withReason.id);
+    expect(test.service.update("deals", rid, { status: "Pass", rejection_reason: "赛道不看" }).status).toBe("Pass");
+    expect(test.service.list("deal_state_changes", { deal_id: rid }).items[0]).toMatchObject({ to_status: "Pass", reason: "赛道不看" });
   });
 
   it("线索往下走之前，立项评估要填完；差哪几样在报错里说清楚", () => {
@@ -92,27 +92,28 @@ describe("FA 内容区规则：改项目状态", () => {
     expect(test.service.update("deals", id, { status: "Pitch" }).status).toBe("Pitch");
   });
 
-  it("标为丢失：线索不能标；要先定竞争 FA、再选原因；两样都可以和状态一起给", () => {
+  it("标为丢失：线索不能标；不要求竞争 FA 和原因，直接改就成，不编理由", () => {
     const lead = createProject(test, "proj-lose-lead", "线索不能丢");
-    const fromLead = attempt(() => test.service.update("deals", String(lead.id), { status: "Lose", lose_reason: "估值谈不拢" }));
+    const fromLead = attempt(() => test.service.update("deals", String(lead.id), { status: "Lose" }));
     expect(codeOf(fromLead)).toBe("rule_blocked");
     expect(fieldOf(fromLead)).toBe("status");
 
+    // 没有立项评估、没有竞争 FA、没写原因：直接标为丢失，状态变更里不留理由
     const pitch = createProject(test, "proj-lose", "要丢的项目", { status: "Pitch" });
     const id = String(pitch.id);
-    const noReport = attempt(() => test.service.update("deals", id, { status: "Lose", lose_reason: "估值谈不拢" }));
-    expect(fieldOf(noReport)).toBe("competing_fa");
+    expect(test.service.update("deals", id, { status: "Lose" }).status).toBe("Lose");
+    expect(test.service.list("deal_state_changes", { deal_id: id }).items[0]).toMatchObject({ from_status: "Pitch", to_status: "Lose", reason: "" });
 
-    const report = test.service.create("deal_call_reports", { deal_id: id, competing_fa: "" });
-    expect(fieldOf(attempt(() => test.service.update("deals", id, { status: "Lose", lose_reason: "估值谈不拢" })))).toBe("competing_fa");
+    // 撤回：不指定退到哪，按改成 Lose 以前的状态回去（这个是从 Pitch 标的，就回 Pitch）
+    expect(test.service.update("deals", id, { status: "执行中" }).status).toBe("Pitch");
+    expect(test.service.list("deal_state_changes", { deal_id: id }).items.map((row) => [row.from_status, row.to_status])).toEqual([["Lose", "Pitch"], ["Pitch", "Lose"]]);
 
-    test.service.update("deal_call_reports", String(report.id), { competing_fa: "某某资本" });
-    expect(fieldOf(attempt(() => test.service.update("deals", id, { status: "Lose" })))).toBe("lose_reason");
-
-    expect(test.service.get("deals", id).status).toBe("Pitch");
-    const saved = test.service.update("deals", id, { status: "Lose", lose_reason: "估值谈不拢" });
-    expect(saved.status).toBe("Lose");
-    expect(test.service.list("deal_state_changes", { deal_id: id }).items[0]).toMatchObject({ from_status: "Pitch", to_status: "Lose", reason: "估值谈不拢" });
+    // 原因和竞争 FA 一起给也照记
+    const second = createProject(test, "proj-lose-2", "写了原因的项目", { status: "Pitch" });
+    const sid = String(second.id);
+    test.service.create("deal_call_reports", { deal_id: sid, competing_fa: "某某资本" });
+    expect(test.service.update("deals", sid, { status: "Lose", lose_reason: "估值谈不拢" }).status).toBe("Lose");
+    expect(test.service.list("deal_state_changes", { deal_id: sid }).items[0]).toMatchObject({ to_status: "Lose", reason: "估值谈不拢" });
   });
 
   it("改成同样的状态不算变更，不留状态变更；不在八种里的状态拦下", () => {

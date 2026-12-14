@@ -173,7 +173,7 @@ const NOTES: Readonly<Record<FaResourceName, Readonly<Record<string, string>>>> 
     expected_funding_amount: "预期融资，单位是元",
     expected_valuation_currency: "预期估值的币种，例如 CNY",
     expected_valuation_amount: "预期估值，单位是元",
-    competing_fa: "竞争 FA 的名字；没有就写“没有”。转丢失以前必须填",
+    competing_fa: "竞争 FA 的名字；没有就写“没有”。转丢失不要求先填",
     score_industry: "行业评分，0 到 100",
     score_team: "团队评分，0 到 100",
     score_competitiveness: "竞争力评分，0 到 100",

@@ -55,7 +55,7 @@ describe("看板拖拽", () => {
     expect(change?.from_status).toBe("执行中");
   });
 
-  it("执行中拖到暂停：带的原因记进状态变更；不带原因用一句默认的，不拦", () => {
+  it("执行中拖到暂停：带的原因记进状态变更；不带原因就不记，也不拦", () => {
     const id = project("board-hold", "拖到暂停", "执行中");
     const saved = test.service.moveDealOnBoard(id, { column: 4, rank: 0, reason: "创始人出差，下月再谈" });
     expect(saved.status).toBe("Hold");
@@ -63,11 +63,12 @@ describe("看板拖拽", () => {
 
     const second = project("board-hold-2", "拖到暂停二", "执行中");
     expect(test.service.moveDealOnBoard(second, { column: 4, rank: 0 }).status).toBe("Hold");
+    expect(changesOf(second).find((row) => row.to_status === "Hold")?.reason).toBeFalsy();
   });
 
-  it("拖到不接：先选原因，没选就用第一项", () => {
+  it("拖到不接：不自动填原因；带了原因才照记", () => {
     const id = project("board-pass", "拖到不接", "Leads");
-    expect(test.service.moveDealOnBoard(id, { column: 7, rank: 0 }).rejection_reason).toBe("阶段不符");
+    expect(test.service.moveDealOnBoard(id, { column: 7, rank: 0 }).rejection_reason).toBeNull();
 
     const second = project("board-pass-2", "拖到不接二", "Leads");
     expect(test.service.moveDealOnBoard(second, { column: 7, rank: 0, reason: "赛道不看" }).rejection_reason).toBe("赛道不看");

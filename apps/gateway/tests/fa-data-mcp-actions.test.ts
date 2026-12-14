@@ -110,27 +110,28 @@ describe("FA 数据 MCP：改项目状态", () => {
     expect(same.message).toContain("已经是");
   });
 
-  it("不接、丢失、暂停要先给原因。丢失还要先有竞争 FA。不能转时列出能转的", async () => {
+  it("不接、丢失、暂停不用先给原因，直接转就成；给了原因照记。不能转时列出能转的", async () => {
     const pass = createProject(test, "room-pass", "不接的项目");
-    const noReason = await test.call("fa_transition_deal", { deal_id: pass.id, to: "Pass" });
-    expect(noReason.status).toBe("invalid_input");
-    expect(noReason.field).toBe("reason");
-    expect(noReason.hint).toContain("阶段不符");
-    const passed = await test.call("fa_transition_deal", { deal_id: pass.id, to: "Pass", reason: "赛道不看" });
+    const passed = await test.call("fa_transition_deal", { deal_id: pass.id, to: "Pass" });
     expect(passed.status).toBe("ok");
-    expect(test.service.get("deals", String(pass.id)).rejection_reason).toBe("赛道不看");
+    expect(test.service.get("deals", String(pass.id)).rejection_reason).toBeNull();
+
+    const pass2 = createProject(test, "room-pass-2", "写了原因的不接");
+    const passed2 = await test.call("fa_transition_deal", { deal_id: pass2.id, to: "Pass", reason: "赛道不看" });
+    expect(passed2.status).toBe("ok");
+    expect(test.service.get("deals", String(pass2.id)).rejection_reason).toBe("赛道不看");
 
     const lost = createProject(test, "room-lose", "丢失的项目", { status: "执行中" });
-    expect((await test.call("fa_transition_deal", { deal_id: lost.id, to: "Lose" })).status).toBe("invalid_input");
-    const noFa = await test.call("fa_transition_deal", { deal_id: lost.id, to: "Lose", reason: "估值谈不拢" });
-    expect(noFa.status).toBe("rule_blocked");
-    expect(noFa.message).toContain("竞争 FA");
     const lostOk = await test.call("fa_transition_deal", { deal_id: lost.id, to: "Lose", reason: "估值谈不拢", competing_fa: "某家 FA" });
     expect(lostOk.status).toBe("ok");
     expect(test.service.list("deal_call_reports", { deal_id: String(lost.id) }).items[0]?.competing_fa).toBe("某家 FA");
 
+    // 标错了可以撤回：退到改成 Lose 以前的状态
+    const back = await test.call("fa_transition_deal", { deal_id: lost.id, to: "执行中" });
+    expect(back.status).toBe("ok");
+    expect(test.service.get("deals", String(lost.id)).status).toBe("执行中");
+
     const running = createProject(test, "room-hold", "暂停的项目", { status: "执行中" });
-    expect((await test.call("fa_transition_deal", { deal_id: running.id, to: "Hold" })).status).toBe("invalid_input");
     const held = await test.call("fa_transition_deal", { deal_id: running.id, to: "Hold", reason: "等创始人确定时间表" });
     expect(held.status).toBe("ok");
     expect(test.db.get(sql`select reason from fa_ext_deal_state_changes where deal_id = ${String(running.id)} order by rowid desc limit 1`)).toEqual({ reason: "等创始人确定时间表" });

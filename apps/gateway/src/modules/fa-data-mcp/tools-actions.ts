@@ -108,6 +108,14 @@ async function createProject(deps: FaDataMcpDeps, caller: FaMcpCaller, args: Rec
 
 /* ── 改项目状态 ── */
 
+/** 从 Lose 撤回时退到哪：看最早一次转进 Lose 的记录，找不到就当是执行中。 */
+function revertingStatus(deps: FaDataMcpDeps, dealId: string): string {
+  const changes = deps.service.list("deal_state_changes", { deal_id: dealId }).items;
+  const lost = changes.find((row) => String(row.to_status) === "Lose");
+  const from = lost ? String(lost.from_status ?? "").trim() : "";
+  return from && from !== "Lose" ? from : "执行中";
+}
+
 /** 记下竞争 FA：立项评估里还没有时先补上，没有这一份就建一份。 */
 function ensureCompetingFa(deps: FaDataMcpDeps, caller: FaMcpCaller, dealId: string, competingFa: string): FaMcpResult | null {
   const context = writeContextOf(caller);
@@ -158,28 +166,22 @@ async function transitionDeal(deps: FaDataMcpDeps, caller: FaMcpCaller, args: Re
   if (deal.status === to) {
     return { status: "ok", message: `项目已经是“${statusName(to)}”了，没有改。`, data: compactRow(DEALS, deal) };
   }
-  // 先看能不能转，再要原因：转不成的事不用让用户找原因。
+  // 从 Lose 撤回：退到改成 Lose 以前的状态，不用用户指定。
+  const target = to === "执行中" && deal.status === "Lose" ? revertingStatus(deps, resolved.value) : to;
+  // 先看能不能转：转不成的事不用让用户找原因。
   const moves = (FA_STATUS_MOVES[String(deal.status)] ?? []).map(statusName);
-  if (!moves.includes(statusName(to))) {
+  if (!moves.includes(statusName(target))) {
     return failure("rule_blocked", `${statusName(String(deal.status))} 不能直接改成 ${statusName(to)}。`, {
       field: "to",
       hint: `现在的状态只能转成：${moves.join("、") || "别的状态都不行"}。条件见 fa_guide(topic="project")。`,
     });
   }
+  // 原因不是必填：给了就照记，没给由规则补一句默认的说明。
   const reason = typeof args.reason === "string" ? args.reason.trim() : "";
-  const patch: Record<string, unknown> = { status: to };
-  if (to === "Pass") {
-    if (!reason) return failure("invalid_input", "转不接要先给原因。", { field: "reason", hint: `可选的原因：${optionLabels(faDbOf(deps), "pass_reason").join("、")}。都不合适就写“其他：说明”。` });
-    patch.rejection_reason = reason;
-  }
-  if (to === "Lose") {
-    if (!reason) return failure("invalid_input", "转丢失要先给原因。", { field: "reason", hint: `可选的原因：${optionLabels(faDbOf(deps), "lose_reason").join("、")}。` });
-    patch.lose_reason = reason;
-  }
-  if (to === "Hold") {
-    if (!reason) return failure("invalid_input", "转暂停要先写一句原因。", { field: "reason" });
-    patch.transition_note = reason;
-  }
+  const patch: Record<string, unknown> = { status: target };
+  if (to === "Pass" && reason) patch.rejection_reason = reason;
+  if (to === "Lose" && reason) patch.lose_reason = reason;
+  if (to === "Hold" && reason) patch.transition_note = reason;
   if (to === "Lose" && typeof args.competing_fa === "string" && args.competing_fa.trim()) {
     const failed = ensureCompetingFa(deps, caller, resolved.value, args.competing_fa.trim());
     if (failed) return failed;
@@ -192,7 +194,7 @@ async function transitionDeal(deps: FaDataMcpDeps, caller: FaMcpCaller, args: Re
     const changed = progressChanges(deps, resolved.value, before);
     return {
       status: "ok",
-      message: `状态已从“${statusName(deal.status)}”改为“${statusName(to)}”。`,
+      message: `状态已从“${statusName(deal.status)}”改为“${statusName(target)}”。`,
       data: { ...compactRow(DEALS, row), ...(changed.length > 0 ? { work_items_changed: changed } : {}), sync: "local" },
     };
   } catch (error) {

@@ -87,9 +87,10 @@ describe("FA 内容区接口：/v1/fa/<资源名>", () => {
     expect(invalid.statusCode).toBe(422);
     expect(body(invalid)).toEqual({ error: "invalid_value", message: "不能为空", field: "short_name" });
 
-    const blocked = await app.inject({ method: "PATCH", url: `/v1/fa/deals/${String(deal.id)}`, payload: { status: "Pass" } });
+    // 不接不再要求先选原因：换成一条仍然会被拦下的转换（线索不能直接改成执行中）
+    const blocked = await app.inject({ method: "PATCH", url: `/v1/fa/deals/${String(deal.id)}`, payload: { status: "执行中" } });
     expect(blocked.statusCode).toBe(422);
-    expect(body(blocked)).toMatchObject({ error: "rule_blocked", field: "rejection_reason" });
+    expect(body(blocked)).toMatchObject({ error: "rule_blocked", field: "status" });
 
     const badQuery = await app.inject({ method: "GET", url: "/v1/fa/deals?sort=highlights" });
     expect(badQuery.statusCode).toBe(422);
