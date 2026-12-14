@@ -4,7 +4,7 @@
  * 别的模块登记过的种类（会议的会后整理）展开以后由它自己画，按钮也在它自己画的内容里（见 inbox-details）。
  */
 import { createElement, useEffect, useRef, useState, type ReactNode } from 'react'
-import { ChevronDown } from 'lucide-react'
+import { ChevronDown, Mail, Mic } from 'lucide-react'
 import { useLocale } from '@/i18n/LocaleContext'
 import type { FaEngagementDisposition, FaInboxItemView } from '../../../../shared/fa-workbench'
 import { FA_DISPOSITION_LABEL, FA_INBOX_KIND_LABEL } from '../config'
@@ -139,6 +139,8 @@ export function InboxConfirmSection({
         onOpenDocument,
       })
       : null
+    // 左上一个类别图标，和原型 .cf 的 .ic 一样：会后整理是话筒，其余是来信。
+    const Face = item.kind === 'minutes' ? Mic : Mail
     return (
       // 这一层带着 id，能获得焦点：别处要跳到这一条时找它、聚焦它。
       <div
@@ -148,6 +150,7 @@ export function InboxConfirmSection({
         tabIndex={-1}
       >
         <FaItem>
+          <span className={`fa-pt-cic${item.tier === 'single' ? ' fa-pt-is-need' : ''}`} aria-hidden="true">{withCheck ? null : <Face size={15} strokeWidth={1.8} />}</span>
           <div className={withCheck ? 'fa-cx-item-top fa-cx-batch' : 'fa-cx-item-top'}>
             {withCheck ? (
               <input
@@ -214,41 +217,41 @@ export function InboxConfirmSection({
   return (
     <FaSection title={t('faWorkbench:confirm.title')} count={items.length}>
       {state.error ? <FaCxError>{state.error}</FaCxError> : null}
+      {/* 逐条确认的几条是卡片；批量勾选的那几条照原型 .brow 一行一条，收在一块底板里。两段之间一条小标题，右边是“确认已选”。 */}
       {single.length ? (
         <>
-          <div className="fa-cx-subhead"><span>{t('faWorkbench:confirm.single', { n: single.length })}</span></div>
-          <div className="fa-sheet">{single.map((item) => row(item, false))}</div>
+          <div className="fa-pt-cstack">{single.map((item) => row(item, false))}</div>
+          {batch.length ? (
+            <div className="fa-cx-subhead">
+              <span>{t('faWorkbench:confirm.batch', { n: batch.length })}</span>
+              <FaButton
+                size="sm"
+                variant="primary"
+                disabled={selected.size === 0 || state.busy !== null}
+                onClick={() => {
+                  const chosen = batch.filter((item) => selected.has(item.id))
+                  void (async () => {
+                    for (const item of chosen) {
+                      const done = await state.onConfirm(item)
+                      if (!done) return
+                      setSelected((current) => {
+                        const copy = new Set(current)
+                        copy.delete(item.id)
+                        return copy
+                      })
+                    }
+                    setAnnounce(t('faWorkbench:confirm.allDone'))
+                  })()
+                }}
+              >
+                {t('faWorkbench:confirm.confirmSelected', { n: selected.size })}
+              </FaButton>
+            </div>
+          ) : null}
         </>
       ) : null}
       {batch.length ? (
-        <>
-          <div className="fa-cx-subhead">
-            <span>{t('faWorkbench:confirm.batch', { n: batch.length })}</span>
-            <FaButton
-              size="sm"
-              variant="primary"
-              disabled={selected.size === 0 || state.busy !== null}
-              onClick={() => {
-                const chosen = batch.filter((item) => selected.has(item.id))
-                void (async () => {
-                  for (const item of chosen) {
-                    const done = await state.onConfirm(item)
-                    if (!done) return
-                    setSelected((current) => {
-                      const copy = new Set(current)
-                      copy.delete(item.id)
-                      return copy
-                    })
-                  }
-                  setAnnounce(t('faWorkbench:confirm.allDone'))
-                })()
-              }}
-            >
-              {t('faWorkbench:confirm.confirmSelected', { n: selected.size })}
-            </FaButton>
-          </div>
-          <div className="fa-sheet">{batch.map((item) => row(item, true))}</div>
-        </>
+        <div className="fa-pt-cstack fa-pt-has-batch">{batch.map((item) => row(item, true))}</div>
       ) : null}
       <span className="fa-sr-only" role="status" aria-live="polite">{announce}</span>
     </FaSection>

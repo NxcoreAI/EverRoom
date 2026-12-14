@@ -1,36 +1,38 @@
 /**
- * 项目「投资人」那一页：七个数字、机构清单（点一家进跟进页）、添加机构 / 批量导入 / 分发（抽屉）、分发记录、按周的安排。
- * 列表照原型：一行一家机构，跟进状态、联系人、下次见面、待交付事项一列一列对齐；表头下每行底下一条细线。
- * 读写的规则都在网关；这里只管发请求和重取。
+ * 项目「投资人」那一页：机构清单（点一家开右边抽屉）、添加机构 / 批量导入 / 配对（抽屉）、分发记录、按周的安排。
+ * 清单照原型 docs/design/fa-project-tabs-redesign.html 的 .tbl：
+ * 机构（名字和类型两行）| 跟进到哪（一排点位，走到第几个，下面写状态）| 下一步 | 负责人 | 最近联系。
+ * 顶上一行工具栏：搜索框、全部和九种跟进状态的筛选。读写的规则都在网关；这里只管发请求和重取。
  */
 import { useMemo, useState } from 'react'
-import { Sparkles } from 'lucide-react'
+import { Search, Sparkles } from 'lucide-react'
 import { useLocale } from '@/i18n/LocaleContext'
 import { showToast } from '@/state/toast'
-import type { FaDealTracklog, FaInvestorContact } from '../../../../shared/fa-data'
+import type { FaDealTracklog } from '../../../../shared/fa-data'
 import type { FaListedProject } from './FaProjectList'
 import { optionsOf, useFaLibrary } from './FaLibrary'
-import {
-  FA_FOLLOWING_AFTER_ROADSHOW,
-  faShortDay,
-  followRank,
-  kindOf,
-  nextMeeting,
-  shiftDay,
-  tickDateOf,
-  tickIsOn,
-  weekStart,
-} from './model'
-import { FaStatus } from '../primitives'
-import { FaActs, FaButton, FaCxSub, FaSection } from './atoms'
+import { faShortDay, followOrder, followRank, nextMeeting } from './model'
 import { faClock } from '../format'
-import { FOLLOW_TONE, dayOf, firmNameOf } from './investor-shared'
+import { FaButton, FaSection } from './atoms'
+import { firmNameOf, STAGE_KEYS } from './investor-shared'
 import { WeeklySection } from './InvestorWeekly'
 import { DistributionLog, DistributeDrawer, ImportDrawer, AddFirmsDrawer } from './investorDrawers'
 import { MatchDrawer } from './MatchDrawer'
 import { PairCards, usePairedRows } from './PairCards'
+import { InvestorDrawer } from './InvestorDrawer'
 
 type DrawerKind = 'add' | 'import' | 'dist' | null
+
+/** 一排点位：十一个环节走到第几个就实心几个；Hold、Pass 停在打到勾的那一段。 */
+function StageDots({ row }: { row: FaDealTracklog }) {
+  const ladder = STAGE_KEYS.map((stage) => stage.key as string)
+  const at = ladder.reduce((last, key, index) => (row[key as keyof FaDealTracklog] === true ? index : last), -1)
+  return (
+    <span className={`fa-pt-dots${at < 0 ? ' fa-pt-is-off' : ''}`} aria-hidden="true">
+      {ladder.map((entry, index) => <i key={entry} className={at >= 0 && index <= at ? 'fa-pt-is-on' : undefined} />)}
+    </span>
+  )
+}
 
 /** 刚建好的那几条对接记录先并进项目里；清单重取以后同编号自动换成新数据。 */
 function mergeAdded(project: FaListedProject, added: readonly FaDealTracklog[]): FaListedProject {
@@ -51,20 +53,21 @@ export function ProjectInvestorsList({
   const { t, locale } = useLocale()
   const { data, rows, reload } = useFaLibrary()
   const [filter, setFilter] = useState('all')
+  const [query, setQuery] = useState('')
+  const [onlyMine, setOnlyMine] = useState(false)
+  const [view, setView] = useState<'list' | 'board'>('list')
   const [drawer, setDrawer] = useState<DrawerKind>(null)
+  /** 抽屉里那一家（对接记录的编号）。 */
+  const [openFirm, setOpenFirm] = useState<string | null>(null)
   const [matchOpen, setMatchOpen] = useState(false)
   const [exporting, setExporting] = useState(false)
-  // 刚配对的那几行：抽屉配对完先放一组编号。清单要等重取才有这几行；
-  // 先记下刚建好的那几条对接记录，重取前后卡片都能画（新数据到了会换成同一行）。
   const paired = usePairedRows()
   const [justAdded, setJustAdded] = useState<FaDealTracklog[]>([])
-  // 推进卡点了“打开”：清单里对应那一行亮一下，并滚到它。
   const [reveal, setReveal] = useState<string | null>(null)
   const revealRow = (tracklogId: string) => {
     setReveal(tracklogId)
     setFilter('all')
     window.setTimeout(() => {
-      // 推进卡和清单里的行都带这个编号，取清单里的那一行（最后出现的那个）。
       const hits = document.querySelectorAll(`[data-fa-tracklog="${tracklogId}"]`)
       hits[hits.length - 1]?.scrollIntoView({ block: 'center', behavior: 'smooth' })
     }, 0)
@@ -72,45 +75,33 @@ export function ProjectInvestorsList({
 
   const options = optionsOf(rows)
   const firms = rows?.investment_firms ?? []
-  const contacts = rows?.investor_contacts ?? []
+  const statusOptions = followOrder(options)
   const events = (rows?.calendar_events ?? []).filter((event) => event.deal_id === project.dealId)
   const documents = (rows?.deal_documents ?? []).filter((document) => document.deal_id === project.dealId)
-  const engagements = project.tracklog
-  const contactOf = (id: string | null | undefined): FaInvestorContact | undefined => contacts.find((contact) => contact.id === id)
-
-  const list = useMemo(
-    () => [...(filter === 'all' ? engagements : engagements.filter((row) => row.follow_status === filter))]
-      .sort((a, b) => followRank(options, a.follow_status) - followRank(options, b.follow_status)
-        || firmNameOf(firms, a.firm_id).localeCompare(firmNameOf(firms, b.firm_id), 'zh')),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [engagements, filter, firms, rows],
-  )
-
-  const seven = useMemo(() => {
-    const from = weekStart(0)
-    const to = shiftDay(from, 6)
-    const inWeek = (iso: string | null | undefined): boolean => {
-      const day = dayOf(iso)
-      return day !== '' && day >= from && day <= to
-    }
-    return [
-      [t('faWorkbench:inv.seven.recommended'), engagements.filter((row) => row.follow_status !== '待推荐' || tickIsOn(row, 'teaser_sent')).length],
-      [t('faWorkbench:inv.seven.roadshowPlanned'), engagements.filter((row) => row.follow_status === '待路演' || events.some((event) => event.firm_id === row.firm_id && kindOf(event.meeting_type) === 'roadshow' && new Date(event.start_time).getTime() >= Date.now())).length],
-      [t('faWorkbench:inv.seven.following'), engagements.filter((row) => FA_FOLLOWING_AFTER_ROADSHOW.includes(row.follow_status)).length],
-      [t('faWorkbench:inv.seven.ts'), engagements.filter((row) => tickIsOn(row, 'ts_issued')).length],
-      [t('faWorkbench:inv.seven.spa'), engagements.filter((row) => tickIsOn(row, 'spa_sha_issued')).length],
-      [t('faWorkbench:inv.seven.newThisWeek'), engagements.filter((row) => inWeek(tickDateOf(row, 'teaser_sent'))).length],
-      [t('faWorkbench:inv.seven.roadshowThisWeek'), events.filter((event) => kindOf(event.meeting_type) === 'roadshow' && inWeek(event.start_time)).length],
-    ] as const
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [engagements, events, t, rows])
+  const engagements = mergeAdded(project, justAdded).tracklog
+  const isMine = (row: FaDealTracklog): boolean => Boolean(row.next_action) && row.follow_status !== 'Pass' && row.follow_status !== 'Hold'
+  const rowMatches = (row: FaDealTracklog): boolean => {
+    const word = query.trim().toLowerCase()
+    const firm = firms.find((entry) => entry.id === row.firm_id)
+    return (filter === 'all' || row.follow_status === filter)
+      && (!onlyMine || isMine(row))
+      && (!word || (firm?.org_name ?? '').toLowerCase().includes(word) || (firm?.fund_type ?? []).join('').toLowerCase().includes(word))
+  }
+  const matched = engagements.filter(rowMatches)
+  const shown = [...matched].sort((a, b) => followRank(options, a.follow_status) - followRank(options, b.follow_status)
+    || firmNameOf(firms, a.firm_id).localeCompare(firmNameOf(firms, b.firm_id), 'zh'))
+  const board = followOrder(options).map((status) => [status, matched.filter((row) => row.follow_status === status)] as const)
+  const counts = statusOptions.map((status) => [status, engagements.filter((row) => row.follow_status === status).length] as const).filter(([, n]) => n > 0)
+  const mineCount = engagements.filter(isMine).length
+  const current = engagements.find((row) => row.id === openFirm) ?? null
 
   /** 导出：把筛过的清单交给网关生成表格。 */
   const exportList = async () => {
     setExporting(true)
-    const query = `/v1/fa/tracklog/export?deal_id=${encodeURIComponent(project.dealId)}${filter === 'all' ? '' : `&follow_status=${encodeURIComponent(filter)}`}`
+    const filterQuery = filter === 'all' ? '' : `&follow_status=${encodeURIComponent(filter)}`
+    const target = `/v1/fa/tracklog/export?deal_id=${encodeURIComponent(project.dealId)}${filterQuery}`
     try {
-      const result = await data.save([{ path: query, name: `${project.title}-投资人清单.xlsx` }])
+      const result = await data.save([{ path: target, name: `${project.title}-投资人清单.xlsx` }])
       const saved = result.saved[0]
       if (saved) showToast({ title: t('faWorkbench:inv.exported', { path: saved.path }) })
     } catch (error: unknown) {
@@ -134,90 +125,118 @@ export function ProjectInvestorsList({
       />
 
       <section className="fa-fu-sec">
-        <div className="fa-fu-kpis">
-          {seven.map(([label, value]) => (
-            <div key={label} className="fa-fu-kpi"><b>{value}</b><span>{label}</span></div>
-          ))}
-        </div>
-      </section>
-
-      <section className="fa-fu-sec">
-        <div className="fa-fu-head">
-          <h3>{t('faWorkbench:inv.list')}</h3>
-          <span className="fa-fu-n">{engagements.length}</span>
-          <span className="fa-cx-spacer" />
-          <FaButton size="sm" variant="primary" icon={<Sparkles size={14} aria-hidden="true" />} onClick={() => { setMatchOpen(true) }}>
-            {t('faWorkbench:match.open')}
-          </FaButton>
+        <div className="fa-pt-toolbar">
+          <label className="fa-pt-search">
+            <Search size={14} strokeWidth={1.8} aria-hidden="true" />
+            <input value={query} placeholder={t('faWorkbench:inv.search')} aria-label={t('faWorkbench:inv.search')} onChange={(event) => { setQuery(event.currentTarget.value) }} />
+          </label>
+          <button type="button" className={`fa-pt-pill${onlyMine ? ' fa-pt-is-on' : ''}`} aria-pressed={onlyMine} onClick={() => { setOnlyMine(!onlyMine) }}>
+            {t('faWorkbench:inv.mine')}<b>{mineCount}</b>
+          </button>
+          <div className="fa-pt-view" role="group" aria-label={t('faWorkbench:inv.list')}>
+            <button type="button" className={view === 'list' ? 'fa-pt-is-on' : undefined} aria-pressed={view === 'list'} onClick={() => { setView('list') }}>{t('faWorkbench:inv.viewList')}</button>
+            <button type="button" className={view === 'board' ? 'fa-pt-is-on' : undefined} aria-pressed={view === 'board'} onClick={() => { setView('board') }}>{t('faWorkbench:inv.viewBoard')}</button>
+          </div>
+          <span className="fa-pt-spacer" />
           {readOnly ? <span className="fa-cx-item-meta">{t('faWorkbench:inv.readOnly')}</span> : (
             <>
+              <FaButton size="sm" variant="primary" icon={<Sparkles size={14} aria-hidden="true" />} onClick={() => { setMatchOpen(true) }}>{t('faWorkbench:match.open')}</FaButton>
               <FaButton size="sm" onClick={() => { setDrawer('add') }}>{t('faWorkbench:inv.add')}</FaButton>
               <FaButton size="sm" onClick={() => { setDrawer('import') }}>{t('faWorkbench:inv.import')}</FaButton>
+              <FaButton size="sm" disabled={exporting} onClick={() => { void exportList() }}>{t('faWorkbench:inv.export')}</FaButton>
             </>
           )}
-          <FaButton size="sm" disabled={exporting} onClick={() => { void exportList() }}>{t('faWorkbench:inv.export')}</FaButton>
         </div>
-        <div className="fa-fu-filters">
-          <button type="button" className="fa-flt" aria-pressed={filter === 'all'} onClick={() => { setFilter('all') }}>{t('faWorkbench:inv.all')}</button>
-          {[...new Set(engagements.map((row) => row.follow_status))]
-            .sort((a, b) => followRank(options, a) - followRank(options, b))
-            .map((status) => (
-              <button key={status} type="button" className="fa-flt" aria-pressed={filter === status} onClick={() => { setFilter(status) }}>{status}</button>
-            ))}
+        <div className="fa-pt-filters" role="group" aria-label={t('faWorkbench:inv.follow')}>
+          <button type="button" className={`fa-pt-pill${filter === 'all' ? ' fa-pt-is-on' : ''}`} aria-pressed={filter === 'all'} onClick={() => { setFilter('all') }}>
+            {t('faWorkbench:inv.all')}<b>{engagements.length}</b>
+          </button>
+          {counts.map(([status, n]) => (
+            <button key={status} type="button" className={`fa-pt-pill${filter === status ? ' fa-pt-is-on' : ''}`} aria-pressed={filter === status} onClick={() => { setFilter(status) }}>
+              {status}<b>{n}</b>
+            </button>
+          ))}
         </div>
 
-        <div className="fa-fu-sheet">
-          <div className="fa-fu-list" data-role="head" aria-hidden="true">
-            <span>{t('faWorkbench:inv.firm')}</span>
-            <span>{t('faWorkbench:inv.follow')}</span>
-            <span>{t('faWorkbench:inv.contact')}</span>
-            <span>{t('faWorkbench:inv.next')}</span>
-            <span>{t('faWorkbench:inv.owed')}</span>
-            <span />
+        {view === 'list' ? (
+          <div className="fa-pt-tbl" role="table" aria-label={t('faWorkbench:inv.list')}>
+            <div className="fa-pt-tr fa-pt-is-th" role="row" aria-hidden="true">
+              <span>{t('faWorkbench:inv.firm')}</span>
+              <span>{t('faWorkbench:inv.follow')}</span>
+              <span>{t('faWorkbench:inv.nextAction')}</span>
+              <span>{t('faWorkbench:inv.contact')}</span>
+              <span>{t('faWorkbench:inv.lastContact')}</span>
+            </div>
+            {shown.map((row) => {
+              const firm = firms.find((entry) => entry.id === row.firm_id)
+              const next = nextMeeting(events, row.firm_id)
+              const owner = (rows?.profiles ?? []).find((profile) => profile.user_id === row.created_by || profile.id === row.created_by)
+              const nextText = next ? `${t('faWorkbench:inv.meeting')} · ${faShortDay(next.start_time.slice(0, 10))} ${faClock(next.start_time, locale)}` : row.next_action
+              return (
+                <button
+                  key={row.id}
+                  type="button"
+                  role="row"
+                  className={`fa-pt-tr fa-pt-is-row${openFirm === row.id ? ' fa-pt-is-sel' : ''}${reveal === row.id ? ' fa-fu-is-reveal' : ''}`}
+                  data-fa-tracklog={row.id}
+                  onClick={() => { setOpenFirm(row.id) }}
+                >
+                  <span className="fa-pt-firm">
+                    <b aria-hidden="true">{(firm?.org_name ?? '—').slice(0, 1)}</b>
+                    <span>
+                      <span className="fa-pt-firm-name">{firm?.org_name ?? '—'}</span>
+                      {firm?.fund_type?.length ? <small>{firm.fund_type.join('、')}</small> : null}
+                    </span>
+                  </span>
+                  <span className="fa-pt-prog">
+                    <StageDots row={row} />
+                    <span>{row.follow_status}</span>
+                  </span>
+                  <span className="fa-pt-nx">
+                    {nextText || '—'}
+                    {row.next_due_at && !next ? <small> · {faShortDay(row.next_due_at.slice(0, 10))}</small> : null}
+                  </span>
+                  <span className="fa-pt-muted">{owner ? owner.chinese_name || owner.english_name || '—' : '—'}</span>
+                  <span className="fa-pt-last">{row.last_contact_at ? faShortDay(row.last_contact_at.slice(0, 10)) : '—'}</span>
+                </button>
+              )
+            })}
+            {shown.length === 0 ? (
+              <p className="fa-pt-empty">{query || filter !== 'all' || onlyMine ? t('faWorkbench:inv.emptyFiltered') : t('faWorkbench:inv.empty')}</p>
+            ) : null}
           </div>
-          {list.map((row) => {
-            const firm = firms.find((entry) => entry.id === row.firm_id)
-            const contact = contacts.find((entry) => entry.id === row.contact_id)
-            const next = nextMeeting(events, row.firm_id)
-            return (
-              <button
-                key={row.id}
-                type="button"
-                className={`fa-fu-list fa-fu-listrow${reveal === row.id ? ' fa-fu-is-reveal' : ''}`}
-                data-fa-tracklog={row.id}
-                onClick={() => { onOpenFollowup(row.id) }}
-              >
-                <span>
-                  <span className="fa-fu-c-title">{firm?.org_name ?? '—'}</span>
-                  {firm?.org_english_name ? <FaCxSub>{firm.org_english_name}</FaCxSub> : null}
-                </span>
-                <span><FaStatus tone={FOLLOW_TONE[row.follow_status] ?? 'unknown'}>{row.follow_status}</FaStatus></span>
-                <span className="fa-fu-muted">{contact ? contact.name : '—'}</span>
-                <span className="fa-fu-muted">
-                  {next ? <>{faShortDay(dayOf(next.start_time))} {faClock(next.start_time, locale)}</> : '—'}
-                </span>
-                <span className="fa-fu-muted">{row.owed || '—'}</span>
-                <span className="fa-fu-chev" aria-hidden="true">›</span>
-              </button>
-            )
-          })}
-          {list.length === 0 ? (
-            <p className="fa-empty">{filter === 'all' ? t('faWorkbench:inv.empty') : t('faWorkbench:inv.emptyFiltered')}</p>
-          ) : null}
-        </div>
+        ) : (
+          <div className="fa-pt-board">
+            {board.map(([status, cards]) => (
+              <div key={status} className="fa-pt-bcol">
+                <h6>{status}<em>{cards.length}</em></h6>
+                {cards.map((row) => {
+                  const firm = firms.find((entry) => entry.id === row.firm_id)
+                  const next = nextMeeting(events, row.firm_id)
+                  return (
+                    <button key={row.id} type="button" className="fa-pt-bcard" data-fa-tracklog={row.id} onClick={() => { setOpenFirm(row.id) }}>
+                      <b>{firm?.org_name ?? '—'}</b>
+                      <small className={isMine(row) ? 'fa-pt-is-us' : undefined}>{next ? t('faWorkbench:inv.meeting') : row.next_action || t('faWorkbench:drawer.noNext')}</small>
+                    </button>
+                  )
+                })}
+              </div>
+            ))}
+          </div>
+        )}
       </section>
 
       {readOnly || distributable.length === 0 ? null : (
         <FaSection title={t('faWorkbench:inv.distTitle')} sub>
-          <FaActs section><FaButton size="sm" onClick={() => { setDrawer('dist') }}>{t('faWorkbench:inv.distOpen')}</FaButton></FaActs>
-          <DistributionLog documents={documents} firms={firms} contacts={contacts} rows={rows} />
+          <div className="fa-pt-acts-line"><FaButton size="sm" onClick={() => { setDrawer('dist') }}>{t('faWorkbench:inv.distOpen')}</FaButton></div>
+          <DistributionLog documents={documents} firms={firms} contacts={rows?.investor_contacts ?? []} rows={rows} />
         </FaSection>
       )}
 
       <WeeklySection project={project} events={events} firms={firms} readOnly={readOnly} />
 
-      <AddFirmsDrawer open={drawer === 'add'} project={project} firms={firms} contacts={contacts} onClose={() => { setDrawer(null) }} onDone={done} />
-      <ImportDrawer open={drawer === 'import'} project={project} firms={firms} contacts={contacts} onClose={() => { setDrawer(null) }} onDone={done} />
+      <AddFirmsDrawer open={drawer === 'add'} project={project} firms={firms} contacts={rows?.investor_contacts ?? []} onClose={() => { setDrawer(null) }} onDone={done} />
+      <ImportDrawer open={drawer === 'import'} project={project} firms={firms} contacts={rows?.investor_contacts ?? []} onClose={() => { setDrawer(null) }} onDone={done} />
       <MatchDrawer
         open={matchOpen}
         project={project}
@@ -235,10 +254,13 @@ export function ProjectInvestorsList({
           documents={distributable}
           engagements={engagements}
           firmName={(id) => firmNameOf(firms, id)}
-          contactOf={contactOf}
+          contactOf={(id) => rows?.investor_contacts.find((entry) => entry.id === id)}
           onClose={() => { setDrawer(null) }}
           onDone={done}
         />
+      ) : null}
+      {current ? (
+        <InvestorDrawer row={current} onClose={() => { setOpenFirm(null) }} onOpenFollowup={onOpenFollowup} />
       ) : null}
     </>
   )

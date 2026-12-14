@@ -164,43 +164,45 @@ export function LogicSection({ project }: { project: FaListedProject }) {
         <h2 className="fa-doc-title">{t('faWorkbench:review.title')}</h2>
         {editing ? null : <button type="button" className="fa-doc-textlink" onClick={startEdit}>{t('faWorkbench:res.edit')}</button>}
       </div>
-      {editing ? (
-        <div className="fa-doc-logic-edit">
-          <textarea
-            className="fa-doc-textarea"
-            aria-label={t('faWorkbench:prof.thesis')}
-            rows={4}
-            value={draft}
-            onChange={(event) => { setDraft(event.currentTarget.value) }}
-          />
-          <div className="fa-doc-logic-acts">
-            <button type="button" className="fa-doc-textlink" onClick={() => { setEditing(false) }}>{t('faWorkbench:content.cancel')}</button>
-            <button type="button" className="fa-doc-btn fa-doc-btn-primary" onClick={saveEdit}>{t('faWorkbench:content.save')}</button>
+      <div className="fa-doc-body">
+        {editing ? (
+          <div className="fa-doc-logic-edit">
+            <textarea
+              className="fa-doc-textarea"
+              aria-label={t('faWorkbench:prof.thesis')}
+              rows={4}
+              value={draft}
+              onChange={(event) => { setDraft(event.currentTarget.value) }}
+            />
+            <div className="fa-doc-logic-acts">
+              <button type="button" className="fa-doc-textlink" onClick={() => { setEditing(false) }}>{t('faWorkbench:content.cancel')}</button>
+              <button type="button" className="fa-doc-btn fa-doc-btn-primary" onClick={saveEdit}>{t('faWorkbench:content.save')}</button>
+            </div>
           </div>
-        </div>
-      ) : (
-        <p className={deal.investment_logic ? 'fa-doc-logic' : 'fa-doc-logic fa-doc-logic-empty'}>
-          {deal.investment_logic || t('faWorkbench:res.logicEmpty')}
-        </p>
-      )}
+        ) : (
+          <p className={deal.investment_logic ? 'fa-doc-logic' : 'fa-doc-logic fa-doc-logic-empty'}>
+            {deal.investment_logic || t('faWorkbench:res.logicEmpty')}
+          </p>
+        )}
 
-      {report ? (
-        <EvalDetail
-          project={project}
-          report={report}
-          card={card}
-          owner={owner}
-          onCard={saveCard}
-        />
-      ) : (
-        <div className="fa-doc-eval-line">
-          <span className="fa-doc-eval-dot" aria-hidden="true" />
-          <span className="fa-doc-eval-text">{t('faWorkbench:res.evalPending')}</span>
-          <button type="button" className="fa-doc-textlink fa-doc-textlink-accent" onClick={() => { void create({}) }}>{t('faWorkbench:res.evalStart')}</button>
-        </div>
-      )}
-      {error ? <FaCxError>{error.message}</FaCxError> : null}
-      {write.error ? <FaCxError>{write.error.message}</FaCxError> : null}
+        {report ? (
+          <EvalDetail
+            project={project}
+            report={report}
+            card={card}
+            owner={owner}
+            onCard={saveCard}
+          />
+        ) : (
+          <div className="fa-doc-eval-line">
+            <span className="fa-doc-eval-dot" aria-hidden="true" />
+            <span className="fa-doc-eval-text">{t('faWorkbench:res.evalPending')}</span>
+            <button type="button" className="fa-doc-textlink fa-doc-textlink-accent" onClick={() => { void create({}) }}>{t('faWorkbench:res.evalStart')}</button>
+          </div>
+        )}
+        {error ? <FaCxError>{error.message}</FaCxError> : null}
+        {write.error ? <FaCxError>{write.error.message}</FaCxError> : null}
+      </div>
     </section>
   )
 }
@@ -291,68 +293,70 @@ function EvalDetail({ project, report, card, owner, onCard }: {
         {card.verdict ? (
           <FaStatus tone={VERDICT_TONE[card.verdict]}>{t(VERDICT_LABEL[card.verdict])}</FaStatus>
         ) : <span className="fa-rc-muted">{t('faWorkbench:review.undecided')}</span>}
+        <div className="fa-rc-facts">
+          <div className="fa-rc-fact">
+            <span className="fa-rc-fact-k">{t('faWorkbench:review.decidedBy')}</span>
+            <b>{owner || <span className="fa-rc-muted">{t('faWorkbench:review.noOwner')}</span>}</b>
+            <span className="fa-rc-fact-sub">
+              {decidedOn ? t('faWorkbench:review.decidedOn', { date: faShortDay(decidedOn) }) : t('faWorkbench:review.notDecided')}
+            </span>
+          </div>
+          <div className="fa-rc-fact">
+            <span className="fa-rc-fact-k">{t('faWorkbench:eval.competing')}</span>
+            <b>{rivals || <span className="fa-rc-muted">{t('faWorkbench:review.noRival')}</span>}</b>
+          </div>
+        </div>
       </div>
 
-      <div className="fa-rc-facts">
-        <div className="fa-rc-fact">
-          <span className="fa-rc-fact-k">{t('faWorkbench:review.decidedBy')}</span>
-          <b>{owner || <span className="fa-rc-muted">{t('faWorkbench:review.noOwner')}</span>}</b>
-          <span className="fa-rc-fact-sub">
-            {decidedOn ? t('faWorkbench:review.decidedOn', { date: faShortDay(decidedOn) }) : t('faWorkbench:review.notDecided')}
-          </span>
+      <div className="fa-rc-grid">
+        <div className="fa-rc-block">
+          <div className="fa-rc-block-head">
+            <span className="fa-rc-block-k">{t('faWorkbench:review.reasons')}</span>
+            <span className="fa-rc-muted num-tabular">{reasons.length} / {REASON_COUNT}</span>
+          </div>
+          <ol className="fa-rc-reasons">
+            {Array.from({ length: REASON_COUNT }, (_, index) => (
+              <ReasonLine
+                key={index}
+                index={index}
+                value={reasons[index] ?? ''}
+                label={t('faWorkbench:review.reasonN', { n: index + 1 })}
+                onSave={(next) => {
+                  const grown = reasons.slice(0, REASON_COUNT)
+                  grown[index] = next
+                  onCard({ ...card, reasons: reasonsOf({ ...card, reasons: grown }) })
+                }}
+              />
+            ))}
+          </ol>
         </div>
-        <div className="fa-rc-fact">
-          <span className="fa-rc-fact-k">{t('faWorkbench:eval.competing')}</span>
-          <b>{rivals || <span className="fa-rc-muted">{t('faWorkbench:review.noRival')}</span>}</b>
-        </div>
-      </div>
 
-      <div className="fa-rc-block">
-        <div className="fa-rc-block-head">
-          <span className="fa-rc-block-k">{t('faWorkbench:review.reasons')}</span>
-          <span className="fa-rc-muted num-tabular">{reasons.length} / {REASON_COUNT}</span>
-        </div>
-        <ol className="fa-rc-reasons">
-          {Array.from({ length: REASON_COUNT }, (_, index) => (
-            <ReasonLine
-              key={index}
-              index={index}
-              value={reasons[index] ?? ''}
-              label={t('faWorkbench:review.reasonN', { n: index + 1 })}
-              onSave={(next) => {
-                const grown = reasons.slice(0, REASON_COUNT)
-                grown[index] = next
-                onCard({ ...card, reasons: reasonsOf({ ...card, reasons: grown }) })
-              }}
+        <div className="fa-rc-block">
+          <div className="fa-rc-block-head">
+            <span className="fa-rc-block-k">{t('faWorkbench:review.risks')}</span>
+          </div>
+          <div className="fa-rc-risks-box">
+            <p className="fa-rc-risks">
+              <FaInline
+                label={t('faWorkbench:review.risks')}
+                value={card.risks}
+                display={card.risks.trim() ? undefined : <span className="fa-rc-muted">{t('faWorkbench:review.noRisks')}</span>}
+                kind="textarea"
+                onSave={(next) => { patch({ risks: next }) }}
+              />
+            </p>
+          </div>
+          <div className="fa-rc-decided">
+            <span className="fa-rc-block-k">{t('faWorkbench:review.decidedAt')}</span>
+            <FaInline
+              label={t('faWorkbench:review.decidedAt')}
+              value={card.decidedAt}
+              display={card.decidedAt ? faShortDay(card.decidedAt) : <span className="fa-rc-muted">{t('faWorkbench:review.pickDate')}</span>}
+              kind="date"
+              onSave={(next) => { patch({ decidedAt: next }) }}
             />
-          ))}
-        </ol>
-      </div>
-
-      <div className="fa-rc-block">
-        <div className="fa-rc-block-head">
-          <span className="fa-rc-block-k">{t('faWorkbench:review.risks')}</span>
+          </div>
         </div>
-        <p className="fa-rc-risks">
-          <FaInline
-            label={t('faWorkbench:review.risks')}
-            value={card.risks}
-            display={card.risks.trim() ? undefined : <span className="fa-rc-muted">{t('faWorkbench:review.noRisks')}</span>}
-            kind="textarea"
-            onSave={(next) => { patch({ risks: next }) }}
-          />
-        </p>
-      </div>
-
-      <div className="fa-rc-block fa-rc-decided">
-        <span className="fa-rc-block-k">{t('faWorkbench:review.decidedAt')}</span>
-        <FaInline
-          label={t('faWorkbench:review.decidedAt')}
-          value={card.decidedAt}
-          display={card.decidedAt ? faShortDay(card.decidedAt) : <span className="fa-rc-muted">{t('faWorkbench:review.pickDate')}</span>}
-          kind="date"
-          onSave={(next) => { patch({ decidedAt: next }) }}
-        />
       </div>
 
       {/* 评估构成：会议、参会人、五项评分、纪要。默认收起。 */}
@@ -365,9 +369,22 @@ function EvalDetail({ project, report, card, owner, onCard }: {
         >
           {detailOpen ? <ChevronDown size={14} strokeWidth={1.8} aria-hidden="true" /> : <ChevronRight size={14} strokeWidth={1.8} aria-hidden="true" />}
           <span>{t('faWorkbench:review.composition')}</span>
-          <span className="fa-cx-spacer" />
           {scored.length ? <span className="fa-rc-detail-score num-tabular">{t('faWorkbench:review.scoreLabel', { n: percent })}</span> : null}
           <span className="fa-rc-detail-sub">{t('faWorkbench:review.compositionCount', { n: scored.length, total: SCORES.length })}</span>
+          {scored.length ? (
+            <span className="fa-rc-mini-bars" aria-hidden="true">
+              {SCORES.map((score) => {
+                const value = report[score.key as keyof FaDealCallReport] as number | null
+                const pct = typeof value === 'number' ? Math.min(100, Math.max(0, value * 20)) : 0
+                return (
+                  <span key={score.key} className="fa-rc-smb">
+                    <span>{t(score.label)}</span>
+                    <span className="fa-rc-smb-track"><i style={{ width: `${pct}%` }} /></span>
+                  </span>
+                )
+              })}
+            </span>
+          ) : null}
         </button>
         {detailOpen ? (
           <div className="fa-rc-detail-body">

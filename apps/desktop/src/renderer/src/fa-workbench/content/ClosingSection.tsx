@@ -37,6 +37,11 @@ export function ClosingSection({ project }: { project: FaListedProject }) {
     const saved = await data.update('deal_closings', row.id, fields as never)
     rowsApi.apply('deal_closings', saved)
   })
+  const saveDeal = (fields: Record<string, unknown>) => write.run(async (data, rowsApi) => {
+    const saved = await data.update('deals', deal.id, fields as never)
+    rowsApi.apply('deals', saved)
+  })
+  const externalSources = ['投资人', '创始人', '其他']
 
 
   /** 保存一个金额格：不合法就停在这一格、给一句话，不存。 */
@@ -172,26 +177,59 @@ export function ClosingSection({ project }: { project: FaListedProject }) {
         ) : null}
       </div>
 
-      <div className="fa-doc-facts num-tabular">
-        <div>
-          <span className="fa-doc-fact-k">{t('faWorkbench:res.signDate')}</span>
-          <span className="fa-doc-fact-v">{deal.fa_signing_date ?? '—'}</span>
+      {/* 紧贴交割表下方的 FA 协议条款带（合并原 ProfileBlock 协议段，零重复字段，保留 fa-srch-at-agreement 定位钩子） */}
+      <div className="fa-doc-terms fa-srch-at-agreement num-tabular">
+        <div className="fa-doc-term">
+          <span className="fa-doc-term-k">{t('faWorkbench:prof.startDate')}</span>
+          <span className="fa-doc-term-v">
+            <FaInline label={t('faWorkbench:prof.startDate')} value={deal.launch_date ?? ''} kind="date" onSave={(value) => { void saveDeal({ launch_date: value || null }) }} />
+          </span>
         </div>
-        <div>
-          <span className="fa-doc-fact-k">{t('faWorkbench:res.expiry')}</span>
-          <span className="fa-doc-fact-v">{deal.fa_expiry_date ?? '—'}</span>
+        <div className="fa-doc-term">
+          <span className="fa-doc-term-k">{t('faWorkbench:res.signDate')}</span>
+          <span className="fa-doc-term-v">
+            <FaInline label={t('faWorkbench:res.signDate')} value={deal.fa_signing_date ?? ''} kind="date" onSave={(value) => { void saveDeal({ fa_signing_date: value || null }) }} />
+          </span>
         </div>
-        <div>
-          <span className="fa-doc-fact-k">{t('faWorkbench:res.external')}</span>
-          <span className="fa-doc-fact-v">{deal.external_source_type || '—'}</span>
+        <div className="fa-doc-term">
+          <span className="fa-doc-term-k">{t('faWorkbench:res.expiry')}</span>
+          <span className="fa-doc-term-v">
+            <FaInline label={t('faWorkbench:prof.expiry')} value={deal.fa_expiry_date ?? ''} kind="date" onSave={(value) => { void saveDeal({ fa_expiry_date: value || null }) }} />
+          </span>
         </div>
-        <div>
-          <span className="fa-doc-fact-k">{t('faWorkbench:prof.rejection')}</span>
-          <span className="fa-doc-fact-v">{deal.rejection_reason || '—'}</span>
+        <div className="fa-doc-term">
+          <span className="fa-doc-term-k">{t('faWorkbench:prof.exclusive')}</span>
+          <span className="fa-doc-term-v">
+            <FaInline
+              label={t('faWorkbench:prof.exclusive')}
+              value={deal.is_exclusive ? t('faWorkbench:prof.yes') : t('faWorkbench:prof.no')}
+              kind="select"
+              options={[t('faWorkbench:prof.yes'), t('faWorkbench:prof.no')]}
+              onSave={(value) => { void saveDeal({ is_exclusive: value === t('faWorkbench:prof.yes') }) }}
+            />
+          </span>
+        </div>
+        <div className="fa-doc-term">
+          <span className="fa-doc-term-k">{t('faWorkbench:prof.feeRate')}</span>
+          <span className="fa-doc-term-v">
+            <FaInline label={t('faWorkbench:prof.feeRate')} value={deal.fa_fee_rate} onSave={(value) => { void saveDeal({ fa_fee_rate: value }) }} />
+          </span>
+        </div>
+        <div className="fa-doc-term">
+          <span className="fa-doc-term-k">{t('faWorkbench:res.external')}</span>
+          <span className="fa-doc-term-v">
+            <FaInline
+              label={t('faWorkbench:prof.external')}
+              value={deal.external_source_type}
+              kind="select"
+              options={['', ...externalSources]}
+              onSave={(value) => { void saveDeal({ external_source_type: value }) }}
+            />
+          </span>
         </div>
       </div>
-      {invalid ? <FaCxError>{invalid.text}</FaCxError> : null}
-      {write.error ? <FaCxError>{write.error.message}</FaCxError> : null}
+      {invalid ? <div className="fa-doc-body"><FaCxError>{invalid.text}</FaCxError></div> : null}
+      {write.error ? <div className="fa-doc-body"><FaCxError>{write.error.message}</FaCxError></div> : null}
     </section>
   )
 }

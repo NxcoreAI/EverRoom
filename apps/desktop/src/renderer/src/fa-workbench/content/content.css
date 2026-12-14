@@ -102,8 +102,9 @@ button.fa-cx-ov-plan[aria-expanded='true'] { -webkit-line-clamp: none; }
 .fa-cx-btn-ghost { background: transparent; color: var(--fa-ink-2); }
 .fa-cx-btn-ghost:hover { background: #e6e6ea; color: var(--fa-ink); box-shadow: none; }
 .fa-cx-btn-sm { height: 30px; padding: 0 13px; font-size: 13px; }
-.fa-cx-link { padding: 0; border: 0; background: none; color: var(--fa-ink); font-size: 13px; font-weight: 500; white-space: nowrap; cursor: pointer; text-decoration: underline; text-decoration-color: var(--fa-ink-3); text-underline-offset: 3px; }
-.fa-cx-link:hover { text-decoration-color: var(--fa-ink); }
+/* 文字链接照原型 .link：常态不画下划线，悬停时给一层浅底（见 content.css 末尾的 fa-pt 覆盖）。 */
+.fa-cx-link { padding: 2px 6px; margin: -2px -6px; border: 0; border-radius: 7px; background: none; color: var(--fa-ink-2); font-size: 13px; font-weight: 500; white-space: nowrap; cursor: pointer; transition: background .12s, color .12s; }
+.fa-cx-link:hover { color: var(--fa-ink); background: var(--fa-well); }
 .fa-cx-name-link { padding: 0; border: 0; background: none; color: var(--fa-ink); font-size: 14px; font-weight: 600; text-align: left; cursor: pointer; }
 .fa-cx-name-link:hover { text-decoration: underline; text-underline-offset: 3px; }
 /* 今日条目 */

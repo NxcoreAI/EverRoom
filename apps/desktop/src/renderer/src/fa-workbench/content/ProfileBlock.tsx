@@ -134,6 +134,9 @@ export function ProfileBlock({ project, scope = 'legacy' }: { project: FaListedP
           <FaFieldRow name={t('faWorkbench:prof.startDate')}>
             <FaInline label={t('faWorkbench:prof.startDate')} value={deal.launch_date ?? ''} kind="date" onSave={(value) => { void saveDeal({ launch_date: value || null }) }} />
           </FaFieldRow>
+          <FaFieldRow name={t('faWorkbench:prof.expiry')}>
+            <FaInline label={t('faWorkbench:prof.expiry')} value={deal.fa_expiry_date ?? ''} kind="date" onSave={(value) => { void saveDeal({ fa_expiry_date: value || null }) }} />
+          </FaFieldRow>
           <FaFieldRow name={t('faWorkbench:prof.exclusive')}>
             <FaInline
               label={t('faWorkbench:prof.exclusive')}
@@ -154,12 +157,6 @@ export function ProfileBlock({ project, scope = 'legacy' }: { project: FaListedP
               options={['', ...externalSources]}
               onSave={(value) => { void saveDeal({ external_source_type: value }) }}
             />
-          </FaFieldRow>
-          <FaFieldRow name={t('faWorkbench:prof.rejection')} long>
-            <FaInline label={t('faWorkbench:prof.rejection')} value={deal.rejection_reason ?? ''} kind="textarea" onSave={(value) => { void saveDeal({ rejection_reason: value || null }) }} />
-          </FaFieldRow>
-          <FaFieldRow name={t('faWorkbench:prof.tracklogNote')} long>
-            <FaInline label={t('faWorkbench:prof.tracklogNote')} value={deal.lose_reason ?? ''} kind="textarea" onSave={(value) => { void saveDeal({ lose_reason: value }) }} />
           </FaFieldRow>
         </div>
       </FaSection>

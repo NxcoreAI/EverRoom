@@ -3,7 +3,7 @@
  *
  * 卡片可以拖：拖起来一张浮起的副本跟着指针走，原地留一个浅色槽位，滑到别的行时那一行微微染色、卡片就近吸附，
  * 放下时有一下轻微的落位回弹。指针贴着看板上下边缘时看板自动竖滚，贴着行左右边缘时这一行自动横滚。
- * 换行就在网关上改状态（规则照旧检查；暂停、不接要先写原因时在这里问一句，标为丢失先选原因），同一行只记排位。
+ * 换行就在网关上改状态（规则照旧检查），放下就改、不再追问原因；同一行只记排位。
  * 键盘也能拖：Tab 聚焦卡片，空格拿起，方向键换行和换位，回车放下，Esc 取消。
  *
  * 卡片放得下就都写：项目名和第几天、一句话简介、融资轮次、正在做的工作、负责人、要人处理的一件事。
@@ -17,7 +17,6 @@ import { FaFace } from '../../avatar'
 import { whoOf } from '../../roster'
 import type { FaListedProject } from '../FaProjectList'
 import { useFaLibrary, useFaWrite, isPerson, personName } from '../FaLibrary'
-import { FaButton, FaReasons, FaTextarea } from '../atoms'
 import { FaGeneralBody } from './FaGeneralBody'
 import './projects-board.css'
 
@@ -38,9 +37,6 @@ function kindOf(life: FaLife): FaLifeKind {
   if (life === 'won' || life === 'lose' || life === 'pass') return 'ended'
   return 'active'
 }
-
-/** 放下以后要跟着一起写原因的三列。 */
-const NEEDS_REASON: Partial<Record<FaLife, true>> = { hold: true, lose: true, pass: true }
 
 interface DragState {
   project: FaListedProject
@@ -76,8 +72,6 @@ export function ProjectsBoard({
   /** 拖动中先按这份顺序排，放下后立刻按新位置排；数据回来以后它和库里的顺序一致，就丢掉。 */
   const [order, setOrder] = useState<Order | null>(null)
   const [drag, setDrag] = useState<DragState | null>(null)
-  const [asking, setAsking] = useState<{ project: FaListedProject; toCol: FaLife; toIndex: number } | null>(null)
-  const [reason, setReason] = useState('')
   const [notice, setNotice] = useState<string | null>(null)
   const boardRef = useRef<HTMLDivElement>(null)
   const dragRef = useRef<DragState | null>(null)
@@ -235,7 +229,7 @@ export function ProjectsBoard({
 
   /* ── 放下 ── */
 
-  /** 换列时规则要原因的先问一句，其余直接写；同一列只记排位。 */
+  /** 放下就改；同一列只记排位。 */
   const settle = async (state: DragState) => {
     const { project, fromCol, fromIndex, toCol, toIndex } = state
     setDrag(null)
@@ -243,39 +237,21 @@ export function ProjectsBoard({
     if (fromCol === toCol && fromIndex === toIndex) return
     // 先按新位置排：数据回来以前也看到卡片已经过去了。
     setOrder((current) => place(current ?? freshOrder(), project, fromCol, toCol, toIndex))
-    if (fromCol !== toCol && NEEDS_REASON[toCol]) {
-      setReason('')
-      setAsking({ project, toCol, toIndex })
-      return
-    }
     await commit(project, toCol, toIndex)
   }
 
-  const commit = async (project: FaListedProject, toCol: FaLife, toIndex: number, why?: string) => {
+  const commit = async (project: FaListedProject, toCol: FaLife, toIndex: number) => {
     setNotice(null)
     const ok = await write.run(async (data, rows) => {
       const saved = await data.moveOnBoard(project.dealId, {
         column: FA_LIFE_ORDER.indexOf(toCol),
         rank: toIndex,
-        ...(why?.trim() ? { reason: why.trim() } : {}),
       })
       rows.apply('deals', saved)
     })
     // 排位、状态变更记录、工作项联动都在别的表上，整体重取；本地的顺序和数据一致时自己会丢掉。
     reload()
     if (!ok) setOrder(null)
-  }
-
-  const confirmReason = async () => {
-    if (!asking) return
-    const { project, toCol, toIndex } = asking
-    setAsking(null)
-    await commit(project, toCol, toIndex, reason)
-  }
-
-  const cancelReason = () => {
-    setAsking(null)
-    setOrder(null)
   }
 
   /** 键盘拖：空格拿起，方向键换行换位，回车放下，Esc 取消。上下换行，左右换位。 */
@@ -372,20 +348,6 @@ export function ProjectsBoard({
           <p className="fa-g-sr" aria-live="polite">
             {drag ? t('faWorkbench:board.held', { name: drag.project.title, col: FA_STATUS[drag.toCol], n: drag.toIndex + 1 }) : ''}
           </p>
-          {asking ? (
-            <div className="fa-board-ask" role="dialog" aria-modal="true" aria-label={t('faWorkbench:board.why', { col: FA_STATUS[asking.toCol] })}>
-              <div className="fa-board-ask-card">
-                <p className="fa-board-ask-title">{t('faWorkbench:board.why', { col: FA_STATUS[asking.toCol] })}</p>
-                <FaReasons label={t('faWorkbench:board.whyLabel')}>
-                  <FaTextarea rows={2} autoFocus value={reason} onChange={(event) => { setReason(event.currentTarget.value) }} />
-                </FaReasons>
-                <div className="fa-board-ask-acts">
-                  <FaButton onClick={cancelReason}>{t('faWorkbench:board.cancel')}</FaButton>
-                  <FaButton variant="primary" disabled={!reason.trim()} onClick={() => { void confirmReason() }}>{t('faWorkbench:board.confirm')}</FaButton>
-                </div>
-              </div>
-            </div>
-          ) : null}
         </div>
       )}
     </FaGeneralBody>

@@ -12,7 +12,7 @@
  * 文档、剪藏不归资料页管：改名、删除去文件库；这里只给“问 AI”。
  */
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Globe, Paperclip, FileText } from 'lucide-react'
+import { Search } from 'lucide-react'
 import { useLocale, type Translate } from '@/i18n/LocaleContext'
 import type { FaDealDocument } from '../../../../shared/fa-data'
 import type { FaMaterialItem } from '../../../../shared/fa-workbench'
@@ -25,7 +25,7 @@ import { revealMaterial } from '../rail/FaMaterialMenu'
 import { ImportMeeting } from '../meeting/ImportMeeting'
 import { useFaReveal } from '../search/reveal'
 import type { FaSearchReveal } from '../search/types'
-import { handOffToProject } from '../chat/handoff'
+import { mentionInProjectChat } from '../chat/mentions'
 import { useFaChatOpen } from '../chat/chatPanel'
 import {
   FaConfirm,
@@ -113,6 +113,7 @@ export function ProjectMaterialsSection({
   const materials = useFaMaterials(project.roomId)
   const [source, setSource] = useState<SourceFilter>('all')
   const [year, setYear] = useState<string>('all')
+  const [search, setSearch] = useState<string>('')
   const [recordsFor, setRecordsFor] = useState<string | null>(null)
   const [deleting, setDeleting] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
@@ -143,23 +144,27 @@ export function ProjectMaterialsSection({
   }, [docs, materials.data])
 
   const years = useMemo(() => [...new Set(list.map((row) => row.year).filter(Boolean))].sort((a, b) => b.localeCompare(a)), [list])
+  const pinned = useMemo(() => list.filter((row) => row.doc?.is_current).slice(0, 3), [list])
+  const trimmedQuery = search.trim().toLowerCase()
   const shown = list.filter((row) => {
     if (year !== 'all' && row.year !== year) return false
+    if (trimmedQuery) {
+      const name = (row.doc?.file_name ?? row.item?.title ?? '').toLowerCase()
+      if (!name.includes(trimmedQuery)) return false
+    }
     if (source === 'all') return true
     if (source === 'project') return Boolean(row.doc)
     return row.item?.kind === source
   })
 
   /**
-   * 问右侧 AI：这句话交给这个项目的对话区；对话区收着时放出来。
-   * 发给助手的整句带上文件的编号（本地文件库的条目号），助手不用再问是哪一份；气泡里只显示人话。
+   * 问右侧 AI：把这份资料作为高亮引用插进右侧输入框（隔开一个空格放光标），展开对话区，绝不直接发送。
    */
   const ask = (name: string, id?: string) => {
-    const said = t('faWorkbench:res.askAbout', { name })
-    handOffToProject({
+    mentionInProjectChat({
       roomId: project.roomId,
-      prompt: id ? `${said}\n\n（文件编号：${id}）` : said,
-      ...(id ? { displayPrompt: said } : {}),
+      label: name,
+      ...(id ? { fileId: id } : {}),
     })
     setChatOpen(true)
   }
@@ -238,21 +243,62 @@ export function ProjectMaterialsSection({
           {t('faWorkbench:res.title')}
           <span className="fa-doc-count num-tabular">{t('faWorkbench:mat.fileCount', { n: list.length })}</span>
         </h2>
-        <div className="fa-doc-acts">
+        <div className="fa-doc-head-acts">
           <ImportMeeting project={project} count={list.length} bare />
           <button type="button" className="fa-doc-btn fa-doc-btn-primary" onClick={() => { void upload() }}>+ {t('faWorkbench:res.upload')}</button>
         </div>
       </div>
 
+      {pinned.length > 0 && source === 'all' && year === 'all' && !trimmedQuery ? (
+        <div className="fa-doc-pins">
+          {pinned.map((row) => {
+            const doc = row.doc!
+            const recCount = (rows?.watermark_logs ?? []).filter((log) => log.document_id === doc.id).length
+            const badge = fileBadgeOf(doc.file_name, row.item?.kind)
+            return (
+              <div key={`pin-${doc.id}`} className="fa-doc-pin">
+                <div className="fa-doc-pin-top">
+                  <span className={`fa-doc-ftype ${badge.tone}`} aria-hidden="true">{badge.label}</span>
+                  <KindBadge row={row} t={t} />
+                  <span className="fa-doc-cur" style={{ marginLeft: 'auto' }}>{t('faWorkbench:res.current')}</span>
+                </div>
+                <button type="button" className="fa-doc-pin-name" onClick={() => { openRow(row, project.roomId, onOpenDocument) }}>
+                  {doc.file_name}
+                </button>
+                <div className="fa-doc-pin-foot num-tabular">
+                  <span>{faMonthDay(doc.created_at)}{recCount ? ` · ${t('faWorkbench:mat.records', { n: recCount })}` : ''}</span>
+                  <span className="fa-doc-pin-acts">
+                    <button type="button" className="fa-doc-chip-btn" onClick={() => { openRow(row, project.roomId, onOpenDocument) }}>{t('faWorkbench:mat.open')}</button>
+                    <button type="button" className="fa-doc-chip-btn is-ai" onClick={() => { ask(doc.file_name, doc.local_file_id ?? doc.file_url) }}>{t('faWorkbench:res.ask')}</button>
+                  </span>
+                </div>
+              </div>
+            )
+          })}
+        </div>
+      ) : null}
+
       <div className="fa-doc-filters">
-        {(['all', 'project', 'doc', 'file', 'web'] as const).map((option) => (
-          <button key={option} type="button" className="fa-doc-pill" aria-pressed={source === option} onClick={() => { setSource(option) }}>
-            {t(option === 'all' ? 'faWorkbench:res.all'
-              : option === 'project' ? 'faWorkbench:res.sourceProject'
-                : option === 'doc' ? 'faWorkbench:material.doc'
-                  : option === 'file' ? 'faWorkbench:material.file' : 'faWorkbench:material.web')}
-          </button>
-        ))}
+        <div className="fa-doc-seg">
+          {(['all', 'project', 'doc', 'file', 'web'] as const).map((option) => (
+            <button key={option} type="button" className="fa-doc-pill" aria-pressed={source === option} onClick={() => { setSource(option) }}>
+              {t(option === 'all' ? 'faWorkbench:res.all'
+                : option === 'project' ? 'faWorkbench:res.sourceProject'
+                  : option === 'doc' ? 'faWorkbench:material.doc'
+                    : option === 'file' ? 'faWorkbench:material.file' : 'faWorkbench:material.web')}
+            </button>
+          ))}
+        </div>
+        <label className="fa-doc-search">
+          <Search size={13} strokeWidth={1.8} aria-hidden="true" />
+          <input
+            type="search"
+            value={search}
+            placeholder={t('faWorkbench:cloud.searchPlaceholder')}
+            aria-label={t('faWorkbench:cloud.searchPlaceholder')}
+            onChange={(event) => { setSearch(event.currentTarget.value) }}
+          />
+        </label>
         {years.length > 1 ? (
           <label className="fa-doc-year">
             <FaSelect aria-label={t('faWorkbench:res.year')} value={year} onChange={(event) => { setYear(event.currentTarget.value) }}>
@@ -343,10 +389,10 @@ function DocumentLine({
   const contactOf = (id: string | null): string | null => rows?.investor_contacts.find((contact) => contact.id === id)?.name ?? null
   // 网页剪藏没有本体，不能打开。
   const openable = !(item?.kind === 'web')
-  const Icon = item?.kind === 'web' ? Globe : doc?.doc_type === 'other' ? Paperclip : FileText
+  const badge = fileBadgeOf(name, item?.kind)
   return (
     <div className="fa-doc-row file-row" data-fa-doc={doc?.id ?? item?.id}>
-      <span className="fa-doc-ico" aria-hidden="true"><Icon size={15} strokeWidth={1.7} /></span>
+      <span className={`fa-doc-ftype ${badge.tone}`} aria-hidden="true">{badge.label}</span>
       <span className="fa-doc-text">
         <span className="fa-doc-name">
           {onSaveName
@@ -366,7 +412,7 @@ function DocumentLine({
       <span className="fa-doc-acts row-actions">
         {openable ? <button type="button" className="fa-doc-link" onClick={onOpen}>{t('faWorkbench:mat.open')}</button> : null}
         {onReveal ? <button type="button" className="fa-doc-link" onClick={onReveal}>{t('faWorkbench:res.reveal')}</button> : null}
-        <button type="button" className="fa-doc-link" onClick={onAsk}>{t('faWorkbench:res.ask')}</button>
+        <button type="button" className="fa-doc-link is-ai" onClick={onAsk}>{t('faWorkbench:res.ask')}</button>
         {doc ? <button type="button" className="fa-doc-link" onClick={onToggleRecords}>{t('faWorkbench:mat.records', { n: records.length })}</button> : null}
         {doc ? (
           deleting
@@ -399,6 +445,18 @@ function itemsDetail(item: FaMaterialItem, locale: string, t: Translate): string
   void locale
   if (!item.detail) return ''
   return item.detail === 'native' ? t('faWorkbench:res.originNative') : item.detail === 'import' ? t('faWorkbench:res.originImport') : item.detail
+}
+
+/** 按扩展名或来源决定文件类型色标。 */
+function fileBadgeOf(name: string, kind?: FaMaterialItem['kind']): { label: string; tone: string } {
+  if (kind === 'web') return { label: 'WEB', tone: '' }
+  if (kind === 'doc') return { label: 'DOC', tone: 'is-doc' }
+  const lower = name.toLowerCase()
+  if (/\.xlsx?$|\.csv$/u.test(lower)) return { label: 'XLS', tone: 'is-xls' }
+  if (/\.pptx?$/u.test(lower)) return { label: 'PPT', tone: 'is-pdf' }
+  if (/\.docx?$/u.test(lower)) return { label: 'DOC', tone: 'is-doc' }
+  if (/\.pdf$/u.test(lower)) return { label: 'PDF', tone: 'is-pdf' }
+  return { label: 'FILE', tone: '' }
 }
 
 /** 一行里的来源标记。 */

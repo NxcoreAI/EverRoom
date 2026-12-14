@@ -905,8 +905,8 @@ describe('首页“通讯录”页、标签栏、档案页的进出', () => {
     await clickNode(boardCards()[0], '看板上的项目卡片')
     await flush()
     await flush()
-    // 打开项目页：项目名进了顶上的名称
-    expect(textOf(byClass(renderer, 'fa-who-name')[0]!)).toBe('星析科技')
+    // 打开项目页：项目名进了顶上的名称（后面跟着状态胶囊，照原型放在同一行）
+    expect(textOf(byClass(renderer, 'fa-who-name')[0]!)).toContain('星析科技')
     // 进项目页以后侧栏没有选中的标签
     expect(selected()).toEqual([false, false, false, false, false, false])
 

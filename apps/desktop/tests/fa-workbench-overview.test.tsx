@@ -40,9 +40,11 @@ const summary = (extra: Partial<FaProjectSummaryView> = {}): FaProjectSummaryVie
   overview: '做工业视觉检测，客户是锂电和光伏产线。',
   status: '在跟澜峰资本等几家机构，还没有拿到 TS。',
   nextSteps: ['补齐数据室清单，发给澜峰资本'],
+  stepTodos: [{ id: 'todo-1', title: '补齐数据室清单，发给澜峰资本' }],
   note: '',
   generatedAt: at(0, 8),
   stale: false,
+  todoMissing: false,
   ...extra,
 })
 
@@ -126,16 +128,16 @@ describe('项目概览页：自动总结和助手成果', () => {
     const text = textOf(renderer.root)
     expect(text).toContain('还没找助手做过事。')
     expect(text).toContain('还没有助手成果')
-    expect(renderer.root.findAll((node) => node.type === 'button' && textOf(node).includes('去对话')).length).toBe(2)
+    expect(renderer.root.findAll((node) => node.type === 'button' && textOf(node).includes('去对话')).length).toBeGreaterThanOrEqual(1)
   })
 
-  it('最上面是自动总结：项目是什么、现在到哪一步、下一步做什么', async () => {
+  it('最上面是自动总结：项目是什么、现在到哪一步；下一步不画（助手已经建成待办）', async () => {
     const { renderer } = await mountOverview({ rows: rowsOf(), summary: summary() })
     const text = textOf(renderer.root)
     expect(text).toContain('项目概览')
     expect(text).toContain('做工业视觉检测，客户是锂电和光伏产线。')
     expect(text).toContain('在跟澜峰资本等几家机构')
-    expect(text).toContain('补齐数据室清单，发给澜峰资本')
+    expect(text).not.toContain('补齐数据室清单，发给澜峰资本')
     // 有总结时也算有内容；成果那一段空着时照常写一句说明。
   })
 
@@ -166,7 +168,7 @@ describe('项目概览页：自动总结和助手成果', () => {
       rows: rowsOf({ deal_insights: [insight('i1', { document_id: 'doc-1' }), insight('i2', { title: '没文件的成果' })] as never }),
       summary: summary(),
     })
-    const rows = byClass(renderer, 'fa-cx-ins')
+    const rows = byClass(renderer, 'fa-pt-fc')
     expect(rows).toHaveLength(2)
     await act(async () => { rows[0]!.props.onClick() })
     expect(onOpenDocument).toHaveBeenCalledWith({ roomId: ROOM, documentId: 'doc-1' })

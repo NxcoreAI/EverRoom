@@ -18,7 +18,8 @@ const ROOM = 'proj-xingxi'
 const project = { roomId: ROOM, dealId: 'd1' } as unknown as FaListedProject
 const summary = (extra: Partial<FaProjectSummaryView> = {}): FaProjectSummaryView => ({
   overview: '做工业视觉检测，客户是锂电和光伏产线。', status: '还没有拿到 TS。', nextSteps: ['补齐数据室清单'],
-  note: '', generatedAt: at(0, 8), stale: false, ...extra,
+  stepTodos: [{ id: 'todo-1', title: '补齐数据室清单' }],
+  note: '', generatedAt: at(0, 8), stale: false, todoMissing: false, ...extra,
 })
 
 function apiOf(): FaDataApi {
@@ -28,14 +29,14 @@ function apiOf(): FaDataApi {
     pickImportBackup: vi.fn(), runImport: vi.fn(), lastImport: vi.fn(),
   }
 }
-const clientOf = (result: FaProjectSummaryView | null): FaWorkbenchClient => ({
+const clientOf = (result: FaProjectSummaryView | null, onSummary?: () => void): FaWorkbenchClient => ({
   sidebar: async () => ({ pendingCount: 0, steps: [], projects: [], institutions: [] }),
   today: async () => ({ date: 'today', timezone: 'Asia/Shanghai', single: [], batch: [], meetings: [], dueTasks: [], autoWrites: [], handled: [] }),
   project: async () => { throw new Error('not used') },
   timeline: async () => ({ items: [] }),
   materials: async () => ({ items: [] }),
   institution: async () => { throw new Error('not used') },
-  summary: async () => ({ summary: result }),
+  summary: async () => { onSummary?.(); return { summary: result } },
   match: async () => ({ match: null }),
   registerProject: async () => undefined,
 }) as unknown as FaWorkbenchClient
@@ -49,12 +50,12 @@ afterEach(() => {
 const stringsOf = (node: TestRenderer.ReactTestInstance): string[] => node.children.flatMap((child) => (typeof child === 'string' ? [child] : stringsOf(child as TestRenderer.ReactTestInstance)))
 const textOf = (node: TestRenderer.ReactTestInstance): string => stringsOf(node).join('')
 
-async function mount(result: FaProjectSummaryView | null) {
+async function mount(result: FaProjectSummaryView | null, onSummary?: () => void) {
   vi.stubGlobal('window', { dispatchEvent: vi.fn(() => true), addEventListener: vi.fn(), removeEventListener: vi.fn(), setTimeout, clearTimeout, setInterval, clearInterval })
   let renderer!: TestRenderer
   await act(async () => {
     renderer = TestRenderer.create(
-      <FaWorkbenchProvider client={clientOf(result)} data={apiOf()}>
+      <FaWorkbenchProvider client={clientOf(result, onSummary)} data={apiOf()}>
         <InsightsBlock project={project} items={[]} onOpenDocument={vi.fn()} />
       </FaWorkbenchProvider>,
     )
@@ -65,12 +66,17 @@ async function mount(result: FaProjectSummaryView | null) {
 }
 
 describe('概览页的自动总结', () => {
-  it('有总结时画：项目是什么、现在到哪一步、下一步做什么', async () => {
+  it('有总结时画项目是什么、现在到哪一步；下一步不画（助手已经建成待办）', async () => {
     const renderer = await mount(summary())
     const text = textOf(renderer.root)
     expect(text).toContain('做工业视觉检测')
     expect(text).toContain('还没有拿到 TS')
-    expect(text).toContain('补齐数据室清单')
+    expect(text).not.toContain('补齐数据室清单')
+  })
+
+  it('待办刚补建、刚有变动时，空处说一句', async () => {
+    const renderer = await mount(summary({ notice: '待办有变动，正在按这份概览补。' }))
+    expect(textOf(renderer.root)).toContain('待办有变动，正在按这份概览补。')
   })
 
   it('过时时说一句正在重写，并定期再看一次', async () => {

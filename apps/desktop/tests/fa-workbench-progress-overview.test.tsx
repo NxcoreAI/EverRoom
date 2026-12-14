@@ -34,6 +34,7 @@ import { FaOwnershipProvider } from '../src/renderer/src/fa-workbench/ownership/
 import { FaWorkbenchProvider } from '../src/renderer/src/fa-workbench/FaWorkbenchContext'
 
 const ROOM = 'proj-xingxi'
+// 丢失的原因清单（和原型 demo 的一样）
 const rendererDir = fileURLToPath(new URL('../src/renderer/src/', import.meta.url))
 
 /* ── 假数据 ── */
@@ -149,7 +150,7 @@ async function clickNode(node: Node | undefined, what = '这个元素'): Promise
 }
 
 /** 画出一个项目的“进展”。 */
-async function mountProgress(options: { rows: FaLibraryRows; pending?: FaInboxItemView[]; legacy?: FaProjectWorkbenchView | null }) {
+async function mountProgress(options: { rows: FaLibraryRows; pending?: FaInboxItemView[]; legacy?: FaProjectWorkbenchView | null; report?: Record<string, unknown> }) {
   vi.stubGlobal('window', { dispatchEvent: vi.fn(() => true), addEventListener: vi.fn(), removeEventListener: vi.fn(), setTimeout, clearTimeout })
   const api = apiOf(options.rows)
   const onOpenBlock = vi.fn()
@@ -178,53 +179,52 @@ async function mountProgress(options: { rows: FaLibraryRows; pending?: FaInboxIt
 const plan = { deal: { plan: '寻领投；老股东青楝资本拟跟投 5,000 万' } } as unknown as FaProjectWorkbenchView
 
 describe('进展最上面的概览带', () => {
-  it('执行中的项目：概览带是第一块，写状态、正在做的工作、第几天和关口、第几项；后面才是等你确认、甘特图、时间轴、待办', async () => {
+  it('执行中的项目：hero 是第一块，写状态、正在做的工作、第几天和关口；下面依次是轨道、关键数字、并排的等你确认和待办', async () => {
     const { renderer } = await mountProgress({
       rows: rowsOf([deal('d1', '执行中')], runProgress('d1'), [todo('t1', 'd1', day(-2)), todo('t2', 'd1', day(3))], [tracklog('a', 'd1'), tracklog('b', 'd1', { ts_issued: true, ts_issued_at: at(-1) })]),
       legacy: plan,
     })
     const body = renderer.root.find((node) => node.props['data-block'] === 'progress')
-    const [bandComponent, ...after] = body.children.filter((child): child is Node => typeof child !== 'string')
-    expect(bandComponent.find((node) => node.type === 'section').props.className).toContain('fa-cx-ov-sec')
-    expect(textOf(byClass(renderer, 'fa-cx-ov-state')[0]!)).toBe(`执行中${RUN_ITEMS[10]}`)
-    expect(textOf(byClass(renderer, 'fa-cx-ov-meta')[0]!)).toBe('第 1 天 · 关口 路演材料定稿')
-    expect(byClass(renderer, 'fa-cx-ov-plan').map(textOf)).toEqual(['寻领投；老股东青楝资本拟跟投 5,000 万'])
-    // 原来最下面的汇总行没有了；下面几段的先后：等你确认、待办、甘特图（2026-12-10 按方案 A2 调）
+    const [bandComponent] = body.children.filter((child): child is Node => typeof child !== 'string')
+    expect(bandComponent.find((node) => node.type === 'section').props.className).toContain('fa-pt-sec')
+    const eyebrow = textOf(byClass(renderer, 'fa-pt-eyebrow')[0]!)
+    expect(eyebrow).toContain('执行中')
+    expect(eyebrow).toContain(`正在做 ${RUN_ITEMS[10]}`)
+    expect(eyebrow).toContain('第 1 天')
+    expect(eyebrow).toContain('关口：路演材料定稿')
+    // 主数还是轮次和拟融资
+    expect(textOf(byClass(renderer, 'fa-pt-h3')[0]!)).toBe('B轮拟融资2 亿')
+    // 轨道在第一块里：四段、十九格、一个在办焦点
+    expect(byClass(renderer, 'fa-pt-phase')).toHaveLength(4)
+    expect(byClass(renderer, 'fa-pt-seg')).toHaveLength(RUN_ITEMS.length)
+    expect(byClass(renderer, 'fa-pt-fchip').map(textOf)).toEqual([`${RUN_ITEMS[10]}1 天`])
+    expect(textOf(byClass(renderer, 'fa-pt-route-head')[0]!)).toContain(`下一个节点${RUN_ITEMS[10]}`)
+    // 原来最下面的汇总行没有了；等你确认和待办并排，紧跟在那一块后面
     expect(byClass(renderer, 'fa-cx-summary-line')).toHaveLength(0)
-    expect(after.slice(0, 2).map((node) => node.props.id)).toEqual(['fa-sec-confirm', 'fa-sec-todo'])
-    expect(after.map((node) => node.type)).toEqual(['div', 'div', 'div'])
-    expect(after.map((node) => node.props.id)).toEqual(['fa-sec-confirm', 'fa-sec-todo', 'fa-sec-gantt'])
+    const duo = byClass(renderer, 'fa-pt-duo')[0]!
+    expect(duo.findAll((node) => node.props.id === 'fa-sec-confirm')).toHaveLength(1)
+    expect(duo.findAll((node) => node.props.id === 'fa-sec-todo')).toHaveLength(1)
   })
 
-  it('主数版：轮次和拟融资是主数，在接触的投资人、等你确认、待办收成一行', async () => {
+  it('关键数字：两个数写在下面两张卡的标题上，hero 里不再重复；投资情况是一张三格的卡', async () => {
     const { renderer } = await mountProgress({
       rows: rowsOf([deal('d1', '执行中')], runProgress('d1'), [todo('t1', 'd1', day(-2)), todo('t2', 'd1', day(3)), todo('t3', 'd1', day(3), true)], [tracklog('a', 'd1'), tracklog('b', 'd1', { ts_issued: true, ts_issued_at: at(-1) }), tracklog('c', 'd1')]),
       pending: [emptyItem('s1', 'single'), emptyItem('b1', 'batch'), emptyItem('b2', 'batch')],
     })
-    expect(textOf(byClass(renderer, 'fa-cx-ov-main')[0]!)).toBe('B轮拟融资2 亿')
-    // 投资状态收成独立一张卡：已接触、有回复、下一步等谁
     expect(byClass(renderer, 'fa-cx-inv-card').map(textOf)).toEqual(['已接触3家机构有回复0还没有回复下一步等没有在等的下一步'])
-    expect(byClass(renderer, 'fa-cx-ov-stat').map(textOf)).toEqual([
-      '等你确认3逐条 1 · 可批量 2',
-      '未完成的待办2超期 1 项',
-    ])
-    const facts = byClass(renderer, 'fa-cx-ov-fact').map(textOf)
-    expect(facts).toEqual(['负责人李展萍、陈曦', '创始人程叙', '赛道企业服务、产业 AI'])
+    // 等确认、待办的数在下面那两张卡的标题上（原型里 hero 不再摆这一行）
+    expect(byClass(renderer, 'fa-cx-ov-stat')).toHaveLength(0)
+    expect(byClass(renderer, 'fa-label').map(textOf)).toEqual(expect.arrayContaining(['等你确认3', '待办2']))
   })
 
-  it('有事的数字能点：点了滚到对应的那一段；投资状态卡片上的三个数各去各的位置', async () => {
+  it('有事的数字写在标题上的那张卡，就是下面那一段；段上有 id，能滚过去', async () => {
     const { renderer } = await mountProgress({
       rows: rowsOf([deal('d1', '执行中')], runProgress('d1'), [todo('t1', 'd1', day(3))], [tracklog('a', 'd1')]),
       pending: [emptyItem('s1', 'single')],
     })
-    const figures = byClass(renderer, 'fa-cx-ov-stat')
-    expect(figures.map((node) => node.type)).toEqual(['button', 'button'])
-    // 测试环境里没有页面：给两段各放一个会记下调用的“滚过去”，看是不是滚到了对应的那一段
-    const scrolled: string[] = []
-    vi.stubGlobal('document', { getElementById: (id: string) => ({ scrollIntoView: () => { scrolled.push(id) } }) })
-    await clickNode(figures[0], '“等你确认”')
-    await clickNode(figures[1], '“待办”')
-    expect(scrolled).toEqual(['fa-sec-confirm', 'fa-sec-todo'])
+    expect(byClass(renderer, 'fa-pt-duo')[0]!.findAll((node) => node.props.id === 'fa-sec-confirm')).toHaveLength(1)
+    expect(byClass(renderer, 'fa-pt-duo')[0]!.findAll((node) => node.props.id === 'fa-sec-todo')).toHaveLength(1)
+    expect(byClass(renderer, 'fa-label').map(textOf)).toEqual(expect.arrayContaining(['等你确认1', '待办1']))
   })
 
   it('投资状态卡片：已接触几家、哪几家有回复、下一步等谁；三个数点了各去投资人页的对应位置', async () => {
@@ -236,15 +236,10 @@ describe('进展最上面的概览带', () => {
       rows: rowsOf(
         [deal('d1', '执行中')], runProgress('d1'), [],
         [
-          // 已接触、有一条反馈、下一步后天才到期
           tracklog('a', 'd1', { firm_id: 'firm-a', follow_status: '持续跟进中', investor_feedbacks: [{ date: day(-2), text: '有兴趣' }], next_action: '发数据室清单', next_due_at: `${day(2)}T10:00:00`, last_contact_at: day(0) }),
-          // 已接触、旧单段反馈也算回复、下一步明天到期：卡上写这一家
           tracklog('b', 'd1', { firm_id: 'firm-b', follow_status: '持续跟进中', investor_feedback: '251125：愿意跟投', next_action: '收跟投意向函', next_due_at: `${day(1)}T10:00:00`, last_contact_at: day(-1) }),
-          // 还没发出材料，不算接触过；但已经排了下一步
           tracklog('c', 'd1', { firm_id: 'firm-c', follow_status: '待推荐', teaser_sent: false, next_action: '打电话', last_contact_at: day(-9) }),
-          // 被拒的不算在等谁里
           tracklog('d', 'd1', { firm_id: 'firm-d', follow_status: 'Pass', teaser_sent: true, next_action: '明年再看', last_contact_at: day(-5) }),
-          // 已推荐但没反馈
           tracklog('e', 'd1', { firm_id: 'firm-e', follow_status: '已推荐', teaser_sent: true, last_contact_at: day(-3) }),
         ],
         firms,
@@ -255,7 +250,6 @@ describe('进展最上面的概览带', () => {
       '有回复2澜峰资本、青楝资本',
       `下一步等青楝资本收跟投意向函 · ${day(1).slice(5)} · 另等待 2 家`,
     ])
-    // 三个数都能点：已接触去机构清单；有回复去最近联系的那一家；等谁去最到期的那一家
     await clickNode(byClass(renderer, 'fa-cx-inv-cell')[0], '“已接触”')
     expect(onOpenBlock).toHaveBeenCalledWith('investors')
     await clickNode(byClass(renderer, 'fa-cx-inv-cell')[1], '“有回复”')
@@ -265,57 +259,58 @@ describe('进展最上面的概览带', () => {
 
   it('没有事的数字不摆：等你确认、未完成的待办都没有的时候不画这两格；投资状态卡片再少也留着（去看那一块）', async () => {
     const { renderer } = await mountProgress({ rows: rowsOf([deal('d1', '执行中')], runProgress('d1'), [], []) })
-    expect(textOf(byClass(renderer, 'fa-cx-ov-main')[0]!)).toBe('B轮拟融资2 亿')
+    expect(textOf(byClass(renderer, 'fa-pt-h3')[0]!)).toBe('B轮拟融资2 亿')
     expect(byClass(renderer, 'fa-cx-ov-stat')).toHaveLength(0)
-    // 还没有对接记录：三个数都是零，各写一句说明；已接触那一格还是去机构清单的入口
     expect(byClass(renderer, 'fa-cx-inv-cell').map(textOf)).toEqual(['已接触0还没有开始接触', '有回复0还没有回复', '下一步等没有在等的下一步'])
     expect(byClass(renderer, 'fa-cx-inv-cell').map((node) => node.type)).toEqual(['button', 'span', 'span'])
   })
 
   it('线索：没有“投资人”那一块，这一格写“还没有开始接触”，不能点；按钮是不接、生成评估、去争取（灰的）', async () => {
     const { renderer } = await mountProgress({ rows: rowsOf([deal('d1', 'Leads')], leadProgress('d1'), [], []) })
-    expect(textOf(byClass(renderer, 'fa-cx-ov-state')[0]!)).toBe('Leads项目获取与登记')
-    expect(textOf(byClass(renderer, 'fa-cx-ov-meta')[0]!)).toBe('')
-    // 线索没有投资人那一页：投资状态的卡片不画，只写一句说明
+    const eyebrow = textOf(byClass(renderer, 'fa-pt-eyebrow')[0]!)
+    expect(eyebrow).toContain('Leads')
+    // 线索只列签约前三项：轨道只有一段
+    expect(byClass(renderer, 'fa-pt-phase')).toHaveLength(1)
     expect(byClass(renderer, 'fa-cx-inv-card')).toHaveLength(0)
-    const figures = byClass(renderer, 'fa-cx-ov-stat')
+    const figures = byClass(renderer, 'fa-pt-stat')
     expect(figures.map(textOf)[0]).toBe('投资人0还没有开始接触')
-    expect(figures[0]!.type).toBe('span')
-    const buttons = byClass(renderer, 'fa-cx-ov-top')[0]!.findAll((node) => node.type === 'button')
+    // hero 右上角只有改状态的三个按钮（左下的负责人、创始人、赛道是文字，不是按钮）
+    const buttons = byClass(renderer, 'fa-pt-hero-top')[0]!.findAll((node) => node.type === 'button' && ['不接', '生成评估', '去争取'].includes(textOf(node)))
     expect(buttons.map(textOf)).toEqual(['不接', '生成评估', '去争取'])
     expect(buttons[2]!.props.disabled).toBe(true)
   })
 
-  it('改状态的按钮还在：点暂停，要填的那一块就在概览带里展开，别的按钮先收起；取消以后按钮回来', async () => {
-    const { renderer } = await mountProgress({ rows: rowsOf([deal('d1', '执行中')], runProgress('d1'), [], []) })
-    await clickNode(buttonOf(renderer, '暂停'), '按钮：暂停')
-    const band = byClass(renderer, 'fa-cx-ov')[0]!
-    expect(band.findAll((node) => node.type === 'textarea')).toHaveLength(1)
-    expect(byClass(renderer, 'fa-cx-ov-top')[0]!.findAll((node) => node.type === 'button')).toHaveLength(0)
-    await clickNode(band.findAll((node) => node.type === 'button').find((node) => textOf(node) === '取消'), '按钮：取消')
-    expect(band.findAll((node) => node.type === 'textarea')).toHaveLength(0)
-    expect(byClass(renderer, 'fa-cx-ov-top')[0]!.findAll((node) => node.type === 'button').map(textOf)).toEqual(['暂停', '标为丢失'])
+  it('不接、标为丢失、暂停都是一下点完：点完直接改状态，不展开要填的表单', async () => {
+    // 执行中：暂停、标为丢失
+    const run = await mountProgress({ rows: rowsOf([deal('d1', '执行中')], runProgress('d1'), [], []) })
+    await clickNode(buttonOf(run.renderer, '暂停'), '按钮：暂停')
+    expect(byClass(run.renderer, 'fa-pt-picker')).toHaveLength(0)
+    expect(run.api.update.mock.calls.map((call) => [call[0], call[2]])).toContainEqual(['deals', { status: 'Hold' }])
+    await clickNode(buttonOf(run.renderer, '标为丢失'), '按钮：标为丢失')
+    expect(byClass(run.renderer, 'fa-pt-picker')).toHaveLength(0)
+    expect(run.api.update.mock.calls.map((call) => [call[0], call[2]])).toContainEqual(['deals', { status: 'Lose' }])
+
+    // 线索：不接、去争取
+    const lead = await mountProgress({ rows: rowsOf([deal('d2', 'Leads')], leadProgress('d2'), [], []) })
+    await clickNode(buttonOf(lead.renderer, '不接'), '按钮：不接')
+    expect(byClass(lead.renderer, 'fa-pt-picker')).toHaveLength(0)
+    expect(lead.api.update.mock.calls.map((call) => [call[0], call[2]])).toContainEqual(['deals', { status: 'Pass' }])
+
+    // 暂停中的项目：恢复推进也直接改
+    const hold = await mountProgress({ rows: rowsOf([deal('d3', 'Hold')], runProgress('d3'), [], []) })
+    await clickNode(buttonOf(hold.renderer, '恢复推进'), '按钮：恢复推进')
+    expect(hold.api.update.mock.calls.map((call) => [call[0], call[2]])).toContainEqual(['deals', { status: '执行中' }])
   })
 
-  it('计划写得短就是一行字；写得长的（真实库里最长 194 个字）只画两行，是个按钮，点一下展开、再点收起，焦点在它上面', async () => {
-    const short = await mountProgress({ rows: rowsOf([deal('d1', '执行中')], runProgress('d1'), [], []), legacy: plan })
-    expect(byClass(short.renderer, 'fa-cx-ov-plan').map((node) => node.type)).toEqual(['div'])
-    const long = '寻领投；老股东青楝资本拟跟投 5,000 万；两家市场化机构在尽调中，等第四季度的投委会；创始人希望年前定下来；材料方面还要补一份更新过的财务模型和客户续约清单。'
-    const { renderer } = await mountProgress({ rows: rowsOf([deal('d1', '执行中')], runProgress('d1'), [], []), legacy: { deal: { plan: long } } as unknown as FaProjectWorkbenchView })
-    const planNode = () => byClass(renderer, 'fa-cx-ov-plan')[0]!
-    expect(planNode().type).toBe('button')
-    expect(textOf(planNode())).toBe(long)
-    expect(planNode().props['aria-expanded']).toBe(false)
-    await clickNode(planNode(), '计划')
-    expect(planNode().props['aria-expanded']).toBe(true)
-    await clickNode(planNode(), '计划')
-    expect(planNode().props['aria-expanded']).toBe(false)
-    // 没有计划就不画这一行
-    const none = await mountProgress({ rows: rowsOf([deal('d1', '执行中')], runProgress('d1'), [], []) })
-    expect(byClass(none.renderer, 'fa-cx-ov-plan')).toHaveLength(0)
+  it('标为丢失的项目能撤回：进展页给一个按钮，点了就退回去（退到哪由网关按改成 Lose 以前的状态定）', async () => {
+    const lost = await mountProgress({ rows: rowsOf([deal('d4', 'Lose')], runProgress('d4'), [], []) })
+    const labels = byClass(lost.renderer, 'fa-pt-hero-top')[0]!.findAll((node) => node.type === 'button').map(textOf)
+    expect(labels).toContain('撤回，恢复之前的进度')
+    await clickNode(buttonOf(lost.renderer, '撤回，恢复之前的进度'), '按钮：撤回')
+    expect(lost.api.update.mock.calls.map((call) => [call[0], call[2]])).toContainEqual(['deals', { status: '执行中' }])
   })
 
-  it('负责人是线上库的占位 N（真实库里 34 个项目是这样）：概览带里当作没填，这一项不画，后面的照常', async () => {
+  it('负责人是线上库的占位 N（真实库里 34 个项目是这样）：当作没填，这一项不画，后面的照常', async () => {
     const { renderer } = await mountProgress({ rows: rowsOf([deal('d1', '执行中', { deal_owner: 'N', team_members: [] })], runProgress('d1'), [], []) })
     expect(byClass(renderer, 'fa-cx-ov-fact').map(textOf)[0]).toBe('创始人程叙')
   })
@@ -327,14 +322,17 @@ describe('进展最上面的概览带', () => {
     expect(textOf(facts[0]!)).toContain('赛道')
   })
 
-  it('组件里写死的每个 fa-cx- 类名，内容区的样式文件里都有对应的规则', () => {
-    const defined = new Set([...readFileSync(`${rendererDir}fa-workbench/content/content.css`, 'utf8').matchAll(/\.([a-zA-Z][\w-]*)/g)].map((match) => match[1]!))
+  it('组件里写死的每个 fa-pt- 和 fa-cx- 类名，内容区的样式文件里都有对应的规则', () => {
+    const defined = new Set([
+      ...[...readFileSync(`${rendererDir}fa-workbench/content/content.css`, 'utf8').matchAll(/\.([a-zA-Z][\w-]*)/g)],
+      ...[...readFileSync(`${rendererDir}fa-workbench/content/content-extra.css`, 'utf8').matchAll(/\.([a-zA-Z][\w-]*)/g)],
+    ].map((match) => match[1]!))
     const used = new Set<string>()
-    for (const file of ['fa-workbench/content/StatusBlock.tsx', 'fa-workbench/content/ProgressOverview.tsx', 'fa-workbench/content/FaProjectContent.tsx']) {
+    for (const file of ['fa-workbench/content/StatusBlock.tsx', 'fa-workbench/content/ProgressOverview.tsx', 'fa-workbench/content/StageDetail.tsx', 'fa-workbench/content/ProgressBits.tsx', 'fa-workbench/content/FaProjectContent.tsx']) {
       const source = readFileSync(rendererDir + file, 'utf8')
       for (const match of source.matchAll(/className=(?:"([^"]*)"|\{`([^`]*)`\}|\{([^}]*)\})/g)) {
         for (const name of (match[1] ?? match[2] ?? match[3] ?? '').match(/[a-zA-Z][\w-]*/g) ?? []) {
-          if (name.startsWith('fa-cx-')) used.add(name)
+          if ((name.startsWith('fa-cx-') || name.startsWith('fa-pt-')) && !name.endsWith('-')) used.add(name)
         }
       }
     }

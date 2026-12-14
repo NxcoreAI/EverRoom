@@ -21,6 +21,10 @@
 
 /* ===== 区块标题里的计数和占位（名单和工作台的其他区块共用） ===== */
 
+/* 分区标题和标题里的数照原型 .sec-h h2 / .count：普通字体的标题，数用小一号的数字字体。 */
+.fa-sec > .fa-label { margin: 0 0 12px; color: var(--fa-ink); font: 650 15px/1.4 var(--fa-font); letter-spacing: -.01em; }
+.fa-sec > .fa-label .fa-label-n { color: var(--fa-ink-3); font: 550 12.5px/1.4 var(--fa-mono); }
+
 .fa-label-n {
   color: var(--fa-ink-3);
   font: 400 11.5px/1.4 var(--fa-mono);
@@ -397,8 +401,8 @@
   gap: 8px;
   margin: 0 0 10px 4px;
   color: var(--fa-ink-2);
-  font: 500 11.5px/1.4 var(--fa-mono);
-  letter-spacing: .04em;
+  font: 550 12.5px/1.4 var(--fa-font);
+  letter-spacing: 0;
 }
 
 .fa-sec {
@@ -771,8 +775,9 @@
 }
 
 .fa-who-name {
-  font-size: 18px;
-  font-weight: 600;
+  font-size: 17px;
+  font-weight: 650;
+  letter-spacing: -.01em;
   line-height: 1.3;
   overflow-wrap: anywhere;
 }

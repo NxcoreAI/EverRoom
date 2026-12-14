@@ -1,0 +1,1497 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>项目资料页改版 Demo · Perago</title>
+<style>
+/* ========== Perago 统一视觉令牌（对齐 tokens.css & fa-project-tabs-redesign.html） ========== */
+:root {
+  --paper: #ffffff;
+  --canvas: #f8f9fb;
+  --well: #f3f4f7;
+  --well-2: #e9ebf0;
+  --ink: #111216;
+  --ink-2: #525560;
+  --ink-3: #868a96;
+  --line: #eceef2;
+  --rule: #dfe2e9;
+
+  --live: #1d4ed8;
+  --live-ink: #1e40af;
+  --live-tint: #eef4ff;
+  --need: #de7e12;
+  --need-ink: #9b5200;
+  --need-tint: #fdf3e7;
+  --alert: #dc3e42;
+  --alert-ink: #c22e32;
+  --alert-tint: #fdecee;
+  --good: #168a4e;
+  --good-ink: #116d3d;
+  --good-tint: #eaf7f0;
+  --info: #2b5cd6;
+  --info-tint: #eef4ff;
+
+  --side-top: #ebf1f7;
+  --side-mid: #eff2f6;
+  --side-bottom: #ececf5;
+
+  --radius: 16px;
+  --radius-sm: 10px;
+  --font: -apple-system, BlinkMacSystemFont, "PingFang SC", "Helvetica Neue", "Microsoft YaHei", sans-serif;
+  --num: ui-rounded, "SF Pro Rounded", -apple-system, "PingFang SC", sans-serif;
+  --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+
+  --shadow-card: 0 1px 2px rgba(15, 23, 42, .035), 0 0 0 1px var(--line);
+  --shadow-hover: 0 6px 18px -10px rgba(15, 23, 42, .14), 0 0 0 1px var(--rule);
+  --ease: cubic-bezier(.2, .75, .2, 1);
+}
+
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body {
+  font: 14px/1.55 var(--font);
+  color: var(--ink);
+  background: var(--side-mid);
+  -webkit-font-smoothing: antialiased;
+}
+button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; text-align: inherit; }
+input, textarea, select { font: inherit; color: inherit; }
+:focus-visible { outline: 2px solid var(--live); outline-offset: 2px; border-radius: 6px; }
+.num { font-family: var(--num); font-variant-numeric: tabular-nums; }
+svg.i { width: 15px; height: 15px; flex: none; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+
+/* ========== 三栏工作台真实外壳 ========== */
+.app {
+  display: grid;
+  grid-template-columns: 236px minmax(0, 1fr) 390px;
+  height: 100vh;
+  transition: grid-template-columns .24s var(--ease);
+}
+.app.chat-closed {
+  grid-template-columns: 236px minmax(0, 1fr) 34px;
+}
+
+/* 左侧冷调侧栏 */
+.side {
+  background:
+    radial-gradient(120% 40% at 0 0, rgba(218, 233, 248, .72), transparent 60%),
+    radial-gradient(100% 40% at 100% 100%, rgba(226, 224, 244, .55), transparent 60%),
+    linear-gradient(180deg, var(--side-top), var(--side-mid) 50%, var(--side-bottom));
+  border-right: 1px solid rgba(15, 23, 42, .06);
+  padding: 14px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  overflow: hidden;
+}
+.brand { display: flex; align-items: center; gap: 8px; font-weight: 650; font-size: 14.5px; padding: 2px 6px 12px; color: #1e293b; }
+.brand-mark { width: 24px; height: 24px; border-radius: 8px; background: #23262b; color: #fff; display: grid; place-items: center; font-size: 12px; }
+.nav { display: flex; align-items: center; gap: 9px; height: 34px; padding: 0 10px; border-radius: 10px; color: #334155; font-size: 13px; }
+.nav:hover { background: rgba(255, 255, 255, .52); }
+.side h6 { margin: 16px 10px 6px; font-size: 11px; font-weight: 550; color: #8c9ab0; letter-spacing: .03em; }
+.proj { display: grid; grid-template-columns: 30px 1fr; gap: 1px 10px; align-items: center; padding: 7px 9px; border-radius: 11px; transition: background .12s; }
+.proj:hover { background: rgba(255, 255, 255, .48); }
+.proj.on { background: rgba(255, 255, 255, .88); box-shadow: 0 1px 3px rgba(15, 23, 42, .05); }
+.proj b { grid-row: span 2; width: 30px; height: 30px; border-radius: 9px; background: #dae6f2; display: grid; place-items: center; font-size: 12px; color: #1e293b; }
+.proj.on b { background: #1e293b; color: #fff; }
+.proj span { font-size: 13px; font-weight: 550; color: #1e293b; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.proj small { font-size: 11.5px; color: #64748b; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.side-foot { margin-top: auto; display: flex; align-items: center; justify-content: space-between; padding-top: 10px; }
+.side-pill { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 11px; border-radius: 999px; background: rgba(255, 255, 255, .86); box-shadow: 0 1px 2px rgba(15, 23, 42, .06); font-size: 12px; color: #334155; }
+
+/* 中间主工作区 */
+.stage {
+  background: var(--paper);
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  position: relative;
+}
+.scroller {
+  flex: 1;
+  overflow-y: auto;
+  scroll-behavior: smooth;
+}
+
+/* 顶部身份行 + 标签栏 */
+.head-wrap {
+  position: sticky;
+  top: 0;
+  z-index: 30;
+  background: rgba(255, 255, 255, .92);
+  backdrop-filter: saturate(1.5) blur(14px);
+  border-bottom: 1px solid var(--line);
+}
+.head-in { max-width: 980px; margin: 0 auto; padding: 14px 28px 0; }
+.idrow { display: flex; align-items: center; gap: 12px; }
+.who { display: flex; align-items: center; gap: 11px; min-width: 0; margin-right: auto; }
+.ava {
+  width: 34px; height: 34px; border-radius: 10px;
+  background: #1e293b;
+  color: #fff; display: grid; place-items: center;
+  font-weight: 650; font-size: 14px; flex: none;
+  box-shadow: 0 4px 12px -4px rgba(15, 23, 42, .28);
+}
+.who h1 { margin: 0; font-size: 16.5px; font-weight: 650; letter-spacing: -.015em; display: flex; align-items: center; gap: 8px; }
+.chip-state { display: inline-flex; align-items: center; gap: 5px; height: 21px; padding: 0 8px; border-radius: 999px; font-size: 11.5px; font-weight: 550; background: var(--live-tint); color: var(--live-ink); }
+.chip-state::before { content: ""; width: 5px; height: 5px; border-radius: 50%; background: currentColor; }
+
+.demo-bar { display: flex; align-items: center; gap: 6px; }
+.demo-tag { font-size: 11px; font-weight: 600; color: var(--live-ink); background: var(--live-tint); padding: 3px 8px; border-radius: 999px; }
+
+.tabs { display: flex; gap: 2px; margin-top: 8px; }
+.tab {
+  position: relative; height: 34px; padding: 0 11px;
+  font-size: 13px; color: var(--ink-2);
+  display: inline-flex; align-items: center; gap: 5px;
+  border-radius: 8px 8px 0 0; transition: color .14s, background .14s;
+}
+.tab:hover { color: var(--ink); background: var(--well); }
+.tab.on { color: var(--ink); font-weight: 600; }
+.tab.on::after {
+  content: ""; position: absolute; left: 10px; right: 10px; bottom: 0;
+  height: 2px; border-radius: 2px 2px 0 0; background: var(--ink);
+}
+
+/* ========== 资料页核心改版：顶部吸顶轻锚点条（替代 180px 左目录） ========== */
+.subnav-wrap {
+  position: sticky;
+  top: 89px;
+  z-index: 20;
+  background: rgba(255, 255, 255, .94);
+  backdrop-filter: blur(10px);
+  border-bottom: 1px solid var(--line);
+}
+.subnav {
+  max-width: 980px;
+  margin: 0 auto;
+  padding: 8px 28px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  overflow-x: auto;
+}
+.subnav button {
+  height: 28px;
+  padding: 0 11px;
+  border-radius: 999px;
+  font-size: 12.5px;
+  color: var(--ink-2);
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  transition: background .14s, color .14s;
+}
+.subnav button:hover { background: var(--well); color: var(--ink); }
+.subnav button.on { background: var(--ink); color: #fff; font-weight: 550; }
+.subnav button .cnt { font-size: 11px; opacity: .72; }
+.subnav .sp { margin-left: auto; display: flex; align-items: center; gap: 8px; }
+
+/* ========== 资料页正文容器 ========== */
+.dossier {
+  max-width: 980px;
+  margin: 0 auto;
+  padding: 20px 28px 96px;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+/* 通用按钮 */
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+  height: 30px; padding: 0 11px; border-radius: 8px;
+  font-size: 12.5px; font-weight: 500;
+  border: 1px solid var(--rule); background: var(--paper); color: var(--ink);
+  white-space: nowrap; transition: background .14s, border-color .14s;
+}
+.btn:hover { background: var(--well); border-color: #cfd3dd; }
+.btn.pri { background: var(--ink); border-color: var(--ink); color: #fff; }
+.btn.pri:hover { background: #262832; }
+.btn.soft { background: var(--live-tint); border-color: transparent; color: var(--live-ink); font-weight: 550; }
+.btn.soft:hover { background: #e6e2fd; }
+.btn.ghost { border-color: transparent; background: transparent; color: var(--ink-2); }
+.btn.ghost:hover { background: var(--well); color: var(--ink); }
+.btn.xs { height: 26px; padding: 0 9px; font-size: 12px; border-radius: 7px; }
+
+/* 统一卡片容器（彻底消灭 3 代补丁混搭） */
+.card {
+  background: var(--paper);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-card);
+  overflow: hidden;
+  scroll-margin-top: 148px;
+}
+.card-hd {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 20px;
+  border-bottom: 1px solid var(--line);
+}
+.card-title {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin: 0;
+  font-size: 14.5px;
+  font-weight: 650;
+  letter-spacing: -.01em;
+}
+.card-sub { font-size: 12px; font-weight: 450; color: var(--ink-3); }
+.card-acts { display: flex; align-items: center; gap: 8px; }
+.card-bd { padding: 16px 20px; }
+
+/* ========== 1. 顶部项目核心抬头 + 财务锚点卡 ========== */
+.hero-card {
+  background: var(--paper);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-card);
+  overflow: hidden;
+}
+.hero-top {
+  display: flex;
+  align-items: flex-start;
+  gap: 16px;
+  padding: 18px 20px 16px;
+}
+.hero-logo {
+  position: relative;
+  width: 52px; height: 52px; border-radius: 14px; flex: none;
+  background: #1e293b;
+  color: #fff; display: grid; place-items: center;
+  font-size: 19px; font-weight: 700;
+  box-shadow: 0 6px 16px -6px rgba(15, 23, 42, .3);
+  cursor: pointer;
+}
+.hero-logo::after {
+  content: "换图";
+  position: absolute; inset: 0; border-radius: 14px;
+  background: rgba(17, 18, 22, .62); color: #fff;
+  display: grid; place-items: center; font-size: 11px; font-weight: 500;
+  opacity: 0; transition: opacity .15s;
+}
+.hero-logo:hover::after { opacity: 1; }
+.hero-meta { min-width: 0; flex: 1; }
+.hero-kicker {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px;
+  margin-bottom: 5px;
+}
+.meta-chip {
+  display: inline-flex; align-items: center; gap: 4px;
+  height: 21px; padding: 0 8px; border-radius: 6px;
+  background: var(--well); color: var(--ink-2);
+  font-size: 11.5px; font-weight: 500;
+}
+.meta-chip.code { font-family: var(--mono); font-size: 11px; letter-spacing: .02em; }
+.meta-chip.live { background: var(--live-tint); color: var(--live-ink); }
+.hero-blurb {
+  font-size: 15px; font-weight: 600; line-height: 1.5; color: var(--ink);
+  padding: 3px 6px; margin: -3px -6px; border-radius: 7px;
+  cursor: text; transition: background .14s;
+}
+.hero-blurb:hover { background: var(--well); }
+.hero-blurb-edit {
+  width: 100%; padding: 6px 9px; border-radius: 8px;
+  border: 1.5px solid var(--live); background: #fff;
+  font-size: 14.5px; font-weight: 550; line-height: 1.45; outline: none;
+}
+
+/* 4 格财务锚点带 */
+.kpi-strip {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  border-top: 1px solid var(--line);
+  background: var(--canvas);
+}
+.kpi {
+  padding: 13px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  border-right: 1px solid var(--line);
+}
+.kpi:last-child { border-right: 0; }
+.kpi-k { font-size: 11.5px; color: var(--ink-3); display: flex; align-items: center; justify-content: space-between; }
+.kpi-v { font-size: 18px; font-weight: 700; letter-spacing: -.02em; color: var(--ink); line-height: 1.25; }
+.kpi-v.accent { color: var(--live-ink); }
+.kpi-sub { font-size: 11.5px; color: var(--ink-2); display: flex; align-items: center; gap: 6px; margin-top: 1px; }
+.mini-bar { flex: 1; height: 4px; border-radius: 99px; background: var(--well-2); overflow: hidden; max-width: 72px; }
+.mini-bar i { display: block; height: 100%; border-radius: 99px; background: var(--good); transition: width .3s var(--ease); }
+
+/* ========== 2. 核心文件 & 资料库（高频前置） ========== */
+.pinned-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  padding: 14px 20px;
+  background: var(--canvas);
+  border-bottom: 1px solid var(--line);
+}
+.pin-card {
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 11px 13px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  transition: border-color .15s, box-shadow .15s, transform .15s;
+}
+.pin-card:hover { border-color: #cfd3dd; box-shadow: 0 6px 14px -10px rgba(15, 23, 42, .16); transform: translateY(-1px); }
+.pin-top { display: flex; align-items: center; gap: 8px; }
+.ftype {
+  width: 28px; height: 28px; border-radius: 8px; flex: none;
+  display: grid; place-items: center; font-size: 10.5px; font-weight: 700; letter-spacing: -.02em;
+}
+.ftype.pdf { background: #fdecee; color: #c22e32; }
+.ftype.xls { background: #eaf7f0; color: #116d3d; }
+.ftype.doc { background: var(--live-tint); color: var(--live-ink); }
+.ftype.web { background: var(--well); color: var(--ink-2); }
+.pin-tag {
+  margin-left: auto;
+  font-size: 11px; font-weight: 600; padding: 1px 7px; border-radius: 999px;
+  background: var(--live-tint); color: var(--live-ink);
+}
+.pin-name {
+  font-size: 13px; font-weight: 600; color: var(--ink); line-height: 1.35;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+  cursor: pointer;
+}
+.pin-name:hover { color: var(--live-ink); }
+.pin-foot {
+  margin-top: auto;
+  display: flex; align-items: center; justify-content: space-between;
+  font-size: 11.5px; color: var(--ink-3);
+}
+.pin-acts { display: flex; gap: 4px; }
+.pin-act {
+  height: 23px; padding: 0 7px; border-radius: 6px;
+  font-size: 11.5px; font-weight: 500; color: var(--ink-2);
+  background: var(--well); transition: background .12s, color .12s;
+}
+.pin-act:hover { background: var(--well-2); color: var(--ink); }
+.pin-act.ai { background: var(--live-tint); color: var(--live-ink); }
+.pin-act.ai:hover { background: #e4e0fc; }
+
+/* 筛选条 */
+.mat-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 11px 20px;
+  border-bottom: 1px solid var(--line);
+}
+.seg {
+  display: inline-flex;
+  background: var(--well);
+  padding: 2px;
+  border-radius: 8px;
+  gap: 2px;
+}
+.seg button {
+  height: 25px; padding: 0 10px; border-radius: 6px;
+  font-size: 12px; color: var(--ink-2); transition: all .14s;
+}
+.seg button:hover { color: var(--ink); }
+.seg button.on { background: var(--paper); color: var(--ink); font-weight: 600; box-shadow: 0 1px 2px rgba(15, 23, 42, .08); }
+
+.mat-search {
+  margin-left: auto;
+  display: flex; align-items: center; gap: 6px;
+  height: 28px; width: 176px; padding: 0 9px;
+  border: 1px solid var(--rule); border-radius: 8px; background: var(--paper);
+  color: var(--ink-3);
+}
+.mat-search:focus-within { border-color: var(--live); box-shadow: 0 0 0 3px rgba(99, 85, 232, .1); }
+.mat-search input { border: 0; outline: 0; background: none; font-size: 12px; color: var(--ink); width: 100%; }
+.mat-year {
+  height: 28px; padding: 0 8px; border: 1px solid var(--rule); border-radius: 8px;
+  background: var(--paper); font-size: 12px; color: var(--ink-2); cursor: pointer;
+}
+
+/* 文件清单行 */
+.mat-list { padding: 4px 12px 10px; }
+.mat-year-hd {
+  padding: 10px 8px 4px;
+  font-size: 11px; font-weight: 600; color: var(--ink-3); letter-spacing: .04em;
+}
+.mat-row {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 11px;
+  padding: 9px 8px;
+  border-radius: 10px;
+  transition: background .12s;
+}
+.mat-row:hover { background: var(--canvas); }
+.mat-main { min-width: 0; }
+.mat-title-line { display: flex; align-items: center; gap: 7px; min-width: 0; }
+.mat-name {
+  font-size: 13.5px; font-weight: 500; color: var(--ink);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer;
+}
+.mat-name:hover { color: var(--live-ink); text-decoration: underline; text-underline-offset: 3px; }
+.badge-cur { font-size: 10.5px; font-weight: 600; padding: 1px 6px; border-radius: 5px; background: var(--live-tint); color: var(--live-ink); flex: none; }
+.badge-kind { font-size: 11px; padding: 1px 6px; border-radius: 5px; background: var(--well); color: var(--ink-2); flex: none; }
+.mat-sub { display: flex; align-items: center; gap: 8px; margin-top: 2px; font-size: 11.5px; color: var(--ink-3); }
+.mat-sub button { color: var(--ink-2); text-decoration: underline; text-decoration-color: var(--rule); text-underline-offset: 2px; }
+.mat-sub button:hover { color: var(--live-ink); text-decoration-color: var(--live); }
+.mat-acts { display: flex; align-items: center; gap: 4px; opacity: .72; transition: opacity .14s; }
+.mat-row:hover .mat-acts { opacity: 1; }
+
+.dist-box {
+  grid-column: 2 / -1;
+  margin-top: 4px;
+  padding: 8px 12px;
+  border-radius: 9px;
+  background: var(--well);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 12px;
+}
+.dist-row { display: flex; align-items: center; gap: 10px; color: var(--ink-2); }
+.dist-row b { font-weight: 550; color: var(--ink); }
+.dist-row time { margin-left: auto; color: var(--ink-3); font-size: 11.5px; }
+
+/* ========== 3. 投资逻辑与立项判断卡 ========== */
+.thesis-quote {
+  margin: 0 0 16px;
+  padding: 11px 14px;
+  border-left: 3px solid var(--live);
+  border-radius: 0 10px 10px 0;
+  background: var(--canvas);
+  font-size: 13.5px;
+  line-height: 1.7;
+  color: var(--ink);
+  cursor: text;
+}
+.thesis-quote:hover { background: var(--well); }
+
+.verdict-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 16px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--line);
+}
+.verdict-seg {
+  display: inline-flex;
+  padding: 3px;
+  border-radius: 999px;
+  background: var(--well);
+  gap: 3px;
+}
+.verdict-seg button {
+  height: 27px; padding: 0 14px; border-radius: 999px;
+  font-size: 12.5px; font-weight: 600; color: var(--ink-2);
+  transition: all .16s;
+}
+.verdict-seg button.on-invest { background: var(--good); color: #fff; }
+.verdict-seg button.on-watch { background: var(--need); color: #fff; }
+.verdict-seg button.on-pass { background: var(--ink-2); color: #fff; }
+.verdict-meta { display: flex; align-items: center; gap: 16px; margin-left: auto; font-size: 12px; color: var(--ink-3); }
+.verdict-meta b { color: var(--ink); font-weight: 550; margin-left: 4px; }
+
+.judge-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+  gap: 18px;
+  margin-top: 14px;
+}
+.judge-col-k { font-size: 11.5px; font-weight: 600; color: var(--ink-3); margin-bottom: 8px; letter-spacing: .02em; }
+.reasons { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 7px; }
+.reasons li { display: flex; align-items: baseline; gap: 9px; font-size: 13px; line-height: 1.55; }
+.reasons .idx {
+  width: 18px; height: 18px; border-radius: 6px; flex: none;
+  background: var(--well); color: var(--ink-2);
+  display: grid; place-items: center; font-size: 11px; font-weight: 600;
+}
+.risk-box {
+  padding: 11px 13px;
+  border-radius: 11px;
+  background: var(--need-tint);
+  border: 1px solid rgba(222, 126, 18, .18);
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: #6b3b06;
+}
+.risk-box strong { display: block; font-size: 11.5px; color: var(--need-ink); margin-bottom: 4px; }
+
+/* 五维评分折叠条 */
+.score-toggle {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+.score-summary {
+  width: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 18px;
+  padding: 6px 8px;
+  margin: 0 -8px;
+  border-radius: 9px;
+  font-size: 12.5px;
+  color: var(--ink-2);
+  transition: background .14s;
+}
+.score-summary:hover { background: var(--canvas); color: var(--ink); }
+.score-pill { font-weight: 650; color: var(--live-ink); background: var(--live-tint); padding: 2px 8px; border-radius: 999px; font-size: 12px; }
+.score-mini-bars { display: flex; align-items: center; gap: 12px; margin-left: auto; }
+.smb { display: flex; align-items: center; gap: 5px; font-size: 11.5px; color: var(--ink-3); }
+.smb-track { width: 32px; height: 4px; border-radius: 99px; background: var(--well-2); overflow: hidden; }
+.smb-track i { display: block; height: 100%; background: var(--live); border-radius: 99px; }
+.score-detail {
+  margin-top: 10px;
+  padding: 12px 14px;
+  border-radius: 11px;
+  background: var(--canvas);
+  border: 1px solid var(--line);
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px 16px;
+  font-size: 12.5px;
+}
+.sd-item span { display: block; font-size: 11px; color: var(--ink-3); }
+.sd-item b { font-weight: 550; color: var(--ink); }
+
+/* ========== 4. 交割明细 + FA 协议条款（合并去重） ========== */
+.tbl-wrap { overflow-x: auto; }
+.c-tbl {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+.c-tbl th {
+  text-align: left;
+  padding: 10px 12px;
+  font-size: 11.5px;
+  font-weight: 550;
+  color: var(--ink-3);
+  background: var(--canvas);
+  border-bottom: 1px solid var(--line);
+  white-space: nowrap;
+}
+.c-tbl th.r, .c-tbl td.r { text-align: right; }
+.c-tbl td {
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--line);
+  vertical-align: middle;
+}
+.c-tbl tbody tr:hover { background: #fafbfd; }
+.c-tbl th:first-child, .c-tbl td:first-child { padding-left: 20px; }
+.c-tbl th:last-child, .c-tbl td:last-child { padding-right: 20px; }
+.c-firm { font-weight: 550; color: var(--ink); }
+.c-type {
+  display: inline-block; padding: 1px 7px; border-radius: 5px;
+  background: var(--well); color: var(--ink-2); font-size: 11.5px;
+}
+.c-edit {
+  display: inline-block; min-width: 54px; padding: 2px 6px; margin: -2px -6px;
+  border-radius: 6px; cursor: text; transition: background .12s;
+}
+.c-edit:hover { background: var(--well); }
+.c-edit-inp {
+  width: 76px; text-align: right; padding: 2px 6px;
+  border: 1.5px solid var(--live); border-radius: 6px; outline: none; background: #fff;
+}
+.c-fee { font-weight: 650; color: var(--live-ink); }
+.c-del { color: var(--ink-3); font-size: 12px; padding: 3px 6px; border-radius: 6px; }
+.c-del:hover { color: var(--alert-ink); background: var(--alert-tint); }
+.c-tbl tfoot td {
+  background: var(--canvas);
+  border-bottom: 0;
+  font-weight: 650;
+  padding-top: 11px;
+  padding-bottom: 11px;
+}
+.c-tbl tfoot .c-weight { font-weight: 500; font-size: 11.5px; color: var(--ink-2); }
+
+/* 紧贴交割表下方的 FA 协议条款带（零重复） */
+.terms-band {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  border-top: 1px solid var(--line);
+  background: var(--paper);
+}
+.term-cell {
+  padding: 13px 16px;
+  border-right: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.term-cell:first-child { padding-left: 20px; }
+.term-cell:last-child { border-right: 0; padding-right: 20px; }
+.term-k { font-size: 11px; color: var(--ink-3); }
+.term-v { font-size: 13px; font-weight: 550; color: var(--ink); display: flex; align-items: center; gap: 6px; }
+.term-pill { font-size: 11px; font-weight: 600; padding: 1px 6px; border-radius: 5px; background: var(--good-tint); color: var(--good-ink); }
+.term-warn { font-size: 11px; font-weight: 550; color: var(--need-ink); }
+
+/* ========== 5. 公司与项目团队（统一双栏，消灭三层套娃） ========== */
+.two-col {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.col-pane {
+  padding: 16px 20px;
+}
+.col-pane:first-child { border-right: 1px solid var(--line); }
+.pane-k {
+  font-size: 11.5px; font-weight: 600; color: var(--ink-3);
+  margin-bottom: 10px; letter-spacing: .02em;
+}
+.kv-list { display: flex; flex-direction: column; }
+.kv {
+  display: flex; align-items: center; justify-content: space-between; gap: 14px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--line);
+  font-size: 13px;
+}
+.kv:last-child { border-bottom: 0; }
+.kv-k { color: var(--ink-2); flex: none; font-size: 12.5px; }
+.kv-v { color: var(--ink); text-align: right; min-width: 0; font-weight: 500; }
+.person-chips { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 5px; }
+.p-chip {
+  display: inline-flex; align-items: center; gap: 5px;
+  height: 24px; padding: 0 8px 0 4px; border-radius: 999px;
+  background: var(--well); font-size: 12px; color: var(--ink);
+}
+.p-ava {
+  width: 18px; height: 18px; border-radius: 999px;
+  background: #dbe4f3; color: #2b3a55;
+  display: grid; place-items: center; font-size: 10px; font-weight: 650;
+}
+.p-chip.lead .p-ava { background: var(--live); color: #fff; }
+.p-chip .rm { color: var(--ink-3); font-size: 12px; margin-left: 2px; line-height: 1; }
+.p-chip .rm:hover { color: var(--alert-ink); }
+.inline-val {
+  display: inline-block; padding: 2px 6px; margin: -2px -6px;
+  border-radius: 6px; cursor: text; transition: background .12s;
+}
+.inline-val:hover { background: var(--well); }
+
+/* ========== 右侧对话栏（真实语境 + 可折叠） ========== */
+.chat-pane {
+  border-left: 1px solid var(--line);
+  background: var(--paper);
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow: hidden;
+}
+.chat-hd {
+  height: 44px; padding: 0 14px;
+  border-bottom: 1px solid var(--line);
+  display: flex; align-items: center; justify-content: space-between;
+  font-size: 12.5px; font-weight: 600; color: var(--ink-2);
+}
+.chat-body {
+  flex: 1; overflow-y: auto; padding: 16px;
+  display: flex; flex-direction: column; gap: 12px;
+  font-size: 13px; line-height: 1.65; color: var(--ink-2);
+}
+.msg-ai { color: var(--ink); }
+.msg-ai h4 { margin: 0 0 6px; font-size: 13.5px; font-weight: 650; }
+.msg-ai p { margin: 0 0 8px; }
+.msg-user {
+  align-self: flex-end; max-width: 86%;
+  padding: 8px 12px; border-radius: 12px 12px 4px 12px;
+  background: var(--well); color: var(--ink); font-size: 13px;
+}
+.chat-foot {
+  padding: 12px 14px; border-top: 1px solid var(--line);
+}
+.composer {
+  display: flex; align-items: center; gap: 8px;
+  padding: 8px 10px; border: 1px solid var(--rule); border-radius: 12px;
+  background: var(--canvas);
+}
+.composer input { flex: 1; border: 0; outline: 0; background: none; font-size: 13px; }
+.chat-edge {
+  display: none;
+  border-left: 1px solid var(--line);
+  background: var(--paper);
+  align-items: center; justify-content: center;
+}
+.app.chat-closed .chat-pane { display: none; }
+.app.chat-closed .chat-edge { display: flex; }
+
+/* 轻提示 Toast */
+.toast {
+  position: fixed; bottom: 22px; left: 50%; transform: translateX(-50%) translateY(16px);
+  background: var(--ink); color: #fff; font-size: 12.5px;
+  padding: 8px 15px; border-radius: 999px;
+  box-shadow: 0 10px 28px -8px rgba(15, 23, 42, .4);
+  opacity: 0; pointer-events: none; transition: all .2s var(--ease); z-index: 90;
+}
+.toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+/* 响应式：窄屏下自动收拢 */
+@media (max-width: 1120px) {
+  .app { grid-template-columns: 210px minmax(0, 1fr) 330px; }
+  .kpi-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .kpi:nth-child(2) { border-right: 0; }
+  .kpi:nth-child(1), .kpi:nth-child(2) { border-bottom: 1px solid var(--line); }
+  .pinned-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .terms-band { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@media (max-width: 820px) {
+  .app { grid-template-columns: 1fr; }
+  .side, .chat-pane, .chat-edge { display: none !important; }
+  .judge-grid, .two-col { grid-template-columns: 1fr; }
+  .col-pane:first-child { border-right: 0; border-bottom: 1px solid var(--line); }
+  .pinned-grid { grid-template-columns: 1fr; }
+}
+</style>
+</head>
+<body>
+
+<div class="app" id="app">
+  <!-- 左侧 Perago 侧栏 -->
+  <aside class="side">
+    <div class="brand">
+      <span class="brand-mark">P</span>
+      <span>Perago</span>
+    </div>
+    <button class="nav">首页</button>
+    <button class="nav">投资人</button>
+    <button class="nav">日程</button>
+    <h6>近期项目</h6>
+    <button class="proj on">
+      <b>星</b>
+      <span>星辰具身智能</span>
+      <small>执行中 · 机构路演</small>
+    </button>
+    <button class="proj">
+      <b>光</b>
+      <span>光子算力芯片</span>
+      <small>执行中 · TS 谈判</small>
+    </button>
+    <button class="proj">
+      <b>深</b>
+      <span>深海氢能装备</span>
+      <small>立项评估 · 准备 IC</small>
+    </button>
+    <div class="side-foot">
+      <span class="side-pill">已连 3 个应用</span>
+    </div>
+  </aside>
+
+  <!-- 中间主工作区 -->
+  <main class="stage">
+    <div class="scroller" id="scroller">
+      <!-- 顶部项目身份行 + 标签 -->
+      <header class="head-wrap">
+        <div class="head-in">
+          <div class="idrow">
+            <div class="who">
+              <div class="ava">星</div>
+              <h1>
+                星辰具身智能
+                <span class="chip-state">执行中</span>
+              </h1>
+            </div>
+            <div class="demo-bar">
+              <span class="demo-tag">资料页改版 Demo</span>
+              <button class="btn xs" id="toggleChatBtn" title="体验窄屏/宽屏自适应">收起对话栏</button>
+            </div>
+          </div>
+          <nav class="tabs" aria-label="项目标签">
+            <button class="tab">概览</button>
+            <button class="tab">进展</button>
+            <button class="tab">投资人</button>
+            <button class="tab on" aria-selected="true">资料</button>
+            <button class="tab">动态</button>
+            <button class="tab">Wiki</button>
+          </nav>
+        </div>
+      </header>
+
+      <!-- 顶部吸顶锚点条（替代原 180px 左目录，释放横向空间） -->
+      <div class="subnav-wrap">
+        <nav class="subnav" id="subnav" aria-label="资料页区块导航">
+          <button class="on" data-jump="sec-files">核心文件 <span class="cnt num">6</span></button>
+          <button data-jump="sec-logic">投资逻辑与立项</button>
+          <button data-jump="sec-closing">交割与协议 <span class="cnt num" id="navClosingCnt">2</span></button>
+          <button data-jump="sec-team">公司与团队</button>
+          <div class="sp">
+            <button class="btn xs" onclick="toast('已打开会议导入选择器')">导入会议</button>
+            <button class="btn xs pri" onclick="toast('已打开 PDF 上传对话框')">+ 上传文件</button>
+          </div>
+        </nav>
+      </div>
+
+      <!-- 资料页正文 -->
+      <div class="dossier">
+        <!-- 1. Hero：项目核心抬头 + 4 格财务锚点条 -->
+        <section class="hero-card" aria-label="项目核心摘要">
+          <div class="hero-top">
+            <div class="hero-logo" onclick="toast('点击选择新项目 Logo 图片')">星</div>
+            <div class="hero-meta">
+              <div class="hero-kicker">
+                <span class="meta-chip code">PRJ-2026-041</span>
+                <span class="meta-chip live">A+ 轮</span>
+                <span class="meta-chip">具身智能 / 工业机械臂</span>
+                <span class="meta-chip">独家 FA</span>
+              </div>
+              <div class="hero-blurb" id="blurbDisplay" title="点击直接编辑一句话简介">
+                国内首个实现亚毫米级力控装配的通用人形机械臂团队，已获比亚迪、宁德时代 3 条产线复购订单。
+              </div>
+            </div>
+          </div>
+
+          <div class="kpi-strip num">
+            <div class="kpi">
+              <span class="kpi-k">拟融资金额</span>
+              <span class="kpi-v">1.5 – 2.0 亿</span>
+              <span class="kpi-sub">目标估值 12 亿（投前）</span>
+            </div>
+            <div class="kpi">
+              <span class="kpi-k">已交割总额</span>
+              <span class="kpi-v" id="kpiClosed">8,500 万</span>
+              <span class="kpi-sub">
+                <span id="kpiPct">57%</span>
+                <span class="mini-bar"><i id="kpiBar" style="width: 57%"></i></span>
+              </span>
+            </div>
+            <div class="kpi">
+              <span class="kpi-k">预计顾问费 <span id="kpiRateTag">2.5%</span></span>
+              <span class="kpi-v accent" id="kpiFee">212.5 万</span>
+              <span class="kpi-sub">按已交割机构实算</span>
+            </div>
+            <div class="kpi">
+              <span class="kpi-k">协议有效期</span>
+              <span class="kpi-v">剩 142 天</span>
+              <span class="kpi-sub">2027-05-05 到期</span>
+            </div>
+          </div>
+        </section>
+
+        <!-- 2. 核心文件 & 资料库（高频刚需前置） -->
+        <section class="card" id="sec-files" aria-label="项目文件与资料">
+          <div class="card-hd">
+            <h2 class="card-title">项目文件与资料 <span class="card-sub num" id="matCountLabel">共 6 份</span></h2>
+            <div class="card-acts">
+              <button class="btn xs ghost" onclick="toast('已刷新文件库索引')">刷新</button>
+              <button class="btn xs pri" onclick="toast('已打开 PDF 上传对话框')">+ 上传 BP / 模型</button>
+            </div>
+          </div>
+
+          <!-- Pinned 当前核心版本卡片 -->
+          <div class="pinned-grid">
+            <div class="pin-card">
+              <div class="pin-top">
+                <span class="ftype pdf">PDF</span>
+                <span class="card-sub">BP · v3.2</span>
+                <span class="pin-tag">当前版</span>
+              </div>
+              <div class="pin-name" onclick="toast('原位预览：星辰具身智能_A+轮_BP_v3.2.pdf')">星辰具身智能_A+轮_BP_v3.2.pdf</div>
+              <div class="pin-foot">
+                <span class="num">12-09 · 已分发 14 家</span>
+                <span class="pin-acts">
+                  <button class="pin-act" onclick="toast('原位预览 BP')">预览</button>
+                  <button class="pin-act ai" onclick="askAi('帮我核对最新版 BP v3.2 里的订单数据和财务模型是否一致')">问 AI</button>
+                </span>
+              </div>
+            </div>
+
+            <div class="pin-card">
+              <div class="pin-top">
+                <span class="ftype pdf">PDF</span>
+                <span class="card-sub">Teaser · v2</span>
+                <span class="pin-tag">当前版</span>
+              </div>
+              <div class="pin-name" onclick="toast('原位预览：星辰具身智能_匿名概要_Teaser.pdf')">星辰具身智能_匿名概要_Teaser.pdf</div>
+              <div class="pin-foot">
+                <span class="num">11-28 · 已分发 29 家</span>
+                <span class="pin-acts">
+                  <button class="pin-act" onclick="toast('原位预览 Teaser')">预览</button>
+                  <button class="pin-act ai" onclick="askAi('基于当前 Teaser 写一段 120 字微信推介文案')">问 AI</button>
+                </span>
+              </div>
+            </div>
+
+            <div class="pin-card">
+              <div class="pin-top">
+                <span class="ftype xls">XLS</span>
+                <span class="card-sub">财务模型</span>
+                <span class="pin-tag">最新</span>
+              </div>
+              <div class="pin-name" onclick="toast('原位预览：2025-2028_三表财务预测模型.xlsx')">2025-2028_三表财务预测模型.xlsx</div>
+              <div class="pin-foot">
+                <span class="num">12-11 · 本地文件</span>
+                <span class="pin-acts">
+                  <button class="pin-act" onclick="toast('原位预览财务模型')">预览</button>
+                  <button class="pin-act ai" onclick="askAi('检查 2025-2028 财务模型里毛利率假设和现金流拐点')">问 AI</button>
+                </span>
+              </div>
+            </div>
+          </div>
+
+          <!-- 筛选工具条 -->
+          <div class="mat-bar">
+            <div class="seg" id="srcFilter">
+              <button class="on" data-src="all">全部</button>
+              <button data-src="project">项目文件</button>
+              <button data-src="doc">云文档</button>
+              <button data-src="file">文件</button>
+              <button data-src="web">剪藏</button>
+            </div>
+            <div class="mat-search">
+              <svg class="i" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+              <input id="matSearchInput" placeholder="搜索文件名..." />
+            </div>
+            <select class="mat-year" id="yearFilter" aria-label="按年份筛选">
+              <option value="all">全部年份</option>
+              <option value="2026">2026 年</option>
+              <option value="2025">2025 年</option>
+            </select>
+          </div>
+
+          <!-- 文件列表 -->
+          <div class="mat-list" id="matList"></div>
+        </section>
+
+        <!-- 3. 投资逻辑与立项判断卡 -->
+        <section class="card" id="sec-logic" aria-label="投资逻辑与立项判断">
+          <div class="card-hd">
+            <h2 class="card-title">投资逻辑与立项判断</h2>
+            <div class="card-acts">
+              <button class="btn xs ghost" id="editThesisBtn">编辑逻辑</button>
+            </div>
+          </div>
+          <div class="card-bd">
+            <p class="thesis-quote" id="thesisText" title="点击编辑投资逻辑">
+              团队核心来自中科院自动化所与大疆电机部，自研六维力矩传感器成本仅为海外方案 1/4；已切入新能源车总装线非标精密插接场景，单机回本周期 14 个月，具备先发量产壁垒与强现金流属性。
+            </p>
+
+            <div class="verdict-bar">
+              <span class="card-sub">立项结论</span>
+              <div class="verdict-seg" id="verdictSeg">
+                <button data-v="invest" class="on-invest">投 / 接</button>
+                <button data-v="watch">观察</button>
+                <button data-v="pass">不接</button>
+              </div>
+              <div class="verdict-meta num">
+                <span>决策人 <b>陈明远</b></span>
+                <span>决定日期 <b>2026-10-18</b></span>
+                <span>竞争 FA <b>华兴（已退出）</b></span>
+              </div>
+            </div>
+
+            <div class="judge-grid">
+              <div>
+                <div class="judge-col-k">核心判断理由（3 条）</div>
+                <ol class="reasons">
+                  <li><span class="idx num">1</span><span>头部车企产线已落地 32 台，复购率与稼动率数据可交叉验证。</span></li>
+                  <li><span class="idx num">2</span><span>核心零部件（力控模组+关节电机）自研率 85%，毛利率高于同行 18pp。</span></li>
+                  <li><span class="idx num">3</span><span>本轮领投方已锁定产业资本，跟投份额市场稀缺度高。</span></li>
+                </ol>
+              </div>
+              <div>
+                <div class="judge-col-k">关键风险提示</div>
+                <div class="risk-box">
+                  <strong>需在尽调阶段重点核实</strong>
+                  前两大客户营收占比达 71%，存在单一大客户账期拉长风险；2026 Q4 产能扩建需额外 2,500 万资本开支。
+                </div>
+              </div>
+            </div>
+
+            <!-- 五维评分紧凑摘要 + 展开详情 -->
+            <div class="score-toggle">
+              <button class="score-summary" id="scoreToggleBtn" aria-expanded="false">
+                <svg class="i" id="scoreChevron" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></svg>
+                <span>立项评估构成</span>
+                <span class="score-pill num">综合 88 分</span>
+                <span class="score-mini-bars">
+                  <span class="smb">行业<span class="smb-track"><i style="width:90%"></i></span></span>
+                  <span class="smb">团队<span class="smb-track"><i style="width:95%"></i></span></span>
+                  <span class="smb">壁垒<span class="smb-track"><i style="width:85%"></i></span></span>
+                  <span class="smb">财务<span class="smb-track"><i style="width:80%"></i></span></span>
+                  <span class="smb">估值<span class="smb-track"><i style="width:90%"></i></span></span>
+                </span>
+              </button>
+              <div class="score-detail" id="scoreDetail" hidden>
+                <div class="sd-item"><span>立项会日期</span><b class="num">2026-10-16</b></div>
+                <div class="sd-item"><span>我方参会人</span><b>陈明远、林致远、周晓</b></div>
+                <div class="sd-item"><span>客户参会人</span><b>张屹（CEO）、王博（CTO）</b></div>
+                <div class="sd-item"><span>核心老股东</span><b>红杉种子（18%，跟投）</b></div>
+                <div class="sd-item"><span>预期融资金额</span><b class="num">1.8 亿</b></div>
+                <div class="sd-item"><span>预期投前估值</span><b class="num">12.0 亿</b></div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 4. 交割明细与 FA 协议（合并去重，整宽舒展表格） -->
+        <section class="card" id="sec-closing" aria-label="交割明细与协议条款">
+          <div class="card-hd">
+            <h2 class="card-title">交割明细与 FA 协议 <span class="card-sub num" id="closingCountSub">2 家已确认</span></h2>
+            <div class="card-acts">
+              <select class="mat-year" id="addFirmSelect" aria-label="添加交割机构">
+                <option value="">+ 添加交割机构</option>
+                <option value="高瓴创投">高瓴创投</option>
+                <option value="经纬创投">经纬创投</option>
+                <option value="宁德产业基金">宁德产业基金</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="tbl-wrap">
+            <table class="c-tbl num">
+              <thead>
+                <tr>
+                  <th>投资机构</th>
+                  <th>类型</th>
+                  <th class="r">投资额（万）</th>
+                  <th class="r">可收费额（万）</th>
+                  <th class="r">费率</th>
+                  <th class="r">顾问费（万）</th>
+                  <th class="r"></th>
+                </tr>
+              </thead>
+              <tbody id="closingBody"></tbody>
+              <tfoot id="closingFoot"></tfoot>
+            </table>
+          </div>
+
+          <!-- 紧贴下方的 FA 协议条款带（原重复的到期日/外部来源合并至此，一处真源） -->
+          <div class="terms-band num">
+            <div class="term-cell">
+              <span class="term-k">FA 签约日</span>
+              <span class="term-v">2026-11-05</span>
+            </div>
+            <div class="term-cell">
+              <span class="term-k">协议到期日</span>
+              <span class="term-v">2027-05-05 <span class="term-warn">剩 142 天</span></span>
+            </div>
+            <div class="term-cell">
+              <span class="term-k">独家条款</span>
+              <span class="term-v"><span class="term-pill">独家</span> 6 个月</span>
+            </div>
+            <div class="term-cell">
+              <span class="term-k">协议费率</span>
+              <span class="term-v">2.5% 现金</span>
+            </div>
+            <div class="term-cell">
+              <span class="term-k">外部来源</span>
+              <span class="term-v">老股东引荐</span>
+            </div>
+          </div>
+        </section>
+
+        <!-- 5. 公司与项目团队（统一双栏，彻底告别三层套娃） -->
+        <section class="card" id="sec-team" aria-label="公司与项目团队">
+          <div class="card-hd">
+            <h2 class="card-title">公司与项目团队</h2>
+            <div class="card-acts">
+              <button class="btn xs ghost" id="addMemberBtn">+ 添加成员</button>
+            </div>
+          </div>
+          <div class="two-col">
+            <div class="col-pane">
+              <div class="pane-k">项目团队与来源</div>
+              <div class="kv-list">
+                <div class="kv">
+                  <span class="kv-k">项目负责人</span>
+                  <span class="kv-v">
+                    <span class="p-chip lead"><span class="p-ava">陈</span>陈明远</span>
+                  </span>
+                </div>
+                <div class="kv">
+                  <span class="kv-k">团队成员</span>
+                  <span class="kv-v">
+                    <span class="person-chips" id="teamChips"></span>
+                  </span>
+                </div>
+                <div class="kv">
+                  <span class="kv-k">内部引荐</span>
+                  <span class="kv-v"><span class="inline-val" contenteditable="true" spellcheck="false">赵雪</span></span>
+                </div>
+                <div class="kv">
+                  <span class="kv-k">启动日期</span>
+                  <span class="kv-v num">2026-10-22</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="col-pane">
+              <div class="pane-k">公司与创始人</div>
+              <div class="kv-list">
+                <div class="kv">
+                  <span class="kv-k">公司全称</span>
+                  <span class="kv-v"><span class="inline-val" contenteditable="true" spellcheck="false">深圳星辰具身智能科技有限公司</span></span>
+                </div>
+                <div class="kv">
+                  <span class="kv-k">创始人</span>
+                  <span class="kv-v"><span class="inline-val" contenteditable="true" spellcheck="false">张屹（CEO）</span></span>
+                </div>
+                <div class="kv">
+                  <span class="kv-k">创始人电话</span>
+                  <span class="kv-v num"><span class="inline-val" contenteditable="true" spellcheck="false">138-0288-4910</span></span>
+                </div>
+                <div class="kv">
+                  <span class="kv-k">办公地址</span>
+                  <span class="kv-v"><span class="inline-val" contenteditable="true" spellcheck="false">深圳市南山区西丽智谷 B 座 14F</span></span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+      </div>
+    </div>
+  </main>
+
+  <!-- 右侧对话栏 -->
+  <aside class="chat-pane" aria-label="项目对话">
+    <div class="chat-hd">
+      <span>项目助手</span>
+      <button class="btn xs ghost" onclick="toggleChat()">收起</button>
+    </div>
+    <div class="chat-body" id="chatBody">
+      <div class="msg-ai">
+        <h4>星辰具身智能 · 资料速览</h4>
+        <p>当前已交割 <strong>8,500 万</strong>（完成目标 57%），协议还有 142 天到期。最新版 BP v3.2 已于 12-09 更新，点击左侧任意文件旁的「问 AI」可直接核对数据或起草推介文案。</p>
+      </div>
+    </div>
+    <div class="chat-foot">
+      <form class="composer" onsubmit="sendChat(event)">
+        <input id="chatInput" placeholder="向项目助手提问..." />
+        <button type="submit" class="btn xs pri">发送</button>
+      </form>
+    </div>
+  </aside>
+
+  <!-- 收起后的 34px 边缘条 -->
+  <div class="chat-edge">
+    <button class="btn xs ghost" onclick="toggleChat()" title="展开对话栏">◀</button>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+// ========== 示例数据 ==========
+const MATERIALS = [
+  {
+    id: 'm1', source: 'project', kind: 'BP', ext: 'pdf', year: '2026', date: '12-09', current: true,
+    name: '星辰具身智能_A+轮_BP_v3.2.pdf',
+    dists: [
+      { firm: '红杉中国', date: '12-10', note: '带水印发送给合伙人周总' },
+      { firm: '比亚迪战投', date: '12-09', note: '路演后补发完整财务页' },
+    ]
+  },
+  {
+    id: 'm2', source: 'file', kind: '财务模型', ext: 'xls', year: '2026', date: '12-11', current: false,
+    name: '2025-2028_三表财务预测模型.xlsx', dists: []
+  },
+  {
+    id: 'm3', source: 'doc', kind: '会议纪要', ext: 'doc', year: '2026', date: '12-06', current: false,
+    name: '12/06 比亚迪战投二轮访谈纪要（含技术问答）', dists: []
+  },
+  {
+    id: 'm4', source: 'project', kind: 'Teaser', ext: 'pdf', year: '2026', date: '11-28', current: true,
+    name: '星辰具身智能_匿名概要_Teaser.pdf',
+    dists: [{ firm: '中金资本', date: '11-30', note: '首轮推介发送' }]
+  },
+  {
+    id: 'm5', source: 'web', kind: '剪藏', ext: 'web', year: '2026', date: '11-15', current: false,
+    name: '36氪专访：工业级人形机械臂进入千台量产临界点', dists: []
+  },
+  {
+    id: 'm6', source: 'project', kind: 'BP', ext: 'pdf', year: '2025', date: '10-20', current: false,
+    name: '星辰具身智能_A+轮_BP_v2.0_初稿.pdf', dists: []
+  },
+];
+
+let closings = [
+  { id: 'c1', firm: '比亚迪战投', type: '产业领投', amount: 5000, billable: 5000, rate: 2.5 },
+  { id: 'c2', firm: '红杉种子（老股东）', type: '老股东跟投', amount: 3500, billable: 3500, rate: 2.5 },
+];
+
+let members = ['林致远', '周晓', '吴凯'];
+let srcFilter = 'all';
+let yearFilter = 'all';
+let query = '';
+let openDistId = null;
+
+// ========== Toast ==========
+let toastTimer;
+function toast(msg) {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove('show'), 2200);
+}
+
+// ========== 对话栏折叠 & 问 AI ==========
+function toggleChat() {
+  const app = document.getElementById('app');
+  const closed = app.classList.toggle('chat-closed');
+  document.getElementById('toggleChatBtn').textContent = closed ? '展开对话栏' : '收起对话栏';
+}
+document.getElementById('toggleChatBtn').onclick = toggleChat;
+
+function askAi(label) {
+  const app = document.getElementById('app');
+  if (app.classList.contains('chat-closed')) toggleChat();
+  const inp = document.getElementById('chatInput');
+  const form = inp.closest('.composer');
+  let chip = form.querySelector('.demo-mention');
+  if (!chip) {
+    chip = document.createElement('span');
+    chip.className = 'demo-mention';
+    chip.style.cssText = 'display:inline-flex;align-items:center;gap:4px;padding:2px 8px;border-radius:6px;background:#eaf2ff;border:1px solid rgba(29,78,216,.18);color:#1d4ed8;font-size:12px;font-weight:550;white-space:nowrap;';
+    form.insertBefore(chip, inp);
+  }
+  chip.textContent = label;
+  inp.focus();
+  inp.setSelectionRange(inp.value.length, inp.value.length);
+  toast('已引用到输入框，输入问题后发送');
+}
+function sendChat(e) {
+  e.preventDefault();
+  const inp = document.getElementById('chatInput');
+  if (!inp.value.trim()) return;
+  askAi(inp.value.trim());
+  inp.value = '';
+}
+
+// ========== 1. 顶部一句话简介行内编辑 ==========
+const blurbEl = document.getElementById('blurbDisplay');
+blurbEl.onclick = () => {
+  if (blurbEl.querySelector('input')) return;
+  const old = blurbEl.textContent.trim();
+  const inp = document.createElement('input');
+  inp.className = 'hero-blurb-edit';
+  inp.value = old;
+  blurbEl.textContent = '';
+  blurbEl.appendChild(inp);
+  inp.focus();
+  const done = (save) => {
+    const val = save && inp.value.trim() ? inp.value.trim() : old;
+    blurbEl.textContent = val;
+    if (save && val !== old) toast('已保存一句话简介');
+  };
+  inp.onblur = () => done(true);
+  inp.onkeydown = (e) => { if (e.key === 'Enter') done(true); if (e.key === 'Escape') done(false); };
+};
+
+// ========== 2. 渲染文件列表 ==========
+function renderMaterials() {
+  const list = MATERIALS.filter(m => {
+    if (srcFilter !== 'all' && m.source !== srcFilter) return false;
+    if (yearFilter !== 'all' && m.year !== yearFilter) return false;
+    if (query && !m.name.toLowerCase().includes(query.toLowerCase())) return false;
+    return true;
+  });
+  document.getElementById('matCountLabel').textContent = `共 ${list.length} 份`;
+  const box = document.getElementById('matList');
+  if (!list.length) {
+    box.innerHTML = '<div style="padding:28px;text-align:center;color:var(--ink-3);font-size:13px;">没有匹配的资料</div>';
+    return;
+  }
+  const byYear = {};
+  list.forEach(m => (byYear[m.year] ||= []).push(m));
+  box.innerHTML = Object.entries(byYear).sort((a, b) => b[0].localeCompare(a[0])).map(([yr, rows]) => `
+    <div class="mat-year-hd num">${yr}</div>
+    ${rows.map(m => {
+      const iconLabel = m.ext === 'pdf' ? 'PDF' : m.ext === 'xls' ? 'XLS' : m.ext === 'doc' ? 'DOC' : 'WEB';
+      const distHtml = m.dists.length
+        ? `<button onclick="toggleDist('${m.id}')">分发记录 ${m.dists.length}</button>`
+        : '';
+      const distBox = openDistId === m.id && m.dists.length ? `
+        <div class="dist-box">
+          ${m.dists.map(d => `<div class="dist-row"><b>${d.firm}</b><span>${d.note}</span><time class="num">${d.date}</time></div>`).join('')}
+        </div>` : '';
+      return `
+        <div class="mat-row">
+          <span class="ftype ${m.ext}">${iconLabel}</span>
+          <div class="mat-main">
+            <div class="mat-title-line">
+              <span class="mat-name" onclick="toast('打开：${m.name}')">${m.name}</span>
+              ${m.current ? '<span class="badge-cur">当前版</span>' : ''}
+              <span class="badge-kind">${m.kind}</span>
+            </div>
+            <div class="mat-sub num">
+              <span>${m.year}-${m.date}</span>
+              ${distHtml}
+            </div>
+          </div>
+          <div class="mat-acts">
+            <button class="pin-act" onclick="toast('原位预览：${m.name}')">预览</button>
+            <button class="pin-act ai" onclick="askAi('请帮我解读《${m.name}》的核心要点')">问 AI</button>
+          </div>
+          ${distBox}
+        </div>`;
+    }).join('')}
+  `).join('');
+}
+function toggleDist(id) { openDistId = openDistId === id ? null : id; renderMaterials(); }
+
+document.querySelectorAll('#srcFilter button').forEach(btn => {
+  btn.onclick = () => {
+    document.querySelectorAll('#srcFilter button').forEach(b => b.classList.remove('on'));
+    btn.classList.add('on');
+    srcFilter = btn.dataset.src;
+    renderMaterials();
+  };
+});
+document.getElementById('yearFilter').onchange = (e) => { yearFilter = e.target.value; renderMaterials(); };
+document.getElementById('matSearchInput').oninput = (e) => { query = e.target.value; renderMaterials(); };
+
+// ========== 3. 立项结论 & 五维评分展开 ==========
+document.querySelectorAll('#verdictSeg button').forEach(btn => {
+  btn.onclick = () => {
+    document.querySelectorAll('#verdictSeg button').forEach(b => b.className = '');
+    btn.className = btn.dataset.v === 'invest' ? 'on-invest' : btn.dataset.v === 'watch' ? 'on-watch' : 'on-pass';
+    toast('立项结论已更新为：' + btn.textContent);
+  };
+});
+document.getElementById('scoreToggleBtn').onclick = () => {
+  const detail = document.getElementById('scoreDetail');
+  const open = detail.hidden;
+  detail.hidden = !open;
+  document.getElementById('scoreToggleBtn').setAttribute('aria-expanded', String(open));
+  document.getElementById('scoreChevron').style.transform = open ? 'rotate(90deg)' : '';
+};
+
+// ========== 4. 交割明细表（行内改金额/费率，实时重算合计与顶部 KPI） ==========
+const fmt = (n) => Number(n.toFixed(2)).toLocaleString('zh-CN', { maximumFractionDigits: 2 });
+
+function renderClosings() {
+  const tbody = document.getElementById('closingBody');
+  const tfoot = document.getElementById('closingFoot');
+  let totAmt = 0, totBill = 0, totFee = 0;
+
+  tbody.innerHTML = closings.map(c => {
+    const fee = Math.round(c.amount * c.rate) / 100;
+    totAmt += c.amount; totBill += c.billable; totFee += fee;
+    return `
+      <tr>
+        <td class="c-firm">${c.firm}</td>
+        <td><span class="c-type">${c.type}</span></td>
+        <td class="r"><span class="c-edit" onclick="editCell(this,'${c.id}','amount')">${fmt(c.amount)}</span></td>
+        <td class="r"><span class="c-edit" onclick="editCell(this,'${c.id}','billable')">${fmt(c.billable)}</span></td>
+        <td class="r"><span class="c-edit" onclick="editCell(this,'${c.id}','rate')">${c.rate}%</span></td>
+        <td class="r c-fee">${fmt(fee)}</td>
+        <td class="r"><button class="c-del" onclick="delClosing('${c.id}')">移除</button></td>
+      </tr>`;
+  }).join('');
+
+  const weighted = totAmt > 0 ? (totFee / totAmt) * 100 : 0;
+  tfoot.innerHTML = `
+    <tr>
+      <td>合计</td>
+      <td class="c-weight">${closings.length} 家机构</td>
+      <td class="r">${fmt(totAmt)}</td>
+      <td class="r">${fmt(totBill)}</td>
+      <td class="r c-weight">加权 ${weighted.toFixed(2)}%</td>
+      <td class="r c-fee">${fmt(totFee)}</td>
+      <td></td>
+    </tr>`;
+
+  // 同步顶部 KPI 与导航计数
+  document.getElementById('closingCountSub').textContent = `${closings.length} 家已确认`;
+  document.getElementById('navClosingCnt').textContent = closings.length;
+  document.getElementById('kpiClosed').textContent = `${fmt(totAmt)} 万`;
+  document.getElementById('kpiFee').textContent = `${fmt(totFee)} 万`;
+  document.getElementById('kpiRateTag').textContent = `${weighted.toFixed(1)}%`;
+  const pct = Math.min(100, Math.round((totAmt / 15000) * 100));
+  document.getElementById('kpiPct').textContent = `${pct}%`;
+  document.getElementById('kpiBar').style.width = `${pct}%`;
+}
+
+function editCell(span, id, field) {
+  const row = closings.find(c => c.id === id);
+  if (!row) return;
+  const inp = document.createElement('input');
+  inp.className = 'c-edit-inp num';
+  inp.value = row[field];
+  span.replaceWith(inp);
+  inp.focus(); inp.select();
+  const commit = () => {
+    const val = parseFloat(inp.value);
+    if (!Number.isNaN(val) && val >= 0) {
+      row[field] = val;
+      toast('已更新并重算顾问费');
+    }
+    renderClosings();
+  };
+  inp.onblur = commit;
+  inp.onkeydown = (e) => { if (e.key === 'Enter') commit(); if (e.key === 'Escape') renderClosings(); };
+}
+function delClosing(id) {
+  closings = closings.filter(c => c.id !== id);
+  renderClosings();
+  toast('已移除交割行');
+}
+document.getElementById('addFirmSelect').onchange = (e) => {
+  const firm = e.target.value;
+  if (!firm) return;
+  closings.push({ id: 'c' + Date.now(), firm, type: '新股东', amount: 2000, billable: 2000, rate: 2.5 });
+  e.target.value = '';
+  renderClosings();
+  toast(`已添加交割机构：${firm}`);
+};
+
+// ========== 5. 团队成员胶囊 ==========
+function renderMembers() {
+  document.getElementById('teamChips').innerHTML = members.map((m, i) => `
+    <span class="p-chip"><span class="p-ava">${m[0]}</span>${m}<button class="rm" onclick="rmMember(${i})" title="移除">×</button></span>
+  `).join('');
+}
+function rmMember(idx) {
+  const name = members.splice(idx, 1)[0];
+  renderMembers();
+  toast(`已移出团队成员：${name}`);
+}
+document.getElementById('addMemberBtn').onclick = () => {
+  const pool = ['沈佳宁', '刘博', '许辰'];
+  const next = pool.find(n => !members.includes(n));
+  if (!next) { toast('示例同事已全部加入'); return; }
+  members.push(next);
+  renderMembers();
+  toast(`已添加团队成员：${next}`);
+};
+
+// ========== 顶部锚点条平滑跳转 & 滚动联动 ==========
+const scroller = document.getElementById('scroller');
+const navBtns = [...document.querySelectorAll('#subnav button[data-jump]')];
+navBtns.forEach(btn => {
+  btn.onclick = () => {
+    const target = document.getElementById(btn.dataset.jump);
+    if (!target) return;
+    navBtns.forEach(b => b.classList.remove('on'));
+    btn.classList.add('on');
+    target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
+});
+scroller.addEventListener('scroll', () => {
+  const top = scroller.getBoundingClientRect().top + 165;
+  let activeId = navBtns[0].dataset.jump;
+  for (const btn of navBtns) {
+    const el = document.getElementById(btn.dataset.jump);
+    if (el && el.getBoundingClientRect().top <= top) activeId = btn.dataset.jump;
+  }
+  navBtns.forEach(b => b.classList.toggle('on', b.dataset.jump === activeId));
+}, { passive: true });
+
+// 初始化渲染
+renderMaterials();
+renderClosings();
+renderMembers();
+</script>
+</body>
+</html>

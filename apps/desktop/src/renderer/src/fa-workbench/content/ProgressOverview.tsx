@@ -1,46 +1,30 @@
 /**
- * 概览带里的两样：怎么摆，和摆出来的样子。
- * 上面是主数：轮次和拟融资做成一句大字，四个数字收成一行灰字（2026-11-28 用户定的“主数版”，原来四个格子
- * 一样大、一样重，四个数里三个是 0 的时候整排都很显眼，重点出不来）。
- * 下面是负责人、创始人、赛道。概览带本身（状态、正在做的工作、改状态的按钮、原因）在 StatusBlock 里，这两样作为 children 画在它里面。
- * 照原型 demo 的 overviewBand（.claude/fa-demo-src/K1.js），改成了主数版。
+ * 进展 hero 下面的三样：工作项路线（四段的轨道、在办焦点条、有数据时的关键数字），和负责人、创始人、赛道。
+ * 轨道替代了原来单独一节的甘特图：一段一项，点一下看那一项的明细（StageDetail），左右键在项之间走。
+ * 画法照原型 docs/design/fa-project-tabs-redesign.html 的 .route / .facts。
+ * 关键数字不再单独摆“等你确认”“待办”两格：那一侧就在同一屏的等你确认和待办两张卡上；
+ * 投资情况（在接触了几家、下一步等谁）还在，点了去投资人页的对应位置。
  */
-import { useState, type ReactNode } from 'react'
+import type { KeyboardEvent, ReactNode } from 'react'
 import { useLocale } from '@/i18n/LocaleContext'
 import type { FaInboxItemView } from '../../../../shared/fa-workbench'
 import type { FaListedProject } from './FaProjectList'
-import { isPerson, optionsOf, personName, useFaLibrary, useFaWrite } from './FaLibrary'
-import { faDay, openTodos, investorStatusOf } from './model'
+import { isPerson, personName, useFaLibrary, useFaWrite } from './FaLibrary'
+import { faDay, faDaysBetween, faShortDay, investorStatusOf, openTodos } from './model'
+import { focusItems, nextMilestone, routeStages } from './route'
 import { FaCxError, FaInline } from './atoms'
 
-/** 投资状态卡片上点哪一处：看全部机构、看有回复的那几家（给出最近一家的对接记录）、看等谁那一家。 */
+/** 投资情况上点哪一处：看全部机构、看有回复的那几家（给出最近一家的对接记录）、看等谁那一家。 */
 export type InvestorCardTarget = { kind: 'list' } | { kind: 'replied'; tracklogId: string | null } | { kind: 'waiting'; tracklogId: string }
 
 const shortDay = (iso: string | null | undefined): string => (iso ? faDay(new Date(iso)).slice(5) : '')
 
-export type OverviewTarget = 'confirm' | 'todo'
-
-/** 一行里的一项数字：名目、值、一句补充。 */
-function Stat({ label, value, note }: { label: string; value: ReactNode; note: ReactNode }) {
-  return (
-    <span className="fa-cx-ov-stat">
-      <span className="fa-cx-ov-stat-k">{label}</span>
-      <b>{value}</b>
-      <span className="fa-cx-ov-stat-n">{note}</span>
-    </span>
-  )
+/** 列几个名字；多了只列前几个，总数看上面那个数。窄窗口里截断时也读得通。 */
+function nameList(names: readonly string[], max = 3): string {
+  return names.slice(0, max).join('、')
 }
 
-function Fact({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <span className="fa-cx-ov-fact">
-      <span className="fa-cx-sum-k">{label}</span>
-      <span className="fa-cx-sum-v">{children}</span>
-    </span>
-  )
-}
-
-/** 存项目表的几个字段（轮次、拟融资、赛道）。 */
+/** 存项目表的几个字段（赛道）。 */
 function useDealSave(dealId: string) {
   const { reload } = useFaLibrary()
   const write = useFaWrite()
@@ -52,14 +36,9 @@ function useDealSave(dealId: string) {
   return { save, error: write.error }
 }
 
-/** 列几个名字；多了只列前几个，总数看上面那个数。窄窗口里截断时也读得通。 */
-function nameList(names: readonly string[], max = 3): string {
-  return names.slice(0, max).join('、')
-}
-
 /**
- * 投资状态卡片：已接触几家、哪几家有回复、下一步等谁，直接写在上面，不再只给一个总数。
- * 三个数字点了去投资人页：已接触去机构清单，有回复去那几家里最近的一家，等谁去那一家的跟进页。
+ * 投资情况：已接触几家、哪几家有回复、下一步等谁，直接写在上面。
+ * 三个数字点了去投资人页：已接触去机构清单，有回复去那几家里最近的一家，等谁去那一家机构的跟进页。
  */
 function InvestorCard({ project, onOpen }: { project: FaListedProject; onOpen: (to: InvestorCardTarget) => void }) {
   const { t } = useLocale()
@@ -105,119 +84,191 @@ function InvestorCard({ project, onOpen }: { project: FaListedProject; onOpen: (
   )
 }
 
-export function OverviewFigures({
-  project, pending, onOpen, onOpenInvestor,
+/**
+ * 工作项路线：上面一句“下一个节点”，下面四段的轨道。
+ * 每段一行：段名和做完几项；下面一排格子，一种状态一种画法，有正在做的那一段白底描蓝。
+ * 轨道下面是在办的几项：正在做的写第几天，要重做的写“重做”，点一下和点格子一样。
+ */
+export function RouteTrack({
+  project,
+  onOpenItem,
+  selected,
 }: {
   project: FaListedProject
-  /** 等你确认的事。 */
-  pending: readonly FaInboxItemView[]
-  onOpen: (to: OverviewTarget) => void
-  /** 投资状态卡片上的数字：去投资人页的对应位置。 */
-  onOpenInvestor?: (to: InvestorCardTarget) => void
+  onOpenItem: (phase: string) => void
+  /** 明细里正开着的那一项：格子上画一圈。 */
+  selected: string | null
 }) {
   const { t } = useLocale()
-  const { rows } = useFaLibrary()
-  const { save, error } = useDealSave(project.dealId)
-  const deal = project.deal
-  const options = optionsOf(rows)
-  const single = pending.filter((item) => item.tier === 'single').length
-  const open = openTodos(project.todos)
-  const completed = project.todos.length - open.length
-  const now = new Date()
-  const today = faDay(now)
-  // 超期：截止在这一天以前的。今天到期的另算
-  const dayOf = (todo: { deadline: string }): string => faDay(new Date(todo.deadline))
-  const late = open.filter((todo) => dayOf(todo) < today).length
-  const dueToday = open.filter((todo) => dayOf(todo) === today).length
-  // 待办的补充说这一句：有空着的就点超期、到期，没有就写“没有待办”或“都已完成”，零不再单独摆一遍
-  const todoNote = open.length
-    ? late ? t('faWorkbench:ov.late', { n: late }) : dueToday ? t('faWorkbench:ov.dueToday', { n: dueToday }) : t('faWorkbench:ov.noLate')
-    : completed ? t('faWorkbench:ov.todoAllDone') : t('faWorkbench:ov.todoNone')
-  const go = (title: string, onClick: () => void) => ({ title, onClick })
+  const plan = project.plan
+  const progress = project.progress
+  const stages = routeStages(plan, progress)
+  const focus = focusItems(plan, progress)
+  const today = faDay(new Date())
+  const next = nextMilestone(plan, progress, today)
+
+  // 左右键在一整条轨道上走：格子的先后就是工作项的先后。
+  const onKey = (event: KeyboardEvent<HTMLButtonElement>, phase: string) => {
+    if (event.key !== 'ArrowRight' && event.key !== 'ArrowLeft') return
+    event.preventDefault()
+    const all = stages.flatMap((stage) => stage.items)
+    const at = all.indexOf(phase)
+    const target = all[at + (event.key === 'ArrowRight' ? 1 : -1)]
+    const board = event.currentTarget.closest('.fa-pt-route')
+    if (!target || !board) return
+    ;[...board.querySelectorAll<HTMLButtonElement>('.fa-pt-seg')]
+      .find((node) => node.dataset.phase === target)?.focus()
+  }
+
+  const stateLabel = (state: string): string => t(state === 'done' ? 'faWorkbench:item.done' : state === 'doing' ? 'faWorkbench:item.doing' : state === 'redo' ? 'faWorkbench:item.redo' : state === 'na' ? 'faWorkbench:item.na' : 'faWorkbench:item.todo')
+
   return (
-    <>
-      {/* 主数：轮次和拟融资。轮次能改，金额没有的时候写成能点的“金额待填”，重点还是一个数 */}
-      <div className="fa-cx-ov-main">
-        <span className="fa-cx-ov-round">
-          <FaInline label={t('faWorkbench:summary.round')} value={deal.funding_round ?? ''} kind="select" options={options.funding_round ?? []} onSave={(value) => save({ funding_round: value || null })} />
-        </span>
-        <span className="fa-cx-ov-amount">
-          <span className="fa-cx-sum-k">{t('faWorkbench:ov.amountPrefix')}</span>
-          <FaInline
-            label={t('faWorkbench:summary.amount')}
-            value={deal.funding_amount ?? ''}
-            display={deal.funding_amount ? undefined : <span className="fa-cx-ov-amount-empty">{t('faWorkbench:ov.amountEmpty')}</span>}
-            onSave={(value) => save({ funding_amount: value || null })}
-          />
-        </span>
+    <div className="fa-pt-route" aria-label={t('faWorkbench:route.title')}>
+      <div className="fa-pt-route-head">
+        {next ? (
+          <span>
+            {t('faWorkbench:route.next')}
+            <b>{next.phase}</b>
+            <span className="fa-pt-num"> · {t('faWorkbench:route.planIn', { date: faShortDay(next.planned), n: next.days })}</span>
+          </span>
+        ) : <span>{t('faWorkbench:route.total', { n: plan.pre.length + plan.items.length })}</span>}
       </div>
-      {/* 投资状态：一张小卡，已接触、有回复、等谁直接写在上面；数字点了去投资人页对应位置。
-          线索阶段还没有投资人那一页，这一格只写一句说明 */}
-      {project.life === 'leads'
-        ? <Stat label={t('faWorkbench:ov.investors')} value="0" note={t('faWorkbench:ov.noInvestorsYet')} />
-        : <InvestorCard project={project} onOpen={(to) => { onOpenInvestor?.(to) }} />}
-      {/* 没有数据的数字不摆：等你确认、未完成的待办都没有的时候，这两格不画（2026-12-01 用户定的） */}
-      <div className="fa-cx-ov-stats">
-        {pending.length ? (
-          <button type="button" className="fa-cx-ov-stat fa-cx-ov-stat-go" {...go(t('faWorkbench:ov.go'), () => { onOpen('confirm') })}>
-            <span className="fa-cx-ov-stat-k">{t('faWorkbench:confirm.title')}</span>
-            <b>{pending.length}</b>
-            <span className="fa-cx-ov-stat-n">{t('faWorkbench:ov.confirmSplit', { single, batch: pending.length - single })}</span>
-          </button>
-        ) : null}
-        {open.length ? (
-          <button type="button" className="fa-cx-ov-stat fa-cx-ov-stat-go" {...go(t('faWorkbench:ov.go'), () => { onOpen('todo') })}>
-            <span className="fa-cx-ov-stat-k">{t('faWorkbench:ov.openTodos')}</span>
-            <b>{open.length}</b>
-            <span className="fa-cx-ov-stat-n">{todoNote}</span>
-          </button>
-        ) : null}
+      <div className="fa-pt-phases" role="toolbar" aria-label={t('faWorkbench:route.title')}>
+        {stages.map((stage) => (
+          <div key={stage.key} className={`fa-pt-phase${stage.allDone ? ' fa-pt-is-done' : stage.current ? ' fa-pt-is-cur' : ''}`}>
+            <div className="fa-pt-phase-top">
+              <span className="fa-pt-phase-title">
+                {stage.allDone ? <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" /></svg> : null}
+                {t(stage.label)}
+              </span>
+              <span className={`fa-pt-phase-stat${stage.redo > 0 ? ' fa-pt-is-warn' : ''}`}>
+                {stage.redo > 0 ? t('faWorkbench:route.redoN', { n: stage.redo }) : stage.ratio}
+              </span>
+            </div>
+            <div className="fa-pt-segs">
+              {stage.items.map((phase, index) => {
+                const state = stage.states[index] ?? 'todo'
+                const row = progress.find((entry) => entry.phase === phase)
+                const late = (state === 'doing' || state === 'redo') && row?.planned_date ? faDaysBetween(row.planned_date, today) : 0
+                const note = state === 'done' && row?.ended_at ? t('faWorkbench:route.doneOn', { date: faShortDay(row.ended_at) })
+                  : state === 'redo' && row?.redo_at ? t('faWorkbench:route.redoOn', { date: faShortDay(row.redo_at) })
+                    : late > 0 ? t('faWorkbench:item.late', { n: late })
+                      : state === 'doing' && row?.started_at ? t('faWorkbench:route.dayN', { n: faDaysBetween(row.started_at, today) + 1 })
+                        : row?.planned_date ? t('faWorkbench:item.plan', { date: faShortDay(row.planned_date) })
+                          : t('faWorkbench:route.noPlan')
+                return (
+                  <button
+                    key={phase}
+                    type="button"
+                    className={`fa-pt-seg fa-pt-is-${state}${selected === phase ? ' fa-pt-is-sel' : ''}`}
+                    data-phase={phase}
+                    aria-label={`${phase}，${stateLabel(state)}`}
+                    title={`${phase} · ${note}`}
+                    onClick={() => { onOpenItem(phase) }}
+                    onKeyDown={(event) => { onKey(event, phase) }}
+                  />
+                )
+              })}
+            </div>
+          </div>
+        ))}
       </div>
-      {error ? <FaCxError>{error.message}</FaCxError> : null}
-    </>
+      {focus.length ? (
+        <div className="fa-pt-focus">
+          <span className="fa-pt-focus-k">{t('faWorkbench:route.focus')}</span>
+          {focus.map((entry) => {
+            const row = progress.find((item) => item.phase === entry.phase)
+            const late = row?.planned_date ? faDaysBetween(row.planned_date, today) : 0
+            return (
+              <button
+                key={entry.phase}
+                type="button"
+                className={`fa-pt-fchip fa-pt-is-${entry.state}${selected === entry.phase ? ' fa-pt-is-on' : ''}`}
+                data-phase={entry.phase}
+                onClick={() => { onOpenItem(entry.phase) }}
+              >
+                <i aria-hidden="true" />
+                {entry.phase}
+                <em>
+                  {entry.state === 'redo'
+                    ? t('faWorkbench:item.redo')
+                    : late > 0
+                      ? t('faWorkbench:item.late', { n: late })
+                      : row?.started_at ? t('faWorkbench:route.dayShort', { n: faDaysBetween(row.started_at, today) + 1 }) : ''}
+                </em>
+              </button>
+            )
+          })}
+        </div>
+      ) : null}
+    </div>
   )
 }
 
-export function OverviewFacts({ project, plan }: { project: FaListedProject; plan: string | null }) {
+function Stat({ label, value, note }: { label: string; value: ReactNode; note: ReactNode }) {
+  return (
+    <div className="fa-pt-stat">
+      <span className="fa-pt-stat-k">{label}</span>
+      <b>{value}</b>
+      <span className="fa-pt-stat-n">{note}</span>
+    </div>
+  )
+}
+
+function Fact({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <span className="fa-cx-ov-fact">
+      <span className="fa-cx-sum-k">{label}</span>
+      <span className="fa-cx-sum-v">{children}</span>
+    </span>
+  )
+}
+
+/** 负责人、创始人、赛道、签约日。负责人和创始人没有就不画；赛道那一格一直留着，点一下就能填。 */
+export function OverviewFacts({ project }: { project: FaListedProject }) {
   const { t } = useLocale()
   const { rows } = useFaLibrary()
   const { save, error } = useDealSave(project.dealId)
-  const [planOpen, setPlanOpen] = useState(false)
   const deal = project.deal
-  // 负责人在前，团队成员在后，不重复
   const who = [deal.deal_owner, ...(deal.team_members ?? []).filter((id) => id !== deal.deal_owner)].filter(isPerson)
     .map((id) => personName(rows, id, t)).join('、')
   const track = (Array.isArray(deal.track) ? deal.track : []).join('、')
-  // 负责人、创始人没有就不画；赛道那一格一直留着，点一下就能填（空白的新项目也能写赛道）。
-  // 三样都空的时候这一行只剩一格空的赛道，这是需要的入口，不算杂物。
   return (
     <>
       <div className="fa-cx-ov-facts">
-          {who ? <Fact label={t('faWorkbench:summary.owner')}>{who}</Fact> : null}
-          {deal.founder ? <Fact label={t('faWorkbench:summary.founder')}>{deal.founder}</Fact> : null}
-          {(
-            <Fact label={t('faWorkbench:summary.track')}>
-              <FaInline
-                label={t('faWorkbench:summary.track')}
-                value={track}
-                onSave={(value) => save({ track: value ? value.split(/[、,，]/u).map((item) => item.trim()).filter(Boolean) : [] })}
-              />
-            </Fact>
-          )}
+        {who ? <Fact label={t('faWorkbench:summary.owner')}>{who}</Fact> : null}
+        {deal.founder ? <Fact label={t('faWorkbench:summary.founder')}>{deal.founder}</Fact> : null}
+        <Fact label={t('faWorkbench:summary.track')}>
+          <FaInline
+            label={t('faWorkbench:summary.track')}
+            value={track}
+            onSave={(value) => save({ track: value ? value.split(/[、,，]/u).map((item) => item.trim()).filter(Boolean) : [] })}
+          />
+        </Fact>
+        {deal.fa_signing_date ? <Fact label={t('faWorkbench:summary.signed')}>{faShortDay(deal.fa_signing_date.slice(0, 10))}</Fact> : null}
       </div>
-      {/* 计划和对话区写的“计划”是同一段。写得长的（真实库里最长 194 个字）在窄窗口里要占七行，
-          会把下面该处理的事挤出第一屏：长的只画两行，点一下展开 */}
-      {plan ? (plan.length > LONG_PLAN
-        ? (
-          <button type="button" className="fa-cx-ov-plan" aria-expanded={planOpen} aria-label={t('faWorkbench:ov.plan')} onClick={() => { setPlanOpen(!planOpen) }}>
-            {plan}
-          </button>
-        )
-        : <div className="fa-cx-ov-plan">{plan}</div>) : null}
       {error ? <FaCxError>{error.message}</FaCxError> : null}
     </>
   )
 }
 
-/** 计划写到这个长度以上，就可能超出两行（窄窗口一行 27 个字左右）。 */
-const LONG_PLAN = 40
+/**
+ * 轨道下面那一组：投资情况一张卡。等确认、待办的数写在下面两张卡的标题上，这里不重复。
+ * 概览带（StatusBlock）把这一组画在轨道后面。
+ */
+export function OverviewFigures({
+  project, onOpenInvestor,
+}: {
+  project: FaListedProject
+  /** 投资情况卡片上的数字：去投资人页的对应位置。 */
+  onOpenInvestor?: (to: InvestorCardTarget) => void
+}) {
+  const { t } = useLocale()
+  return (
+    <>
+      {project.life === 'leads'
+        ? <Stat label={t('faWorkbench:ov.investors')} value="0" note={t('faWorkbench:ov.noInvestorsYet')} />
+        : <InvestorCard project={project} onOpen={(to) => { onOpenInvestor?.(to) }} />}
+    </>
+  )
+}

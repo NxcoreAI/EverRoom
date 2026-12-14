@@ -295,45 +295,46 @@ export function ActivityBlock({ project, onOpenMeeting, onOpenDocument, onOpenTo
         </FaSection>
       ) : null}
       <FaSection title={t('faWorkbench:act.count', { n: acts.length })}>
-        <div className="fa-filters">
+        <div className="fa-pt-filters">
           {(['all', 'status', 'item', 'meeting', 'log'] as ActFilter[])
             .filter((kind) => kind === 'all' || has.has(kind))
             .map((kind) => (
-              <button key={kind} type="button" className="fa-flt" aria-pressed={filter === kind} onClick={() => { setFilter(kind) }}>{t(FILTER_LABEL[kind])}</button>
+              <button key={kind} type="button" className={`fa-pt-pill${filter === kind ? ' fa-pt-is-on' : ''}`} aria-pressed={filter === kind} onClick={() => { setFilter(kind) }}>{t(FILTER_LABEL[kind])}</button>
             ))}
         </div>
         {shown.length ? groups.map((group) => (
-          <div key={group.key}>
-            <div className="fa-ghead">{t(GROUP_LABEL[group.key])}</div>
-            {group.items.map((act) => {
-              const Icon = ICON_OF[act.kind]
-              const inner = (
-                <>
-                  <Icon strokeWidth={1.8} aria-hidden="true" />
-                  <span className="fa-ri-text">
-                    <span className="fa-ri-title">{act.title}</span>
-                    {act.sub ? <span className="fa-ri-sub">{act.sub}</span> : null}
-                  </span>
-                  <span className="fa-ri-time">
-                    {group.key === 'earlier' ? faMonthDay(act.at) : faClock(act.at, locale)}
-                  </span>
-                </>
-              )
-              return act.open ? (
-                <button
-                  key={act.id}
-                  type="button"
-                  className="fa-rowitem"
-                  data-kind={act.kind}
-                  data-fa-brief={act.open.entry.kind === 'brief' ? act.open.entry.eventId : undefined}
-                  onClick={() => { if (act.open) onOpenMeeting(act.open.entry) }}
-                >
-                  {inner}
-                </button>
-              ) : (
-                <div key={act.id} className="fa-rowitem-static" data-kind={act.kind}>{inner}</div>
-              )
-            })}
+          <div key={group.key} className="fa-pt-day">
+            <h5>{t(GROUP_LABEL[group.key])}</h5>
+            <div className="fa-pt-tl">
+              {group.items.map((act) => {
+                const Icon = ICON_OF[act.kind]
+                const tone = act.kind === 'meeting' ? 'fa-pt-is-k-meeting' : act.kind === 'status' || act.kind === 'item' ? 'fa-pt-is-k-status' : act.kind === 'todo' ? 'fa-pt-is-k-todo' : ''
+                const inner = (
+                  <>
+                    <time>{group.key === 'earlier' ? faMonthDay(act.at) : faClock(act.at, locale)}</time>
+                    <span className={`fa-pt-evi ${tone}`} aria-hidden="true"><Icon size={14} strokeWidth={1.8} /></span>
+                    <span className="fa-pt-ev-body">
+                      <span className="fa-pt-ri-title">{act.title}</span>
+                      {act.sub ? <small>{act.sub}</small> : null}
+                    </span>
+                  </>
+                )
+                return act.open ? (
+                  <button
+                    key={act.id}
+                    type="button"
+                    className="fa-pt-ev"
+                    data-kind={act.kind}
+                    data-fa-brief={act.open.entry.kind === 'brief' ? act.open.entry.eventId : undefined}
+                    onClick={() => { if (act.open) onOpenMeeting(act.open.entry) }}
+                  >
+                    {inner}
+                  </button>
+                ) : (
+                  <div key={act.id} className="fa-pt-ev fa-pt-ev-static" data-kind={act.kind}>{inner}</div>
+                )
+              })}
+            </div>
           </div>
         )) : <p className="fa-empty">{t('faWorkbench:act.empty')}</p>}
       </FaSection>

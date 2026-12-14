@@ -1,6 +1,6 @@
 /**
- * A1「概览下一步转待办」和 A3「会议记录提权」的界面行为：
- * 概览的下一步旁边能当场建成待办；确认后的会议在最上面，卡片给标题、日期、参会人、待办数；
+ * A1「概览下一步自动建成待办」和 A3「会议记录提权」的界面行为：
+ * 后台把每一步建成待办以后概览上标“已自动建成待办”，不再给按钮和表单；确认后的会议在最上面，卡片给标题、日期、参会人、待办数；
  * 动态页把会议记录提到最上面；进展页「等你确认」旁边有「最近会议」入口。
  * 用的是 react-test-renderer（测试环境没有 DOM）。数据都假造，文字取自 faWorkbench.json（中文）。
  */
@@ -44,9 +44,14 @@ const summary = (extra: Partial<FaProjectSummaryView> = {}): FaProjectSummaryVie
   overview: '做工业视觉检测，客户是锂电和光伏产线。',
   status: '在跟澜峰资本等几家机构，还没有拿到 TS。',
   nextSteps: ['补齐数据室清单，发给澜峰资本', '要约一次管理层访谈'],
+  stepTodos: [
+    { id: 'todo-a', title: '补齐数据室清单，发给澜峰资本' },
+    { id: 'todo-b', title: '要约一次管理层访谈' },
+  ],
   note: '',
   generatedAt: at(0, 8),
   stale: false,
+  todoMissing: false,
   ...extra,
 })
 
@@ -177,37 +182,13 @@ async function mount(options: {
   return { renderer, created, onOpenDocument }
 }
 
-describe('A1：自动总结的下一步当场建成待办', () => {
-  it('每条下一步旁边有「建成待办」，点开能补负责人和截止日', async () => {
+describe('A1：自动总结的下一步由后台建成待办，卡上不画', () => {
+  it('概览卡不画下一步，也不给建的按钮和表单', async () => {
     const { renderer } = await mount({ summary: summary() })
-    const adds = byClass(renderer, 'fa-cx-sum-add')
-    expect(adds).toHaveLength(2)
-    await act(async () => { adds[0]!.props.onClick() })
-    await flush()
-    // 表单里有负责人（当前用户）、截止日、时间。
-    const text = textOf(renderer.root)
-    expect(text).toContain('李展萍')
-    expect(byClass(renderer, 'fa-cx-sum-form')).toHaveLength(1)
-  })
-
-  it('点「建成待办」经 fa-data 写一条待办，负责人是当前用户', async () => {
-    const { renderer, created } = await mount({ summary: summary() })
-    await act(async () => { byClass(renderer, 'fa-cx-sum-add')[0]!.props.onClick() })
-    await flush()
-    const form = byClass(renderer, 'fa-cx-sum-form')[0]!
-    const save = buttonsOf(form).find((button) => textOf(button) === '建成待办')!
-    await act(async () => { save.props.onClick() })
-    await flush()
-    expect(created).toHaveLength(1)
-    expect(created[0]).toMatchObject({ deal_id: DEAL, title: '补齐数据室清单，发给澜峰资本', assignees: ['p-lizp'] })
-    // 建成以后那一条显示「已建成待办」，不再给按钮。
-    expect(textOf(renderer.root)).toContain('已建成待办')
-    expect(byClass(renderer, 'fa-cx-sum-add')).toHaveLength(1)
-  })
-
-  it('没有自动总结时没有「建成待办」', async () => {
-    const { renderer } = await mount({ summary: null })
     expect(byClass(renderer, 'fa-cx-sum-add')).toHaveLength(0)
+    expect(byClass(renderer, 'fa-cx-sum-form')).toHaveLength(0)
+    expect(textOf(renderer.root)).not.toContain('补齐数据室清单，发给澜峰资本')
+    expect(textOf(renderer.root)).not.toContain('要约一次管理层访谈')
   })
 })
 

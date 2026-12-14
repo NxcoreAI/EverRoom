@@ -22,7 +22,7 @@ import { FA_CONTENT_BLOCKS, type FaContentBlock, type FaContentJump } from '../c
 
 // 跳转的目标段落在哪一页：等你确认、工作项、待办在进展；欠材料在投资人。
 const JUMP_BLOCK: Record<FaContentJump['target'], FaContentBlock> = { confirm: 'progress', gantt: 'progress', todo: 'progress', owed: 'investors' }
-const JUMP_IDS: Record<FaContentJump['target'], string> = { confirm: 'fa-sec-confirm', gantt: 'fa-sec-gantt', todo: 'fa-sec-todo', owed: 'fa-sec-investors' }
+const JUMP_IDS: Record<FaContentJump['target'], string> = { confirm: 'fa-sec-confirm', gantt: 'fa-sec-route', todo: 'fa-sec-todo', owed: 'fa-sec-investors' }
 import { useFaProjectList, type FaListedProject } from '../content/FaProjectList'
 import { useLocale } from '@/i18n/LocaleContext'
 import { FaFace, FaGeneralFace } from '../avatar'
@@ -34,6 +34,31 @@ import { FaStatus } from '../primitives'
 import { FaOfficePreview } from '../preview/FaOfficePreview'
 import { useFaOfficePreview } from '../preview/useFaOfficePreview'
 import { useFaChatOpen } from '../chat/chatPanel'
+
+/** 内容往下滚过一段以后头顶收窄：头像变小、说明收起（原型里的 .compact）。滚的是外面那一栏（fa-cx-cbody）。 */
+function useCompactHead(railRef: RefObject<HTMLElement | null>, contentKey: string): boolean {
+  const [compact, setCompact] = useState(false)
+  // 这一栏的内容有骨架屏和正文两种：数据到了骨架换掉，滚动盒是整个换一个新的。每次重挂的时候重新找它、重新挂监听。
+  const [body, setBody] = useState<HTMLElement | null>(null)
+  useEffect(() => {
+    const rail = railRef.current
+    if (!rail) return undefined
+    const find = (): void => { setBody(rail.querySelector<HTMLElement>('.fa-cx-cbody')) }
+    find()
+    const observer = new MutationObserver(find)
+    observer.observe(rail, { childList: true, subtree: true })
+    return () => { observer.disconnect() }
+  }, [railRef, contentKey])
+  useEffect(() => {
+    if (!body) return undefined
+    const onScroll = (): void => { setCompact(body.scrollTop > 48) }
+    // 换了页面，新内容从顶上开始，收窄也跟着复位。
+    setCompact(body.scrollTop > 48)
+    body.addEventListener('scroll', onScroll, { passive: true })
+    return () => { body.removeEventListener('scroll', onScroll) }
+  }, [body, contentKey])
+  return compact
+}
 
 const PRESENCE_TONE: Record<FaPresence['mood'], string> = {
   need: 'pending',
@@ -106,28 +131,39 @@ export function RailShell({ children, innerRef }: { children: ReactNode; innerRe
   )
 }
 
-/** 内容区顶部的身份行：左边是头像和名称，右边可以放切换标签。 */
+/**
+ * 内容区顶部的身份行：左边是头像和名称，名称后面是状态胶囊和“待办超期”的入口，下面一行是项目的说明。
+ * 头和标签栏放在一块吸顶的底板上（.fa-pt-head）；内容往下滚以后收窄：头像变小、说明收起。
+ * 标签栏是原型的底线式：几页横排，当前那一页下面一条黑线，不再画成一排胶囊。
+ */
 function RailHeader({
   avatar,
   name,
   status,
   note,
+  alert,
   tabs,
 }: {
   avatar: ReactNode
   name: string
   status: ReactNode
   note: ReactNode
+  /** 名称后面那个红色的入口（待办超期几项），点了跳过去。 */
+  alert?: ReactNode
   tabs?: ReactNode
 }) {
   return (
     <header className="fa-who">
       {avatar}
       <div className="fa-who-text">
-        <div className="fa-who-name">{name}</div>
-        <div className="fa-who-sub">{status}<span>{note}</span></div>
+        <div className="fa-who-name">
+          {name}
+          {status}
+          {alert}
+        </div>
+        <div className="fa-who-sub">{note}</div>
       </div>
-      {tabs}
+      {tabs ? <div className="fa-tabrow">{tabs}</div> : null}
     </header>
   )
 }
@@ -269,6 +305,8 @@ export function FaProjectRail({
   const settling = useFaInboxSettle()
   const [jumped, setJumped] = useState<FaContentJump['target'] | null>(null)
   const blocks = FA_CONTENT_BLOCKS
+  const railOwnRef = useRef<HTMLElement>(null)
+  const compact = useCompactHead(innerRef ?? railOwnRef, block)
   // 预览铺满时标签是收起的；内容区从别处（搜索、跳转）换到另一块，预览就收起，不再拿焦点。
   // （先于下面的对话区收放声明：关预览时它要在对话区恢复之前先把预览关掉。）
   useEffect(() => {
@@ -302,6 +340,7 @@ export function FaProjectRail({
     return ok
   }
 
+  const overdue = current ? current.near.overdueTasks : (view?.presence.overdueTasks ?? project.presence.overdueTasks)
   // 状态胶囊和头像跟新的数据走（旧接口的 presence 只在新数据还没有时兜底）。
   const presence: FaPresence = current ? current.near : view?.presence ?? project.presence
   const target = current ? jumpOf(current) : null
@@ -320,12 +359,16 @@ export function FaProjectRail({
     setJumped(target.to)
     window.dispatchEvent(new CustomEvent('FA_JUMP', { detail: { target: `#${JUMP_IDS[target.to]}`, block: target.block } }))
   }
-  // 身份行的说明写项目真实融资轮次（Pitch、Pre-A 轮这种）；没填轮次才落回旧的环节/近况文案。
+  // 身份行的说明照原型写项目识别行：项目代码 · 全称 · 赛道；没有就落到轮次、旧环节、近况文案。
   const round = current?.deal.funding_round?.trim() ? current.deal.funding_round : null
-  const note = jumpedTitle ?? round ?? (view?.step && current?.life !== 'leads' ? t('faWorkbench:step.label', { n: view.step.n, name: view.step.name }) : current?.note ?? '')
+  const deal = current?.deal
+  const idLine = deal
+    ? [deal.project_code, deal.company_full_name, (Array.isArray(deal.track) ? deal.track : []).join('、')].filter(Boolean).join(' · ')
+    : ''
+  const note = jumpedTitle ?? (idLine || round || (view?.step && current?.life !== 'leads' ? t('faWorkbench:step.label', { n: view.step.n, name: view.step.name }) : current?.note ?? ''))
 
   return (
-    <RailShell innerRef={innerRef}>
+    <RailShell innerRef={innerRef ?? railOwnRef}>
       {preview.target ? (
         <FaOfficePreview
           fileId={preview.target.fileId}
@@ -338,32 +381,39 @@ export function FaProjectRail({
       ) : (
         <>
           <FaReturnLink />
-          <RailHeader
-            avatar={<FaFace who={whoOf(project.projectRoomId, project.title)} mood={presence.mood} large />}
-            name={project.title}
-            status={target
-              ? <button type="button" className="fa-cx-st-jump" title={t('faWorkbench:rail.jump')} onClick={jumpTo}><PresenceStatus presence={presence} listed={current} /></button>
-              : <PresenceStatus presence={presence} listed={current} />}
-            note={note}
-            tabs={(
-              <div className="fa-tabrow">
-                <div className="fa-tabs fa-cx-tabs" role="tablist">
-                  {blocks.map((option) => (
-                    <button
-                      key={option.id}
-                      type="button"
-                      role="tab"
-                      aria-selected={block === option.id}
-                      className="fa-tab"
-                      onClick={() => { onBlockChange(option.id) }}
-                    >
-                      {t(option.label)}
-                    </button>
-                  ))}
+          <div className={`fa-pt-head${compact ? ' fa-pt-is-compact' : ''}`}>
+            <RailHeader
+              avatar={<FaFace who={whoOf(project.projectRoomId, project.title)} mood={presence.mood} large />}
+              name={project.title}
+              status={target
+                ? <button type="button" className="fa-cx-st-jump" title={t('faWorkbench:rail.jump')} onClick={jumpTo}><PresenceStatus presence={presence} listed={current} /></button>
+                : <PresenceStatus presence={presence} listed={current} />}
+              alert={overdue > 0 ? (
+                <button type="button" className="fa-pt-alertlink" onClick={() => { onBlockChange('progress'); window.dispatchEvent(new CustomEvent('FA_JUMP', { detail: { target: '#fa-sec-todo', block: 'progress' } })) }}>
+                  {t('faWorkbench:rail.overdueJump', { n: overdue })}
+                </button>
+              ) : null}
+              note={note}
+              tabs={(
+                <div className="fa-tabrow">
+                  <div className="fa-tabs fa-cx-tabs" role="tablist">
+                    {blocks.map((option) => (
+                      <button
+                        key={option.id}
+                        type="button"
+                        role="tab"
+                        aria-selected={block === option.id}
+                        className="fa-tab"
+                        onClick={() => { onBlockChange(option.id) }}
+                      >
+                        {t(option.label)}
+                      </button>
+                    ))}
+                  </div>
                 </div>
-              </div>
-            )}
-          />
+              )}
+            />
+          </div>
           <FaContentArea
             view={{ kind: 'project', roomId: project.projectRoomId, title: project.title }}
             today={today}

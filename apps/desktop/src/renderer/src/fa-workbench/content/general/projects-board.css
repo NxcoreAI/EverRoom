@@ -196,23 +196,6 @@
 }
 
 /* 要原因的那一句：拖到暂停、丢失、不接时先问。 */
-.fa-board-ask {
-  position: fixed;
-  inset: 0;
-  z-index: 70;
-  display: grid;
-  place-items: center;
-  background: rgba(10, 10, 11, .18);
-}
-.fa-board-ask-card {
-  width: min(360px, calc(100vw - 48px));
-  padding: 18px;
-  border-radius: var(--fa-radius);
-  background: var(--fa-paper);
-  box-shadow: 0 24px 48px rgba(10, 10, 11, .18);
-}
-.fa-board-ask-title { margin: 0 0 12px; font-size: 14px; font-weight: 600; }
-.fa-board-ask-acts { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
 
 @media (prefers-reduced-motion: reduce) {
   .fa-board-card, .fa-board-col, .fa-board-dot { transition-duration: 1ms; }

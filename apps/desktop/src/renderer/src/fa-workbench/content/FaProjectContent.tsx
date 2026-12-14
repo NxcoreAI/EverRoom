@@ -6,23 +6,22 @@
  * 资料 = 静态的资料：档案（身份、创始人、来源、协议、团队、判断、缺失、立项评估、交割明细）、文档和项目文件。
  * 动态 = 时间线，加打开会前简报和会议记录。
  */
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { useLocale } from '@/i18n/LocaleContext'
 import type { FaInboxItemView, FaProjectWorkbenchView, FaSidebarView } from '../../../../shared/fa-workbench'
 import { useFaLibrary } from './FaLibrary'
 import { FaMaterialsList } from '../rail/FaMaterialsList'
-import { ensureDealRow, useFaProjectList, type FaListedProject } from './FaProjectList'
+import { ensureDealRow, useFaProjectList } from './FaProjectList'
 import { bundleOf } from './bundle'
 import type { FaCallReportLike } from './review'
 import { InboxConfirmSection } from './ConfirmBlock'
 import { StatusBlock } from './StatusBlock'
-import { GanttSection } from './GanttSection'
+import { StageDetail } from './StageDetail'
 import { ClosingTotalLine, TodoSection } from './ProgressBits'
-import { OverviewFigures, OverviewFacts, type InvestorCardTarget } from './ProgressOverview'
+import { OverviewFigures, RouteTrack, type InvestorCardTarget } from './ProgressOverview'
 import { InsightsBlock } from './InsightsBlock'
 import { RecentMeetingsEntry } from './RecentMeetings'
 import { ProjectInvestorsList } from './ProjectInvestorsList'
-import { InvestorsBlock } from './InvestorsBlock'
 import { useCallReport } from './ProfileBlock'
 import { ResourcesBlock } from './ResourcesBlock'
 import { ActivityBlock } from './ActivityBlock'
@@ -46,7 +45,7 @@ export const FA_CONTENT_BLOCKS: ReadonlyArray<{ id: FaContentBlock; label: strin
 /** 身份行里的状态能点：点了滚到内容区里对应的那一段。 */
 export type FaContentJump = { target: 'confirm' | 'gantt' | 'todo' | 'owed'; nonce: number }
 
-const JUMP_IDS: Record<FaContentJump['target'], string> = { confirm: 'fa-sec-confirm', gantt: 'fa-sec-gantt', todo: 'fa-sec-todo', owed: 'fa-sec-investors' }
+const JUMP_IDS: Record<FaContentJump['target'], string> = { confirm: 'fa-sec-confirm', gantt: 'fa-sec-route', todo: 'fa-sec-todo', owed: 'fa-sec-investors' }
 
 /** 数字和状态胶囊点了以后要落在哪一页：欠材料在投资人，其余在进展。 */
 const JUMP_BLOCK: Record<FaContentJump['target'], FaContentBlock> = { confirm: 'progress', gantt: 'progress', todo: 'progress', owed: 'investors' }
@@ -76,7 +75,7 @@ export interface FaProjectContentProps {
 }
 
 /** 资料页里能直接滚到的那一段。立项评估、交割明细的按钮点了以后用。 */
-const RESOURCE_SECTIONS = { profile: 'fa-sec-profile' } as const
+const RESOURCE_SECTIONS = { profile: 'fa-res-agreement' } as const
 /** 投资人页的那一段（状态胶囊、概览带上的欠材料跳过来）。 */
 const INVESTOR_SECTION = 'fa-sec-investors'
 
@@ -85,12 +84,16 @@ export function FaProjectContent({
   onOpenInstitution, onOpenFollowup, onOpenDocument, onConfirm, onReject, onSettle, confirmBusy, confirmError, onJumpHandled, onOpenBlock,
 }: FaProjectContentProps) {
   const { t } = useLocale()
+  // 旧接口的计划那一句不再画：原型里 hero 写的是“下一个节点”，计划在那条轨道上。
+  void legacyView
   const { data, rows, error, reload } = useFaLibrary()
   const listed = useFaProjectList()
   const project = listed.find((entry) => entry.roomId === roomId)
   const callReport = useCallReport(project?.dealId ?? '')
   // 动态里点开一份会前简报：阅读页顶替内容区，返回再回到来的那一页。
   const brief = useBriefOpener()
+  // 轨道上点开的那一格：明细画在轨道下面，再点一下同一个收起。
+  const [openedItem, setOpenedItem] = useState<string | null>(null)
   const generateEval = () => {
     void (async () => {
       if (!callReport.report) await callReport.create({})
@@ -200,29 +203,33 @@ export function FaProjectContent({
   return (
     <div className="fa-cx fa-cx-cbody" data-block={block}>
       {block === 'overview' ? (
-        <InsightsBlock project={project} items={insights} onOpenDocument={onOpenDocument} onOpenBrief={(eventId) => { brief.open(eventId) }} onOpenTodo={openTodo} />
+        <InsightsBlock project={project} items={insights} onOpenDocument={onOpenDocument} onOpenBrief={(eventId) => { brief.open(eventId) }} onOpenTodo={openTodo} onGoConfirm={() => { jumpToSection('confirm') }} />
       ) : null}
       {block === 'progress' ? (
         <>
-          <StatusBlock project={project} report={report} steps={steps} onGenerateEval={() => { generateEval(); openProfile() }}>
-            <OverviewFigures project={project} pending={pendingItems} onOpen={(to) => { jumpToSection(to as Exclude<FaContentJump['target'], 'owed'>) }} onOpenInvestor={openInvestorTarget} />
-            <OverviewFacts project={project} plan={legacyView?.deal?.plan ?? null} />
+          <StatusBlock project={project} report={report} steps={steps} onGenerateEval={() => { generateEval(); openProfile() }} onOpenItem={(phase) => { setOpenedItem((current) => (current === phase ? null : phase)) }}>
+            <div id="fa-sec-route" className="fa-pt-route-wrap" tabIndex={-1}>
+              <RouteTrack project={project} selected={openedItem} onOpenItem={(phase) => { setOpenedItem((current) => (current === phase ? null : phase)) }} />
+              {openedItem ? <StageDetail project={project} phase={openedItem} onClose={() => { setOpenedItem(null) }} /> : null}
+            </div>
+            <OverviewFigures project={project} onOpenInvestor={openInvestorTarget} />
           </StatusBlock>
-          <div id="fa-sec-confirm" tabIndex={-1}>
-            <InboxConfirmSection
-              items={pendingItems}
-              onOpenDocument={onOpenDocument}
-              state={{ busy: confirmBusy, error: confirmError, onConfirm, onReject, settle: onSettle }}
-            />
-            {/* 「等你确认」旁边：本项目最近 3 场会。 */}
-            <RecentMeetingsEntry
-              dealId={project.dealId}
-              onOpenDocument={(target) => { onOpenDocument({ roomId: project.roomId, documentId: target.documentId }) }}
-              onOpenTodo={openTodo}
-            />
+          <div className="fa-pt-duo">
+            <div id="fa-sec-confirm" tabIndex={-1}>
+              <InboxConfirmSection
+                items={pendingItems}
+                onOpenDocument={onOpenDocument}
+                state={{ busy: confirmBusy, error: confirmError, onConfirm, onReject, settle: onSettle }}
+              />
+              {/* 「等你确认」旁边：本项目最近 3 场会。 */}
+              <RecentMeetingsEntry
+                dealId={project.dealId}
+                onOpenDocument={(target) => { onOpenDocument({ roomId: project.roomId, documentId: target.documentId }) }}
+                onOpenTodo={openTodo}
+              />
+            </div>
+            <div id="fa-sec-todo" tabIndex={-1}><TodoSection project={project} /></div>
           </div>
-          <div id="fa-sec-todo" tabIndex={-1}><TodoSection project={project} /></div>
-          <div id="fa-sec-gantt" tabIndex={-1}><GanttSection project={project} steps={steps} /></div>
           {project.life === 'won' ? <ClosingTotalLine project={project} onOpenProfile={openProfile} /> : null}
         </>
       ) : null}

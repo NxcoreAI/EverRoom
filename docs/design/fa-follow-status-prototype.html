@@ -1,0 +1,994 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>投资人跟进状态 · 原型 · Perago</title>
+<style>
+/* ---------- 设计变量：沿用 v4 视觉规范 ---------- */
+:root {
+  --paper: #ffffff;
+  --canvas: #f8f8fa;
+  --well: #f3f4f7;
+  --well-2: #e9eaef;
+  --ink: #111216;
+  --ink-2: #555761;
+  --ink-3: #888b96;
+  --line: #ececf1;
+  --rule: #dfe0e7;
+  --live: #6355e8;
+  --live-ink: #5042d6;
+  --live-tint: #f2f0fe;
+  --need: #de7e12;
+  --need-ink: #9b5200;
+  --need-tint: #fdf3e7;
+  --alert: #dc3e42;
+  --alert-ink: #c22e32;
+  --alert-tint: #fdecee;
+  --good: #189154;
+  --good-ink: #137442;
+  --good-tint: #e9f7f0;
+  --watch: #2b5cd6;
+  --watch-tint: #edf2fe;
+  --side-top: #ebf1f7; --side-mid: #eff2f6; --side-bottom: #ececf5;
+  --font: -apple-system, BlinkMacSystemFont, "PingFang SC", "Helvetica Neue", "Microsoft YaHei", sans-serif;
+  --num: ui-rounded, "SF Pro Rounded", -apple-system, "PingFang SC", sans-serif;
+  --shadow-1: 0 1px 2px rgba(15, 23, 42, .04), 0 0 0 1px rgba(15, 23, 42, .03);
+  --shadow-2: 0 12px 32px -12px rgba(15, 23, 42, .18), 0 2px 6px rgba(15, 23, 42, .05);
+  --ease: cubic-bezier(.2, .75, .2, 1);
+  --spring: cubic-bezier(.34, 1.38, .64, 1);
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body { font: 14px/1.55 var(--font); color: var(--ink); background: var(--side-mid); -webkit-font-smoothing: antialiased; }
+button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; text-align: inherit; }
+input, textarea { font: inherit; color: inherit; }
+:focus-visible { outline: 2px solid var(--live); outline-offset: 2px; border-radius: 6px; }
+.n { font-family: var(--num); font-variant-numeric: tabular-nums; }
+.muted { color: var(--ink-2); }
+.faint { color: var(--ink-3); }
+
+/* ---------- 骨架 ---------- */
+.app { display: grid; grid-template-columns: 236px minmax(0, 1fr); height: 100vh; }
+.side {
+  background: radial-gradient(120% 40% at 0 0, rgba(218, 233, 248, .72), transparent 60%),
+              radial-gradient(100% 40% at 100% 100%, rgba(226, 224, 244, .55), transparent 60%),
+              linear-gradient(180deg, var(--side-top), var(--side-mid) 50%, var(--side-bottom));
+  border-right: 1px solid rgba(15, 23, 42, .06); padding: 14px 12px; display: flex; flex-direction: column; gap: 2px; overflow: hidden;
+}
+.brand { display: flex; align-items: center; gap: 9px; padding: 2px 8px 12px; font-weight: 650; font-size: 14px; }
+.brand i { width: 22px; height: 22px; border-radius: 7px; background: var(--ink); color: #fff; display: grid; place-items: center; font-size: 12px; font-style: normal; }
+.nav { display: flex; align-items: center; gap: 9px; height: 32px; padding: 0 9px; border-radius: 9px; color: var(--ink-2); font-size: 13.5px; }
+.nav:hover { background: rgba(255, 255, 255, .6); color: var(--ink); }
+.nav.on { background: rgba(255, 255, 255, .92); color: var(--ink); font-weight: 600; box-shadow: var(--shadow-1); }
+.nav svg { width: 15px; height: 15px; stroke: currentColor; fill: none; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+.side h6 { margin: 16px 9px 6px; font-size: 12px; font-weight: 550; color: #8c9ab0; }
+.side .p { display: flex; align-items: center; gap: 9px; height: 34px; padding: 0 9px; border-radius: 9px; font-size: 13px; color: var(--ink-2); }
+.side .p:hover { background: rgba(255, 255, 255, .6); }
+.side .p b { width: 20px; height: 20px; border-radius: 6px; background: #e3e8f2; display: grid; place-items: center; font-size: 11.5px; font-weight: 600; flex: none; }
+.side .p.on { background: rgba(255, 255, 255, .92); color: var(--ink); font-weight: 600; box-shadow: var(--shadow-1); }
+.side .p span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.stage { background: var(--paper); display: flex; flex-direction: column; min-width: 0; position: relative; }
+.head { padding: 18px 28px 0; }
+.crumb { display: flex; align-items: center; gap: 6px; color: var(--ink-3); font-size: 13px; margin-bottom: 10px; }
+.crumb button:hover { color: var(--ink); }
+.proj { display: flex; align-items: center; gap: 12px; }
+.proj .face { width: 40px; height: 40px; border-radius: 12px; background: #dfe7f4; color: #3b4a63; display: grid; place-items: center; font-weight: 650; font-size: 15px; }
+.proj h1 { margin: 0; font-size: 18px; font-weight: 650; letter-spacing: -.01em; }
+.proj .sub { color: var(--ink-3); font-size: 12.5px; margin-top: 2px; }
+.tabs { display: flex; gap: 4px; margin-top: 14px; border-bottom: 1px solid var(--line); }
+.tab { position: relative; padding: 8px 12px 10px; font-size: 13.5px; color: var(--ink-2); border-radius: 8px 8px 0 0; }
+.tab:hover { color: var(--ink); background: var(--well); }
+.tab.on { color: var(--ink); font-weight: 600; }
+.tab.on::after { content: ""; position: absolute; left: 10px; right: 10px; bottom: -1px; height: 2px; border-radius: 2px; background: var(--ink); }
+
+.body { flex: 1; overflow: auto; padding: 18px 28px 40px; }
+
+/* 工具条 */
+.tool { display: flex; align-items: center; gap: 10px; }
+.search { display: flex; align-items: center; gap: 7px; width: 260px; height: 34px; padding: 0 11px; border-radius: 10px; border: 1px solid var(--rule); background: var(--paper); color: var(--ink-3); }
+.search:focus-within { border-color: var(--live); box-shadow: 0 0 0 3px var(--live-tint); }
+.search svg { width: 14px; height: 14px; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round; }
+.search input { border: 0; outline: none; width: 100%; background: none; font-size: 13px; color: var(--ink); }
+.search input::placeholder { color: var(--ink-3); }
+.spacer { flex: 1; }
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 32px; padding: 0 13px; border-radius: 10px; font-size: 13px; font-weight: 500; border: 1px solid var(--rule); background: var(--paper); transition: background .15s, border-color .15s, color .15s; white-space: nowrap; }
+.btn:hover { background: var(--well); border-color: #d3d5de; }
+.btn.primary { background: var(--ink); color: #fff; border-color: var(--ink); }
+.btn.primary:hover { background: #2a2c35; }
+.btn.ghost { border-color: transparent; color: var(--ink-2); }
+.btn.ghost:hover { background: var(--well); color: var(--ink); }
+.btn.danger { color: var(--alert-ink); border-color: transparent; }
+.btn.danger:hover { background: var(--alert-tint); }
+.btn.sm { height: 28px; padding: 0 10px; font-size: 12.5px; border-radius: 8px; }
+.btn:disabled { opacity: .45; pointer-events: none; }
+
+/* 筛选 */
+.filters { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 14px; }
+.chip { display: inline-flex; align-items: center; gap: 6px; height: 29px; padding: 0 11px; border-radius: 999px; border: 1px solid var(--rule); background: var(--paper); color: var(--ink-2); font-size: 12.5px; white-space: nowrap; transition: all .15s; }
+.chip:hover { border-color: #c9cbd5; background: #fafafb; }
+.chip.on { background: var(--ink); border-color: var(--ink); color: #fff; }
+.chip b { font: 500 12px var(--num); opacity: .7; }
+.chip.exc.on { background: var(--alert); border-color: var(--alert); }
+
+/* 清单 */
+.group { margin-top: 22px; }
+.group h5 { margin: 0 0 8px 2px; font-size: 13px; font-weight: 600; color: var(--ink-2); display: flex; align-items: center; gap: 6px; }
+.group h5 em { font: 500 12px var(--num); color: var(--ink-3); font-style: normal; }
+.tbl { border: 1px solid var(--line); border-radius: 14px; overflow: hidden; background: var(--paper); }
+.tr { display: grid; grid-template-columns: minmax(190px, 1.4fr) minmax(210px, 1.3fr) minmax(150px, 1fr) 92px; align-items: center; gap: 14px; padding: 0 16px; min-height: 54px; width: 100%; }
+.tr.th { min-height: 36px; background: var(--canvas); color: var(--ink-3); font-size: 12px; font-weight: 550; }
+.tr.row { border-top: 1px solid var(--line); transition: background .12s; }
+.tr.row:hover { background: var(--canvas); }
+.tr.row.sel { background: var(--live-tint); }
+.firm { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.firm b { width: 28px; height: 28px; border-radius: 9px; background: var(--well); color: var(--ink-2); display: grid; place-items: center; font-size: 12.5px; font-weight: 650; flex: none; }
+.firm .nm { min-width: 0; }
+.firm .nm strong { display: block; font-size: 13.5px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.firm .nm small { display: block; color: var(--ink-3); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* 走到哪：一段进度 + 状态词 */
+.where { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.segbar { display: flex; gap: 3px; flex: none; }
+.segbar i { width: 14px; height: 5px; border-radius: 3px; background: var(--well-2); }
+.segbar i.done { background: var(--tone, var(--live)); }
+.segbar i.cur { background: var(--tone, var(--live)); }
+.where .st { font-size: 13.5px; font-weight: 600; color: var(--ink); white-space: nowrap; }
+.where .st.hold { color: var(--ink-2); }
+.where .st.pass { color: var(--alert-ink); }
+.warn { width: 7px; height: 7px; border-radius: 50%; background: var(--need); flex: none; }
+.next-cell { color: var(--ink-2); font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.next-cell.empty { color: var(--ink-3); }
+.last { color: var(--ink-3); font-size: 12.5px; font-family: var(--num); }
+.empty { padding: 26px; text-align: center; color: var(--ink-3); font-size: 13px; }
+
+/* ---------- 抽屉 ---------- */
+.scrim { position: fixed; inset: 0; background: rgba(15, 15, 20, .16); z-index: 60; opacity: 0; transition: opacity .22s; pointer-events: none; }
+.scrim.on { opacity: 1; pointer-events: auto; }
+.drawer { position: fixed; z-index: 61; top: 12px; right: 12px; bottom: 12px; width: 430px; max-width: calc(100vw - 24px); background: var(--paper); border-radius: 20px; box-shadow: 0 30px 70px -16px rgba(15, 23, 42, .32), 0 0 0 1px rgba(15, 23, 42, .05); transform: translateX(calc(100% + 28px)); transition: transform .3s var(--ease); display: flex; flex-direction: column; }
+.drawer.on { transform: none; }
+.dh { padding: 18px 20px 14px 22px; display: flex; gap: 12px; align-items: flex-start; border-bottom: 1px solid var(--line); }
+.dh .face { width: 40px; height: 40px; border-radius: 12px; background: var(--well); color: var(--ink-2); display: grid; place-items: center; font-size: 15px; font-weight: 650; flex: none; }
+.dh .ttl { flex: 1; min-width: 0; }
+.dh h3 { margin: 0; font-size: 17px; font-weight: 650; }
+.dh p { margin: 1px 0 0; color: var(--ink-3); font-size: 12.5px; }
+.iconbtn { width: 30px; height: 30px; border-radius: 9px; display: grid; place-items: center; color: var(--ink-3); font-size: 17px; }
+.iconbtn:hover { background: var(--well); color: var(--ink); }
+.db { flex: 1; overflow: auto; padding: 18px 22px 26px; }
+.db h6 { margin: 22px 0 9px; font-size: 12px; color: var(--ink-3); font-weight: 550; }
+.db h6:first-child { margin-top: 0; }
+
+/* 状态块：抽屉与跟进页共用 */
+.statebox { border: 1px solid var(--line); border-radius: 14px; padding: 14px 16px; }
+.statebox .top { display: flex; align-items: center; gap: 10px; }
+.statebox .top .st { font-size: 16px; font-weight: 650; }
+.statebox .top .btn { margin-left: auto; }
+.statebox .segs { display: flex; gap: 4px; margin-top: 11px; }
+.statebox .segs i { flex: 1; height: 6px; border-radius: 3px; background: var(--well-2); }
+.statebox .segs i.done, .statebox .segs i.cur { background: var(--tone, var(--live)); }
+.statebox .foot { margin-top: 8px; color: var(--ink-3); font-size: 12px; }
+.statebox .mismatch { margin-top: 10px; padding-top: 10px; border-top: 1px dashed var(--rule); display: flex; align-items: center; gap: 8px; color: var(--need-ink); font-size: 12.5px; }
+.statebox .mismatch .btn { margin-left: auto; }
+.exc { border-radius: 14px; padding: 12px 14px; display: flex; align-items: center; gap: 10px; }
+.exc.hold { background: var(--well); color: var(--ink-2); }
+.exc.pass { background: var(--alert-tint); color: var(--alert-ink); }
+.exc b { font-weight: 600; }
+.exc .why { flex: 1; min-width: 0; font-size: 13px; }
+.exc .btn { margin-left: auto; }
+.kv { display: grid; grid-template-columns: 74px minmax(0, 1fr); gap: 7px 12px; font-size: 13px; }
+.kv dt { color: var(--ink-3); }
+.kv dd { margin: 0; }
+.quote { padding: 11px 14px; border-radius: 12px; background: var(--canvas); border: 1px solid var(--line); font-size: 13.5px; }
+.quote + .quote { margin-top: 8px; }
+.quote small { color: var(--ink-3); margin-right: 8px; font-family: var(--num); }
+.dacts { display: flex; gap: 8px; margin-top: 18px; }
+.dacts .btn.primary { flex: 1; }
+.excbtns { display: flex; gap: 8px; margin-top: 10px; }
+
+/* ---------- 跟进详情页 ---------- */
+.det { max-width: 940px; }
+.det-head { display: flex; align-items: center; gap: 12px; padding: 4px 0 14px; }
+.det-head .face { width: 44px; height: 44px; border-radius: 13px; background: var(--well); color: var(--ink-2); display: grid; place-items: center; font-size: 16px; font-weight: 650; }
+.det-head h2 { margin: 0; font-size: 19px; font-weight: 650; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.det-head .meta { color: var(--ink-3); font-size: 12.5px; margin-top: 2px; }
+.det-head .acts { margin-left: auto; display: flex; gap: 8px; }
+.backlink { display: inline-flex; align-items: center; gap: 5px; color: var(--ink-2); font-size: 13px; margin-bottom: 12px; }
+.backlink:hover { color: var(--ink); }
+
+/* 横向路线 */
+.route { border: 1px solid var(--line); border-radius: 16px; padding: 18px 20px 14px; background: var(--paper); }
+.route .rline { display: flex; align-items: flex-start; }
+.rstep { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 7px; position: relative; min-width: 0; }
+.rstep::before { content: ""; position: absolute; top: 10px; left: calc(-50% + 11px); right: calc(50% + 11px); height: 2px; background: var(--well-2); }
+.rstep:first-child::before { display: none; }
+.rstep.done::before, .rstep.cur::before { background: var(--tone, var(--live)); opacity: .5; }
+.rstep .dot { width: 20px; height: 20px; border-radius: 50%; border: 2px solid var(--well-2); background: var(--paper); display: grid; place-items: center; font: 600 10.5px var(--num); color: transparent; z-index: 1; transition: all .2s var(--spring); }
+.rstep.done .dot { background: var(--tone, var(--live)); border-color: var(--tone, var(--live)); color: #fff; }
+.rstep.cur .dot { border-color: var(--tone, var(--live)); box-shadow: 0 0 0 4px color-mix(in srgb, var(--tone, var(--live)) 18%, transparent); }
+.rstep.cur .dot::after { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--tone, var(--live)); }
+.rstep .lbl { font-size: 12.5px; color: var(--ink-3); text-align: center; }
+.rstep.done .lbl { color: var(--ink-2); }
+.rstep.cur .lbl { color: var(--ink); font-weight: 650; font-size: 13px; }
+.rstep .dt { font: 12px var(--num); color: var(--ink-3); }
+.rstep.cur { cursor: pointer; }
+.rstep.cur:hover .lbl { text-decoration: underline; text-underline-offset: 3px; }
+.route .rfacts { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 12.5px; color: var(--ink-2); }
+.route .rfacts b { font-weight: 600; color: var(--ink); }
+
+.sec { margin-top: 26px; }
+.sec h3 { margin: 0 0 10px; font-size: 14px; font-weight: 650; display: flex; align-items: center; gap: 8px; }
+.sec h3 em { font: 500 12px var(--num); color: var(--ink-3); font-style: normal; }
+.sec h3 .spacer { flex: 1; }
+.sec h3 .count { margin-left: auto; }
+.sheet { border: 1px solid var(--line); border-radius: 14px; background: var(--paper); padding: 14px 16px; }
+
+.ticks { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.tick { display: flex; align-items: center; gap: 9px; padding: 9px 11px; border-radius: 10px; border: 1px solid var(--line); background: var(--paper); font-size: 12.5px; color: var(--ink-2); transition: all .12s; }
+.tick:hover { border-color: #c9cbd5; }
+.tick .box { width: 16px; height: 16px; border-radius: 5px; border: 1.5px solid var(--rule); display: grid; place-items: center; flex: none; color: transparent; }
+.tick.on { border-color: color-mix(in srgb, var(--live) 30%, var(--line)); background: var(--live-tint); color: var(--ink); }
+.tick.on .box { background: var(--live); border-color: var(--live); color: #fff; }
+.tick .box svg { width: 11px; height: 11px; stroke: currentColor; fill: none; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
+.tick .d { margin-left: auto; font: 12px var(--num); color: var(--ink-3); }
+.tick .tick-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.tl { margin-left: 7px; padding-left: 18px; position: relative; }
+.tl::before { content: ""; position: absolute; left: 0; top: 8px; bottom: 8px; width: 2px; background: var(--line); }
+.tl .item.tail::after { content: ""; position: absolute; left: -25px; top: 16px; bottom: -8px; width: 2px; background: var(--paper); }
+.tl .item { position: relative; padding: 2px 0 14px; font-size: 13.5px; }
+.tl .item::before { content: ""; position: absolute; left: -25px; top: 7px; width: 9px; height: 9px; border-radius: 50%; background: var(--paper); border: 2px solid var(--ink-3); }
+.tl .item.meet::before { border-color: var(--live); }
+.tl .item .when { font: 12px var(--num); color: var(--ink-3); display: block; }
+.tl .item .what { display: block; }
+.tl .item .what b { font-weight: 600; }
+.tl .item .where { display: block; color: var(--ink-3); font-size: 12px; }
+
+/* ---------- 表单层 ---------- */
+.sheetmask { position: fixed; inset: 0; background: rgba(15, 15, 20, .22); z-index: 70; display: grid; place-items: center; padding: 24px; opacity: 0; pointer-events: none; transition: opacity .18s; }
+.sheetmask.on { opacity: 1; pointer-events: auto; }
+.card { width: 440px; max-width: 100%; max-height: calc(100vh - 48px); overflow: auto; background: var(--paper); border-radius: 18px; box-shadow: 0 30px 70px -16px rgba(15, 23, 42, .34); padding: 20px 22px 18px; transform: translateY(8px); transition: transform .2s var(--ease);
+  /* 卡片里的行一律从新行开始：原型页面里有全局的 .tr / .rule 画法，不隔离就会串进弹层 */
+  display: flex; flex-direction: column; align-items: stretch; }
+.card > * { flex: none; }
+.card .rule { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 4px 14px; padding: 11px 0; border-bottom: 1px solid var(--line); font-size: 13px; }
+.card .rule dt { color: var(--ink-3); }
+.card .rule dd { margin: 0; }
+.card dl { margin: 10px 0 0; }
+.card .table { width: 100%; border-collapse: collapse; margin-top: 6px; font-size: 12.5px; }
+.card .table td, .card .table th { border-bottom: 1px solid var(--line); padding: 7px 6px; text-align: left; vertical-align: top; }
+.card .table th { color: var(--ink-3); font-weight: 550; }
+.card .table td:first-child { color: var(--ink-2); white-space: nowrap; }
+.sheetmask.on .card { transform: none; }
+.card h4 { margin: 0; font-size: 16px; font-weight: 650; }
+.card .sub { color: var(--ink-3); font-size: 12.5px; margin-top: 2px; }
+.radios { display: grid; gap: 6px; margin-top: 14px; }
+.radio { display: flex; align-items: center; gap: 10px; padding: 9px 12px; border-radius: 10px; border: 1px solid var(--line); font-size: 13.5px; cursor: pointer; }
+.radio:hover { background: var(--canvas); }
+.radio.on { border-color: var(--live); background: var(--live-tint); }
+.radio i { width: 16px; height: 16px; border-radius: 50%; border: 2px solid var(--rule); flex: none; }
+.radio.on i { border: 5px solid var(--live); }
+.radio small { margin-left: auto; color: var(--ink-3); font-size: 12px; }
+.field { margin-top: 14px; }
+.field label { display: block; font-size: 12.5px; color: var(--ink-3); margin-bottom: 6px; }
+.field input, .field textarea { width: 100%; border: 1px solid var(--rule); border-radius: 10px; padding: 9px 12px; outline: none; font-size: 13.5px; background: var(--paper); resize: vertical; }
+.field input:focus, .field textarea:focus { border-color: var(--live); box-shadow: 0 0 0 3px var(--live-tint); }
+.card .acts { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; }
+
+/* ---------- 规则面板 ---------- */
+.rules { width: 660px; }
+.rules h4 { margin-bottom: 4px; }
+
+
+/* ---------- 原型控制 ---------- */
+.proto { position: fixed; right: 16px; bottom: 16px; z-index: 50; display: flex; flex-direction: column; align-items: flex-end; gap: 8px; }
+.proto .toggle { height: 32px; border-radius: 999px; padding: 0 14px; background: rgba(17, 18, 22, .88); color: #fff; font-size: 12.5px; box-shadow: var(--shadow-2); backdrop-filter: blur(8px); }
+.proto .panel { width: 268px; border-radius: 16px; background: var(--paper); box-shadow: var(--shadow-2), 0 0 0 1px rgba(15, 23, 42, .06); padding: 12px 14px; display: none; }
+.proto.open .panel { display: block; }
+.proto .panel h6 { margin: 0 0 8px; font-size: 12px; color: var(--ink-3); font-weight: 550; }
+.proto .panel .row { display: flex; flex-wrap: wrap; gap: 6px; }
+.proto .panel .row + h6 { margin-top: 12px; }
+.proto .pbtn { height: 27px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--rule); font-size: 12px; color: var(--ink-2); background: var(--paper); }
+.proto .pbtn:hover { background: var(--well); color: var(--ink); }
+
+@media (max-width: 980px) {
+  .app { grid-template-columns: 1fr; }
+  .side { display: none; }
+  .tr { grid-template-columns: minmax(150px, 1.2fr) minmax(160px, 1fr) 82px; }
+  .tr > :nth-child(3) { display: none; }
+  .ticks { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .rstep .lbl { font-size: 11.5px; }
+}
+</style>
+</head>
+<body>
+<div class="app">
+  <aside class="side">
+    <div class="brand"><i>P</i>Perago</div>
+    <button class="nav"><svg viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="7" height="7" rx="1.6"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.6"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.6"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.6"/></svg>概览</button>
+    <button class="nav on"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="3"/></svg>项目</button>
+    <button class="nav"><svg viewBox="0 0 24 24"><path d="M4 20v-1.5A4.5 4.5 0 0 1 8.5 14h7a4.5 4.5 0 0 1 4.5 4.5V20"/><circle cx="12" cy="7.5" r="3.5"/></svg>投资人</button>
+    <button class="nav"><svg viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M8 3v4M16 3v4M4 10h16"/></svg>事件</button>
+    <button class="nav"><svg viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="14" rx="2"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg>日历</button>
+    <button class="nav"><svg viewBox="0 0 24 24"><circle cx="9" cy="8.5" r="3"/><path d="M3.5 19c.6-3 2.8-4.6 5.5-4.6S13.9 16 14.5 19"/><circle cx="17" cy="9.5" r="2.2"/><path d="M16 14.6c2.3.1 4 1.4 4.5 3.8"/></svg>通讯录</button>
+    <h6>近期项目</h6>
+    <button class="p on"><b>C锥</b><span>Cyplore 锥光创新</span></button>
+    <button class="p"><b>思</b><span>思博威视</span></button>
+    <button class="p"><b>厨</b><span>厨鲸 LISSOME</span></button>
+    <button class="p"><b>大</b><span>大简科技</span></button>
+  </aside>
+
+  <main class="stage">
+    <div class="head">
+      <div class="crumb"><button onclick="window.history.length && undefined">← 返回到概览</button></div>
+      <div class="proj">
+        <span class="face">C锥</span>
+        <div>
+          <h1>Cyplore 锥光创新</h1>
+          <div class="sub">CYPL_AG+ · 深圳市锥光创新科技有限公司 · 泛消费、电子产品</div>
+        </div>
+      </div>
+      <div class="tabs">
+        <button class="tab">概览</button>
+        <button class="tab">进展</button>
+        <button class="tab on">投资人</button>
+        <button class="tab">资料</button>
+        <button class="tab">动态</button>
+      </div>
+    </div>
+    <div class="body" id="body"></div>
+  </main>
+</div>
+
+<div class="scrim" id="scrim" onclick="closeDrawer()"></div>
+<aside class="drawer" id="drawer" role="dialog" aria-modal="true"></aside>
+
+<div class="sheetmask" id="mask" onclick="if (event.target === this) closeSheet()"><div class="card" id="card"></div></div>
+
+<div class="proto" id="proto">
+  <div class="panel" id="protoPanel"></div>
+  <button class="toggle" onclick="document.getElementById('proto').classList.toggle('open')">原型控制</button>
+</div>
+
+<script>
+/* ============================================================
+   数据与规则（照产品规则写，供原型演示）
+   ============================================================ */
+
+const NOW = new Date();
+const DAY = 86400000;
+const day = (offset) => new Date(NOW.getTime() + offset * DAY);
+const md = (d) => `${String(d.getMonth() + 1)}-${String(d.getDate()).padStart(2, '0')}`;
+
+/* 一条主线，七个位置。后面的覆盖前面的。 */
+const STAGES = [
+  { key: 'pending', label: '待推荐', tone: 'none' },
+  { key: 'recommended', label: '已推荐', tone: 'none' },
+  { key: 'roadshow', label: '待路演', tone: 'need' },
+  { key: 'attended', label: '已路演', tone: 'live' },
+  { key: 'following', label: '跟进中', tone: 'live' },
+  { key: 'diligence', label: '尽调中', tone: 'watch' },
+  { key: 'closed', label: '已交割', tone: 'good' },
+];
+const STAGE_INDEX = { 待推荐: 0, 已推荐: 1, 待路演: 2, 已路演: 3, 持续跟进中: 4, 三方尽调中: 5, 已交割: 6 };
+const TONE_VAR = { none: 'var(--ink-2)', need: 'var(--need)', live: 'var(--live)', watch: 'var(--watch)', good: 'var(--good)' };
+
+/* 十一个带日期的勾：按顺序发出什么。前六份算“已推荐”，尽调材料算“尽调中”，打款算“已交割”。 */
+const TICKS = [
+  { key: 'teaser', label: '披露：Teaser' },
+  { key: 'nda', label: '保密协议' },
+  { key: 'bp', label: '披露：BP' },
+  { key: 'dp', label: '披露：数据包' },
+  { key: 'fm', label: '财务模型' },
+  { key: 'dd', label: '尽调材料' },
+  { key: 'ts_issued', label: 'TS 发出' },
+  { key: 'ts_signed', label: 'TS 签署' },
+  { key: 'spa_issued', label: 'SPA/SHA 发出' },
+  { key: 'spa_signed', label: 'SPA/SHA 签署' },
+  { key: 'payment', label: '打款' },
+];
+const DISCLOSURE = new Set(['teaser', 'nda', 'bp', 'dp', 'fm']);
+const MY_TEAM = '我';
+
+let seq = 0;
+function firm(init) {
+  seq += 1;
+  return {
+    id: 'f' + seq,
+    name: init.name,
+    cur: init.cur || '',
+    contact: init.contact || '',
+    stored: init.stored || '待推荐',
+    ticks: init.ticks || {},
+    meetings: (init.meetings || []).map((m) => ({ ...m, day: day(m.offset), id: 'm' + (seq += 1) })),
+    feedback: init.feedback || [],
+    manual: init.manual ?? null,
+    manualWhy: init.manualWhy || '',
+    exception: init.exception || null, // { kind:'hold'|'pass', why, at }
+    nextAction: init.nextAction || '',
+    owed: init.owed || '',
+    lastContact: init.lastContact || '',
+    owner: init.owner || '刘星',
+  };
+}
+
+function seedFirms() {
+  return [
+    firm({ name: '砻思资本', cur: '人民币、美元', stored: '待路演', lastContact: '11-28', owner: '刘星' }),
+    firm({ name: '高锋耐心', cur: '美元', contact: '林嘉', stored: '待路演', lastContact: '11-12', owner: '刘星',
+      ticks: { teaser: { date: day(-28) } }, meetings: [{ type: 'roadshow', name: '锥光创新路演', offset: 1, place: '线上' }] }),
+    firm({ name: '荣耀产投', cur: '政府、人民币', stored: '待路演', lastContact: '12-02', owner: '王瑜',
+      ticks: { teaser: { date: day(-32) }, bp: { date: day(-24) } },
+      meetings: [{ type: 'roadshow', name: '锥光创新路演', offset: -3, place: '线下', address: '北京' }] }),
+    firm({ name: '瑞声科技', cur: '人民币、战投', stored: '待路演', lastContact: '11-20', owner: '刘星',
+      ticks: { nda: { date: day(-40) } } }),
+    /* 故意让库里和记录对不上：库里记已路演，记录里只有材料、没有路演。演示“按记录修正”。 */
+    firm({ name: '易高资本', cur: 'CVC', stored: '已路演', lastContact: '11-18', owner: '王瑜',
+      ticks: { teaser: { date: day(-45) }, bp: { date: day(-38) }, dp: { date: day(-30) } } }),
+    firm({ name: '雨途创投', cur: '人民币', stored: '已路演', lastContact: '12-05', owner: '刘星',
+      ticks: { teaser: { date: day(-30) } },
+      meetings: [{ type: 'roadshow', name: '锥光创新路演', offset: -10, place: '线上' }] }),
+    firm({ name: '元生创投', cur: '人民币', stored: '待推荐', lastContact: '', owner: '王瑜' }),
+    firm({ name: '阿尔法公社', cur: '人民币', stored: '已推荐', lastContact: '11-25', owner: '刘星',
+      ticks: { teaser: { date: day(-15) } },
+      meetings: [{ type: 'visit', name: '管理层访谈 · 锥光', offset: 2, place: '线上' }] }), /* 故意让库里和记录对不上：演示修正 */
+    firm({ name: '澜峰资本', cur: '人民币', contact: '张晖', stored: '持续跟进中', lastContact: '12-08', owner: '刘星',
+      ticks: { teaser: { date: day(-34) }, bp: { date: day(-21) } },
+      meetings: [{ type: 'roadshow', name: '锥光创新路演', offset: -20, place: '线下', address: '上海' }],
+      feedback: [{ date: day(-6), text: '看完 BP，想先看财务模型和今年合同', by: '张晖' },
+                 { date: day(-18), text: '路演后对产品感兴趣，约下次沟通', by: '张晖' }],
+      nextAction: '发 BP 修订版和财务模型', owed: '财务模型',
+      lastContact: '12-08' }),
+    firm({ name: '鹏程资本', cur: '人民币', stored: '三方尽调中', lastContact: '12-01', owner: '王瑜',
+      ticks: { teaser: { date: day(-60) }, bp: { date: day(-52) }, dd: { date: day(-9) } },
+      meetings: [{ type: 'roadshow', name: '锥光创新路演', offset: -48, place: '线上' }],
+      feedback: [{ date: day(-12), text: '尽调清单已发，重点看客户合同', by: '陈默' }] }),
+    firm({ name: 'Brizan Ventures', cur: '美元', stored: 'Hold', lastContact: '10-30', owner: '王瑜',
+      ticks: { teaser: { date: day(-40) } },
+      exception: { kind: 'hold', why: '基金规模不够，先放着', at: day(-24) } }),
+    firm({ name: '星火投资', cur: '美元', stored: 'Pass', lastContact: '10-18', owner: '刘星',
+      exception: { kind: 'pass', why: '阶段不符', at: day(-36) } }),
+    firm({ name: '哇牛资本', cur: '人民币、战投', stored: '已推荐', lastContact: '11-21', owner: '刘星',
+      ticks: { teaser: { date: day(-9) } } }),
+  ];
+}
+let firms = seedFirms();
+
+/* 规则：状态从记录推出来；手改只能往前；例外盖住一切。 */
+function roadshowPast(f) {
+  return f.meetings.some((m) => m.type === 'roadshow' && m.day.getTime() < NOW.getTime());
+}
+function roadshowFuture(f) {
+  return f.meetings.some((m) => m.type === 'roadshow' && m.day.getTime() >= NOW.getTime());
+}
+function derived(f) {
+  let s = 0;
+  if (Object.keys(f.ticks).some((k) => f.ticks[k] && DISCLOSURE.has(k))) s = 1;
+  if (roadshowFuture(f)) s = Math.max(s, 2);
+  if (roadshowPast(f)) s = Math.max(s, 3);
+  if (roadshowPast(f) && f.feedback.length > 0) s = Math.max(s, 4);
+  if (f.ticks.dd) s = Math.max(s, 5);
+  if (f.ticks.payment) s = 6;
+  if (f.manual != null) s = Math.max(s, f.manual);
+  return s;
+}
+function currentStage(f) { return STAGES[derived(f)]; }
+function storedIndex(f) { return STAGE_INDEX[f.stored] ?? null; }
+function isMismatch(f) {
+  return !f.exception && storedIndex(f) != null && storedIndex(f) !== derived(f);
+}
+function nextMeeting(f) {
+  return [...f.meetings].filter((m) => m.day.getTime() >= NOW.getTime()).sort((a, b) => a.day - b.day)[0] || null;
+}
+function lastTickDate(f) {
+  const dates = Object.entries(f.ticks).filter(([, v]) => v).map(([, v]) => new Date(v.date));
+  return dates.length ? new Date(Math.max(...dates.map((d) => d.getTime()))) : null;
+}
+
+/* ============================================================
+   渲染：清单
+   ============================================================ */
+const $ = (sel) => document.querySelector(sel);
+let filter = 'all';
+let query = '';
+let openId = null;
+let detailId = null;
+
+function stageTone(f) { return TONE_VAR[currentStage(f).tone]; }
+
+function segsHTML(f, count = 7) {
+  const at = derived(f);
+  const tone = stageTone(f);
+  let out = '';
+  for (let i = 0; i < count; i += 1) {
+    const cls = i < at ? 'done' : '';
+    out += `<i class="${cls}" style="--tone:${tone}"></i>`;
+  }
+  return `<span class="segbar">${out}</span>`;
+}
+
+function stageInk(f) { return TONE_VAR[currentStage(f).tone]; }
+
+function stageCell(f) {
+  if (f.exception) {
+    const cls = f.exception.kind === 'pass' ? 'pass' : 'hold';
+    return `<span class="where"><span class="st ${cls}">${f.exception.kind === 'pass' ? '不投了' : '暂缓'}</span></span>`;
+  }
+  return `<span class="where">${segsHTML(f)}<span class="st" style="color:${stageInk(f)}">${currentStage(f).label}</span>${isMismatch(f) ? '<span class="warn" title="库里的状态和记录对不上"></span>' : ''}</span>`;
+}
+
+function renderList() {
+  const live = firms.filter((f) => !f.exception);
+  const exceptions = firms.filter((f) => f.exception);
+  const matches = (f) => {
+    const word = query.trim().toLowerCase();
+    if (!word) return true;
+    return f.name.toLowerCase().includes(word) || (f.contact || '').toLowerCase().includes(word);
+  };
+  const countOf = (key) => {
+    if (key === 'exception') return exceptions.filter(matches).length;
+    return live.filter((f) => currentStage(f).key === key && matches(f)).length;
+  };
+  const chips = [
+    `<button class="chip ${filter === 'all' ? 'on' : ''}" data-filter="all">全部<b>${firms.filter(matches).length}</b></button>`,
+    ...STAGES.map((s) => `<button class="chip ${filter === s.key ? 'on' : ''}" data-filter="${s.key}">${s.label}<b>${countOf(s.key)}</b></button>`),
+    `<button class="chip exc ${filter === 'exception' ? 'on' : ''}" data-filter="exception">暂缓与不投<b>${countOf('exception')}</b></button>`,
+  ].join('');
+
+  const row = (f) => {
+    const next = nextMeeting(f);
+    return `
+    <button class="tr row ${openId === f.id ? 'sel' : ''}" data-open="${f.id}">
+      <span class="firm"><b>${f.name.slice(0, 1)}</b><span class="nm"><strong>${f.name}</strong><small>${f.cur || '—'}</small></span></span>
+      ${stageCell(f)}
+      <span class="next-cell ${next ? '' : 'empty'}">${next ? `${md(next.day)} · ${next.type === 'roadshow' ? '路演' : next.type === 'visit' ? '管理层访谈' : '本机构约见'}` : '—'}</span>
+      <span class="last">${f.lastContact || '—'}</span>
+    </button>`;
+  };
+
+  const liveShown = live.filter((f) => (filter === 'all' || filter === currentStage(f).key) && matches(f));
+  const excShown = exceptions.filter((f) => (filter === 'all' || filter === 'exception') && matches(f));
+
+  $('#body').innerHTML = `
+    <div class="tool">
+      <label class="search">
+        <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m20 20-4-4"/></svg>
+        <input id="q" placeholder="搜机构或联系人" value="${query.replace(/"/g, '&quot;')}" />
+      </label>
+      <span class="spacer"></span>
+      <button class="btn">批量导入</button>
+      <button class="btn">添加机构</button>
+      <button class="btn primary">配对</button>
+    </div>
+    <div class="filters">${chips}</div>
+
+    <div class="group">
+      <h5>进行中<em>${liveShown.length}</em></h5>
+      <div class="tbl">
+        <div class="tr th"><span>机构</span><span>走到哪</span><span>下一场会</span><span>最近联系</span></div>
+        ${liveShown.map(row).join('') || '<p class="empty">没有这一类的机构</p>'}
+      </div>
+    </div>
+
+    ${excShown.length ? `
+    <div class="group">
+      <h5>暂缓与不投<em>${excShown.length}</em></h5>
+      <div class="tbl">
+        <div class="tr th"><span>机构</span><span>走到哪</span><span>下一场会</span><span>最近联系</span></div>
+        ${excShown.map(row).join('')}
+      </div>
+    </div>` : ''}
+  `;
+
+  const q = $('#q');
+  q.addEventListener('input', (event) => {
+    query = event.currentTarget.value;
+    renderList();
+    const input = $('#q');
+    input.focus();
+    input.setSelectionRange(query.length, query.length);
+  });
+  document.querySelectorAll('[data-filter]').forEach((el) => el.addEventListener('click', () => { filter = el.dataset.filter; renderList(); }));
+  document.querySelectorAll('[data-open]').forEach((el) => el.addEventListener('click', () => openDrawer(el.dataset.open)));
+}
+
+/* ============================================================
+   渲染：抽屉
+   ============================================================ */
+function findFirm(id) { return firms.find((f) => f.id === id) || null; }
+
+/** 暂缓或不该时，暂缓这一刻记录推到哪一步。 */
+function exceptionStage(f) {
+  const kind = f.exception?.kind === 'pass' ? '不投以前' : '暂缓以前';
+  return `${kind}走到 ${STAGES[f.manual ?? 0].label}`;
+}
+
+function stateBox(f) {
+  const stage = currentStage(f);
+  const tone = stageTone(f);
+  const last = lastTickDate(f);
+  const next = nextMeeting(f);
+  const facts = [];
+  if (last) facts.push(`最近一份材料 <b>${md(last)}</b>`);
+  if (roadshowPast(f)) facts.push('已经路演过');
+  if (next) facts.push(`下一场会 <b>${md(next.day)}</b>`);
+  return `
+    <div class="statebox" style="--tone:${tone}">
+      <div class="top">
+        <span class="st">${stage.label}</span>
+        <button class="btn sm ghost" data-edit-state="${f.id}">改状态</button>
+      </div>
+      <div class="segs">${Array.from({ length: 7 }, (_, i) => `<i class="${i < derived(f) ? 'done' : i === derived(f) ? 'cur' : ''}"></i>`).join('')}</div>
+      <div class="foot">${facts.join(' · ') || '还没有记录'}</div>
+      ${isMismatch(f) ? `
+      <div class="mismatch">
+        库里记的是 ${f.stored}，按记录是 ${stage.label}
+        <button class="btn sm" data-fix="${f.id}">按记录修正</button>
+      </div>` : ''}
+    </div>`;
+}
+
+function exceptionBox(f) {
+  if (!f.exception) {
+    return `
+      <div class="excbtns">
+        <button class="btn sm" data-exc="hold" data-id="${f.id}">暂缓</button>
+        <button class="btn sm danger" data-exc="pass" data-id="${f.id}">不投了</button>
+      </div>`;
+  }
+  const kind = f.exception.kind;
+  return `
+    <div class="exc ${kind}">
+      <b>${kind === 'pass' ? '不投了' : '暂缓'}</b>
+      <span class="why">${f.exception.why} · ${md(f.exception.at)}</span>
+      <button class="btn sm ghost" data-resume="${f.id}">恢复</button>
+    </div>`;
+}
+
+function openDrawer(id) {
+  openId = id;
+  const f = findFirm(id);
+  if (!f) return;
+  const next = nextMeeting(f);
+  const fb = f.feedback[0];
+  const stage = currentStage(f);
+  $('#drawer').innerHTML = `
+    <div class="dh">
+      <span class="face">${f.name.slice(0, 1)}</span>
+      <div class="ttl">
+        <h3>${f.name}</h3>
+        <p>${[f.cur, f.contact].filter(Boolean).join(' · ')}</p>
+      </div>
+      <button class="iconbtn" onclick="closeDrawer()" aria-label="关闭">×</button>
+    </div>
+    <div class="db">
+      ${f.exception ? `<div class="exc ${f.exception.kind}"><b>${f.exception.kind === 'pass' ? '不投了' : '暂缓'}</b><span class="why">${f.exception.why} · ${md(f.exception.at)}</span><button class="btn sm ghost" data-resume="${f.id}">恢复</button></div>
+      <h6>${f.exception.kind === 'pass' ? '不投以前' : '暂缓以前'}走到</h6><div class="quote">${exceptionStage(f)}</div>` : ''}
+      ${f.exception ? '' : stateBox(f)}
+      ${isMismatch(f) ? '' : `<h6>下一场会</h6>
+      ${next ? `<div class="quote"><small>${md(next.day)}</small>${next.type === 'roadshow' ? '路演' : next.type === 'visit' ? '管理层访谈' : '本机构约见'}${next.place ? ` · ${next.place}` : ''}</div>` : '<div class="quote faint">没有排会</div>'}
+      ${fb ? `<h6>最近反馈</h6><div class="quote"><small>${md(fb.date)}</small>${fb.text}</div>` : ''}
+      ${f.exception ? '' : `<h6>例外</h6>${exceptionBox(f)}`}`}
+      <div class="dacts">
+        <button class="btn primary" data-detail="${f.id}">跟进详情</button>
+        <button class="btn">机构档案</button>
+      </div>
+    </div>`;
+  $('#scrim').classList.add('on');
+  $('#drawer').classList.add('on');
+  $('#drawer').querySelector('[data-detail]')?.addEventListener('click', () => { closeDrawer(); openDetail(f.id); });
+  bindCommon($('#drawer'));
+  renderList();
+}
+
+function closeDrawer() {
+  openId = null;
+  $('#scrim').classList.remove('on');
+  $('#drawer').classList.remove('on');
+  renderList();
+}
+
+/* ============================================================
+   渲染：跟进详情
+   ============================================================ */
+function routeHTML(f) {
+  const at = derived(f);
+  const tone = stageTone(f);
+  const steps = STAGES.map((s, i) => {
+    const cls = i < at ? 'done' : i === at ? 'cur' : '';
+    const tickKey = ['teaser', 'teaser', 'teaser', 'teaser', 'bp', 'dd', 'payment'][i];
+    const date = i === 0 ? null : f.ticks[tickKey] ? f.ticks[tickKey].date : (i === 2 || i === 3 ? (f.meetings.find((m) => m.type === 'roadshow')?.day ?? null) : null);
+    return `
+      <div class="rstep ${cls}" style="--tone:${tone}" ${i === at ? `data-edit-state="${f.id}" role="button" tabindex="0"` : ''}>
+        <span class="dot">✓</span>
+        <span class="lbl">${s.label}</span>
+        <span class="dt">${date ? md(new Date(date)) : ''}</span>
+      </div>`;
+  }).join('');
+  const facts = [];
+  if (f.ticks.bp) facts.push(`BP <b>${md(new Date(f.ticks.bp.date))}</b>`);
+  if (roadshowPast(f)) facts.push('已路演');
+  if (f.feedback.length) facts.push(`反馈 <b>${f.feedback.length}</b> 条`);
+  if (f.manual != null) facts.push(`手动改过 <b>${md(f.manualAt ?? NOW)}</b>${f.manualWhy ? `：${f.manualWhy}` : ''}`);
+  return `
+    <div class="route" style="--tone:${tone}">
+      <div class="rline">${steps}</div>
+      ${facts.length ? `<div class="rfacts">${facts.join(' · ')}</div>` : ''}
+    </div>`;
+}
+
+function openDetail(id) {
+  detailId = id;
+  const f = findFirm(id);
+  if (!f) return;
+  openId = null;
+
+  const ticks = TICKS.map((t) => {
+    const v = f.ticks[t.key];
+    return `
+      <button type="button" class="tick ${v ? 'on' : ''}" data-tick="${t.key}" aria-pressed="${Boolean(v)}">
+        <span class="box"><svg viewBox="0 0 24 24"><path d="m4.5 12.5 5 5 10-11"/></svg></span>
+        <span class="tick-label">${t.label}</span>
+        ${v ? `<span class="d">${md(new Date(v.date))}</span>` : ''}
+      </button>`;
+  }).join('');
+
+  const meetings = [...f.meetings].sort((a, b) => b.day - a.day);
+  const items = [
+    ...meetings.map((m) => ({ day: m.day, html: `
+      <div class="item meet">
+        <span class="when">${md(m.day)}${m.place ? ` · ${m.place}` : ''}</span>
+        <span class="what"><b>${m.type === 'roadshow' ? '路演' : m.type === 'visit' ? '管理层访谈' : '本机构约见'}</b>${m.name ? ` · ${m.name}` : ''}</span>
+        ${m.address ? `<span class="where">${m.address}</span>` : ''}
+      </div>` })),
+    ...f.feedback.map((fb) => ({ day: fb.date, html: `
+      <div class="item">
+        <span class="when">${md(fb.date)}${fb.by ? ` · ${fb.by}` : ''}</span>
+        <span class="what">${fb.text}</span>
+      </div>` })),
+  ].sort((a, b) => new Date(b.day).getTime() - new Date(a.day).getTime());
+  const timeline = items.map((item, i) => item.html.replace('<div class="item', i === items.length - 1 ? '<div class="item tail' : '<div class="item')).join('');
+
+  $('#body').innerHTML = `
+    <div class="det">
+      <button class="backlink" id="back">← 回到投资人</button>
+      <div class="det-head">
+        <span class="face">${f.name.slice(0, 1)}</span>
+        <div>
+          <h2>${f.name}</h2>
+          <div class="meta">${[f.cur, f.contact].filter(Boolean).join(' · ')} · 在 Cyplore 锥光创新的跟进</div>
+        </div>
+        <div class="acts">
+          <button class="btn">机构档案</button>
+        </div>
+      </div>
+
+      ${f.exception ? exceptionBox(f) : ''}
+      <div style="margin-top:${f.exception ? '12px' : '0'}">${routeHTML(f)}</div>
+      ${f.exception ? '' : `<div class="excbtns">${exceptionBox(f)}</div>`}
+
+      <section class="sec">
+        <h3>材料与披露<span class="spacer"></span><em class="count">${Object.keys(f.ticks).filter((k) => f.ticks[k]).length} / 11</em></h3>
+        <div class="sheet"><div class="ticks">${ticks}</div></div>
+      </section>
+
+      ${f.nextAction || f.owed ? `
+      <section class="sec">
+        <h3>下一步</h3>
+        <div class="sheet">
+          ${f.nextAction ? `<div class="kv"><dt>下一步</dt><dd>${f.nextAction}</dd></div>` : ''}
+          ${f.owed ? `<div class="kv" style="margin-top:8px"><dt>待交付</dt><dd>${f.owed}</dd></div>` : ''}
+        </div>
+      </section>` : ''}
+
+      <section class="sec">
+        <h3>会议与反馈<span class="spacer"></span><em class="count">${meetings.length + f.feedback.length}</em></h3>
+        <div class="sheet">
+          ${timeline ? `<div class="tl">${timeline}</div>` : '<p class="empty" style="padding:8px 0">还没有会议和反馈</p>'}
+        </div>
+      </section>
+    </div>`;
+
+  $('#back').addEventListener('click', () => { detailId = null; renderList(); });
+  document.querySelectorAll('[data-tick]').forEach((el) => el.addEventListener('click', () => {
+    const key = el.dataset.tick;
+    if (f.ticks[key]) delete f.ticks[key];
+    else f.ticks[key] = { date: day(0) };
+    openDetail(f.id);
+    renderProto();
+  }));
+  bindCommon($('#body'));
+}
+
+/* ============================================================
+   通用交互：改状态、例外、修正
+   ============================================================ */
+function bindCommon(root) {
+  root.querySelectorAll('[data-edit-state]').forEach((el) => el.addEventListener('click', (event) => {
+    event.stopPropagation();
+    openStateSheet(el.dataset.editState);
+  }));
+  root.querySelectorAll('[data-fix]').forEach((el) => el.addEventListener('click', () => {
+    const f = findFirm(el.dataset.fix);
+    if (!f) return;
+    f.stored = currentStage(f).label;
+    f.manual = derived(f);
+    openDrawer(f.id);
+  }));
+  root.querySelectorAll('[data-exc]').forEach((el) => el.addEventListener('click', () => openExceptionSheet(el.dataset.id, el.dataset.exc)));
+  root.querySelectorAll('[data-resume]').forEach((el) => el.addEventListener('click', () => {
+    const f = findFirm(el.dataset.resume);
+    if (!f) return;
+    f.exception = null;
+    f.stored = currentStage(f).label;
+    if (detailId) openDetail(f.id); else if (openId) openDrawer(f.id);
+    renderProto();
+  }));
+}
+
+let sheet = null;
+function openSheet(html) {
+  $('#card').innerHTML = html;
+  $('#mask').classList.add('on');
+  bindCommon($('#card'));
+}
+function closeSheet() { $('#mask').classList.remove('on'); sheet = null; }
+
+function openStateSheet(id) {
+  const f = findFirm(id);
+  if (!f) return;
+  const at = derived(f);
+  sheet = { kind: 'state', id, pick: at };
+  const rows = STAGES.map((s, i) => {
+    const reachable = i >= at;
+    return `
+      <label class="radio ${i === at ? 'on' : ''} ${reachable ? '' : 'off'}" data-pick="${i}" style="${reachable ? '' : 'opacity:.4;pointer-events:none'}">
+        <i></i>${s.label}
+        ${i === at ? '<small>现在</small>' : ''}
+      </label>`;
+  }).join('');
+  openSheet(`
+    <h4>改状态</h4>
+    <div class="sub">${f.name} · 现在 ${STAGES[at].label}</div>
+    <div class="radios" id="picks">${rows}</div>
+    <div class="field">
+      <label for="why">原因（会记在动态里）</label>
+      <textarea id="why" rows="2" placeholder="例如：对方说下次路演后再定"></textarea>
+    </div>
+    <div class="acts">
+      <button class="btn ghost" onclick="closeSheet()">取消</button>
+      <button class="btn primary" id="saveState" disabled>保存</button>
+    </div>`);
+  $('#picks').addEventListener('click', (event) => {
+    const el = event.target.closest('[data-pick]');
+    if (!el) return;
+    sheet.pick = Number(el.dataset.pick);
+    document.querySelectorAll('#picks .radio').forEach((r) => r.classList.toggle('on', Number(r.dataset.pick) === sheet.pick));
+    $('#saveState').disabled = !$('#why').value.trim();
+  });
+  $('#why').addEventListener('input', (event) => {
+    $('#saveState').disabled = !event.currentTarget.value.trim() || sheet.pick === at;
+  });
+  $('#saveState').addEventListener('click', () => {
+    f.manual = Math.max(at, sheet.pick);
+    f.manualWhy = $('#why').value.trim();
+    f.manualAt = new Date();
+    f.stored = STAGES[f.manual].label;
+    closeSheet();
+    if (detailId) openDetail(f.id); else if (openId) openDrawer(f.id);
+    renderProto();
+  });
+}
+
+const PASS_REASONS = ['阶段不符', '赛道不看', '触到红线', '精力不够', '佣金条件谈不拢', '同类项目已饱和', '其他'];
+function openExceptionSheet(id, kind) {
+  const f = findFirm(id);
+  if (!f) return;
+  const isPass = kind === 'pass';
+  openSheet(`
+    <h4>${isPass ? '不投了' : '暂缓'}</h4>
+    <div class="sub">${f.name} · ${isPass ? '这一轮不再跟' : '先放着，之后可以恢复'}</div>
+    ${isPass ? `<div class="radios" id="reasons">${PASS_REASONS.map((r, i) => `<label class="radio ${i === 0 ? 'on' : ''}" data-why="${r}"><i></i>${r}</label>`).join('')}</div>` : ''}
+    <div class="field">
+      <label for="why">${isPass ? '补一句说明（可以不写）' : '原因'}</label>
+      <textarea id="why" rows="2" placeholder="${isPass ? '' : '例如：等下一轮融资再看'}"></textarea>
+    </div>
+    <div class="acts">
+      <button class="btn ghost" onclick="closeSheet()">取消</button>
+      <button class="btn ${isPass ? 'danger' : ''} primary" id="saveExc" ${isPass ? '' : 'disabled'}>确定</button>
+    </div>`);
+  let reason = isPass ? PASS_REASONS[0] : '';
+  if (isPass) {
+    $('#reasons').addEventListener('click', (event) => {
+      const el = event.target.closest('[data-why]');
+      if (!el) return;
+      reason = el.dataset.why;
+      document.querySelectorAll('#reasons .radio').forEach((r) => r.classList.toggle('on', r.dataset.why === reason));
+    });
+  }
+  $('#why').addEventListener('input', (event) => {
+    if (!isPass) $('#saveExc').disabled = !event.currentTarget.value.trim();
+  });
+  $('#saveExc').addEventListener('click', () => {
+    const extra = $('#why').value.trim();
+    f.exception = { kind, why: isPass ? [reason, extra].filter(Boolean).join(' · ') : $('#why').value.trim(), at: new Date() };
+    f.stored = isPass ? 'Pass' : 'Hold';
+    closeSheet();
+    if (detailId) openDetail(f.id); else if (openId) openDrawer(f.id);
+    renderProto();
+  });
+}
+
+/* ============================================================
+   原型控制：演示数据补齐 + 规则表
+   ============================================================ */
+function currentFirm() { return findFirm(detailId) || findFirm(openId); }
+
+function renderProto() {
+  const f = currentFirm();
+  const panel = $('#protoPanel');
+  panel.innerHTML = `
+    <h6>演示 · ${f ? f.name : '先点一家机构'}</h6>
+    <div class="row">
+      <button class="pbtn" data-demo="fix" ${f ? '' : 'disabled'}>按记录修正</button>
+      ${f ? `<button class="pbtn" data-demo="roadshow-future">补明天的路演</button>
+      <button class="pbtn" data-demo="roadshow-past">补三天前的路演</button>
+      <button class="pbtn" data-demo="feedback">补一条反馈</button>
+      <button class="pbtn" data-demo="dd">补尽调材料</button>
+      <button class="pbtn" data-demo="payment">补打款</button>` : ''}
+    </div>
+    <h6>全部</h6>
+    <div class="row">
+      <button class="pbtn" data-demo="reset">重置演示</button>
+      <button class="pbtn" onclick="openRules()">规则说明</button>
+    </div>`;
+  panel.querySelectorAll('[data-demo]').forEach((el) => el.addEventListener('click', () => demo(el.dataset.demo)));
+}
+
+function demo(kind) {
+  if (kind === 'reset') { firms = seedFirms(); filter = 'all'; query = ''; detailId = null; openId = null; closeDrawer(); renderList(); renderProto(); return; }
+  if (kind === 'rules') return;
+  const f = currentFirm();
+  if (!f) return;
+  if (kind === 'fix') { f.stored = currentStage(f).label; }
+  if (kind === 'roadshow-future') f.meetings.push({ id: 'm' + Math.random(), type: 'roadshow', name: '锥光创新路演', offset: 0, day: day(1), place: '线上' });
+  if (kind === 'roadshow-past') f.meetings.push({ id: 'm' + Math.random(), type: 'roadshow', name: '锥光创新路演', offset: 0, day: day(-3), place: '线下', address: '上海' });
+  if (kind === 'feedback') f.feedback.unshift({ date: day(0), text: '看过材料，约下周再聊', by: f.contact || '对方' });
+  if (kind === 'dd') f.ticks.dd = { date: day(0) };
+  if (kind === 'payment') f.ticks.payment = { date: day(0) };
+  if (detailId) openDetail(f.id); else if (openId) openDrawer(f.id);
+  renderList(); renderProto();
+}
+
+function openRules() {
+  openSheet(`
+    <h4>跟进状态的规则</h4>
+    <div class="sub">这条规则写进网关，界面只照着画。</div>
+    <dl>
+      <div class="rule"><dt>一条主线</dt><dd>待推荐 → 已推荐 → 待路演 → 已路演 → 跟进中 → 尽调中 → 已交割。后面覆盖前面。</dd></div>
+      <div class="rule"><dt>由记录推出</dt><dd>发出哪份材料、排没排路演、路演过没过、有没有反馈，推出走到哪一步。页面上只画一条。</dd></div>
+      <div class="rule"><dt>只改一处</dt><dd>路线上的当前一点可以点开改，必须写一句原因，记进动态。</dd></div>
+      <div class="rule"><dt>只往前</dt><dd>手改只能往后面的位置改，不能往回退。</dd></div>
+      <div class="rule"><dt>两个例外</dt><dd>“暂缓”和“不投了”单独放，各自要原因；恢复以后回到按记录推出的位置。</dd></div>
+      <div class="rule"><dt>对不上时</dt><dd>库里存的状态和记录推出来的不一致时，按记录显示，并给一个“按记录修正”的入口。</dd></div>
+    </dl>
+    <table class="table">
+      <tr><th>记录发生了什么</th><th>状态走到</th></tr>
+      <tr><td>发出 Teaser、NDA、BP、数据包或财务模型</td><td>已推荐</td></tr>
+      <tr><td>排了一场路演，时间还没到</td><td>待路演</td></tr>
+      <tr><td>路演时间过了</td><td>已路演</td></tr>
+      <tr><td>路演以后记了反馈</td><td>跟进中</td></tr>
+      <tr><td>打出尽调材料</td><td>尽调中</td></tr>
+      <tr><td>打出打款</td><td>已交割</td></tr>
+      <tr><td>手动改到后面某一位置</td><td>那一步，直到有记录再往前</td></tr>
+      <tr><td>点了暂缓或不投</td><td>例外，直到恢复</td></tr>
+    </table>
+    <div class="acts"><button class="btn primary" onclick="closeSheet()">知道了</button></div>`);
+}
+
+/* 启动 */
+renderList();
+renderProto();
+</script>
+</body>
+</html>
