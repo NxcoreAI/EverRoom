@@ -173,8 +173,9 @@ const STATUS_MOVES: Readonly<Record<string, readonly string[]>> = {
   Follow: ["执行中", "已交割", "Lose"],
   Hold: ["执行中"],
   已交割: [],
-  // 标错了可以撤回：从 Lose 退回，具体退到哪由 applyStatusMove 按改成 Lose 之前的状态补。
-  Lose: ["Pitch", "执行中", "Follow", "Hold"],
+  // 标错了可以撤回：只能退回到能改成 Lose 的那几种（争取中、执行中、等进展）。
+  // 具体退到哪一种，由 statusBeforeLoss 按改成 Lose 之前的记录定，接口上送 REVERT_FROM_LOSE 表示撤回。
+  Lose: ["Pitch", "执行中", "Follow"],
   Pass: [],
 };
 
@@ -627,8 +628,9 @@ function assertOwnerKept(resource: FaResource, before: FaRow, patch: FaRow): voi
 /** 改以前：按规则检查，补上跟着变的字段。patch 是接口上的形式，可以就地改。 */
 export function prepareUpdate(ctx: FaRuleContext, resource: FaResource, before: FaRow, patch: FaRow): void {
   assertOwnerKept(resource, before, patch);
-  // 从 Lose 撤回：退到改成 Lose 以前的那一种。
-  if (resource.name === "deals" && patch.status !== undefined && text(before.status) === "Lose") {
+  // 从 Lose 撤回：只有接口上送占位状态“执行中”才算撤回，退到改成 Lose 以前的那一种。
+  // 别处（例如对话里给个具体状态）照规则检查，不能借占位悄悄绕开能转的几种。
+  if (resource.name === "deals" && text(before.status) === "Lose" && text(patch.status) === REVERT_FROM_LOSE) {
     patch.status = statusBeforeLoss(ctx, String(before.id));
   }
   switch (resource.name) {

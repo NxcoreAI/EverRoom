@@ -43,7 +43,7 @@ describe("FA 数据 MCP：读", () => {
     const project = (await test.call("fa_guide", { topic: "project" })).text ?? "";
     expect(project).toContain("- Leads 线索 → Pitch 争取中、Pass 不接");
     expect(project).toContain("执行中 → Hold 暂停、Follow 等进展、已交割、Lose 丢失");
-    expect(project).toContain("已交割、Lose 丢失、Pass 不接 是终点");
+    expect(project).toContain("已交割、Pass 不接 是终点");
     const items = (await test.call("fa_guide", { topic: "work_items" })).text ?? "";
     expect(items).toContain("项目获取与登记、初筛与创始人访谈、评估与内部立项、正式启动");
     expect(items).toContain("交割收款");

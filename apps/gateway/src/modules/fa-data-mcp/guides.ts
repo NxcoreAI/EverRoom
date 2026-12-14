@@ -42,8 +42,8 @@ export const FA_STATUS_MOVES: Readonly<Record<string, readonly string[]>> = {
   Follow: ["执行中", "已交割", "Lose"],
   Hold: ["执行中"],
   已交割: [],
-  // 标错了可以撤回：退回到改成 Lose 以前的状态。
-  Lose: ["执行中"],
+  // 标错了可以撤回：退回到改成 Lose 以前的那一种（争取中、执行中、等进展）。
+  Lose: ["Pitch", "执行中", "Follow"],
   Pass: [],
 };
 
@@ -118,7 +118,7 @@ function project(data: FaGuideData): string {
     movesText(),
     "转以前要先有的：",
     `- 不接：原因可以不填；填的时候${passReasons.length > 0 ? `选项是 ${joinNames(passReasons)}，` : ""}都不合适就写“其他：说明”。`,
-    `- 丢失：原因可以不填${loseReasons.length > 0 ? `；原因的选项是 ${joinNames(loseReasons)}` : ""}。竞争 FA 不是必填，知道就记在立项评估里（competing_fa）。标错了可以撤回：用 fa_update 把 deals 的 status 改回改成 Lose 以前的状态。`,
+    `- 丢失：原因可以不填${loseReasons.length > 0 ? `；原因的选项是 ${joinNames(loseReasons)}` : ""}。竞争 FA 不是必填，知道就记在立项评估里（competing_fa）。标错了可以撤回：用 fa_update 把 deals 的 status 给成能转的几种之一，网关按改成 Lose 以前的状态退回。`,
     "- 暂停：原因可以不填。",
     "- 争取中转执行中：“评估与内部立项”这一项要先记完成，就是立项通过。",
     "- 线索转争取中：立项评估要先填完。会议时间、客户参会人、本机构参会人、五项评分；不适用的评分把对应的 _na 记为 true。",
