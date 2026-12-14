@@ -55,6 +55,8 @@ export interface FaWriteEvent {
   readonly source: FaWriteSource;
   readonly evidence: unknown;
   readonly at: string;
+  /** 这次写入的来路。云端整表拉下来的不进箱。 */
+  readonly origin?: "cloud" | "repair" | "other";
   /** 改以前的样子；新增时是 null。 */
   readonly before: FaRow | null;
   /** 改以后的样子；删除时是 null。 */
@@ -77,10 +79,17 @@ export interface FaDataServiceOptions {
   readonly retireRoom?: (roomId: string) => void;
 }
 
-/** 一次写入的来路。来源是助手时带上依据是哪一段。 */
+/** 写回来的来路：云端整表拉取、读接口顺带的修复、或者别处。只有云端拉下来的不进箱。 */
+export type FaWriteOrigin = "cloud" | "repair" | "other";
+
+/**
+ * 一次写入的来路。来源是助手时带上依据是哪一段。
+ * origin 由同一次写入的上下文带到观察点（写入规则里的 ctx 也带着它），进箱的观察点据此让路。
+ */
 export interface FaWriteContext {
-  readonly source: FaWriteSource;
+  readonly source?: FaWriteSource;
   readonly evidence?: unknown;
+  readonly origin?: FaWriteOrigin;
 }
 
 /** 列表的查询串。数字先由请求层转成文字，测试里可以直接给数字。 */
@@ -229,6 +238,11 @@ export class FaDataService {
     return actorOrNullOf(this.db as unknown as FaDb);
   }
 
+  /** 这一条在不在：同步整表写回来时分辨该新增还是该改。 */
+  exists(name: string, id: string): boolean {
+    return selectById(this.db as unknown as FaDb, resourceOf(name), id) !== null;
+  }
+
   list(name: string, raw: FaQuery): FaPage {
     const resource = resourceOf(name);
     const query = parseListQuery(resource, raw);
@@ -277,7 +291,7 @@ export class FaDataService {
     return row;
   }
 
-  create(name: string, body: unknown, context: { source?: FaWriteSource; evidence?: unknown } = {}): FaRow {
+  create(name: string, body: unknown, context: FaWriteContext = {}): FaRow {
     const resource = resourceOf(name);
     if (resource.readOnly) throw new FaDataError("read_only", "这一类记录在这里只能看");
     const values = validateBody(resource, body, "create");
@@ -312,7 +326,7 @@ export class FaDataService {
     }, context);
   }
 
-  update(name: string, id: string, body: unknown, context: { source?: FaWriteSource; evidence?: unknown } = {}): FaRow {
+  update(name: string, id: string, body: unknown, context: FaWriteContext = {}): FaRow {
     const resource = resourceOf(name);
     if (resource.readOnly) throw new FaDataError("read_only", "这一类记录在这里只能看");
     const patch = validateBody(resource, body, "update");
@@ -348,7 +362,7 @@ export class FaDataService {
    * 换列走和“改状态”同一条检查；状态变更的记录、工作项的联动都照旧。
    * 用户在拖之前写的原因（暂停、丢失、不接）一并放进同一次修改。返回改后的项目。
    */
-  moveDealOnBoard(id: string, move: FaBoardMove, context: { source?: FaWriteSource; evidence?: unknown } = {}): FaRow {
+  moveDealOnBoard(id: string, move: FaBoardMove, context: FaWriteContext = {}): FaRow {
     return this.inTransaction((db, ctx) => {
       const resource = resourceOf("deals");
       const before = selectById(db, resource, id);
@@ -368,7 +382,7 @@ export class FaDataService {
     }, context);
   }
 
-  remove(name: string, id: string, context: { source?: FaWriteSource; evidence?: unknown } = {}): void {
+  remove(name: string, id: string, context: FaWriteContext = {}): void {
     const resource = resourceOf(name);
     if (resource.readOnly) throw new FaDataError("read_only", "这一类记录在这里只能看");
     this.inTransaction((db, ctx) => {
@@ -398,11 +412,11 @@ export class FaDataService {
 
   private notify(ctx: FaRuleContext, event: Omit<FaWriteEvent, "source" | "evidence" | "at">): void {
     if (!this.writeObserver) return;
-    this.writeObserver({ ...event, source: ctx.source, evidence: ctx.evidence, at: ctx.now.toISOString() });
+    this.writeObserver({ ...event, source: ctx.source, evidence: ctx.evidence, at: ctx.now.toISOString(), origin: ctx.origin ?? "other" });
   }
 
   /** 一次写入在一个事务里做完：建上下文、跑调用方的步骤。库里拦下的重复记录翻译成接口的错误。 */
-  private inTransaction<T>(step: (db: FaDb, ctx: FaRuleContext) => T, context: { source?: FaWriteSource; evidence?: unknown }): T {
+  private inTransaction<T>(step: (db: FaDb, ctx: FaRuleContext) => T, context: FaWriteContext): T {
     const now = this.now();
     try {
       return this.write(step, now, context);
@@ -412,7 +426,7 @@ export class FaDataService {
     }
   }
 
-  private write<T>(step: (db: FaDb, ctx: FaRuleContext) => T, now: Date, context: { source?: FaWriteSource; evidence?: unknown }): T {
+  private write<T>(step: (db: FaDb, ctx: FaRuleContext) => T, now: Date, context: FaWriteContext): T {
     return this.db.transaction((tx) => {
       const db = tx as unknown as FaDb;
       const ctx = {
@@ -421,7 +435,8 @@ export class FaDataService {
         now,
         source: context.source ?? "human",
         evidence: context.evidence ?? null,
-      };
+        origin: context.origin ?? "other",
+      } as FaRuleContext;
       return step(db, ctx);
     });
   }

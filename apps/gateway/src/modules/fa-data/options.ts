@@ -54,16 +54,28 @@ export const FA_PRESETS: ReadonlyArray<readonly [category: string, labels: reado
   ["work_item", [...FA_PRE_SIGNING_ITEMS, ...FA_WORK_ITEMS]],
 ];
 
-/** 补齐缺的预置项。已有的不动，重复执行不会有变化。 */
+/**
+ * 补齐缺的预置项。重复执行不会有变化。
+ * 已有的值不重写，只把这一类的顺序按产品清单重排：同步从云端整表拉下来以后，表里的顺序是云端的；
+ * 产品自己的值（跟进状态、项目状态等）按产品清单排，云端多出来的值留在它们后面，先后照原来的。
+ */
 export function ensureFaPresets(db: FaDb, now: Date): void {
   for (const [category, labels] of FA_PRESETS) {
-    const existing = new Set(
-      (db.all(sql`select label from fa_custom_options where category = ${category}`) as Array<{ label: string }>).map((row) => row.label),
-    );
+    const rows = db.all(sql`select id, label, sort_order from fa_custom_options where category = ${category}`) as Array<{ id: string; label: string; sort_order: number }>;
+    const existing = new Set(rows.map((row) => row.label));
     labels.forEach((label, index) => {
       if (existing.has(label)) return;
       db.run(sql`insert into fa_custom_options (id, category, label, sort_order, created_at)
         values (${crypto.randomUUID()}, ${category}, ${label}, ${index}, ${now.getTime()})`);
+    });
+    const rest = rows.filter((row) => !labels.includes(row.label)).sort((a, b) => a.sort_order - b.sort_order);
+    const order = [...labels.filter((label) => existing.has(label)), ...rest.map((row) => row.label)];
+    const byLabel = new Map(rows.map((row) => [row.label, row]));
+    order.forEach((label, index) => {
+      const row = byLabel.get(label);
+      if (row && row.sort_order !== index) {
+        db.run(sql`update fa_custom_options set sort_order = ${index} where category = ${category} and label = ${label}`);
+      }
     });
   }
 }
@@ -80,4 +92,13 @@ export function isOption(db: FaDb, category: string, value: string): boolean {
 
 export function isValidId(value: unknown): value is string {
   return isUuid(value);
+}
+
+/**
+ * 是不是产品自己的预置项。同步整表拉取时按云端编号删除本地多出来的行，这些行不能删：
+ * 云端选项表还没有这些值时，删完这张表就空了，写入一律报“不在可选的范围里”。
+ */
+export function isBuiltInOption(category: unknown, label: unknown): boolean {
+  if (typeof category !== "string" || typeof label !== "string") return false;
+  return FA_PRESETS.some(([name, labels]) => name === category && labels.includes(label));
 }

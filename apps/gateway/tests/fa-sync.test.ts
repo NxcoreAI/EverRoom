@@ -97,7 +97,7 @@ beforeAll(() => { test = createFaDataDb() });
 afterAll(() => { test.cleanup() });
 beforeEach(() => { cloud = new FakeCloud() });
 
-const observer = (): ReturnType<typeof createFaSyncObserver> => createFaSyncObserver(test.db, { actorId: () => "actor-remote" });
+const observer = (): ReturnType<typeof createFaSyncObserver> => createFaSyncObserver(test.db);
 
 describe("FA 云端同步：写入进箱", () => {
   it("人工新建进箱，同一行再改只留一条；规则的新增不进箱", () => {
@@ -114,12 +114,19 @@ describe("FA 云端同步：写入进箱", () => {
     expect(rules.n).toBe(0);
   });
 
-  it("没登录线上账号时不进箱：纯本地阶段不推", () => {
-    test.service.observeWrites(createFaSyncObserver(test.db, { actorId: () => null }));
-    const before = (test.connection.prepare("select count(*) as n from fa_sync_outbox").get() as { n: number }).n;
-    createProject(test, "room-sync-2", "本地阶段");
-    const after = (test.connection.prepare("select count(*) as n from fa_sync_outbox").get() as { n: number }).n;
-    expect(after).toBe(before);
+  it("没登录线上账号时也进箱：登录前写下的行要有得推，不能被整表拉取当成云端删掉的", async () => {
+    // 网关启动早于桌面端交登录态：这时的写入也要进箱。
+    test.service.observeWrites(createFaSyncObserver(test.db));
+    const project = createProject(test, "room-sync-2", "登录前写下");
+    const row = test.connection.prepare("select action from fa_sync_outbox where resource = 'deals' and record_id = ?").get(project.id) as { action: string } | undefined;
+    expect(row?.action).toBe("create");
+    // 登录态到了以后照常推出去，推完箱子清空。
+    test.connection.prepare("update fa_profiles set user_id = 'remote-me' where id in (select value from gateway_metadata where key = 'fa_local_actor')").run();
+    const result = await pushOutbox(test.db, cloud);
+    expect(cloud.calls).toContain("create:deals");
+    expect(result.failed).toBe(0);
+    const left = test.connection.prepare("select count(*) as n from fa_sync_outbox where pushed_at is null").get() as { n: number };
+    expect(left.n).toBe(0);
   });
 });
 
@@ -159,6 +166,26 @@ describe("FA 云端同步：推送", () => {
 });
 
 describe("FA 云端同步：拉取", () => {
+  it("选项表云端整表为准：产品预置不删，云端多出来的照收，顺序按产品清单排", async () => {
+    const builtIn = (): string[] => (test.connection.prepare("select label from fa_custom_options where category = 'follow_status' order by sort_order").all() as Array<{ label: string }>).map((row) => row.label);
+    expect(builtIn()).toContain("Hold");
+    // 云端第一轮空表：产品预置一个都不删，跟进状态还能写。
+    const empty = await pullResource(test.db, cloud, "custom_options");
+    expect(empty.error).toBeUndefined();
+    expect(builtIn()).toContain("Pass");
+    const firm = test.service.create("investment_firms", { org_name: "云端同步下的机构" });
+    const project = createProject(test, "room-sync-options", "选项同步");
+    const log = test.service.create("deal_tracklog", { deal_id: project.id, firm_id: firm.id, follow_status: "待推荐" });
+    const updated = test.service.update("deal_tracklog", String(log.id), { follow_status: "Hold" });
+    expect(updated.follow_status).toBe("Hold");
+    // 云端第二轮带上了自己的一套值：产品预置留在前面按产品顺序排，云端多出来的接在后面。
+    cloud.seed("custom_options", { id: "opt-cloud-1", category: "follow_status", label: "云端自定状态", sort_order: 0 });
+    const second = await pullResource(test.db, cloud, "custom_options");
+    expect(second.removed).toBe(0);
+    expect(builtIn().slice(0, 9)).toEqual(["已交割", "三方尽调中", "持续跟进中", "已路演", "待路演", "已推荐", "待推荐", "Hold", "Pass"]);
+    expect(builtIn()).toContain("云端自定状态");
+  });
+
   it("云端的行写进本地；云端删掉的本地行跟进删除", async () => {
     cloud.seed("deals", { id: "deal-cloud-1", short_name: "云端项目", status: "Leads", room_id: null });
     const first = await pullResource(test.db, cloud, "deals");
@@ -191,6 +218,51 @@ describe("FA 云端同步：拉取", () => {
     await pullResource(test.db, cloud, "deals");
     const local = test.connection.prepare("select short_name as shortName from fa_projects where id = ?").get(project.id) as { shortName: string };
     expect(local.shortName).toBe("本地新名字");
+  });
+
+  it("自动待办云端不认识时留在本地，不跟“云端为准”删；别处删掉的待办照旧跟进删除", async () => {
+    const project = createProject(test, "room-sync-auto", "自动待办不被删");
+    const dealId = String(project.id);
+    // 先有一轮同步状态：这一轮起，云端没有的本地行会被当成云端删掉的。
+    await pullResource(test.db, cloud, "deal_todos");
+    const auto = test.service.create("deal_todos", {
+      deal_id: dealId, title: "补齐数据室清单", description: "按项目概览的下一步自动建成：补齐数据室清单", deadline: new Date().toISOString(),
+    });
+    // 云端整表里没有它（项目在云端还没建、或者云端不认这种写法）：本地留着。
+    const pulled = await pullResource(test.db, cloud, "deal_todos");
+    expect(pulled.error).toBeUndefined();
+    expect(test.connection.prepare("select 1 from fa_deal_todos where id = ?").get(auto.id)).toBeDefined();
+    // 核实过一次（云端说找不到）之后，下一轮不再每轮去问。
+    const before = cloud.calls.filter((call) => call === "get:deal_todos").length;
+    await pullResource(test.db, cloud, "deal_todos");
+    expect(cloud.calls.filter((call) => call === "get:deal_todos").length).toBe(before);
+    // 人自己建、云端也有的待办照旧：云端删了，本地跟着删。先清箱子，否则这条算“还在等推送”、拉取不覆盖。
+    const manual = test.service.create("deal_todos", { deal_id: dealId, title: "手动建的", deadline: new Date().toISOString() });
+    test.connection.prepare("delete from fa_sync_outbox").run();
+    cloud.seed("deal_todos", { id: manual.id, deal_id: dealId, title: "手动建的", completed: false });
+    await pullResource(test.db, cloud, "deal_todos");
+    expect(test.connection.prepare("select 1 from fa_deal_todos where id = ?").get(manual.id)).toBeDefined();
+    cloud.tables.get("deal_todos")!.delete(String(manual.id));
+    await pullResource(test.db, cloud, "deal_todos");
+    expect(test.connection.prepare("select 1 from fa_deal_todos where id = ?").get(manual.id)).toBeUndefined();
+    expect(test.connection.prepare("select 1 from fa_deal_todos where id = ?").get(auto.id)).toBeDefined();
+  });
+
+  it("整表拉下来的行写进动态，但不进箱、不会再推回云端", async () => {
+    // 先有一轮同步状态：否则“从来没同步过”的规则会跳过删行比对，走不到真实写入那一步。
+    await pullResource(test.db, cloud, "deals");
+    cloud.seed("deals", { id: "11111111-2222-4333-8444-555555555555", short_name: "云端项目", status: "Leads" });
+    const pulled = await pullResource(test.db, cloud, "deals", undefined, test.service);
+    expect(pulled.upserted).toBe(1);
+    // 拉下来的新建记一条动态（来源记规则以外的一种也行，重点是记下了）。
+    const activity = test.connection.prepare("select source from fa_ext_activity_log where resource = 'deals' and record_id = '11111111-2222-4333-8444-555555555555' and action = 'create'").get() as { source: string } | undefined;
+    expect(activity).toBeDefined();
+    expect(activity?.source).toBe("human");
+    // 观察点挂着也不进箱：不然下一轮把云端自己的行又推回去。
+    test.service.observeWrites(observer());
+    await pullResource(test.db, cloud, "deals", undefined, test.service);
+    const outbox = test.connection.prepare("select count(*) as n from fa_sync_outbox where resource = 'deals'").get() as { n: number };
+    expect(outbox.n).toBe(0);
   });
 
   it("金额过一次云端不变：本地库里万元，推上去万元，拉回来还是万元，接口读出来是元", async () => {

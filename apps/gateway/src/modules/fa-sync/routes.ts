@@ -107,7 +107,7 @@ async function runSync(db: GatewayDatabase, options: FaSyncRouteOptions): Promis
   pushed += outbox.pushed;
   let pulled = 0;
   for (const resource of FA_SYNC_RESOURCES) {
-    const summary = await pullResource(db, cloud, resource);
+    const summary = await pullResource(db, cloud, resource, undefined, options.service);
     pulled += summary.upserted;
   }
   // 云端的人员档案下来以后，把本地当前用户指到云端的那一行，并记下他在云端的角色。
@@ -155,8 +155,8 @@ const SessionBody = Type.Object({
 });
 
 export function faSyncRoutes(db: GatewayDatabase, options: FaSyncRouteOptions): FastifyPluginAsyncTypebox {
-  // 写入观察点：人工和助手的写入进箱，写一遍就不会丢。
-  options.service.observeWrites(createFaSyncObserver(db, { actorId: () => options.session.actorId() }));
+  // 写入观察点：人工和助手的写入进箱，写一遍就不会丢。不看登录态：登录态晚到时，先记下再推。
+  options.service.observeWrites(createFaSyncObserver(db));
   return async function routes(app) {
     /* 旧系统原件导入收的是原始字节：补上这种类型的解析器（只在这个插件范围内生效）。 */
     app.addContentTypeParser(["application/pdf", "application/octet-stream"], { parseAs: "buffer", bodyLimit: 64 * 1024 * 1024 }, (_request, body, done) => { done(null, body) });

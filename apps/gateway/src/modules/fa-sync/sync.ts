@@ -13,8 +13,9 @@ import { ensureLocalActor, localActorRowOf } from "../fa-data/actor.js";
 import { resourceOf, tableName } from "../fa-data/resources.js";
 import { emptyProjectRoom } from "../fa-data/project-room.js";
 import { insertRow, selectById, updateRow, type FaDb, type FaRow } from "../fa-data/rows.js";
+import { ensureFaPresets, isBuiltInOption } from "../fa-data/options.js";
 import { storedInYuan, yuanInStorage } from "../fa-data/money.js";
-import type { FaWriteEvent } from "../fa-data/service.js";
+import type { FaDataService, FaWriteEvent } from "../fa-data/service.js";
 
 /* ── 资源对照 ── */
 
@@ -104,20 +105,25 @@ export function pushableOf(resource: string, row: FaRow): Record<string, unknown
 /* ── 出站箱 ── */
 
 export interface FaSyncObserverOptions {
-  /** 这台机器上登录的线上账号编号。为空时不记箱（纯本地阶段）。 */
-  actorId: () => string | null;
   now?: () => Date;
 }
 
 /**
  * 写入观察点：人工和助手的写入进箱，同一行多次改只留最后一条。
  * 规则的新增不进箱：规则最终由云端跑。规则改的、删的照进，因为本地改了云端也该跟着改。
+ *
+ * 没登录线上账号时也进箱。以前这里按“登录了才记”挡住，结果是本机登录态晚于网关启动
+ * （登录态只存在网关内存里）时，登录以前写下的行不进箱；下一轮整表拉取照“云端为准”处理，
+ * 云端没有这些行、本地又没有待推的箱子，于是把它们当成云端删掉的镜像行删掉。
+ * 助手按项目概览的下一步自动建的待办就这样消失过。
+ * 登录态晚到时还可能缺一项：本地当前用户还没对上云端编号，等推送时再换。
  */
-export function createFaSyncObserver(db: GatewayDatabase, options: FaSyncObserverOptions): (event: FaWriteEvent) => void {
+export function createFaSyncObserver(db: GatewayDatabase, options: FaSyncObserverOptions = {}): (event: FaWriteEvent) => void {
   const now = options.now ?? (() => new Date());
   return (event) => {
-    if (!options.actorId()) return;
     const resource = event.resource;
+    // 云端整表拉下来写回本地的行：不能再推回云端。
+    if (event.origin === "cloud") return;
     if (pushOrderOf(resource) < 0) return;
     if (event.source === "rule" && event.action === "create") return;
     const runner = db as unknown as FaDb;
@@ -133,6 +139,20 @@ export function createFaSyncObserver(db: GatewayDatabase, options: FaSyncObserve
 }
 
 /* ── 云端接口 ── */
+
+/**
+ * 项目概览自动建的待办：说明开头的那句话。同步据此区分“云端还没有这种待办”和“人删掉的待办”。
+ * 摘要里写的那一句出在 fa-summary/service.ts 的 TODO_SOURCE_PREFIX，改那里要一起改这里。
+ */
+const AUTO_TODO_PREFIX = "按项目概览的下一步自动建成：";
+function isAutoTodo(row: Record<string, unknown>): boolean {
+  return String(row.description ?? "").startsWith(AUTO_TODO_PREFIX);
+}
+
+/** 云端说“这条不存在”的回话：整表里没有、单条去问也只答这个。别的错（令牌过期等）不算。 */
+function cloudRejectsRow(error: unknown): boolean {
+  return (error as { status?: unknown })?.status === 404;
+}
 
 export interface FaCloudClient {
   list(resource: string, query: Record<string, string>): Promise<{ items: FaRow[]; total: number; page: number; pageSize: number }>;
@@ -182,6 +202,17 @@ export async function cloudIdsOf(client: FaCloudClient, resource: string): Promi
 export type PushResult = "pushed" | "conflict" | "empty";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** gateway_metadata 里存的一个 JSON 数组：坏了或者没有都给空数组。 */
+function parseJsonArray(value: unknown): string[] {
+  if (typeof value !== "string" || !value) return [];
+  try {
+    const parsed = JSON.parse(value) as unknown;
+    return Array.isArray(parsed) ? parsed.filter((item): item is string => typeof item === "string") : [];
+  } catch {
+    return [];
+  }
+}
 
 /** 推一条。云端没有的本地新建行改成新建；云端已删的本地修改算冲突，不再推。 */
 export async function pushOne(
@@ -319,6 +350,41 @@ function mergeCloudRow(runner: FaDb, resource: string, row: FaRow): void {
 }
 
 /**
+ * 整表拉下来的一行走真实的写入接口：动态里留一行（云端为准改掉了哪一条），本地的规则跟着跑
+ * （例如云端先把项目收了、再下来一条自动待办，规则照常给它建日程）。来路记“云端”，观察点不放它进箱。
+ * 返回 false 表示这一行走不了接口（接口不收这一列之类的），调用方退回直接写库。
+ */
+function writeCloudRow(service: FaDataService, runner: FaDb, resource: string, row: FaRow): boolean {
+  const def = resourceOf(resource);
+  const id = String(row.id);
+  const patch = cloudAsApi(resource, Object.fromEntries(
+    // 服务端填的列（作者、审计时间）本地接口不收：新增时按本地的默认值补，修改时保持本地那份。
+    Object.entries(row).filter(([key]) => key !== "id" && !CLOUD_PROTECTED.has(key) && !LOCAL_ONLY_COLUMNS.has(key)),
+  ));
+  if (resource === "deals" && !patch.room_id) patch.room_id = `fa-deal-${id}`;
+  try {
+    if (service.exists(resource, id)) {
+      service.update(resource, id, patch, { origin: "cloud" });
+    } else {
+      // 项目先有自己的房间，接口才收这一行（和直接写库的做法一样）。
+      if (resource === "deals") {
+        const roomAt = typeof row.created_at === "string" && row.created_at ? row.created_at : new Date().toISOString();
+        ensureProjectRooms(runner, id, String(patch.room_id), typeof row.short_name === "string" ? row.short_name : "", roomAt);
+      }
+      // 接口不收服务端填的列：时间列、作者列都由本地服务自己写，只补其余必填的（比如扩展表的记录编号）。
+      for (const column of def.columns) {
+        if (column.managed || Object.hasOwn(patch, column.name)) continue;
+        if (column.required) patch[column.name] = defaultFor(column.kind, new Date().toISOString());
+      }
+      service.create(resource, { ...patch, id }, { origin: "cloud" });
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
  * 同步下来的项目要有自己的房间，否则打开项目报“找不到房间”：
  * 知识库 rooms 表和界面 context_rooms 表各补一行（同编号，和界面上新建项目一样）。
  * 已经有的是原文不动（界面上改过的名字、内容不覆盖）；界面上删过的那一行不复活。
@@ -361,6 +427,8 @@ export async function pullResource(
   client: FaCloudClient,
   resource: string,
   now: () => Date = () => new Date(),
+  /** 有它时整表下来的行走真实写入，记进动态、本地的规则也跑。没有时直接写库。 */
+  service?: FaDataService,
 ): Promise<PullSummary> {
   const runner = db as unknown as FaDb;
   const def = resourceOf(resource);
@@ -375,6 +443,13 @@ export async function pullResource(
       for (const row of rows) {
         cloudIds.add(String(row.id));
         if (pendingIds.has(String(row.id))) continue;
+        if (service) {
+          const written = writeCloudRow(service, runner, resource, row);
+          if (written) {
+            summary.upserted += 1;
+            continue;
+          }
+        }
         db.transaction((tx) => mergeCloudRow(tx as unknown as FaDb, resource, row));
         summary.upserted += 1;
       }
@@ -382,10 +457,22 @@ export async function pullResource(
     const latest = maxUpdatedAt(runner, def, table);
     const pending = pendingIds;
     const self = localActorRowOf(runner)?.id ?? null;
-    const localIds = (runner.all(sql`select id from ${sql.identifier(table)}`) as Array<{ id: string }>).map((row) => String(row.id));
+    const localRows = (resource === "custom_options"
+      ? runner.all(sql`select id, category, label from fa_custom_options`)
+      : runner.all(sql`select t.* from ${sql.identifier(table)} t`)) as Array<Record<string, unknown> & { id: string; category?: string; label?: string }>;
+    const keptAutoTodos: string[] = [];
     db.transaction((tx) => {
       const inner = tx as unknown as FaDb;
-      for (const id of localIds) {
+      for (const row of localRows) {
+        const id = String(row.id);
+        // 产品自己的预置值云端可能还没有：不删，删了选项表就空了，写入一律报“不在可选的范围里”。
+        if (resource === "custom_options" && isBuiltInOption(row.category, row.label)) continue;
+        // 自动待办云端还没有（项目在云端还没建、或者云端不认这种写法）：留在本地，不跟“云端为准”删。
+        // 生成那句“按项目概览的下一步自动建成”的助手还没撤回，用户不能看着它消失。
+        if (resource === "deal_todos" && !cloudIds.has(id) && !pending.has(id) && isAutoTodo(row)) {
+          keptAutoTodos.push(id);
+          continue;
+        }
         // 从来不在云端编号集合里、本地也没等推送的行，只有一种：本地自己生成的编号（不是 uuid），永远推不到云端。
         // 留着会让它每一轮都被当成“云端删了”。这种行删掉，界面上不再显示一个推不上去的残留。
         if (!cloudIds.has(id) && !pending.has(id) && id !== self && !UUID.test(id)) {
@@ -400,8 +487,25 @@ export async function pullResource(
         summary.removed += 1;
       }
     });
+    // 留着的自动待办下一轮不每轮去核实：云端本来就不会为整表列出的行，推一次拿到“找不到”，就算核实过。
+    // 记着核实过的编号（gateway_metadata 一行一个），云端认了（列表里出现）就抹掉。
+    const rejectedKey = `fa_sync.rejected_auto_todos.${resource}`;
+    const rejected = new Set(parseJsonArray((runner.get(sql`select value from gateway_metadata where key = ${rejectedKey}`) as { value: unknown } | undefined)?.value));
+    const toRecheck = keptAutoTodos.filter((id) => !rejected.has(id));
+    for (const id of toRecheck) {
+      try {
+        await client.get(resource, id);
+      } catch (error) {
+        if (cloudRejectsRow(error)) rejected.add(id);
+      }
+    }
+    for (const id of keptAutoTodos) if (cloudIds.has(id)) rejected.delete(id);
+    runner.run(sql`insert into gateway_metadata (key, value, updated_at) values (${rejectedKey}, ${JSON.stringify([...rejected])}, ${now().getTime()})
+      on conflict(key) do update set value = ${JSON.stringify([...rejected])}, updated_at = ${now().getTime()}`);
     runner.run(sql`insert into fa_sync_state (resource, cursor, last_full_sync_at, last_error) values (${resource}, ${latest}, ${now().getTime()}, null)
       on conflict(resource) do update set cursor = ${latest}, last_full_sync_at = ${now().getTime()}, last_error = null`);
+    // 选项表拉完把产品自己的预置补回来：云端整表为准会把本地没有的值删掉，删的还是选项表就空了，写入一律报“不在可选的范围里”。
+    if (resource === "custom_options") ensureFaPresets(runner, now());
     return summary;
   } catch (error) {
     const message = String((error as Error).message).slice(0, 300);
