@@ -7,6 +7,7 @@ import { useFaChatOpen } from './chatPanel'
 import { clearProjectHandOff, handOffToProject, useProjectHandOff } from './handoff'
 import { briefSourceAsides, useBriefSourceOpen } from '../meeting/briefSources'
 import { useFaNoteDrafts } from './noteDrafts'
+import { useProjectMentions } from './mentions'
 import { useFaProjectChat, FA_CHAT_PAGE_LABEL } from './useFaProjectChat'
 
 /**
@@ -28,6 +29,8 @@ export function FaProjectChat({
   const { session, send } = useFaProjectChat(roomId)
   // 在这个项目的文件里攒下、还没发给助手的批注：外壳记着全部，这里只取本项目的。
   const notes = useFaNoteDrafts(roomId)
+  // 资料页点“问 AI”引用进输入框的高亮资料。
+  const { items: mentions, focusSeq: mentionFocusSeq } = useProjectMentions(roomId)
   const who = whoOf(roomId, title)
   const handOff = useProjectHandOff(roomId)
   const { setOpen: setChatOpen } = useFaChatOpen()
@@ -86,6 +89,8 @@ export function FaProjectChat({
       pageLabel={FA_CHAT_PAGE_LABEL}
       roomTitle={title}
       notes={notes}
+      mentions={mentions}
+      mentionFocusSeq={mentionFocusSeq}
       projects={[]}
       onOpenDocument={(owner, documentId) => { onOpenDocument({ roomId: owner, documentId }) }}
       onOpenInstitution={onOpenInstitution}

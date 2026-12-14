@@ -20,6 +20,7 @@ import { useLocale } from '../src/renderer/src/i18n/LocaleContext'
 import { FaWorkbenchProvider } from '../src/renderer/src/fa-workbench/FaWorkbenchContext'
 import { useFaChatOpen, resetFaChatOpenForTests } from '../src/renderer/src/fa-workbench/chat/chatPanel'
 import { resetHandOffs, useProjectHandOff } from '../src/renderer/src/fa-workbench/chat/handoff'
+import { resetProjectMentions, useProjectMentions, withMentions, type FaChatMention } from '../src/renderer/src/fa-workbench/chat/mentions'
 import { optionsOf } from '../src/renderer/src/fa-workbench/content/FaLibrary'
 import { listProjects } from '../src/renderer/src/fa-workbench/content/FaProjectList'
 import { ProjectMaterialsSection, guessKind } from '../src/renderer/src/fa-workbench/content/ProjectMaterialsSection'
@@ -79,6 +80,7 @@ afterEach(() => {
   renderers.splice(0).forEach((renderer) => { act(() => { renderer.unmount() }) })
   vi.unstubAllGlobals()
   resetHandOffs()
+  resetProjectMentions()
   resetFaChatOpenForTests()
 })
 const flush = async () => { await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)) }) }
@@ -97,13 +99,18 @@ async function mount(rows: FaLibraryRows, items: FaMaterialItem[] = ITEMS) {
     localStorage: { getItem: () => null, setItem: () => {}, removeItem: () => {} },
   }))
   const api = apiOf(rows)
-  const states: { chatOpen: boolean; handOff: string | null } = { chatOpen: false, handOff: null }
+  const states: { chatOpen: boolean; handOff: string | null; mentions: FaChatMention[]; focusSeq: number } = {
+    chatOpen: false, handOff: null, mentions: [], focusSeq: 0,
+  }
   const Watch = () => {
     const { open } = useFaChatOpen()
     const pending = useProjectHandOff('room-d1')
+    const { items, focusSeq } = useProjectMentions('room-d1')
     useEffect(() => {
       states.chatOpen = open
       states.handOff = pending?.prompt ?? null
+      states.mentions = items
+      states.focusSeq = focusSeq
     })
     return null
   }
@@ -173,15 +180,22 @@ describe('资料清单：三种来源一份清单', () => {
     expect(api.remove).toHaveBeenCalledWith('deal_documents', 'doc-bp')
   })
 
-  it('问 AI：这句话交给这个项目的对话区，并把对话区放出来', async () => {
+  it('问 AI：点一下只引用到输入框高亮并展开对话区，绝对不直接发送消息', async () => {
     const { renderer, states } = await mount(rowsOf({ deal_documents: [document()] }))
     const row = renderer.root.findAll((node) => node.props?.['data-fa-doc'] === 'doc-bp')[0]!
     await act(async () => { row.findAll((node) => node.type === 'button' && textOf(node).trim() === '问 AI')[0]!.props.onClick() })
     await flush()
-    expect(states.handOff).toContain('星析科技-BP v3.2.pdf')
-    // 发给助手的整句带着文件编号，助手不用再问是哪一份
-    expect(states.handOff).toContain('文件编号：file-bp')
+    // 绝对不走自动发送
+    expect(states.handOff).toBeNull()
     expect(states.chatOpen).toBe(true)
+    expect(states.focusSeq).toBe(1)
+    expect(states.mentions).toHaveLength(1)
+    expect(states.mentions[0]!.label).toBe('星析科技-BP v3.2.pdf')
+    expect(states.mentions[0]!.fileId).toBe('file-bp')
+    // 用户后续补上问题再发送时，才把高亮资料与文件编号拼给助手
+    const composed = withMentions('核心亮点是什么', states.mentions)
+    expect(composed.display).toBe('「星析科技-BP v3.2.pdf」 核心亮点是什么')
+    expect(composed.prompt).toContain('文件编号：file-bp')
   })
 
   it('没有资料时给出空态和上传入口；分发给谁记在文件行的分发记录里', async () => {

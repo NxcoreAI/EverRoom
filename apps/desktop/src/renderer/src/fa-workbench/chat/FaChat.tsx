@@ -17,6 +17,7 @@ import { FaMarkdown, FaMessage, FaThread } from '../thread'
 import { FaTrace } from './FaTrace'
 import { noteExcerpt, noteWords, withNotes, type FaChatNote } from './notes'
 import { removeFaNoteDraft } from './noteDrafts'
+import { removeProjectMention, withMentions, type FaChatMention } from './mentions'
 import { MATERIAL_PROMPT_IDS, materialLabel, materialPrompt, type MaterialPromptId } from './materialPrompts'
 import { friendlyRunError } from './runError'
 import {
@@ -131,6 +132,8 @@ export function FaChat({
   projects,
   onOpenDocument,
   notes,
+  mentions,
+  mentionFocusSeq = 0,
   onHandOff,
   onOpenProject,
   onOpenInstitution,
@@ -151,6 +154,10 @@ export function FaChat({
   roomTitle: string | null
   /** 攒着还没发给助手的批注：在文件里选中一段写下的话。发下一条消息时一并带过去。 */
   notes?: readonly FaChatNote[]
+  /** 资料页点“问 AI”引用进输入框的高亮资料；等用户自己打完问题再发。 */
+  mentions?: readonly FaChatMention[]
+  /** 每次点“问 AI”递增，通知输入框立即聚焦并把光标停在引用之后。 */
+  mentionFocusSeq?: number
   /** 工作台里的项目。 */
   projects: FaChatProject[]
   onOpenDocument: (roomId: string, documentId: string) => void
@@ -333,6 +340,16 @@ export function FaChat({
     input.style.height = `${String(Math.min(input.scrollHeight, 160))}px`
   }, [draft])
 
+  // 点“问 AI”把资料引用进输入框后：自动聚焦到输入框，把光标停在高亮引用后（自然隔开一个空格），不自动发送。
+  useEffect(() => {
+    if (!mentionFocusSeq) return
+    const input = textareaRef.current
+    if (!input) return
+    input.focus()
+    const end = input.value.length
+    input.setSelectionRange(end, end)
+  }, [mentionFocusSeq])
+
   const pendingSelection = busy
     ? null
     : findPendingAgentDocumentSelection(tools, messages, dismissedSelections)
@@ -378,18 +395,21 @@ export function FaChat({
   }
 
   const queued = notes ?? []
+  const cited = mentions ?? []
   /** 输入框上方那排材料按钮这一轮能不能点：会话在加载时不能发。 */
   const materialsReady = materials && !loading
   const submit = async (
     prompt: string,
     activeDocument?: AgentActiveDocumentContext,
-    /** 带不带攒着的批注。带着选中的文档重新问一遍的那次不带。 */
+    /** 带不带攒着的批注与引用。带着选中的文档重新问一遍的那次不带。 */
     withQueued = true,
   ) => {
     // 会话还在加载时发不出去，这时不清输入框，免得把话吞了。
     if (loading) return
+    const withCited = withQueued ? withMentions(prompt, cited) : { prompt: prompt.trim() }
     // 攒着的批注跟着这句话一起发；没打字时只发批注。
-    const round = withNotes(prompt, withQueued ? queued : [], t)
+    const round = withNotes(withCited.prompt, withQueued ? queued : [], t)
+    const display = withCited.display ?? round.display
     if (!round.prompt.trim()) return
     stickToBottom.current = true
     setDraft('')
@@ -400,17 +420,28 @@ export function FaChat({
       round.prompt,
       activeDocument,
       // 气泡里是用户看得见的那句原话；只转了批注时是批注那句。
-      round.display,
+      display,
     ).then((runId) => runId, () => 'failed' as const)
     if (result === 'failed') {
-      setDraft((current) => (current.trim() ? current : round.prompt))
+      setDraft((current) => (current.trim() ? current : prompt))
       return
     }
-    // 返回 null 是排队（或会话还在起步），还没真正发出：批注留着，发出以后再移除。
-    if (withQueued && result !== null) queued.forEach((note) => removeFaNoteDraft(note.id))
+    // 返回 null 是排队（或会话还在起步），还没真正发出：批注和引用留着，发出以后再移除。
+    if (withQueued && result !== null) {
+      queued.forEach((note) => removeFaNoteDraft(note.id))
+      cited.forEach((mention) => removeProjectMention(mention.id))
+    }
   }
 
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (event.key === 'Backspace' && cited.length > 0) {
+      const target = event.currentTarget
+      if (target.selectionStart === 0 && target.selectionEnd === 0) {
+        event.preventDefault()
+        removeProjectMention(cited[cited.length - 1]!.id)
+        return
+      }
+    }
     if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return
     event.preventDefault()
     const prompt = draft.trim()
@@ -626,15 +657,37 @@ export function FaChat({
             ))}
           </ul>
         ) : null}
-        <textarea
-          ref={textareaRef}
-          className="fa-composer-input"
-          rows={1}
-          value={draft}
-          aria-label={t('faWorkbench:chat.inputLabel')}
-          onChange={(event) => { setDraft(event.currentTarget.value) }}
-          onKeyDown={onKeyDown}
-        />
+        <div
+          className="fa-composer-field"
+          onClick={() => { textareaRef.current?.focus() }}
+        >
+          {cited.map((mention) => (
+            <span key={mention.id} className="fa-mention" data-fa-mention={mention.fileId ?? mention.label}>
+              <span className="fa-mention-label">{mention.label}</span>
+              <button
+                type="button"
+                className="fa-mention-remove"
+                aria-label={t('faWorkbench:chat.noteRemove')}
+                onClick={(event) => {
+                  event.stopPropagation()
+                  removeProjectMention(mention.id)
+                  textareaRef.current?.focus()
+                }}
+              >
+                <X size={11} strokeWidth={2} aria-hidden="true" />
+              </button>
+            </span>
+          ))}
+          <textarea
+            ref={textareaRef}
+            className="fa-composer-input"
+            rows={1}
+            value={draft}
+            aria-label={t('faWorkbench:chat.inputLabel')}
+            onChange={(event) => { setDraft(event.currentTarget.value) }}
+            onKeyDown={onKeyDown}
+          />
+        </div>
         {busy ? (
           <button
             type="button"
