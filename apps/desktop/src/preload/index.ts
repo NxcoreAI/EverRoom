@@ -54,6 +54,8 @@ import type {
   CloudDriveStatusDto,
   CloudDriveSuggestionDto,
   CloudDriveUploadResultDto,
+  LocalNutstoreDetectionDto,
+  NutstoreInstallResultDto,
 } from '../shared/cloud-drive'
 import { OFFICE_PREVIEW_REQUEST_CHANNEL, OIDC_LOGIN_CANCELLED_MESSAGE, type AiRelayKeeperEventType, type AsrResult, type CloudAccountStatus, type DesktopRequestError, type NxcoreDesktopApi, type OfficePreviewRequest, type RoomAgentSelectionRewriteInput } from '../shared/sources'
 import type { BrowserExtensionMessage, BrowserExtensionStatus } from '../shared/browser-extension'
@@ -616,6 +618,8 @@ const api: NxcoreDesktopApi = {
       invoke<import('../shared/agent-access').AgentAccessSkillsBundleStatusDto>('agent-access:skills-bundle-export'),
     openSkillsBundleFolder: () =>
       invoke<import('../shared/agent-access').AgentAccessOpenSkillsBundleOutcomeDto>('agent-access:skills-bundle-open-folder'),
+    downloadSkillsBundle: () =>
+      invoke<import('../shared/agent-access').AgentAccessDownloadSkillsBundleOutcomeDto>('agent-access:skills-bundle-download'),
   },
   slides: {
     /** 配图过目卡轮询：后台逐张生成期间按草稿文档拉最新会话快照。 */
@@ -634,6 +638,21 @@ const api: NxcoreDesktopApi = {
     removeMount: (dealId: string) => invoke<void>('cloud-drive:mount:remove', dealId),
     upload: (dealId: string, localPaths: string[], subPath?: string) =>
       invoke<CloudDriveUploadResultDto[]>('cloud-drive:files:upload', dealId, localPaths, subPath),
+    openLocalMirror: async (dealId: string) => {
+      const path = await invoke<string | null>('cloud-drive:local-dir', dealId)
+      if (!path) return { opened: false, path: null, error: '当前项目按云端模式访问，没有本机目录。' }
+      return invoke<{ opened: boolean; path: string | null; error?: string }>('cloud-drive:open-local', path)
+    },
+    detectLocalNutstore: () =>
+      invoke<LocalNutstoreDetectionDto>('cloud-drive:nutstore:detect'),
+    setLocalNutstoreRoot: (rootPath: string | null) =>
+      invoke<CloudDriveStatusDto>('cloud-drive:nutstore:set-root', rootPath),
+    pickLocalNutstoreRoot: () =>
+      invoke<{ selected: string | null; status: CloudDriveStatusDto | null }>('cloud-drive:nutstore:pick-root'),
+    installNutstore: () =>
+      invoke<NutstoreInstallResultDto>('cloud-drive:nutstore:install'),
+    launchNutstore: () =>
+      invoke<{ ok: boolean; error?: string }>('cloud-drive:nutstore:launch'),
   },
   faWorkbench: {
     sidebar: (timezone?: string) => invoke<FaSidebarView>('fa-workbench:sidebar', timezone),
@@ -966,8 +985,10 @@ const api: NxcoreDesktopApi = {
     markSessionLinkReturned: (linkId) => invoke('agent:mark-session-link-returned', linkId),
     updateSession: (sessionId, input) => invoke('agent:update-session', sessionId, input),
     generateSessionTitle: (input) => invoke('agent:generate-session-title', input),
-    suggestConversationPrompt: (input) => invoke('agent:suggest-conversation-prompt', input),
-    suggestStarterPrompts: (input) => invoke('agent:suggest-starter-prompts', input),
+    // 建议是后台锦上添花：网关刚起、SaaS 登录后的模型配置还没到，这里会短暂不可用，
+    // 调用方自己会重试。失败不进全局错误 toast，否则一启动就弹"请求未完成"。
+    suggestConversationPrompt: (input) => invokeQuietly('agent:suggest-conversation-prompt', input),
+    suggestStarterPrompts: (input) => invokeQuietly('agent:suggest-starter-prompts', input),
     deleteSession: (sessionId) => invoke('agent:delete-session', sessionId),
     getSession: (sessionId) => invoke('agent:get-session', sessionId),
     getEvents: (sessionId, runId, afterSeq) =>

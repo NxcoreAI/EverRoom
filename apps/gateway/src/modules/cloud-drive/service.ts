@@ -20,8 +20,10 @@ import {
 import { SaasCloudClient, type CloudDriveSessionLike } from "./saas-client.js";
 import { prepareMaterialImage } from "./image-material.js";
 import { sniffImageMime } from "../../infrastructure/image-mime.js";
+import { LocalNutstoreClient } from "./local-nutstore-client.js";
 
 const CONFIG_KEY = "cloud_drive_config";
+const LOCAL_ROOT_KEY = "cloud_drive_local_root";
 
 /** 「列图片」认的扩展名。与 file_search 找图用的那组一致。 */
 const IMAGE_FILE_PATTERN = /\.(png|jpe?g|webp|gif)$/i;
@@ -63,12 +65,18 @@ export interface CloudDriveConfig {
   readonly token: string;
 }
 
+export type CloudDriveMode = "local_nutstore" | "saas_webdav" | "alist" | "unconfigured";
+
 export interface CloudDriveStatus {
   readonly configured: boolean;
   readonly baseUrl: string | null;
   readonly reachable: boolean;
   readonly username: string | null;
   readonly error: string | null;
+  /** 当前运行模式：本地坚果云（0 限流）优先，未配置时回退 SaaS WebDAV。 */
+  readonly mode?: CloudDriveMode;
+  /** 本地坚果云模式下对应的本机同步根目录。 */
+  readonly localRoot?: string | null;
 }
 
 /** 云盘操作的错误：带契约里的错误码，工具层照原样转给助手。 */
@@ -245,28 +253,94 @@ export class CloudDriveService {
     }
   }
 
-  private activeClient(): { client: CloudDriveClient; baseUrl: string } | null {
-    const config = this.readConfig();
-    if (config) return { client: this.clientFor(config), baseUrl: config.baseUrl };
+  getLocalNutstoreRoot(): string | null {
+    const row = this.db
+      .select({ value: gatewayMetadata.value })
+      .from(gatewayMetadata)
+      .where(eq(gatewayMetadata.key, LOCAL_ROOT_KEY))
+      .get();
+    if (!row) return null;
+    try {
+      const parsed = JSON.parse(row.value) as { rootPath?: unknown };
+      if (typeof parsed.rootPath !== "string" || !parsed.rootPath.trim()) return null;
+      return parsed.rootPath.trim();
+    } catch {
+      return null;
+    }
+  }
+
+  /** 配置或清除本机坚果云同步根目录。传入 null/空串切回云端 WebDAV 模式。 */
+  async setLocalNutstoreRoot(rootPath: string | null): Promise<CloudDriveStatus> {
+    const cleaned = rootPath?.trim() ?? "";
+    if (!cleaned) {
+      this.db.delete(gatewayMetadata).where(eq(gatewayMetadata.key, LOCAL_ROOT_KEY)).run();
+      return this.status();
+    }
+    if (!LocalNutstoreClient.isValidDirectory(cleaned)) {
+      throw new Error(`找不到本地坚果云目录：${cleaned}`);
+    }
+    this.db
+      .insert(gatewayMetadata)
+      .values({ key: LOCAL_ROOT_KEY, value: JSON.stringify({ rootPath: cleaned }), updatedAt: new Date() })
+      .onConflictDoUpdate({
+        target: gatewayMetadata.key,
+        set: { value: JSON.stringify({ rootPath: cleaned }), updatedAt: new Date() },
+      })
+      .run();
+    return this.status();
+  }
+
+  private localNutstoreClient(): LocalNutstoreClient | null {
+    const rootPath = this.getLocalNutstoreRoot();
+    if (!rootPath || !LocalNutstoreClient.isValidDirectory(rootPath)) return null;
+    return new LocalNutstoreClient(rootPath);
+  }
+
+  private fallbackSaasClient(): SaasCloudClient | null {
     const session = this.session();
-    if (session) return { client: new SaasCloudClient(session), baseUrl: session.baseUrl };
+    return session ? new SaasCloudClient(session) : null;
+  }
+
+  private activeClient(): { client: CloudDriveClient; baseUrl: string; mode: Exclude<CloudDriveMode, "unconfigured">; localRoot: string | null } | null {
+    const config = this.readConfig();
+    if (config) return { client: this.clientFor(config), baseUrl: config.baseUrl, mode: "alist", localRoot: null };
+    const local = this.localNutstoreClient();
+    if (local) return { client: local, baseUrl: `local://${local.rootPath}`, mode: "local_nutstore", localRoot: local.rootPath };
+    const session = this.session();
+    if (session) return { client: new SaasCloudClient(session), baseUrl: session.baseUrl, mode: "saas_webdav", localRoot: null };
     return null;
   }
 
   private requireClient(): CloudDriveClient {
     const active = this.activeClient();
-    if (!active) throw new Error("云盘还没有连接：登录云端账号后自动连接。");
+    if (!active) throw new Error("云盘还没有连接：登录云端账号或绑定本地坚果云目录后自动连接。");
     return active.client;
   }
 
   async status(): Promise<CloudDriveStatus> {
     const active = this.activeClient();
     if (!active) {
-      return { configured: false, baseUrl: null, reachable: false, username: null, error: null };
+      return {
+        configured: false,
+        baseUrl: null,
+        reachable: false,
+        username: null,
+        error: null,
+        mode: "unconfigured",
+        localRoot: null,
+      };
     }
     try {
       const username = await active.client.me();
-      return { configured: true, baseUrl: active.baseUrl, reachable: true, username: username || null, error: null };
+      return {
+        configured: true,
+        baseUrl: active.baseUrl,
+        reachable: true,
+        username: username || null,
+        error: null,
+        mode: active.mode,
+        localRoot: active.localRoot,
+      };
     } catch (cause) {
       return {
         configured: true,
@@ -274,6 +348,8 @@ export class CloudDriveService {
         reachable: false,
         username: null,
         error: cause instanceof Error ? cause.message : String(cause),
+        mode: active.mode,
+        localRoot: active.localRoot,
       };
     }
   }
@@ -298,6 +374,20 @@ export class CloudDriveService {
 
   async list(dirPath: string): Promise<AListEntry[]> {
     const path = dirPath.trim() || "/";
+    const active = this.activeClient();
+    // 本地坚果云模式：直读本机磁盘（0 网络、永不 429）；若用户做了选择性同步导致该子目录本地不存在，自动回退云端。
+    if (active?.mode === "local_nutstore") {
+      try {
+        return await active.client.list(path);
+      } catch (error) {
+        const fallback = this.fallbackSaasClient();
+        if (fallback && error instanceof CloudDriveError && error.code === CLOUD_DRIVE_ERROR_CODES.notFound) {
+          return fallback.list(path);
+        }
+        throw error;
+      }
+    }
+    // 远端列表由客户端做 60s/90s TTL 缓存与 Singleflight 合并（SaaS 与 AList 各自实现）。
     return this.requireClient().list(path);
   }
 
@@ -357,6 +447,14 @@ export class CloudDriveService {
     return changes > 0;
   }
 
+  /** 项目在本地坚果云里的真实目录（本地坚果云模式才有）；没有就返回 null。 */
+  getLocalMountDir(dealId: string): string | null {
+    const mount = this.getMount(dealId);
+    if (!mount) return null;
+    const local = this.activeClient()?.mode === "local_nutstore" ? this.localNutstoreClient() : null;
+    return local?.resolveExistingFsPath(mount.drivePath) ?? null;
+  }
+
   /**
    * 按项目名找备选目录：扫云盘头两层目录，目录名和项目简称或公司全名对得上就列为候选。
    * 对得上的判据是去空白和公司后缀后互相包含。
@@ -378,14 +476,20 @@ export class CloudDriveService {
     const seen = new Set<string>(["/"]);
     let level: string[] = ["/"];
     const found: Array<MountSuggestion & { score: number }> = [];
-    for (let depth = 0; depth < SUGGEST_MAX_DEPTH && level.length > 0; depth += 1) {
+    let rateLimited = false;
+    for (let depth = 0; depth < SUGGEST_MAX_DEPTH && level.length > 0 && !rateLimited; depth += 1) {
       const next: string[] = [];
       let scanned = 0;
       for (const dir of level) {
         let entries: AListEntry[];
         try {
           entries = await client.list(dir);
-        } catch {
+        } catch (cause) {
+          const coded = cause as { code?: unknown; status?: unknown } | null;
+          if (coded?.code === CLOUD_DRIVE_ERROR_CODES.rateLimited || coded?.status === 429) {
+            rateLimited = true;
+            break;
+          }
           continue;
         }
         for (const entry of entries) {
@@ -420,18 +524,22 @@ export class CloudDriveService {
     const mount = this.requireMount(dealId);
     const clean = fileName.trim().replace(/^\/+/, "");
     if (!clean || clean.includes("..")) throw new Error("文件名不合法。");
-    const client = this.requireClient();
+    const active = this.activeClient();
+    if (!active) throw new Error("云盘还没有连接：登录云端账号或绑定本地坚果云目录后自动连接。");
+    const client = active.client;
     const remotePath = `${mount.drivePath.replace(/\/+$/, "")}/${clean}`;
     const dirPart = remotePath.slice(0, remotePath.lastIndexOf("/")) || "/";
-    // AList 的 put 不建父目录，先补齐缺失的层级。
-    const segments = dirPart.split("/").filter(Boolean);
-    let current = "";
-    for (const segment of segments) {
-      current += `/${segment}`;
-      try {
-        await client.list(current);
-      } catch {
-        await client.mkdir(current);
+    // AList 的 put 不建父目录，需逐层补齐；SaaS 与本地坚果云的 put 内部已自动建父目录，省去多余 list/mkdir。
+    if (active.mode === "alist") {
+      const segments = dirPart.split("/").filter(Boolean);
+      let current = "";
+      for (const segment of segments) {
+        current += `/${segment}`;
+        try {
+          await client.list(current);
+        } catch {
+          await client.mkdir(current);
+        }
       }
     }
     await client.put(remotePath, buffer);
@@ -535,15 +643,55 @@ export class CloudDriveService {
     return found;
   }
 
-  /** 读挂载目录里的一个文件。fileName 相对挂载目录；给错了会在挂载目录里先找再报。 */
+  /** 读云盘里的一个文件。优先在项目挂载目录里解析；若传入 / 开头的云盘绝对路径且该文件存在，即使未挂载或跨目录也直接读取。 */
   async readFile(dealId: string, fileName: string): Promise<{ buffer: Buffer; relativePath: string; size: number | null }> {
-    const mount = this.requireMount(dealId);
     const client = this.requireClient();
-    const relative = await this.resolveFileInMount(client, mount, fileName);
-    const root = mount.drivePath.replace(/\/+$/, "");
-    const info = await client.get(`${root}/${relative}`);
-    const size = await this.sizeOfRelative(client, root, relative);
-    return { buffer: await client.download(info.rawUrl), relativePath: relative, size };
+    const trimmed = fileName.trim();
+    const mount = this.getMount(dealId);
+
+    const tryAbsolute = async (): Promise<{ buffer: Buffer; relativePath: string; size: number | null } | null> => {
+      if (!trimmed.startsWith("/")) return null;
+      const normalizedAbs = `/${trimmed.replace(/\/+/g, "/").replace(/^\/+/, "")}`;
+      if (normalizedAbs === "/" || normalizedAbs.split("/").some((segment) => segment === ".." || segment === ".")) {
+        throw new CloudDriveError(CLOUD_DRIVE_ERROR_CODES.invalidPath, false, "文件名不合法：不能为空，也不能带 . 或 .. 段。");
+      }
+      if (!(await this.fileExists(client, normalizedAbs))) return null;
+      const info = await client.get(normalizedAbs);
+      const buffer = await client.download(info.rawUrl);
+      return { buffer, relativePath: normalizedAbs, size: buffer.byteLength };
+    };
+
+    if (!mount) {
+      const direct = await tryAbsolute();
+      if (direct) return direct;
+      throw new Error("这个项目还没有挂云盘目录。先在项目的云盘页选一个目录，或传入以 / 开头的完整云盘文件路径。");
+    }
+
+    const active = this.activeClient();
+    try {
+      const relative = await this.resolveFileInMount(client, mount, fileName);
+      const root = mount.drivePath.replace(/\/+$/, "");
+      const info = await client.get(`${root}/${relative}`);
+      const buffer = await client.download(info.rawUrl);
+      return { buffer, relativePath: relative, size: buffer.byteLength };
+    } catch (error) {
+      if (error instanceof CloudDriveError && error.code === CLOUD_DRIVE_ERROR_CODES.notFound) {
+        // 本地坚果云模式做选择性同步时，未同步到本地的项目/文件自动回退云端 WebDAV。
+        if (active?.mode === "local_nutstore") {
+          const fallback = this.fallbackSaasClient();
+          if (fallback) {
+            const relative = await this.resolveFileInMount(fallback, mount, fileName);
+            const root = mount.drivePath.replace(/\/+$/, "");
+            const info = await fallback.get(`${root}/${relative}`);
+            const buffer = await fallback.download(info.rawUrl);
+            return { buffer, relativePath: relative, size: buffer.byteLength };
+          }
+        }
+        const direct = await tryAbsolute();
+        if (direct) return direct;
+      }
+      throw error;
+    }
   }
 
   /**
@@ -552,9 +700,9 @@ export class CloudDriveService {
    */
   async listImages(dealId: string, options: { readonly maxDepth?: number } = {}): Promise<CloudImageScan> {
     const mount = this.requireMount(dealId);
+    const maxDepth = Math.min(Math.max(Math.trunc(options.maxDepth ?? CLOUD_DRIVE_IMAGE_SCAN_MAX_DEPTH), 1), CLOUD_DRIVE_IMAGE_SCAN_MAX_DEPTH);
     const client = this.requireClient();
     const root = mount.drivePath.replace(/\/+$/, "") || "/";
-    const maxDepth = Math.min(Math.max(Math.trunc(options.maxDepth ?? CLOUD_DRIVE_IMAGE_SCAN_MAX_DEPTH), 1), CLOUD_DRIVE_IMAGE_SCAN_MAX_DEPTH);
     const images: CloudImageEntry[] = [];
     const seen = new Set<string>([root]);
     // 只沿素材路径钻浅层，另外再跑一遍「按目录名找素材目录」的深搜：
@@ -704,20 +852,6 @@ export class CloudDriveService {
       width: prepared.width,
       height: prepared.height,
     };
-  }
-
-  /** 文件大小：列出父目录按名字取；取不到返回 null（不因为一次列目录失败挡掉读文件）。 */
-  private async sizeOfRelative(client: CloudDriveClient, root: string, relative: string): Promise<number | null> {
-    const absolute = `${root === "/" ? "" : root}/${relative}`;
-    const parent = absolute.slice(0, absolute.lastIndexOf("/")) || "/";
-    const base = absolute.slice(absolute.lastIndexOf("/") + 1);
-    try {
-      const entries = await client.list(parent);
-      const hit = entries.find((entry) => !entry.isDir && entry.name === base);
-      return hit ? hit.size : null;
-    } catch {
-      return null;
-    }
   }
 
   /**

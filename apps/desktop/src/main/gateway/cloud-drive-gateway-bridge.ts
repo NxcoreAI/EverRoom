@@ -1,5 +1,6 @@
 import { basename } from 'node:path'
-import { readFile } from 'node:fs/promises'
+import { mkdir, readFile } from 'node:fs/promises'
+import { shell } from 'electron'
 import type {
   CloudDriveApi,
   CloudDriveEntryDto,
@@ -7,6 +8,8 @@ import type {
   CloudDriveStatusDto,
   CloudDriveSuggestionDto,
   CloudDriveUploadResultDto,
+  LocalNutstoreDetectionDto,
+  NutstoreInstallResultDto,
 } from '../../shared/cloud-drive'
 import type { GatewaySupervisor } from './gateway-supervisor'
 
@@ -24,6 +27,13 @@ export class CloudDriveGatewayBridge implements CloudDriveApi {
 
   saveConfig(input: { baseUrl: string; token: string }): Promise<CloudDriveStatusDto> {
     return this.request('/v1/cloud-drive/config', { method: 'PUT', body: JSON.stringify(input) })
+  }
+
+  setLocalNutstoreRoot(rootPath: string | null): Promise<CloudDriveStatusDto> {
+    return this.request('/v1/cloud-drive/local-root', {
+      method: 'PUT',
+      body: JSON.stringify({ rootPath }),
+    })
   }
 
   list(path?: string): Promise<{ path: string; entries: CloudDriveEntryDto[] }> {
@@ -77,6 +87,44 @@ export class CloudDriveGatewayBridge implements CloudDriveApi {
       }
     }
     return results
+  }
+
+  /** 项目在本机坚果云里的真实目录；网关处在云端模式时返回 null。 */
+  async localDir(dealId: string): Promise<string | null> {
+    try {
+      const payload = await this.request(`/v1/cloud-drive/projects/${encodeURIComponent(dealId)}/local-dir`)
+      return (payload as { path?: unknown }).path as string | null ?? null
+    } catch (error) {
+      if (error instanceof CloudDriveNotFound) return null
+      throw error
+    }
+  }
+
+  /** 在系统文件管理器里打开本机坚果云的项目目录。 */
+  async openLocalMirror(dealId: string): Promise<{ opened: boolean; path: string | null; error?: string }> {
+    const path = await this.localDir(dealId)
+    if (!path) return { opened: false, path: null, error: '当前项目按云端模式访问，没有本机目录。' }
+    await mkdir(path, { recursive: true })
+    const openError = await shell.openPath(path)
+    if (openError) return { opened: false, path, error: openError }
+    return { opened: true, path }
+  }
+
+  /** 本机坚果云客户端安装状态：辅助脚本在主进程，桥接类只作接口收口。 */
+  detectLocalNutstore(): Promise<LocalNutstoreDetectionDto> {
+    throw new Error('NOT_AVAILABLE_IN_BRIDGE')
+  }
+
+  pickLocalNutstoreRoot(): Promise<{ selected: string | null; status: CloudDriveStatusDto | null }> {
+    throw new Error('NOT_AVAILABLE_IN_BRIDGE')
+  }
+
+  installNutstore(): Promise<NutstoreInstallResultDto> {
+    throw new Error('NOT_AVAILABLE_IN_BRIDGE')
+  }
+
+  launchNutstore(): Promise<{ ok: boolean; error?: string }> {
+    throw new Error('NOT_AVAILABLE_IN_BRIDGE')
   }
 
   /** multipart 表单请求：Content-Type 由 fetch 按 FormData 边界生成，不能手动指定。 */

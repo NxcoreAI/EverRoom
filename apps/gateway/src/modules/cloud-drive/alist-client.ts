@@ -9,6 +9,8 @@ export interface AListEntry {
   readonly isDir: boolean;
   readonly size: number;
   readonly modified: string | null;
+  /** 预留：SaaS/WebDAV 透传的 etag，用于更精确的变更判定。 */
+  readonly etag?: string | null;
 }
 
 interface AListEnvelope<T> {
@@ -85,7 +87,7 @@ export class AListClient {
 
   /** 连接测试：令牌有效时返回 AList 里的用户名。 */
   async me(): Promise<string> {
-    const payload = await this.request("/api/me", { method: "POST", body: {} });
+    const payload = await this.request("/api/me", { method: "GET" });
     const data = payload.data as { username?: unknown } | null;
     return typeof data?.username === "string" && data.username ? data.username : "";
   }

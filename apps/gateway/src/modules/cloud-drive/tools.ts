@@ -108,6 +108,7 @@ export const CLOUD_DRIVE_TOOLS: readonly CloudDriveToolDefinition[] = [
       "列出当前项目挂载目录里的图片（PNG、JPEG、WebP、GIF），按目录分组，含相对路径和大小。"
       + "做 BP、PPT、配图、找产品图或市场测算图时先调这个，按目录名判断哪组素材能用："
       + "文件名常常没有意义，用途看它所在的目录（上级目录写着产品图、市场测算、竞品等）。"
+      + "默认即 maxDepth=5，不要先传 3 再传 5 扫两遍以免触发云端限流。"
       + "只列文件名，不读图片内容；选中的图再交给 cloud_drive_material 换成可配图的引用。",
     inputSchema: {
       type: "object",
@@ -191,6 +192,28 @@ function formatEntries(entries: ReadonlyArray<{ name: string; isDir: boolean; si
   return entries
     .map((entry) => `${entry.isDir ? "目录" : "文件"}  ${entry.name}${entry.isDir ? "/" : ""}`)
     .join("\n");
+}
+
+function isRateLimitedError(cause: unknown): boolean {
+  if (cause instanceof CloudDriveError) return cause.code === CLOUD_DRIVE_ERROR_CODES.rateLimited;
+  const coded = cause as { code?: unknown } | null;
+  return Boolean(coded && coded.code === CLOUD_DRIVE_ERROR_CODES.rateLimited);
+}
+
+/** 遇到云盘短窗口 429 时短暂退避一次，避免刚扫完目录紧接着换图时全量失败。 */
+async function registerImageWithRateLimitRetry(
+  service: CloudDriveService,
+  dealId: string,
+  fileName: string,
+  retryDelayMs = 2_500,
+) {
+  try {
+    return await service.registerImageAsMaterial(dealId, fileName);
+  } catch (cause) {
+    if (!isRateLimitedError(cause)) throw cause;
+    await new Promise((resolve) => setTimeout(resolve, retryDelayMs));
+    return await service.registerImageAsMaterial(dealId, fileName);
+  }
 }
 
 function formatBytes(bytes: number): string {
@@ -353,7 +376,7 @@ async function runCloudDriveTool(
       case "cloud_drive_material": {
         const fileName = stringArg(args, "fileName");
         if (!fileName) return fail(CLOUD_DRIVE_ERROR_CODES.invalidPath, "fileName 不能为空。");
-        const material = await service.registerImageAsMaterial(dealId!, fileName);
+        const material = await registerImageWithRateLimitRetry(service, dealId!, fileName);
         const sizeNote = material.width && material.height ? `，${String(material.width)}×${String(material.height)} 像素` : "";
         const compressNote = material.resized
           ? `原片 ${formatBytes(material.sourceBytes)}，已缩到适用 PPT 的尺寸（${formatBytes(material.bytes)}）`

@@ -34,6 +34,32 @@ export function cloudDriveRoutes(service: CloudDriveService): FastifyPluginAsync
 
     app.get("/v1/cloud-drive/status", { schema: { tags: Tag } }, async () => service.status());
 
+    app.get(
+      "/v1/cloud-drive/projects/:dealId/local-dir",
+      { schema: { tags: Tag, params: DealIdParams } },
+      async (request) => ({ path: service.getLocalMountDir(request.params.dealId) }),
+    );
+
+    app.put(
+      "/v1/cloud-drive/local-root",
+      {
+        schema: {
+          tags: Tag,
+          body: Type.Object({
+            rootPath: Type.Union([Type.String(), Type.Null()]),
+          }),
+        },
+      },
+      async (request, reply) => {
+        try {
+          return await service.setLocalNutstoreRoot(request.body.rootPath);
+        } catch (error) {
+          const message = error instanceof Error ? error.message : String(error);
+          return reply.code(400).send({ error: "local_root_invalid", message });
+        }
+      },
+    );
+
     app.put(
       "/v1/cloud-drive/config",
       {
@@ -82,7 +108,14 @@ export function cloudDriveRoutes(service: CloudDriveService): FastifyPluginAsync
           body: Type.Object({ drivePath: Type.String({ minLength: 2 }) }),
         },
       },
-      async (request) => service.setMount(request.params.dealId, request.body.drivePath),
+      async (request, reply) => {
+        try {
+          return await service.setMount(request.params.dealId, request.body.drivePath);
+        } catch (error) {
+          const message = error instanceof Error ? error.message : String(error);
+          return reply.code(400).send({ error: "mount_failed", message });
+        }
+      },
     );
 
     app.delete(

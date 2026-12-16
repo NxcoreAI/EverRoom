@@ -7,12 +7,30 @@ export interface CloudDriveEntryDto {
   modified: string | null
 }
 
+export type CloudDriveMode = 'local_nutstore' | 'saas_webdav' | 'alist' | 'unconfigured'
+
 export interface CloudDriveStatusDto {
   configured: boolean
   baseUrl: string | null
   reachable: boolean
   username: string | null
   error: string | null
+  mode?: CloudDriveMode
+  localRoot?: string | null
+}
+
+export interface LocalNutstoreDetectionDto {
+  appInstalled: boolean
+  appPath: string | null
+  detectedSyncRoots: string[]
+  recommendedRoot: string | null
+}
+
+export interface NutstoreInstallResultDto {
+  ok: boolean
+  method: 'installer_opened' | 'download_page_opened'
+  installerPath: string | null
+  message: string
 }
 
 export interface CloudDriveMountDto {
@@ -46,4 +64,16 @@ export interface CloudDriveApi {
   removeMount(dealId: string): Promise<void>
   /** 把本地文件上传到挂载目录（一次一个请求，逐个返回结果）。 */
   upload(dealId: string, localPaths: string[], subPath?: string): Promise<CloudDriveUploadResultDto[]>
+  /** 在系统文件管理器（Finder/资源管理器）中打开项目在本机坚果云里的真实目录。 */
+  openLocalMirror(dealId: string): Promise<{ opened: boolean; path: string | null; error?: string }>
+  /** 探测本机坚果云客户端安装状态与常见同步根目录。 */
+  detectLocalNutstore(): Promise<LocalNutstoreDetectionDto>
+  /** 配置或清除本机坚果云同步根目录（传入 null 切回云端 WebDAV 模式）。 */
+  setLocalNutstoreRoot(rootPath: string | null): Promise<CloudDriveStatusDto>
+  /** 弹出系统目录选择器选择本地坚果云同步目录并自动生效。 */
+  pickLocalNutstoreRoot(): Promise<{ selected: string | null; status: CloudDriveStatusDto | null }>
+  /** 一键下载坚果云官方安装包并拉起安装器（失败时自动打开官网下载页）。 */
+  installNutstore(): Promise<NutstoreInstallResultDto>
+  /** 启动本机已安装的坚果云客户端。 */
+  launchNutstore(): Promise<{ ok: boolean; error?: string }>
 }

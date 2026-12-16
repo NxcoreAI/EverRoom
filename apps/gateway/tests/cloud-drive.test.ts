@@ -565,6 +565,25 @@ describe("云盘：工具的作用域", () => {
     expect(mismatched.text).toContain("【数据源异常提示】");
     expect(mismatched.text).toContain("资产负债表");
   });
+
+  it("未挂载目录时，传入以 / 开头的完整云盘路径也能直接读取", async () => {
+    test.fake.dirs.add("/谦恒资本");
+    test.fake.dirs.add("/谦恒资本/Cyplore");
+    test.fake.files.set("/谦恒资本/Cyplore/BP.txt", Buffer.from("锥光核心亮点", "utf8"));
+    test.service.removeMount("deal-io");
+    try {
+      const res = await executeCloudDriveTool(
+        test.service,
+        "cloud_drive_read",
+        { fileName: "/谦恒资本/Cyplore/BP.txt" },
+        { kind: "run", roomId: "room-io" },
+      );
+      expect(res.ok).toBe(true);
+      expect(res.text).toContain("锥光核心亮点");
+    } finally {
+      await test.service.setMount("deal-io", "/高能科技");
+    }
+  });
 });
 
 describe("云盘：上传路由", () => {

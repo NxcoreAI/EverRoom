@@ -601,7 +601,8 @@ export async function createServer(config: GatewayConfig, overrides: ServerOverr
     if (request.routeOptions.url === "/v1/runtime-config/secrets") return payload;
     if (request.routeOptions.url === "/v1/agent-access/connections"
       || request.routeOptions.url === "/v1/agent-access/connections/:id/token"
-      || request.routeOptions.url === "/v1/agent-access/connections/:id/install/:target") {
+      || request.routeOptions.url === "/v1/agent-access/connections/:id/install/:target"
+      || request.routeOptions.url === "/v1/agent-access/skills-bundle") {
       return payload;
     }
     return redactSecrets(payload);

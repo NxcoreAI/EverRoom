@@ -68,6 +68,12 @@ import type {
 import { DocumentGatewayBridge } from './gateway/document-gateway-bridge'
 import { KnowledgeGatewayBridge } from './gateway/knowledge-gateway-bridge'
 import { CloudDriveGatewayBridge } from './gateway/cloud-drive-gateway-bridge'
+import {
+  detectLocalNutstore,
+  installNutstoreInstaller,
+  launchNutstoreApp,
+  pickLocalNutstoreDirectory,
+} from './cloud/nutstore-detector'
 import { McpGatewayBridge } from './gateway/mcp-gateway-bridge'
 import { ExternalCallsGatewayBridge } from './gateway/external-calls-gateway-bridge'
 import { cleanupLegacyGatewaySecretKey } from './security/gateway-secret-key'
@@ -113,6 +119,7 @@ import {
   type OfficeOpenRequest,
 } from './gateway/office-bridge'
 import { exportDocxToPdf } from './office/docx-pdf-export'
+import { exportSlidesToPdf } from './office/slides-pdf-export'
 import type { OfficeAgentFileEvent, OfficeAskAnchor, OfficeAskQueueActionEvent } from '../shared/office'
 import type { AgentAskForwardEvent } from './office/office-generation'
 import { createEverroomMaterialResolver } from './office/office-material-resolver'
@@ -664,6 +671,13 @@ const CLOUD_DRIVE_CHANNELS = {
   setMount: 'cloud-drive:mount:set',
   removeMount: 'cloud-drive:mount:remove',
   upload: 'cloud-drive:files:upload',
+  localDir: 'cloud-drive:local-dir',
+  openLocal: 'cloud-drive:open-local',
+  detectLocalNutstore: 'cloud-drive:nutstore:detect',
+  setLocalNutstoreRoot: 'cloud-drive:nutstore:set-root',
+  pickLocalNutstoreRoot: 'cloud-drive:nutstore:pick-root',
+  installNutstore: 'cloud-drive:nutstore:install',
+  launchNutstore: 'cloud-drive:nutstore:launch',
 } as const
 
 const FILES_CHANNELS = {
@@ -868,6 +882,7 @@ const AGENT_ACCESS_CHANNELS = {
   skillsBundleStatus: 'agent-access:skills-bundle-status',
   skillsBundleExport: 'agent-access:skills-bundle-export',
   skillsBundleOpenFolder: 'agent-access:skills-bundle-open-folder',
+  skillsBundleDownload: 'agent-access:skills-bundle-download',
 } as const
 
 // 窗口先显示、服务后台初始化:所有 IPC 通道提前挂上路由,处理器注册前先等待就绪。
@@ -2831,6 +2846,24 @@ function registerCloudDriveHandlers(bridge: CloudDriveGatewayBridge): void {
   handle(CLOUD_DRIVE_CHANNELS.removeMount, (_event, dealId: string) => bridge.removeMount(dealId))
   handle(CLOUD_DRIVE_CHANNELS.upload, (_event, dealId: string, localPaths: string[], subPath?: string) =>
     bridge.upload(dealId, localPaths, subPath))
+  handle(CLOUD_DRIVE_CHANNELS.localDir, (_event, dealId: string) => bridge.localDir(dealId))
+  handle(CLOUD_DRIVE_CHANNELS.openLocal, async (_event, targetPath: string) => {
+    await mkdir(targetPath, { recursive: true })
+    const openError = await shell.openPath(targetPath)
+    if (openError) return { opened: false, path: targetPath, error: openError }
+    return { opened: true, path: targetPath }
+  })
+  handle(CLOUD_DRIVE_CHANNELS.detectLocalNutstore, () => detectLocalNutstore())
+  handle(CLOUD_DRIVE_CHANNELS.setLocalNutstoreRoot, (_event, rootPath: string | null) =>
+    bridge.setLocalNutstoreRoot(rootPath))
+  handle(CLOUD_DRIVE_CHANNELS.pickLocalNutstoreRoot, async () => {
+    const selected = await pickLocalNutstoreDirectory()
+    if (!selected) return { selected: null, status: null }
+    const status = await bridge.setLocalNutstoreRoot(selected)
+    return { selected, status }
+  })
+  handle(CLOUD_DRIVE_CHANNELS.installNutstore, () => installNutstoreInstaller())
+  handle(CLOUD_DRIVE_CHANNELS.launchNutstore, () => launchNutstoreApp())
 }
 
 function registerKnowledgeHandlers(bridge: KnowledgeGatewayBridge): void {
