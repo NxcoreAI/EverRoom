@@ -1,0 +1,1385 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>项目资料页 · 三稿 Demo</title>
+<!--
+  Throwaway UI prototype: three structurally different layouts of the project 资料 tab
+  (inside an FA workbench project page). Sample data only, no persistence, not wired to the app.
+  Switch variants with the bottom bar, ← / → keys, or #A / #B / #C.
+  A = 卷宗 (archival, reading-first) · B = 数据室 (dark, file-vault-first) · C = 简报 (briefing, thesis-first)
+-->
+<style>
+:root{
+  --font-sans:-apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+  --font-serif:"Songti SC","STSong","Noto Serif SC","SimSun",serif;
+  --font-mono:"SF Mono",ui-monospace,Menlo,Consolas,"Cascadia Mono",monospace;
+  --font-didot:"Didot","Bodoni 72","Times New Roman","Songti SC",serif;
+  --font-din:"DIN Alternate","DIN Condensed","Avenir Next Condensed","Helvetica Neue",sans-serif;
+}
+*,*::before,*::after{box-sizing:border-box}
+html,body{margin:0;padding:0}
+body{font-family:var(--font-sans);-webkit-font-smoothing:antialiased;background:#111}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer;text-align:inherit}
+input{font:inherit;color:inherit}
+svg{display:block}
+[hidden]{display:none!important}
+.variant{min-height:100vh;position:relative}
+.variant :where(h1,h2,h3,h4,h5,p,blockquote,figure,dl,dd,ol,ul){margin:0}
+.variant :where(ol,ul){padding:0;list-style:none}
+.variant :where(button,input):focus-visible{outline:2px solid var(--focus,#2f6fed);outline-offset:2px}
+
+/* ============================================================
+   A · 卷宗 — 档案纸、装订书脊、骑缝章
+   ============================================================ */
+.vA{
+  --focus:#b6372a;
+  background-color:#d9ddd4;
+  background-image:radial-gradient(60% 50% at 12% 0%,rgba(255,255,255,.5),transparent 70%),
+                   radial-gradient(60% 60% at 100% 100%,rgba(38,60,50,.1),transparent 70%);
+  color:#1c1d17;
+  padding:22px 28px 104px;
+}
+.a-frame{max-width:1220px;margin:0 auto}
+.a-proj{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:14px}
+.a-proj-id{display:flex;align-items:center;gap:13px;min-width:0}
+.a-mark{width:42px;height:42px;flex:none;border-radius:50%;background:#263c32;color:#f3efe1;display:grid;place-items:center;font-family:var(--font-serif);font-weight:700;font-size:19px}
+.a-proj-name{font-family:var(--font-serif);font-weight:700;font-size:21px;line-height:1.25;letter-spacing:.02em;display:flex;align-items:center;gap:9px;flex-wrap:wrap}
+.a-state{font-family:var(--font-sans);font-weight:500;font-size:10.5px;line-height:1;letter-spacing:.06em;color:#2c5a44;border:1px solid #a9bdae;background:#edf2ea;border-radius:999px;padding:4px 8px}
+.a-code{font:11px/1.5 var(--font-mono);letter-spacing:.06em;color:#5c5b4f;margin-top:4px}
+.a-ai{flex:none;font:12px var(--font-mono);color:#263c32;border:1px solid #aab3a4;background:rgba(255,255,255,.35);border-radius:999px;padding:7px 14px}
+.a-ai:hover{background:#fbf9f2}
+.a-tabs{display:flex;align-items:flex-end;gap:2px;margin:0 0 0 16px;position:relative;z-index:2;overflow-x:auto;scrollbar-width:none}
+.a-tabs::-webkit-scrollbar{display:none}
+.a-tab{flex:none;padding:9px 17px 8px;border:1px solid transparent;border-bottom:0;border-radius:8px 8px 0 0;font-size:13px;color:#515345;white-space:nowrap}
+.a-tab:hover{background:rgba(255,255,255,.35);color:#1c1d17}
+.a-tab.is-on{background:#fbf9f2;border-color:#c7c1ae;border-bottom:1px solid #fbf9f2;margin-bottom:-1px;padding-bottom:9px;font-weight:600;color:#1c1d17}
+.a-sheet{position:relative;z-index:1;display:grid;grid-template-columns:58px minmax(0,1fr);background:#fbf9f2;border:1px solid #c7c1ae;border-radius:0 5px 5px 5px;box-shadow:0 24px 50px -30px rgba(30,32,24,.5)}
+.a-spine{background:#263c32;color:#eee9d8;border-radius:0 0 0 4px;display:flex;justify-content:center;padding:30px 0}
+.a-spine span{writing-mode:vertical-rl;font-family:var(--font-serif);font-size:12.5px;letter-spacing:.42em;padding-top:.2em}
+.a-body{padding:0 44px 46px;min-width:0}
+.a-subnav{position:sticky;top:0;z-index:6;display:flex;align-items:center;gap:24px;background:#fbf9f2;border-bottom:1px solid #d6d0bf;padding:12px 0 10px;overflow-x:auto;scrollbar-width:none}
+.a-subnav::-webkit-scrollbar{display:none}
+.a-subnav > button{flex:none;font:11.5px var(--font-mono);letter-spacing:.05em;color:#5c5b4f;padding:3px 0;border-bottom:2px solid transparent;white-space:nowrap}
+.a-subnav > button:hover{color:#1c1d17;border-bottom-color:#b6372a}
+.a-subnav-sp{margin-left:auto;display:flex;gap:8px;flex:none}
+.a-subnav-sp button{font:11px var(--font-mono);padding:5px 10px;border:1px solid #cbc5b3;border-radius:999px;color:#3c3d32;background:#fffdf7;white-space:nowrap}
+.a-hero{position:relative;padding:30px 130px 0 0}
+.a-hero-kicker{font:10.5px var(--font-mono);letter-spacing:.1em;color:#6d6b5d;text-transform:uppercase}
+.a-hero h1{font-family:var(--font-serif);font-weight:700;font-size:clamp(36px,4.6vw,56px);line-height:1.08;letter-spacing:.03em;margin-top:12px}
+.a-chips{display:flex;gap:7px;flex-wrap:wrap;margin-top:14px}
+.a-chips span{font:11px var(--font-mono);letter-spacing:.02em;color:#47483c;border:1px solid #cbc5b3;border-radius:999px;padding:4px 10px;background:#fdfbf4}
+.a-chips .a-chip-seal{color:#b6372a;border-color:#d9b3aa;background:#f8ece7}
+.a-blurb{font-family:var(--font-serif);font-size:17px;line-height:1.8;color:#2a2b23;max-width:700px;margin-top:16px}
+.a-seal{position:absolute;right:10px;top:22px;width:112px;height:112px;border:2px solid #b6372a;border-radius:50%;color:#b6372a;display:flex;flex-direction:column;align-items:center;justify-content:center;transform:rotate(-7deg);mix-blend-mode:multiply;opacity:.9}
+.a-seal::before{content:"";position:absolute;inset:6px;border:1px solid #b6372a;border-radius:50%}
+.a-seal b{font-family:var(--font-serif);font-size:22px;line-height:1.1;letter-spacing:.16em;padding-left:.16em}
+.a-seal span{font:11px var(--font-mono);letter-spacing:.16em;margin-top:3px}
+.a-seal small{font:9px var(--font-mono);letter-spacing:.08em;margin-top:6px}
+.a-ledger{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));border-top:2px solid #1c1d17;border-bottom:1px solid #1c1d17;margin-top:28px}
+.a-ledger > div{padding:14px 18px 16px;border-left:1px solid #d6d0bf;min-width:0}
+.a-ledger > div:first-child{border-left:0;padding-left:0}
+.a-ledger .k{display:block;font:10.5px var(--font-mono);letter-spacing:.06em;color:#5e5c50}
+.a-ledger .v{display:block;margin-top:6px;font-family:var(--font-didot);font-size:clamp(22px,2.4vw,28px);line-height:1.2;font-variant-numeric:tabular-nums;white-space:nowrap}
+.a-ledger .s{display:block;font-size:11px;color:#73715f;margin-top:2px}
+.a-progress{display:block;height:3px;background:#e2dccb;margin-top:7px;position:relative}
+.a-progress i{position:absolute;inset:0 auto 0 0;width:57%;background:#263c32}
+.a-sec{padding-top:36px;scroll-margin-top:60px}
+.a-sec-head{display:flex;align-items:baseline;gap:12px;border-bottom:1px solid #1c1d17;padding-bottom:8px}
+.a-sec-no{font:600 11.5px var(--font-mono);color:#b6372a;letter-spacing:.04em}
+.a-sec-title{font-family:var(--font-serif);font-weight:700;font-size:21px;letter-spacing:.04em}
+.a-sec-en{font:9.5px var(--font-mono);letter-spacing:.2em;color:#8a8774;margin-left:2px}
+.a-sec-act{margin-left:auto;flex:none;font:11px var(--font-mono);color:#263c32;border-bottom:1px solid #263c32;padding-bottom:1px}
+.a-pins{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px;margin-top:28px}
+.a-slip{position:relative;background:#fffdf6;border:1px solid #d3cdba;border-radius:2px;padding:22px 15px 13px;box-shadow:0 7px 16px -14px rgba(35,38,28,.55)}
+.a-slip-tab{position:absolute;top:-14px;left:12px;padding:4px 10px;border:1px solid #d3cdba;border-bottom:0;border-radius:5px 5px 0 0;font:10px var(--font-mono);letter-spacing:.05em;color:#3e3f33;background:#ece4d1}
+.a-slip-tab.t-green{background:#dbe4d6}
+.a-slip-tab.t-blue{background:#d9dfe7}
+.a-slip-cur{position:absolute;top:8px;right:12px;font:9.5px var(--font-mono);letter-spacing:.06em;color:#b6372a}
+.a-slip h3{font-family:var(--font-serif);font-weight:600;font-size:15.5px;line-height:1.45;color:#201f18}
+.a-slip-meta{font:10.5px var(--font-mono);color:#6d6b5d;margin-top:8px}
+.a-slip-act{display:flex;gap:14px;margin-top:11px;padding-top:10px;border-top:1px solid #ebe5d4}
+.a-slip-act button{font:11px var(--font-mono);color:#263c32;border-bottom:1px solid #a9b3a5;padding-bottom:1px}
+.a-slip-act .ask{color:#b6372a;border-color:#d9b3aa}
+.a-list{margin-top:22px;border-top:1px solid #d6d0bf}
+.a-row{display:grid;grid-template-columns:30px minmax(0,1fr) auto auto;gap:12px;align-items:center;padding:10px 0;border-bottom:1px solid #e5dfce}
+.a-row-idx{font:10.5px var(--font-mono);color:#8b8876}
+.a-row-name{font-size:12.5px;line-height:1.5;color:#22231b;text-align:left;min-width:0}
+.a-row-name:hover{color:#b6372a;text-decoration:underline;text-underline-offset:3px}
+.a-cur{display:inline-block;margin-left:6px;font:9px var(--font-mono);color:#b6372a;border:1px solid #d9b3aa;border-radius:3px;padding:1px 4px;vertical-align:1px}
+.a-row-src,.a-row-date{font:10.5px var(--font-mono);color:#6d6b5d;white-space:nowrap}
+.a-logic{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,.9fr);gap:44px;margin-top:22px}
+.a-thesis{font-family:var(--font-serif);font-size:20px;line-height:1.75;color:#1f2019;border-left:3px solid #b6372a;padding-left:18px;font-weight:500}
+.a-verdict{display:flex;align-items:center;gap:14px;margin-top:22px;flex-wrap:wrap}
+.a-verdict-box{border:1.5px solid #263c32;color:#263c32;padding:7px 13px;font-family:var(--font-serif);font-weight:700;font-size:20px;letter-spacing:.14em;line-height:1.1}
+.a-verdict-meta{font:10.5px/1.7 var(--font-mono);color:#5e5c50}
+.a-score{margin-top:22px;border-top:1px solid #d6d0bf;padding-top:13px}
+.a-score-top{display:flex;justify-content:space-between;align-items:baseline}
+.a-score-k{font:10.5px var(--font-mono);letter-spacing:.05em;color:#5e5c50}
+.a-score-total{font-family:var(--font-didot);font-size:24px;line-height:1}
+.a-bars{display:flex;gap:14px;margin-top:10px;flex-wrap:wrap}
+.a-bar{flex:1 1 54px;min-width:54px}
+.a-bar span{display:flex;justify-content:space-between;font:10px var(--font-mono);color:#5e5c50}
+.a-bar i{display:block;height:3px;background:#e2dccb;margin-top:5px;position:relative}
+.a-bar i::after{content:"";position:absolute;inset:0 auto 0 0;width:var(--w);background:#263c32}
+.a-sub{font:600 10.5px var(--font-mono);letter-spacing:.06em;color:#5e5c50;margin-top:2px}
+.a-reasons{display:flex;flex-direction:column;margin-top:9px;border-top:1px solid #d6d0bf}
+.a-reasons li{display:grid;grid-template-columns:24px minmax(0,1fr);gap:10px;padding:11px 0;border-bottom:1px solid #e5dfce;font-size:12.5px;line-height:1.65}
+.a-reasons .n{font-family:var(--font-didot);font-size:16px;color:#b6372a;line-height:1.4}
+.a-risk{margin-top:18px;background:#f4e9e3;border:1px solid #e0c5b8;padding:13px 15px;font-size:12px;line-height:1.7;color:#3a2f28}
+.a-risk strong{display:block;font:600 10.5px var(--font-mono);letter-spacing:.06em;color:#963a2c;margin-bottom:4px}
+.a-tbl-wrap{margin-top:16px;overflow-x:auto}
+.a-tbl{width:100%;min-width:660px;border-collapse:collapse;font-size:12.5px}
+.a-tbl th{font:500 10px var(--font-mono);letter-spacing:.06em;color:#5e5c50;text-align:left;padding:8px 0;border-bottom:1px solid #1c1d17;white-space:nowrap}
+.a-tbl th.r,.a-tbl td.r{text-align:right}
+.a-tbl td{padding:11px 0;border-bottom:1px solid #e5dfce;vertical-align:middle}
+.a-tbl tfoot td{border-bottom:0;border-top:1px solid #1c1d17;padding-top:10px;font-weight:600}
+.a-money{font-family:var(--font-didot);font-size:15px;font-variant-numeric:tabular-nums}
+.a-terms{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));border-top:1px solid #d6d0bf;margin-top:18px}
+.a-term{padding:11px 14px;border-right:1px solid #e5dfce;min-width:0}
+.a-term:first-child{padding-left:0}
+.a-term:last-child{border-right:0}
+.a-term .k{display:block;font:10px var(--font-mono);letter-spacing:.05em;color:#5e5c50}
+.a-term .v{display:block;font-size:12.5px;margin-top:4px}
+.a-warn{color:#b05c14}
+.a-team{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:40px;margin-top:22px}
+.a-pane-k{font:600 10.5px var(--font-mono);letter-spacing:.06em;color:#5e5c50;border-bottom:1px solid #d6d0bf;padding-bottom:7px}
+.a-kv{display:grid;grid-template-columns:84px minmax(0,1fr);gap:10px;align-items:center;padding:9px 0;border-bottom:1px solid #e5dfce;font-size:12.5px}
+.a-kv dt{font:10px var(--font-mono);color:#5e5c50;letter-spacing:.03em}
+.a-kv dd{min-width:0}
+.a-person{display:inline-flex;align-items:center;gap:6px;border:1px solid #d3cdba;border-radius:999px;padding:2px 9px 2px 3px;background:#fffdf6;font-size:11.5px;margin:2px 5px 2px 0}
+.a-person i{width:20px;height:20px;border-radius:50%;background:#263c32;color:#f3efe1;display:grid;place-items:center;font-style:normal;font-size:10.5px;font-family:var(--font-serif)}
+.a-mono{font-family:var(--font-mono);font-size:11.5px}
+.a-foot{margin-top:36px;padding-top:14px;border-top:1px solid #d6d0bf;display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap;font:10.5px var(--font-mono);color:#77755f;letter-spacing:.03em}
+
+/* ============================================================
+   B · 数据室 — 深色交易台、档案库表格、右侧事实栏
+   ============================================================ */
+.vB{
+  --focus:#ffb454;
+  color-scheme:dark;
+  background-color:#0a161c;
+  background-image:radial-gradient(80% 50% at 80% 0%,rgba(44,93,104,.28),transparent 70%),
+                   radial-gradient(60% 60% at 0% 100%,rgba(27,64,72,.25),transparent 70%);
+  color:#e7efec;
+  padding:0 0 104px;
+  overflow-x:clip;
+}
+.b-watermark{position:fixed;inset:0;z-index:0;display:grid;place-items:center;overflow:hidden;pointer-events:none}
+.b-watermark span{font-family:var(--font-din);font-weight:700;font-size:clamp(60px,9vw,150px);line-height:1;letter-spacing:.14em;color:rgba(231,239,236,.028);transform:rotate(-22deg);white-space:nowrap}
+.b-shell{position:relative;z-index:1;max-width:1500px;margin:0 auto;padding:0 28px}
+.b-top{display:flex;align-items:center;gap:26px;min-height:58px;border-bottom:1px solid #1b343c}
+.b-brand{display:flex;align-items:center;gap:10px;flex:none;font-size:13.5px;font-weight:600;white-space:nowrap}
+.b-glyph{width:28px;height:28px;border-radius:7px;background:#ffb454;color:#0a161c;display:grid;place-items:center;font-weight:700;font-family:var(--font-serif);font-size:14px}
+.b-code{font:10px var(--font-mono);letter-spacing:.09em;color:#7e9490;border:1px solid #23434c;padding:2px 6px;border-radius:4px}
+.b-tabs{display:flex;gap:2px;flex:1;min-width:0;overflow-x:auto;scrollbar-width:none}
+.b-tabs::-webkit-scrollbar{display:none}
+.b-tab{flex:none;padding:8px 12px;border-radius:6px;font-size:12.5px;color:#8ca09b;white-space:nowrap}
+.b-tab:hover{color:#e7efec;background:#11252d}
+.b-tab.is-on{color:#ffb454;background:#12262e;box-shadow:inset 0 -2px 0 #ffb454}
+.b-right{margin-left:auto;flex:none;display:flex;align-items:center;gap:8px;font:10.5px var(--font-mono);letter-spacing:.05em;color:#7e9490;white-space:nowrap}
+.b-dot{width:6px;height:6px;border-radius:50%;background:#58d6c4;box-shadow:0 0 0 3px rgba(88,214,196,.15)}
+.b-ticker{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));border-bottom:1px solid #1b343c}
+.b-kpi{padding:16px 20px 18px;border-left:1px solid #1b343c;min-width:0}
+.b-kpi:first-child{border-left:0;padding-left:0}
+.b-kpi-k{display:flex;justify-content:space-between;gap:10px;font:10px var(--font-mono);letter-spacing:.1em;text-transform:uppercase;color:#7e9490}
+.b-kpi-v{font-family:var(--font-din);font-weight:700;font-size:clamp(24px,2.5vw,30px);line-height:1.15;margin-top:8px;color:#f1f7f4;font-variant-numeric:tabular-nums;letter-spacing:.01em;white-space:nowrap}
+.b-kpi-v em{font-style:normal;font-family:var(--font-sans);font-weight:400;font-size:14px;color:#9db0ac;margin-left:4px}
+.b-kpi-v.is-amber{color:#ffb454}
+.b-kpi-sub{display:flex;align-items:center;gap:8px;font-size:10.5px;color:#7e9490;margin-top:4px}
+.b-bar{height:4px;background:#1b343c;flex:1;min-width:60px;position:relative}
+.b-bar i{position:absolute;inset:0 auto 0 0;width:57%;background:#ffb454}
+.b-main{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(330px,.9fr);gap:34px;padding-top:22px;align-items:start}
+.b-vault{min-width:0}
+.b-eyebrow{font:10px var(--font-mono);letter-spacing:.14em;color:#7e9490}
+.b-title{font-size:19px;font-weight:600;line-height:1.3;margin-top:6px;letter-spacing:.01em}
+.b-hd{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;flex-wrap:wrap;margin-bottom:14px}
+.b-acts{display:flex;gap:8px;flex-wrap:wrap}
+.b-btn{font-size:11.5px;padding:6px 11px;border:1px solid #24434c;border-radius:6px;color:#c3d3cf;background:#102027;white-space:nowrap}
+.b-btn:hover{border-color:#3b616c;color:#fff}
+.b-btn.is-primary{background:#ffb454;border-color:#ffb454;color:#0a161c;font-weight:600}
+.b-pins{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-bottom:16px}
+.b-pin{border:1px solid #1e3a42;background:#0f2028;border-radius:8px;padding:11px 12px 10px;position:relative;transition:border-color .15s,transform .15s}
+.b-pin:hover{border-color:#3b616c;transform:translateY(-1px)}
+.b-pin-top{display:flex;align-items:center;gap:6px;font:10px var(--font-mono);color:#7e9490;flex-wrap:wrap}
+.b-badge{font:9px var(--font-mono);letter-spacing:.04em;color:#0a161c;background:#ffb454;padding:1px 5px;border-radius:3px;white-space:nowrap}
+.b-pin-name{display:block;width:100%;font-size:12px;line-height:1.45;margin-top:7px;color:#e2ece9;text-align:left}
+.b-pin-name:hover{color:#ffb454}
+.b-pin-meta{font:10px var(--font-mono);color:#7e9490;margin-top:6px}
+.b-pin-ai{margin-top:8px;font:10.5px var(--font-mono);color:#ffb454}
+.b-tools{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:11px 0;border-top:1px solid #1b343c;border-bottom:1px solid #1b343c}
+.b-chips{display:flex;gap:4px;background:#0d1c22;border:1px solid #1e3a42;padding:3px;border-radius:7px;flex-wrap:wrap}
+.b-chip{font-size:11px;padding:4px 9px;border-radius:5px;color:#8ca09b;white-space:nowrap}
+.b-chip:hover{color:#e7efec}
+.b-chip.is-on{background:#1b3a43;color:#e7efec}
+.b-search{margin-left:auto;display:flex;align-items:center;gap:6px;border:1px solid #1e3a42;border-radius:6px;padding:5px 9px;background:#0d1c22;min-width:190px}
+.b-search svg{width:13px;height:13px;stroke:#6e8783;fill:none;stroke-width:1.8;flex:none}
+.b-search input{background:none;border:0;outline:0;color:#e7efec;font-size:11.5px;width:100%;min-width:0}
+.b-search input::placeholder{color:#5f7774}
+.b-search:focus-within{border-color:#ffb454}
+.b-count{font:10px var(--font-mono);color:#7e9490;margin-left:4px;white-space:nowrap}
+.b-tbl-wrap{overflow-x:auto;border-bottom:1px solid #1b343c}
+.b-table{width:100%;min-width:660px;border-collapse:collapse}
+.b-table th{font:500 9.5px var(--font-mono);letter-spacing:.08em;text-transform:uppercase;color:#6e8783;text-align:left;padding:9px 8px;border-bottom:1px solid #1b343c;white-space:nowrap}
+.b-table th:first-child,.b-table td:first-child{padding-left:2px}
+.b-table td{padding:9px 8px;border-bottom:1px solid #142a31;vertical-align:middle;font-size:12px}
+.b-table tr:hover td{background:#0f2128}
+.b-ftype{width:34px;height:26px;border-radius:4px;display:grid;place-items:center;font:600 9px var(--font-mono);letter-spacing:.03em;border:1px solid #29464f;color:#9fb5b0}
+.b-ftype.pdf{color:#ffb0a4;border-color:#4e3332;background:#241515}
+.b-ftype.xls{color:#8fe0c9;border-color:#24463e;background:#0f2621}
+.b-ftype.doc{color:#9fb8ff;border-color:#2a3a5c;background:#111c31}
+.b-ftype.web{color:#e6d08a;border-color:#4b4227;background:#221e12}
+.b-name{font-size:12px;line-height:1.5;color:#e2ece9;text-align:left}
+.b-name:hover{color:#ffb454;text-decoration:underline;text-underline-offset:3px}
+.b-src,.b-date{font:10.5px var(--font-mono);color:#8ca09b;white-space:nowrap}
+.b-rowacts{display:flex;gap:6px;justify-content:flex-end}
+.b-rowmeta{display:none}
+.b-mini{font:10.5px var(--font-mono);color:#9fb5b0;border:1px solid #24434c;border-radius:4px;padding:3px 7px;white-space:nowrap}
+.b-mini:hover{color:#ffb454;border-color:#6b5328}
+.b-vault-foot{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;font:10.5px var(--font-mono);color:#6e8783;padding-top:10px}
+.b-facts{position:sticky;top:16px;max-height:calc(100vh - 32px);overflow:auto;scrollbar-width:thin;border:1px solid #1b343c;background:#0d1e25;border-radius:10px;padding:18px 18px 8px}
+.b-fact{padding:0 0 16px;margin-bottom:14px;border-bottom:1px solid #16303a}
+.b-fact:last-child{border-bottom:0;margin-bottom:0;padding-bottom:10px}
+.b-fact-k{display:flex;justify-content:space-between;gap:10px;font:10px var(--font-mono);letter-spacing:.12em;text-transform:uppercase;color:#6e8783}
+.b-verdict{display:inline-flex;align-items:center;gap:7px;margin-top:9px;padding:5px 9px;border-radius:5px;background:#14382f;color:#62d9a3;font-size:11.5px;font-weight:600}
+.b-verdict i{width:6px;height:6px;border-radius:50%;background:#62d9a3}
+.b-thesis{font-size:12.5px;line-height:1.7;color:#c7d6d2;margin-top:10px}
+.b-risks{list-style:disc;padding-left:16px;font-size:11.5px;line-height:1.65;color:#ffb0a4;margin-top:10px}
+.b-risks li::marker{color:#ff7a6b}
+.b-meta{font-size:10.5px;line-height:1.6;color:#7e9490;margin-top:10px}
+.b-fact .b-mini{margin-top:10px}
+.b-close{width:100%;border-collapse:collapse;margin-top:8px;font-size:11.5px}
+.b-close th{font:9px var(--font-mono);letter-spacing:.08em;text-transform:uppercase;color:#6e8783;text-align:left;font-weight:500;padding:5px 0}
+.b-close th.r,.b-close td.r{text-align:right}
+.b-close td{padding:6px 0;border-bottom:1px solid #142a31;color:#c7d6d2}
+.b-close td.r{font-family:var(--font-mono);font-size:10.5px;color:#b7c9c5;font-variant-numeric:tabular-nums}
+.b-close tfoot td{border-bottom:0;border-top:1px solid #2a4a53;font-weight:600;color:#f1f7f4}
+.b-terms{display:grid;grid-template-columns:1fr 1fr;gap:0 14px;margin-top:10px;border-top:1px solid #16303a;padding-top:6px}
+.b-term{display:flex;justify-content:space-between;gap:8px;padding:4px 0;font-size:10.5px}
+.b-term span{color:#7e9490}
+.b-term b{font-weight:500;color:#c7d6d2;font-family:var(--font-mono);font-size:10px;text-align:right}
+.b-kv{margin-top:8px}
+.b-kv > div{display:grid;grid-template-columns:58px minmax(0,1fr);gap:8px;padding:6px 0;border-bottom:1px solid #142a31;font-size:11.5px}
+.b-kv dt{color:#7e9490;font-size:10.5px}
+.b-kv dd{color:#d3dfdc;line-height:1.5}
+.b-foot{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-top:22px;padding-top:12px;border-top:1px solid #1b343c;font:10.5px var(--font-mono);color:#6e8783;letter-spacing:.04em}
+
+/* ============================================================
+   C · 简报 — 委员会一页纸、荧光笔、批注栏
+   ============================================================ */
+.vC{
+  --focus:#1f35d6;
+  background-color:#e9ebf0;
+  background-image:radial-gradient(rgba(11,11,12,.055) 1px,transparent 1px);
+  background-size:20px 20px;
+  color:#0b0b0c;
+  padding:18px 28px 104px;
+}
+.c-frame{max-width:1200px;margin:0 auto}
+.c-top{display:flex;align-items:center;gap:22px;min-height:50px}
+.c-brand{display:flex;flex-direction:column;gap:2px;min-width:0}
+.c-brand b{font-size:13.5px;font-weight:600}
+.c-brand span{font:10px var(--font-mono);letter-spacing:.05em;color:#666972;white-space:nowrap}
+.c-tabs{display:flex;gap:2px;margin-left:auto;overflow-x:auto;scrollbar-width:none}
+.c-tabs::-webkit-scrollbar{display:none}
+.c-tab{flex:none;padding:7px 11px;border-radius:5px;font-size:12.5px;color:#555860;white-space:nowrap}
+.c-tab:hover{background:rgba(11,11,12,.06);color:#0b0b0c}
+.c-tab.is-on{color:#0b0b0c;font-weight:600;background:linear-gradient(180deg,transparent 52%,#f4e23d 52%,#f4e23d 88%,transparent 88%);border-radius:0;padding-left:6px;padding-right:6px}
+.c-sheet{background:#fff;border:1px solid #d5d8de;border-top:4px solid #0b0b0c;box-shadow:0 30px 70px -50px rgba(10,12,20,.45);padding:38px 46px 22px;margin-top:14px;position:relative}
+.c-mast{display:flex;justify-content:space-between;gap:34px;align-items:flex-start}
+.c-mast-main{min-width:0}
+.c-eyebrow{display:flex;align-items:center;gap:10px;font:10px var(--font-mono);letter-spacing:.16em;text-transform:uppercase;color:#666972}
+.c-eyebrow::before{content:"";width:22px;height:2px;background:#1f35d6;flex:none}
+.c-h1{font-family:var(--font-sans);font-weight:700;font-size:clamp(40px,5.2vw,62px);line-height:1.04;letter-spacing:-.02em;margin-top:14px}
+.c-sub{font-size:13px;color:#5b5e66;margin-top:9px}
+.c-blurb{font-size:14px;line-height:1.85;color:#30323a;max-width:700px;margin-top:16px}
+.c-mark{background:linear-gradient(180deg,transparent 42%,#f4e23d 42%,#f4e23d 92%,transparent 92%);color:inherit;padding:0 2px}
+.c-verdict{flex:none;background:#0b0b0c;color:#fff;padding:16px 20px 15px;min-width:196px;display:flex;flex-direction:column}
+.c-verdict-k{font:9.5px var(--font-mono);letter-spacing:.14em;color:#a9adb5}
+.c-verdict-v{font-family:var(--font-sans);font-weight:700;font-size:44px;line-height:1.15;letter-spacing:.02em;margin-top:6px}
+.c-verdict-v span{color:#f4e23d;font-weight:400;font-size:.7em;margin:0 .05em;vertical-align:.08em}
+.c-verdict-m{margin-top:10px;padding-top:8px;border-top:1px solid #2c2e33;font:10px/1.7 var(--font-mono);color:#a9adb5}
+.c-figs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));border-top:2px solid #0b0b0c;border-bottom:1px solid #0b0b0c;margin-top:28px}
+.c-fig{padding:15px 18px 16px;border-left:1px solid #d9dce2;min-width:0}
+.c-fig:first-child{border-left:0;padding-left:0}
+.c-fig .k{display:block;font:10px var(--font-mono);letter-spacing:.08em;color:#666972}
+.c-fig .v{display:block;font-family:var(--font-din);font-weight:700;font-size:clamp(23px,2.6vw,29px);line-height:1.2;margin-top:6px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.c-fig .v em{font-style:normal;font-family:var(--font-sans);font-weight:500;font-size:12.5px;color:#5b5e66;margin-left:3px}
+.c-fig .v b{color:#1f35d6}
+.c-fig .s{display:block;font-size:11px;color:#757881;margin-top:3px}
+.c-sec-head{display:flex;align-items:baseline;gap:10px;margin-bottom:14px}
+.c-sec-head h2{font-weight:700;font-size:19px;line-height:1.3;letter-spacing:-.01em}
+.c-sec-head .en{font:9.5px var(--font-mono);letter-spacing:.14em;color:#8a8d95;white-space:nowrap}
+.c-sec-head .rule{flex:1;height:1px;background:#d9dce2;min-width:16px}
+.c-edit{flex:none;font:10.5px var(--font-mono);color:#1f35d6;border-bottom:1px solid #b9c0f5;padding-bottom:1px;white-space:nowrap}
+.c-sec-mini{font:10px var(--font-mono);letter-spacing:.04em;color:#666972;white-space:nowrap}
+.c-body{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(250px,.75fr);gap:46px;padding-top:34px;align-items:start}
+.c-thesis-q{font-family:var(--font-serif);font-size:21px;line-height:1.75;font-weight:500;color:#111;margin-bottom:14px}
+.c-reasons{border-top:1px solid #e2e4e9}
+.c-reason{display:grid;grid-template-columns:32px minmax(0,1fr);gap:12px;padding:11px 0;border-bottom:1px solid #e2e4e9;font-size:12.5px;line-height:1.7;color:#2e3037}
+.c-reason .n{font-family:var(--font-din);font-weight:700;font-size:14px;color:#1f35d6;letter-spacing:.03em;line-height:1.7}
+.c-side{min-width:0}
+.c-scorecard{border:1px solid #d9dce2;padding:16px 16px 12px}
+.c-score-top{display:flex;align-items:baseline;justify-content:space-between;gap:10px}
+.c-score-num{font-family:var(--font-din);font-weight:700;font-size:38px;line-height:1;letter-spacing:.01em}
+.c-score-num span{font-family:var(--font-mono);font-weight:400;font-size:10px;color:#757881;margin-left:2px}
+.c-sbars{display:flex;flex-direction:column;gap:8px;margin-top:12px}
+.c-sbar{display:grid;grid-template-columns:30px minmax(0,1fr) 24px;gap:8px;align-items:center;font-size:11px;color:#53565d}
+.c-sbar b{font:10px var(--font-mono);font-weight:500;color:#53565d;text-align:right}
+.c-sbar-track{height:5px;background:#e9ebef;position:relative}
+.c-sbar-track i{position:absolute;inset:0 auto 0 0;width:var(--w);background:#0b0b0c}
+.c-expand{border-top:1px solid #e2e4e9;margin-top:12px;padding-top:9px}
+.c-expand-btn{display:flex;justify-content:space-between;align-items:center;gap:10px;width:100%;font-size:11px;color:#2e3037}
+.c-expand-btn .c-plus{font-family:var(--font-mono);font-size:13px;color:#1f35d6;line-height:1}
+.c-expand-detail{display:grid;grid-template-columns:1fr 1fr;gap:7px 14px;margin-top:11px;font-size:10.5px;line-height:1.5}
+.c-expand-detail dt{color:#757881;font-size:9.5px}
+.c-expand-detail dd{color:#2e3037;margin-top:1px}
+.c-note{margin-top:16px;border-left:2px solid #1f35d6;padding:2px 0 2px 12px;font-size:12px;line-height:1.7;color:#30323a}
+.c-note b{display:block;font:600 9.5px var(--font-mono);letter-spacing:.12em;color:#1f35d6;margin-bottom:3px}
+.c-closing{padding-top:34px}
+.c-tbl-wrap{overflow-x:auto}
+.c-statement{width:100%;min-width:640px;border-collapse:collapse;font-size:12.5px}
+.c-statement th{font:500 10px var(--font-mono);letter-spacing:.06em;color:#666972;text-align:left;padding:8px 10px 8px 0;border-bottom:2px solid #0b0b0c;white-space:nowrap}
+.c-statement th:first-child{padding-left:0}
+.c-statement th.r,.c-statement td.r{text-align:right}
+.c-statement td{padding:11px 10px 11px 0;border-bottom:1px solid #e2e4e9}
+.c-statement td:last-child{padding-right:0}
+.c-statement td.num{font-family:var(--font-din);font-size:14px;letter-spacing:.01em}
+.c-statement tfoot td{border-bottom:0;border-top:2px solid #0b0b0c;font-weight:700}
+.c-terms{display:flex;flex-wrap:wrap;border:1px solid #d9dce2;margin-top:14px}
+.c-term{flex:1 1 150px;padding:10px 14px;border-left:1px solid #d9dce2;min-width:0}
+.c-term:first-child{border-left:0}
+.c-term .k{display:block;font:9.5px var(--font-mono);letter-spacing:.05em;color:#757881}
+.c-term .v{display:block;font-size:12px;margin-top:3px;white-space:nowrap}
+.c-num{font-family:var(--font-mono);font-size:11px;font-variant-numeric:tabular-nums}
+.c-bottom{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,.9fr);gap:46px;padding-top:34px}
+.c-appx{border-top:1px solid #e2e4e9}
+.c-appx-row{display:grid;grid-template-columns:24px minmax(0,1fr) auto;gap:10px;align-items:baseline;padding:10px 0;border-bottom:1px solid #e2e4e9}
+.c-appx-no{font:10px var(--font-mono);color:#8a8d95}
+.c-appx-name{font-size:12px;line-height:1.55;color:#1c1d22;text-align:left}
+.c-appx-name:hover{color:#1f35d6;text-decoration:underline;text-underline-offset:3px}
+.c-appx-tag{font:9px var(--font-mono);letter-spacing:.04em;padding:2px 6px;border:1px solid #d9dce2;border-radius:3px;color:#555860;white-space:nowrap}
+.c-appx-tag.is-current{background:#0b0b0c;border-color:#0b0b0c;color:#fff}
+.c-kv-grid{display:grid;grid-template-columns:1fr 1fr;gap:0 24px}
+.c-kv{padding:9px 0;border-bottom:1px solid #e2e4e9;min-width:0}
+.c-kv dt{font:9.5px var(--font-mono);letter-spacing:.04em;color:#757881}
+.c-kv dd{font-size:12px;line-height:1.55;margin-top:3px;color:#1c1d22}
+.c-sign{margin-top:16px;display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap;font:10px var(--font-mono);color:#8a8d95;letter-spacing:.03em}
+.c-foot{margin-top:34px;padding-top:12px;border-top:1px solid #0b0b0c;display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap;font:9.5px var(--font-mono);letter-spacing:.06em;color:#666972}
+
+/* ============================================================
+   Prototype chrome
+   ============================================================ */
+.switcher{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);display:flex;align-items:center;gap:4px;background:#111214;color:#fff;border-radius:999px;padding:5px 6px;box-shadow:0 0 0 1px rgba(255,255,255,.14),0 14px 34px -12px rgba(0,0,0,.55);z-index:100;font-family:var(--font-sans);max-width:calc(100vw - 24px)}
+.switcher-arrow{width:34px;height:34px;flex:none;border-radius:50%;display:grid;place-items:center;color:#fff;opacity:.85;transition:background .15s,opacity .15s}
+.switcher-arrow:hover{background:#26282c;opacity:1}
+.switcher-arrow svg{width:16px;height:16px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.switcher-label{display:flex;align-items:baseline;gap:8px;padding:0 10px;min-width:140px;justify-content:center;white-space:nowrap}
+.switcher-eyebrow{font:10px var(--font-mono);letter-spacing:.14em;color:#8d9198;text-transform:uppercase}
+.switcher-name{font-size:12.5px;display:inline-flex;gap:6px;align-items:baseline}
+.switcher-name b{font-family:var(--font-din);font-weight:700;font-size:12px;color:#ffb454;letter-spacing:.04em}
+.switcher :focus-visible{outline:2px solid #ffb454;outline-offset:2px}
+.toast{position:fixed;left:50%;bottom:78px;transform:translate(-50%,8px);background:#111214;color:#fff;font-size:12px;line-height:1.5;padding:9px 14px;border-radius:8px;box-shadow:0 0 0 1px rgba(255,255,255,.12),0 10px 28px -10px rgba(0,0,0,.5);opacity:0;pointer-events:none;transition:opacity .18s ease,transform .18s ease;z-index:99;max-width:min(520px,calc(100vw - 32px));text-align:center}
+.toast.is-on{opacity:1;transform:translate(-50%,0)}
+
+/* ============================================================
+   Responsive
+   ============================================================ */
+@media (max-width:1080px){
+  .c-body{grid-template-columns:1fr;gap:28px}
+  .c-bottom{grid-template-columns:1fr;gap:28px}
+  .c-verdict{min-width:170px}
+}
+@media (max-width:1020px){
+  .a-logic{grid-template-columns:1fr;gap:28px}
+  .a-team{grid-template-columns:1fr;gap:26px}
+  .b-main{grid-template-columns:1fr}
+  .b-facts{position:static;max-height:none;overflow:visible}
+}
+@media (max-width:1180px){
+  .b-right{display:none}
+}
+@media (max-width:900px){
+  .vA{padding:18px 18px 96px}
+  .a-body{padding:0 26px 42px}
+  .a-hero{padding:26px 0 0}
+  .a-seal{position:static;transform:rotate(-5deg);margin-top:18px;width:96px;height:96px}
+  .a-ledger{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .a-ledger > div{border-top:1px solid #e5dfce;padding-top:14px}
+  .a-ledger > div:nth-child(-n+2){border-top:0}
+  .a-ledger > div:nth-child(3){border-left:0;padding-left:0}
+  .a-pins{grid-template-columns:1fr 1fr}
+  .a-terms{grid-template-columns:repeat(3,minmax(0,1fr))}
+  .a-term:nth-child(4){border-right:0}
+  .a-term:nth-child(4),.a-term:nth-child(5){border-top:1px solid #e5dfce}
+  .vB{padding-bottom:96px}
+  .b-shell{padding:0 18px}
+  .b-ticker{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .b-kpi:nth-child(3){border-left:0;padding-left:0}
+  .b-kpi:nth-child(n+3){border-top:1px solid #1b343c}
+  .b-kpi:nth-child(2){padding-right:0}
+  .vC{padding:14px 16px 96px}
+  .c-sheet{padding:26px 22px 18px}
+  .c-mast{gap:22px}
+  .c-figs{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .c-fig:nth-child(3){border-left:0;padding-left:0}
+  .c-fig:nth-child(n+3){border-top:1px solid #e2e4e9}
+}
+@media (max-width:760px){
+  .a-tabs{margin-left:0}
+  .a-pins{grid-template-columns:1fr}
+  .a-terms{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .a-term{border-right:1px solid #e5dfce}
+  .a-term:nth-child(2n){border-right:0}
+  .a-term:nth-child(n+3){border-top:1px solid #e5dfce}
+  .a-term:nth-child(4){border-right:0}
+  .a-row{grid-template-columns:24px minmax(0,1fr) auto}
+  .a-row-src{display:none}
+  .b-top{flex-wrap:wrap;gap:0;padding:10px 0}
+  .b-tabs{flex-basis:100%;margin-top:8px}
+  .b-pins{grid-template-columns:1fr}
+  .b-search{margin-left:0;flex-basis:100%}
+  .b-tools{gap:8px}
+  .b-table{min-width:0}
+  .b-table th:nth-child(3),.b-table td:nth-child(3),.b-table th:nth-child(4),.b-table td:nth-child(4){display:none}
+  .b-rowmeta{display:block;font:10px var(--font-mono);color:#7e9490;margin-top:3px}
+  .c-top{flex-wrap:wrap;gap:8px;min-height:0;padding:8px 0}
+  .c-tabs{flex-basis:100%;margin-left:0}
+  .c-mast{flex-direction:column}
+  .c-verdict{width:100%;min-width:0;flex-direction:row;align-items:baseline;flex-wrap:wrap;gap:6px 12px;padding:12px 14px}
+  .c-verdict-v{font-size:30px;margin-top:0}
+  .c-verdict-m{margin-top:0;padding-top:0;border-top:0;margin-left:auto}
+  .c-sec-head .en{display:none}
+  .c-statement{min-width:0;font-size:11.5px}
+  .c-statement th:nth-child(2),.c-statement td:nth-child(2),.c-statement th:nth-child(4),.c-statement td:nth-child(4){display:none}
+  .c-statement th,.c-statement td{padding-right:6px}
+  .c-kv-grid{grid-template-columns:1fr}
+  .c-term{flex-basis:100%;border-left:0;border-top:1px solid #d9dce2}
+  .c-term:first-child{border-top:0}
+  .c-term .v{white-space:normal}
+  .c-sheet{padding:22px 16px 16px}
+  .c-figs{margin-top:22px}
+}
+@media (max-width:640px){
+  .a-sheet{grid-template-columns:1fr}
+  .a-spine{display:none}
+  .a-hero h1{letter-spacing:.01em}
+  .a-subnav{gap:16px}
+  .a-subnav-sp{margin-left:0}
+  .b-brand{font-size:12.5px}
+  .b-kpi{padding-left:14px;padding-right:14px}
+  .b-kpi:first-child{padding-left:0}
+  .b-kpi:nth-child(2){padding-right:0}
+  .b-kpi-v{font-size:24px}
+  .c-fig{padding:12px 12px 13px}
+  .c-fig:nth-child(2){padding-right:0}
+  .c-fig .v{font-size:22px}
+  .c-fig:nth-child(odd){padding-left:0}
+  .switcher-label{min-width:0;padding:0 6px}
+  .switcher-eyebrow{display:none}
+}
+@media (prefers-reduced-motion:reduce){
+  *,*::before,*::after{transition-duration:.001ms!important;animation-duration:.001ms!important;scroll-behavior:auto!important}
+}
+@media print{
+  .switcher,.toast{display:none!important}
+  .variant{padding-bottom:0!important}
+}
+</style>
+</head>
+<body>
+
+<!-- ============================ A · 卷宗 ============================ -->
+<section class="variant vA" data-v="A" aria-label="A 稿：卷宗">
+  <div class="a-frame">
+    <header class="a-proj">
+      <div class="a-proj-id">
+        <span class="a-mark" aria-hidden="true">星</span>
+        <div>
+          <div class="a-proj-name">星辰具身智能 <span class="a-state">执行中</span></div>
+          <p class="a-code">PRJ-2026-041 · A+ 轮 · 独家 FA</p>
+        </div>
+      </div>
+      <button type="button" class="a-ai" data-toast="演示：这里会展开项目对话，当前只在资料页内。">项目助手</button>
+    </header>
+
+    <nav class="a-tabs" aria-label="项目标签">
+      <button type="button" class="a-tab js-other-tab">概览</button>
+      <button type="button" class="a-tab js-other-tab">进展</button>
+      <button type="button" class="a-tab js-other-tab">投资人</button>
+      <button type="button" class="a-tab is-on" aria-current="page">资料</button>
+      <button type="button" class="a-tab js-other-tab">动态</button>
+      <button type="button" class="a-tab js-other-tab">Wiki</button>
+      <button type="button" class="a-tab js-other-tab">云盘</button>
+    </nav>
+
+    <div class="a-sheet">
+      <aside class="a-spine" aria-hidden="true"><span>星辰具身智能 · 资料卷 · 二〇二六</span></aside>
+      <main class="a-body">
+        <nav class="a-subnav" aria-label="资料页区块">
+          <button type="button" data-jump="a-docs">01 材料</button>
+          <button type="button" data-jump="a-logic">02 逻辑</button>
+          <button type="button" data-jump="a-closing">03 交割</button>
+          <button type="button" data-jump="a-team">04 团队</button>
+          <span class="a-subnav-sp">
+            <button type="button" data-toast="演示：打开导入会议（妙记链接 / 腾讯会议号）。">导入会议</button>
+            <button type="button" data-toast="演示：打开上传 BP / 模型文件。">+ 上传文件</button>
+          </span>
+        </nav>
+
+        <header class="a-hero">
+          <p class="a-hero-kicker">项目资料 · 最近更新 2026-12-11 · 由项目助手归档</p>
+          <h1>星辰具身智能</h1>
+          <div class="a-chips">
+            <span>PRJ-2026-041</span>
+            <span>A+ 轮</span>
+            <span>具身智能 / 工业机械臂</span>
+            <span class="a-chip-seal">独家 FA</span>
+          </div>
+          <p class="a-blurb">国内首个实现亚毫米级力控装配的通用人形机械臂团队，已获比亚迪、宁德时代 3 条产线复购订单。</p>
+          <div class="a-seal" aria-hidden="true">
+            <b>独家</b>
+            <span>FA</span>
+            <small>2026 · 深圳</small>
+          </div>
+        </header>
+
+        <div class="a-ledger" aria-label="财务锚点">
+          <div>
+            <span class="k">拟融资金额</span>
+            <span class="v">1.5–2.0 亿</span>
+            <span class="s">目标估值 12 亿（投前）</span>
+          </div>
+          <div>
+            <span class="k">已交割总额</span>
+            <span class="v">8,500 万</span>
+            <span class="s">完成目标 57%</span>
+            <span class="a-progress" aria-hidden="true"><i></i></span>
+          </div>
+          <div>
+            <span class="k">预计顾问费</span>
+            <span class="v">212.5 万</span>
+            <span class="s">按 2.5% 实算</span>
+          </div>
+          <div>
+            <span class="k">协议有效期</span>
+            <span class="v">剩 142 天</span>
+            <span class="s">2027-05-05 到期</span>
+          </div>
+        </div>
+
+        <section class="a-sec" id="a-docs" aria-labelledby="a-docs-title">
+          <header class="a-sec-head">
+            <span class="a-sec-no">01</span>
+            <h2 class="a-sec-title" id="a-docs-title">材料</h2>
+            <span class="a-sec-en">MATERIALS</span>
+            <button type="button" class="a-sec-act" data-toast="演示：刷新文件库索引。">刷新</button>
+          </header>
+
+          <div class="a-pins">
+            <article class="a-slip">
+              <span class="a-slip-tab">BP · v3.2</span>
+              <span class="a-slip-cur">当前版</span>
+              <h3>星辰具身智能_A+轮_BP_v3.2.pdf</h3>
+              <p class="a-slip-meta">12-09 · 已分发 14 家 · PDF</p>
+              <div class="a-slip-act">
+                <button type="button" data-toast="演示：原位预览 星辰具身智能_A+轮_BP_v3.2.pdf。">预览</button>
+                <button type="button" class="ask" data-toast="已把「BP v3.2」引用到项目对话输入框（不直接发送）。">问 AI</button>
+              </div>
+            </article>
+            <article class="a-slip">
+              <span class="a-slip-tab t-green">Teaser · v2</span>
+              <span class="a-slip-cur">当前版</span>
+              <h3>星辰具身智能_匿名概要_Teaser.pdf</h3>
+              <p class="a-slip-meta">11-28 · 已分发 29 家 · PDF</p>
+              <div class="a-slip-act">
+                <button type="button" data-toast="演示：原位预览 星辰具身智能_匿名概要_Teaser.pdf。">预览</button>
+                <button type="button" class="ask" data-toast="已把「Teaser」引用到项目对话输入框（不直接发送）。">问 AI</button>
+              </div>
+            </article>
+            <article class="a-slip">
+              <span class="a-slip-tab t-blue">财务模型</span>
+              <span class="a-slip-cur">最新</span>
+              <h3>2025-2028_三表财务预测模型.xlsx</h3>
+              <p class="a-slip-meta">12-11 · 本地文件 · XLSX</p>
+              <div class="a-slip-act">
+                <button type="button" data-toast="演示：原位预览 2025-2028_三表财务预测模型.xlsx。">预览</button>
+                <button type="button" class="ask" data-toast="已把「财务模型」引用到项目对话输入框（不直接发送）。">问 AI</button>
+              </div>
+            </article>
+          </div>
+
+          <div class="a-list" aria-label="全部材料">
+            <div class="a-row">
+              <span class="a-row-idx">01</span>
+              <button type="button" class="a-row-name" data-toast="演示：原位预览 星辰具身智能_A+轮_BP_v3.2.pdf。">星辰具身智能_A+轮_BP_v3.2.pdf<span class="a-cur">当前版</span></button>
+              <span class="a-row-src">项目文件</span>
+              <span class="a-row-date">12-09</span>
+            </div>
+            <div class="a-row">
+              <span class="a-row-idx">02</span>
+              <button type="button" class="a-row-name" data-toast="演示：原位预览 2025-2028_三表财务预测模型.xlsx。">2025-2028_三表财务预测模型.xlsx</button>
+              <span class="a-row-src">文件</span>
+              <span class="a-row-date">12-11</span>
+            </div>
+            <div class="a-row">
+              <span class="a-row-idx">03</span>
+              <button type="button" class="a-row-name" data-toast="演示：原位预览 12/06 比亚迪战投二轮访谈纪要。">12/06 比亚迪战投二轮访谈纪要（含技术问答）</button>
+              <span class="a-row-src">云文档</span>
+              <span class="a-row-date">12-06</span>
+            </div>
+            <div class="a-row">
+              <span class="a-row-idx">04</span>
+              <button type="button" class="a-row-name" data-toast="演示：原位预览 星辰具身智能_匿名概要_Teaser.pdf。">星辰具身智能_匿名概要_Teaser.pdf<span class="a-cur">当前版</span></button>
+              <span class="a-row-src">项目文件</span>
+              <span class="a-row-date">11-28</span>
+            </div>
+            <div class="a-row">
+              <span class="a-row-idx">05</span>
+              <button type="button" class="a-row-name" data-toast="演示：打开剪藏原文。">36氪专访：工业级人形机械臂进入千台量产临界点</button>
+              <span class="a-row-src">剪藏</span>
+              <span class="a-row-date">11-15</span>
+            </div>
+            <div class="a-row">
+              <span class="a-row-idx">06</span>
+              <button type="button" class="a-row-name" data-toast="演示：原位预览 星辰具身智能_A+轮_BP_v2.0_初稿.pdf。">星辰具身智能_A+轮_BP_v2.0_初稿.pdf</button>
+              <span class="a-row-src">项目文件</span>
+              <span class="a-row-date">2025-10-20</span>
+            </div>
+          </div>
+        </section>
+
+        <section class="a-sec" id="a-logic" aria-labelledby="a-logic-title">
+          <header class="a-sec-head">
+            <span class="a-sec-no">02</span>
+            <h2 class="a-sec-title" id="a-logic-title">逻辑</h2>
+            <span class="a-sec-en">LOGIC &amp; VERDICT</span>
+            <button type="button" class="a-sec-act" data-toast="演示：进入投资逻辑编辑。">编辑逻辑</button>
+          </header>
+
+          <div class="a-logic">
+            <div>
+              <blockquote class="a-thesis">团队核心来自中科院自动化所与大疆电机部，自研六维力矩传感器成本仅为海外方案 1/4；已切入新能源车总装线非标精密插接场景，单机回本周期 14 个月，具备先发量产壁垒与强现金流属性。</blockquote>
+              <div class="a-verdict">
+                <span class="a-verdict-box">投 / 接</span>
+                <span class="a-verdict-meta">决策人 陈明远<br>2026-10-18 · 竞争 FA 华兴（已退出）</span>
+              </div>
+              <div class="a-score">
+                <div class="a-score-top">
+                  <span class="a-score-k">立项评估 · 五维评分</span>
+                  <span class="a-score-total">88</span>
+                </div>
+                <div class="a-bars">
+                  <div class="a-bar"><span>行业<b>90</b></span><i style="--w:90%"></i></div>
+                  <div class="a-bar"><span>团队<b>95</b></span><i style="--w:95%"></i></div>
+                  <div class="a-bar"><span>壁垒<b>85</b></span><i style="--w:85%"></i></div>
+                  <div class="a-bar"><span>财务<b>80</b></span><i style="--w:80%"></i></div>
+                  <div class="a-bar"><span>估值<b>90</b></span><i style="--w:90%"></i></div>
+                </div>
+              </div>
+            </div>
+            <div>
+              <h3 class="a-sub">核心判断理由</h3>
+              <ol class="a-reasons">
+                <li><span class="n">1</span><p>头部车企产线已落地 32 台，复购率与稼动率数据可交叉验证。</p></li>
+                <li><span class="n">2</span><p>核心零部件（力控模组 + 关节电机）自研率 85%，毛利率高于同行 18pp。</p></li>
+                <li><span class="n">3</span><p>本轮领投方已锁定产业资本，跟投份额市场稀缺度高。</p></li>
+              </ol>
+              <div class="a-risk">
+                <strong>尽调重点</strong>
+                前两大客户营收占比达 71%，存在单一大客户账期拉长风险；2026 Q4 产能扩建需额外 2,500 万资本开支。
+              </div>
+              <button type="button" class="a-sec-act" style="margin-top:14px;display:inline-block" data-toast="演示：展开 2026-10-16 立项会记录。">查看立项会记录（2026-10-16）</button>
+            </div>
+          </div>
+        </section>
+
+        <section class="a-sec" id="a-closing" aria-labelledby="a-closing-title">
+          <header class="a-sec-head">
+            <span class="a-sec-no">03</span>
+            <h2 class="a-sec-title" id="a-closing-title">交割</h2>
+            <span class="a-sec-en">CLOSING &amp; FA TERMS</span>
+            <button type="button" class="a-sec-act" data-toast="演示：从通讯录添加交割机构。">+ 添加机构</button>
+          </header>
+
+          <div class="a-tbl-wrap">
+            <table class="a-tbl">
+              <thead>
+                <tr>
+                  <th>投资机构</th>
+                  <th>类型</th>
+                  <th class="r">投资额（万）</th>
+                  <th class="r">可收费额（万）</th>
+                  <th class="r">费率</th>
+                  <th class="r">顾问费（万）</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>比亚迪战投</td>
+                  <td>产业领投</td>
+                  <td class="r"><span class="a-money">5,000</span></td>
+                  <td class="r"><span class="a-money">5,000</span></td>
+                  <td class="r">2.5%</td>
+                  <td class="r"><span class="a-money">125.0</span></td>
+                </tr>
+                <tr>
+                  <td>红杉种子（老股东）</td>
+                  <td>老股东跟投</td>
+                  <td class="r"><span class="a-money">3,500</span></td>
+                  <td class="r"><span class="a-money">3,500</span></td>
+                  <td class="r">2.5%</td>
+                  <td class="r"><span class="a-money">87.5</span></td>
+                </tr>
+              </tbody>
+              <tfoot>
+                <tr>
+                  <td colspan="2">合计 · 2 家已确认</td>
+                  <td class="r"><span class="a-money">8,500</span></td>
+                  <td class="r"><span class="a-money">8,500</span></td>
+                  <td class="r">—</td>
+                  <td class="r"><span class="a-money">212.5</span></td>
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+
+          <div class="a-terms">
+            <div class="a-term"><span class="k">FA 签约日</span><span class="v a-mono">2026-11-05</span></div>
+            <div class="a-term"><span class="k">协议到期日</span><span class="v a-mono">2027-05-05 <span class="a-warn">剩 142 天</span></span></div>
+            <div class="a-term"><span class="k">独家条款</span><span class="v">独家 6 个月</span></div>
+            <div class="a-term"><span class="k">协议费率</span><span class="v">2.5% 现金</span></div>
+            <div class="a-term"><span class="k">外部来源</span><span class="v">老股东引荐</span></div>
+          </div>
+        </section>
+
+        <section class="a-sec" id="a-team" aria-labelledby="a-team-title">
+          <header class="a-sec-head">
+            <span class="a-sec-no">04</span>
+            <h2 class="a-sec-title" id="a-team-title">团队</h2>
+            <span class="a-sec-en">TEAM &amp; COMPANY</span>
+            <button type="button" class="a-sec-act" data-toast="演示：进入团队编辑。">编辑</button>
+          </header>
+
+          <div class="a-team">
+            <div>
+              <div class="a-pane-k">项目团队与来源</div>
+              <dl class="a-kv">
+                <dt>项目负责人</dt>
+                <dd><span class="a-person"><i>陈</i>陈明远</span></dd>
+                <dt>团队成员</dt>
+                <dd>
+                  <span class="a-person"><i>林</i>林致远</span>
+                  <span class="a-person"><i>周</i>周晓</span>
+                  <span class="a-person"><i>吴</i>吴凯</span>
+                </dd>
+                <dt>内部引荐</dt>
+                <dd>赵雪</dd>
+                <dt>启动日期</dt>
+                <dd class="a-mono">2026-10-22</dd>
+              </dl>
+            </div>
+            <div>
+              <div class="a-pane-k">公司与创始人</div>
+              <dl class="a-kv">
+                <dt>公司全称</dt>
+                <dd>深圳星辰具身智能科技有限公司</dd>
+                <dt>创始人</dt>
+                <dd>张屹（CEO）</dd>
+                <dt>创始人电话</dt>
+                <dd class="a-mono">138-0288-4910</dd>
+                <dt>办公地址</dt>
+                <dd>深圳市南山区西丽智谷 B 座 14F</dd>
+              </dl>
+            </div>
+          </div>
+        </section>
+
+        <footer class="a-foot">
+          <span>原型 · 数据为示例，操作不写入真实工作区</span>
+          <span>资料 · 更新于 2026-12-14</span>
+        </footer>
+      </main>
+    </div>
+  </div>
+</section>
+
+<!-- ============================ B · 数据室 ============================ -->
+<section class="variant vB" data-v="B" aria-label="B 稿：数据室" hidden>
+  <div class="b-watermark" aria-hidden="true"><span>CONFIDENTIAL</span></div>
+  <div class="b-shell">
+    <header class="b-top">
+      <div class="b-brand"><span class="b-glyph" aria-hidden="true">星</span>星辰具身智能<span class="b-code">PRJ-2026-041</span></div>
+      <nav class="b-tabs" aria-label="项目标签">
+        <button type="button" class="b-tab js-other-tab">概览</button>
+        <button type="button" class="b-tab js-other-tab">进展</button>
+        <button type="button" class="b-tab js-other-tab">投资人</button>
+        <button type="button" class="b-tab is-on" aria-current="page">资料</button>
+        <button type="button" class="b-tab js-other-tab">动态</button>
+        <button type="button" class="b-tab js-other-tab">Wiki</button>
+        <button type="button" class="b-tab js-other-tab">云盘</button>
+      </nav>
+      <div class="b-right"><span class="b-dot"></span>数据室在线 · 3 个应用已连接</div>
+    </header>
+
+    <div class="b-ticker" aria-label="财务锚点">
+      <div class="b-kpi">
+        <div class="b-kpi-k"><span>拟融资金额</span><span>ASK</span></div>
+        <div class="b-kpi-v">1.5–2.0<em>亿</em></div>
+        <div class="b-kpi-sub">目标估值 12 亿（投前）</div>
+      </div>
+      <div class="b-kpi">
+        <div class="b-kpi-k"><span>已交割总额</span><span>CLOSED 57%</span></div>
+        <div class="b-kpi-v">8,500<em>万</em></div>
+        <div class="b-kpi-sub"><span class="b-bar" aria-hidden="true"><i></i></span><span>57%</span></div>
+      </div>
+      <div class="b-kpi">
+        <div class="b-kpi-k"><span>预计顾问费</span><span>FEE 2.5%</span></div>
+        <div class="b-kpi-v is-amber">212.5<em>万</em></div>
+        <div class="b-kpi-sub">按已交割机构实算</div>
+      </div>
+      <div class="b-kpi">
+        <div class="b-kpi-k"><span>协议有效期</span><span>TERM</span></div>
+        <div class="b-kpi-v">142<em>天</em></div>
+        <div class="b-kpi-sub">2027-05-05 到期</div>
+      </div>
+    </div>
+
+    <main class="b-main">
+      <section class="b-vault" aria-labelledby="b-vault-title">
+        <div class="b-hd">
+          <div>
+            <div class="b-eyebrow">ARCHIVE · 06 FILES · 4 SOURCES</div>
+            <h2 class="b-title" id="b-vault-title">档案库</h2>
+          </div>
+          <div class="b-acts">
+            <button type="button" class="b-btn" data-toast="演示：刷新文件库索引。">刷新</button>
+            <button type="button" class="b-btn" data-toast="演示：打开导入会议（妙记链接 / 腾讯会议号）。">导入会议</button>
+            <button type="button" class="b-btn is-primary" data-toast="演示：打开上传 BP / 模型文件。">+ 上传文件</button>
+          </div>
+        </div>
+
+        <div class="b-pins">
+          <article class="b-pin">
+            <div class="b-pin-top"><span class="b-ftype pdf">PDF</span><span>BP · v3.2</span><span class="b-badge">当前版</span></div>
+            <button type="button" class="b-pin-name" data-toast="演示：原位预览 星辰具身智能_A+轮_BP_v3.2.pdf。">星辰具身智能_A+轮_BP_v3.2.pdf</button>
+            <div class="b-pin-meta">12-09 · 已分发 14 家</div>
+            <button type="button" class="b-pin-ai" data-toast="已把「BP v3.2」引用到项目对话输入框（不直接发送）。">问 AI ↗</button>
+          </article>
+          <article class="b-pin">
+            <div class="b-pin-top"><span class="b-ftype pdf">PDF</span><span>Teaser · v2</span><span class="b-badge">当前版</span></div>
+            <button type="button" class="b-pin-name" data-toast="演示：原位预览 星辰具身智能_匿名概要_Teaser.pdf。">星辰具身智能_匿名概要_Teaser.pdf</button>
+            <div class="b-pin-meta">11-28 · 已分发 29 家</div>
+            <button type="button" class="b-pin-ai" data-toast="已把「Teaser」引用到项目对话输入框（不直接发送）。">问 AI ↗</button>
+          </article>
+          <article class="b-pin">
+            <div class="b-pin-top"><span class="b-ftype xls">XLS</span><span>财务模型</span><span class="b-badge">最新</span></div>
+            <button type="button" class="b-pin-name" data-toast="演示：原位预览 2025-2028_三表财务预测模型.xlsx。">2025-2028_三表财务预测模型.xlsx</button>
+            <div class="b-pin-meta">12-11 · 本地文件</div>
+            <button type="button" class="b-pin-ai" data-toast="已把「财务模型」引用到项目对话输入框（不直接发送）。">问 AI ↗</button>
+          </article>
+        </div>
+
+        <div class="b-tools">
+          <div class="b-chips" role="group" aria-label="按来源筛选">
+            <button type="button" class="b-chip is-on" data-filter="all" aria-pressed="true">全部</button>
+            <button type="button" class="b-chip" data-filter="project" aria-pressed="false">项目文件</button>
+            <button type="button" class="b-chip" data-filter="doc" aria-pressed="false">云文档</button>
+            <button type="button" class="b-chip" data-filter="file" aria-pressed="false">文件</button>
+            <button type="button" class="b-chip" data-filter="web" aria-pressed="false">剪藏</button>
+          </div>
+          <label class="b-search">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+            <input id="b-search" type="search" placeholder="搜索文件名…" aria-label="搜索文件名" autocomplete="off" />
+          </label>
+        </div>
+
+        <div class="b-tbl-wrap">
+          <table class="b-table">
+            <thead>
+              <tr>
+                <th>类型</th>
+                <th>文件</th>
+                <th>来源</th>
+                <th>更新</th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr class="js-b-row" data-src="project" data-name="星辰具身智能_a+轮_bp_v3.2.pdf 项目文件">
+                <td><span class="b-ftype pdf">PDF</span></td>
+                <td><button type="button" class="b-name" data-toast="演示：原位预览 星辰具身智能_A+轮_BP_v3.2.pdf。">星辰具身智能_A+轮_BP_v3.2.pdf</button> <span class="b-badge">当前版</span><span class="b-rowmeta">12-09 · 项目文件</span></td>
+                <td><span class="b-src">项目文件</span></td>
+                <td><span class="b-date">12-09</span></td>
+                <td><div class="b-rowacts"><button type="button" class="b-mini" data-toast="已把「BP v3.2」引用到项目对话输入框（不直接发送）。">问 AI</button></div></td>
+              </tr>
+              <tr class="js-b-row" data-src="file" data-name="2025-2028_三表财务预测模型.xlsx 文件">
+                <td><span class="b-ftype xls">XLS</span></td>
+                <td><button type="button" class="b-name" data-toast="演示：原位预览 2025-2028_三表财务预测模型.xlsx。">2025-2028_三表财务预测模型.xlsx</button><span class="b-rowmeta">12-11 · 文件</span></td>
+                <td><span class="b-src">文件</span></td>
+                <td><span class="b-date">12-11</span></td>
+                <td><div class="b-rowacts"><button type="button" class="b-mini" data-toast="已把「财务模型」引用到项目对话输入框（不直接发送）。">问 AI</button></div></td>
+              </tr>
+              <tr class="js-b-row" data-src="doc" data-name="12/06 比亚迪战投二轮访谈纪要（含技术问答） 云文档">
+                <td><span class="b-ftype doc">DOC</span></td>
+                <td><button type="button" class="b-name" data-toast="演示：原位预览 12/06 比亚迪战投二轮访谈纪要。">12/06 比亚迪战投二轮访谈纪要（含技术问答）</button><span class="b-rowmeta">12-06 · 云文档</span></td>
+                <td><span class="b-src">云文档</span></td>
+                <td><span class="b-date">12-06</span></td>
+                <td><div class="b-rowacts"><button type="button" class="b-mini" data-toast="已把「二轮访谈纪要」引用到项目对话输入框（不直接发送）。">问 AI</button></div></td>
+              </tr>
+              <tr class="js-b-row" data-src="project" data-name="星辰具身智能_匿名概要_teaser.pdf 项目文件">
+                <td><span class="b-ftype pdf">PDF</span></td>
+                <td><button type="button" class="b-name" data-toast="演示：原位预览 星辰具身智能_匿名概要_Teaser.pdf。">星辰具身智能_匿名概要_Teaser.pdf</button> <span class="b-badge">当前版</span><span class="b-rowmeta">11-28 · 项目文件</span></td>
+                <td><span class="b-src">项目文件</span></td>
+                <td><span class="b-date">11-28</span></td>
+                <td><div class="b-rowacts"><button type="button" class="b-mini" data-toast="已把「Teaser」引用到项目对话输入框（不直接发送）。">问 AI</button></div></td>
+              </tr>
+              <tr class="js-b-row" data-src="web" data-name="36氪专访：工业级人形机械臂进入千台量产临界点 剪藏">
+                <td><span class="b-ftype web">WEB</span></td>
+                <td><button type="button" class="b-name" data-toast="演示：打开剪藏原文。">36氪专访：工业级人形机械臂进入千台量产临界点</button><span class="b-rowmeta">11-15 · 剪藏</span></td>
+                <td><span class="b-src">剪藏</span></td>
+                <td><span class="b-date">11-15</span></td>
+                <td><div class="b-rowacts"><button type="button" class="b-mini" data-toast="已把「36氪专访」引用到项目对话输入框（不直接发送）。">问 AI</button></div></td>
+              </tr>
+              <tr class="js-b-row" data-src="project" data-name="星辰具身智能_a+轮_bp_v2.0_初稿.pdf 项目文件">
+                <td><span class="b-ftype pdf">PDF</span></td>
+                <td><button type="button" class="b-name" data-toast="演示：原位预览 星辰具身智能_A+轮_BP_v2.0_初稿.pdf。">星辰具身智能_A+轮_BP_v2.0_初稿.pdf</button><span class="b-rowmeta">2025-10-20 · 项目文件</span></td>
+                <td><span class="b-src">项目文件</span></td>
+                <td><span class="b-date">2025-10-20</span></td>
+                <td><div class="b-rowacts"><button type="button" class="b-mini" data-toast="已把「BP v2.0 初稿」引用到项目对话输入框（不直接发送）。">问 AI</button></div></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="b-vault-foot">
+          <span id="b-count">显示 6 / 6 份</span>
+          <span>点击文件名预览 · 问 AI 只引用不发送</span>
+        </div>
+      </section>
+
+      <aside class="b-facts" aria-label="交易事实">
+        <section class="b-fact">
+          <div class="b-fact-k"><span>判断 · VERDICT</span><span>88 / 100</span></div>
+          <span class="b-verdict"><i></i>投 / 接 · 已立项</span>
+          <p class="b-thesis">团队核心来自中科院自动化所与大疆电机部，自研六维力矩传感器成本仅为海外方案 1/4；已切入新能源车总装线非标精密插接场景，单机回本周期 14 个月，具备先发量产壁垒与强现金流属性。</p>
+          <ul class="b-risks">
+            <li>前两大客户营收占比 71%，关注大客户账期</li>
+            <li>2026 Q4 产能扩建需额外 2,500 万资本开支</li>
+          </ul>
+          <p class="b-meta">决策人 陈明远 · 2026-10-18 · 竞争 FA：华兴（已退出）</p>
+          <button type="button" class="b-mini" data-toast="演示：五维评分 行业 90 / 团队 95 / 壁垒 85 / 财务 80 / 估值 90。">五维评分 90 · 95 · 85 · 80 · 90</button>
+        </section>
+
+        <section class="b-fact">
+          <div class="b-fact-k"><span>交割 · CLOSING</span><span>2 家已确认</span></div>
+          <table class="b-close">
+            <thead>
+              <tr><th>机构</th><th class="r">投资额（万）</th><th class="r">顾问费（万）</th></tr>
+            </thead>
+            <tbody>
+              <tr><td>比亚迪战投</td><td class="r">5,000</td><td class="r">125.0</td></tr>
+              <tr><td>红杉种子（老股东）</td><td class="r">3,500</td><td class="r">87.5</td></tr>
+            </tbody>
+            <tfoot>
+              <tr><td>合计</td><td class="r">8,500</td><td class="r">212.5</td></tr>
+            </tfoot>
+          </table>
+          <div class="b-terms">
+            <div class="b-term"><span>FA 签约</span><b>2026-11-05</b></div>
+            <div class="b-term"><span>到期</span><b>2027-05-05</b></div>
+            <div class="b-term"><span>独家</span><b>6 个月</b></div>
+            <div class="b-term"><span>费率</span><b>2.5% 现金</b></div>
+            <div class="b-term"><span>来源</span><b>老股东引荐</b></div>
+          </div>
+        </section>
+
+        <section class="b-fact">
+          <div class="b-fact-k"><span>团队 · TEAM</span><span>启动 2026-10-22</span></div>
+          <dl class="b-kv">
+            <div><dt>负责人</dt><dd>陈明远</dd></div>
+            <div><dt>成员</dt><dd>林致远 · 周晓 · 吴凯</dd></div>
+            <div><dt>内部引荐</dt><dd>赵雪</dd></div>
+            <div><dt>公司</dt><dd>深圳星辰具身智能科技有限公司</dd></div>
+            <div><dt>创始人</dt><dd>张屹（CEO）</dd></div>
+            <div><dt>电话</dt><dd>138-0288-4910</dd></div>
+            <div><dt>地址</dt><dd>深圳市南山区西丽智谷 B 座 14F</dd></div>
+          </dl>
+        </section>
+      </aside>
+    </main>
+
+    <footer class="b-foot">
+      <span>原型 · 数据为示例，操作不写入真实工作区</span>
+      <span>资料 · 更新于 2026-12-14</span>
+    </footer>
+  </div>
+</section>
+
+<!-- ============================ C · 简报 ============================ -->
+<section class="variant vC" data-v="C" aria-label="C 稿：简报" hidden>
+  <div class="c-frame">
+    <header class="c-top">
+      <div class="c-brand">
+        <b>星辰具身智能</b>
+        <span>PRJ-2026-041 · A+ 轮 · 独家 FA</span>
+      </div>
+      <nav class="c-tabs" aria-label="项目标签">
+        <button type="button" class="c-tab js-other-tab">概览</button>
+        <button type="button" class="c-tab js-other-tab">进展</button>
+        <button type="button" class="c-tab js-other-tab">投资人</button>
+        <button type="button" class="c-tab is-on" aria-current="page">资料</button>
+        <button type="button" class="c-tab js-other-tab">动态</button>
+        <button type="button" class="c-tab js-other-tab">Wiki</button>
+        <button type="button" class="c-tab js-other-tab">云盘</button>
+      </nav>
+    </header>
+
+    <main class="c-sheet">
+      <header class="c-mast">
+        <div class="c-mast-main">
+          <div class="c-eyebrow">Investment Committee Brief · 立项简报</div>
+          <h1 class="c-h1">星辰具身智能</h1>
+          <p class="c-sub">亚毫米级力控装配的通用人形机械臂</p>
+          <p class="c-blurb">国内首个实现亚毫米级力控装配的通用人形机械臂团队，已获比亚迪、宁德时代 <mark class="c-mark">3 条产线复购订单</mark>；单机回本周期 14 个月，毛利率高于同行 18pp。</p>
+        </div>
+        <aside class="c-verdict" aria-label="立项结论">
+          <span class="c-verdict-k">立项结论 / VERDICT</span>
+          <span class="c-verdict-v">投<span>/</span>接</span>
+          <span class="c-verdict-m">陈明远 · 2026-10-18<br>竞争 FA 华兴（已退出）</span>
+        </aside>
+      </header>
+
+      <div class="c-figs" aria-label="财务锚点">
+        <div class="c-fig"><span class="k">拟融资金额</span><span class="v">1.5–2.0<em>亿</em></span><span class="s">目标估值 12 亿（投前）</span></div>
+        <div class="c-fig"><span class="k">已交割总额</span><span class="v"><b>8,500</b><em>万</em></span><span class="s">完成目标 57%</span></div>
+        <div class="c-fig"><span class="k">预计顾问费</span><span class="v">212.5<em>万</em></span><span class="s">按 2.5% 实算</span></div>
+        <div class="c-fig"><span class="k">协议有效期</span><span class="v">142<em>天</em></span><span class="s">2027-05-05 到期</span></div>
+      </div>
+
+      <div class="c-body">
+        <section aria-labelledby="c-thesis-title">
+          <div class="c-sec-head">
+            <h2 id="c-thesis-title">投资逻辑</h2>
+            <span class="en">WHY THIS DEAL</span>
+            <span class="rule"></span>
+            <button type="button" class="c-edit" data-toast="演示：进入投资逻辑编辑。">编辑</button>
+          </div>
+          <blockquote class="c-thesis-q">团队核心来自中科院自动化所与大疆电机部，自研六维力矩传感器成本仅为海外方案 1/4；已切入新能源车总装线非标精密插接场景，<mark class="c-mark">单机回本周期 14 个月</mark>，具备先发量产壁垒与强现金流属性。</blockquote>
+          <ol class="c-reasons">
+            <li class="c-reason"><span class="n">01</span><p>头部车企产线已落地 32 台，复购率与稼动率数据可交叉验证。</p></li>
+            <li class="c-reason"><span class="n">02</span><p>核心零部件（力控模组 + 关节电机）自研率 85%，毛利率高于同行 18pp。</p></li>
+            <li class="c-reason"><span class="n">03</span><p>本轮领投方已锁定产业资本，跟投份额市场稀缺度高。</p></li>
+          </ol>
+        </section>
+
+        <aside class="c-side">
+          <div class="c-scorecard">
+            <div class="c-score-top">
+              <span class="c-sec-mini">立项评估</span>
+              <span class="c-score-num">88<span>/ 100</span></span>
+            </div>
+            <div class="c-sbars">
+              <div class="c-sbar"><span>行业</span><span class="c-sbar-track"><i style="--w:90%"></i></span><b>90</b></div>
+              <div class="c-sbar"><span>团队</span><span class="c-sbar-track"><i style="--w:95%"></i></span><b>95</b></div>
+              <div class="c-sbar"><span>壁垒</span><span class="c-sbar-track"><i style="--w:85%"></i></span><b>85</b></div>
+              <div class="c-sbar"><span>财务</span><span class="c-sbar-track"><i style="--w:80%"></i></span><b>80</b></div>
+              <div class="c-sbar"><span>估值</span><span class="c-sbar-track"><i style="--w:90%"></i></span><b>90</b></div>
+            </div>
+            <div class="c-expand">
+              <button type="button" class="c-expand-btn" id="c-score-btn" aria-expanded="false" aria-controls="c-score-detail">
+                <span>立项会记录 · 2026-10-16</span>
+                <span class="c-plus" aria-hidden="true">+</span>
+              </button>
+              <dl class="c-expand-detail" id="c-score-detail" hidden>
+                <div><dt>我方参会人</dt><dd>陈明远、林致远、周晓</dd></div>
+                <div><dt>客户参会人</dt><dd>张屹（CEO）、王博（CTO）</dd></div>
+                <div><dt>核心老股东</dt><dd>红杉种子（18%，跟投）</dd></div>
+                <div><dt>预期融资金额</dt><dd>1.8 亿</dd></div>
+                <div><dt>预期投前估值</dt><dd>12.0 亿</dd></div>
+                <div><dt>竞争 FA</dt><dd>华兴（已退出）</dd></div>
+              </dl>
+            </div>
+          </div>
+          <div class="c-note">
+            <b>尽调重点</b>
+            前两大客户营收占比达 71%，存在单一大客户账期拉长风险；2026 Q4 产能扩建需额外 2,500 万资本开支。
+          </div>
+        </aside>
+      </div>
+
+      <section class="c-closing" aria-labelledby="c-closing-title">
+        <div class="c-sec-head">
+          <h2 id="c-closing-title">交割明细与 FA 协议</h2>
+          <span class="en">CLOSING &amp; TERMS</span>
+          <span class="rule"></span>
+          <span class="c-sec-mini">2 家已确认</span>
+        </div>
+        <div class="c-tbl-wrap">
+          <table class="c-statement">
+            <thead>
+              <tr>
+                <th>投资机构</th>
+                <th>类型</th>
+                <th class="r">投资额（万）</th>
+                <th class="r">可收费额（万）</th>
+                <th class="r">费率</th>
+                <th class="r">顾问费（万）</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>比亚迪战投</td>
+                <td>产业领投</td>
+                <td class="r num">5,000</td>
+                <td class="r num">5,000</td>
+                <td class="r num">2.5%</td>
+                <td class="r num">125.0</td>
+              </tr>
+              <tr>
+                <td>红杉种子（老股东）</td>
+                <td>老股东跟投</td>
+                <td class="r num">3,500</td>
+                <td class="r num">3,500</td>
+                <td class="r num">2.5%</td>
+                <td class="r num">87.5</td>
+              </tr>
+            </tbody>
+            <tfoot>
+              <tr>
+                <td>合计</td>
+                <td></td>
+                <td class="r num">8,500</td>
+                <td class="r num">8,500</td>
+                <td class="r num">—</td>
+                <td class="r num">212.5</td>
+              </tr>
+            </tfoot>
+          </table>
+        </div>
+        <div class="c-terms">
+          <div class="c-term"><span class="k">FA 签约日</span><span class="v c-num">2026-11-05</span></div>
+          <div class="c-term"><span class="k">协议到期日</span><span class="v c-num">2027-05-05 · 剩 142 天</span></div>
+          <div class="c-term"><span class="k">独家条款</span><span class="v">独家 6 个月</span></div>
+          <div class="c-term"><span class="k">协议费率</span><span class="v">2.5% 现金</span></div>
+          <div class="c-term"><span class="k">外部来源</span><span class="v">老股东引荐</span></div>
+        </div>
+      </section>
+
+      <div class="c-bottom">
+        <section aria-labelledby="c-appx-title">
+          <div class="c-sec-head">
+            <h2 id="c-appx-title">附件</h2>
+            <span class="en">06 FILES</span>
+            <span class="rule"></span>
+            <button type="button" class="c-edit" data-toast="演示：打开上传 BP / 模型文件。">+ 上传</button>
+          </div>
+          <div class="c-appx">
+            <div class="c-appx-row">
+              <span class="c-appx-no">01</span>
+              <button type="button" class="c-appx-name" data-toast="演示：原位预览 星辰具身智能_A+轮_BP_v3.2.pdf。">星辰具身智能_A+轮_BP_v3.2.pdf</button>
+              <span class="c-appx-tag is-current">BP · 当前版</span>
+            </div>
+            <div class="c-appx-row">
+              <span class="c-appx-no">02</span>
+              <button type="button" class="c-appx-name" data-toast="演示：原位预览 2025-2028_三表财务预测模型.xlsx。">2025-2028_三表财务预测模型.xlsx</button>
+              <span class="c-appx-tag">财务模型</span>
+            </div>
+            <div class="c-appx-row">
+              <span class="c-appx-no">03</span>
+              <button type="button" class="c-appx-name" data-toast="演示：原位预览 12/06 比亚迪战投二轮访谈纪要。">12/06 比亚迪战投二轮访谈纪要（含技术问答）</button>
+              <span class="c-appx-tag">云文档</span>
+            </div>
+            <div class="c-appx-row">
+              <span class="c-appx-no">04</span>
+              <button type="button" class="c-appx-name" data-toast="演示：原位预览 星辰具身智能_匿名概要_Teaser.pdf。">星辰具身智能_匿名概要_Teaser.pdf</button>
+              <span class="c-appx-tag is-current">Teaser · 当前版</span>
+            </div>
+            <div class="c-appx-row">
+              <span class="c-appx-no">05</span>
+              <button type="button" class="c-appx-name" data-toast="演示：打开剪藏原文。">36氪专访：工业级人形机械臂进入千台量产临界点</button>
+              <span class="c-appx-tag">剪藏</span>
+            </div>
+            <div class="c-appx-row">
+              <span class="c-appx-no">06</span>
+              <button type="button" class="c-appx-name" data-toast="演示：原位预览 星辰具身智能_A+轮_BP_v2.0_初稿.pdf。">星辰具身智能_A+轮_BP_v2.0_初稿.pdf</button>
+              <span class="c-appx-tag">项目文件</span>
+            </div>
+          </div>
+        </section>
+
+        <section aria-labelledby="c-team-title">
+          <div class="c-sec-head">
+            <h2 id="c-team-title">公司与团队</h2>
+            <span class="en">TEAM</span>
+            <span class="rule"></span>
+            <button type="button" class="c-edit" data-toast="演示：进入团队编辑。">编辑</button>
+          </div>
+          <dl class="c-kv-grid">
+            <div class="c-kv"><dt>项目负责人</dt><dd>陈明远</dd></div>
+            <div class="c-kv"><dt>团队成员</dt><dd>林致远 · 周晓 · 吴凯</dd></div>
+            <div class="c-kv"><dt>内部引荐</dt><dd>赵雪</dd></div>
+            <div class="c-kv"><dt>公司全称</dt><dd>深圳星辰具身智能科技有限公司</dd></div>
+            <div class="c-kv"><dt>创始人</dt><dd>张屹（CEO）</dd></div>
+            <div class="c-kv"><dt>创始人电话</dt><dd class="c-num">138-0288-4910</dd></div>
+            <div class="c-kv"><dt>办公地址</dt><dd>深圳市南山区西丽智谷 B 座 14F</dd></div>
+            <div class="c-kv"><dt>启动日期</dt><dd class="c-num">2026-10-22</dd></div>
+          </dl>
+          <div class="c-sign">
+            <span>资料页由 FA 团队维护 · 更新于 2026-12-14</span>
+            <span>原型 · 数据为示例</span>
+          </div>
+        </section>
+      </div>
+
+      <footer class="c-foot">
+        <span>星辰具身智能 · 资料页 · IC 简报</span>
+        <span>01 / 01</span>
+      </footer>
+    </main>
+  </div>
+</section>
+
+<!-- ============================ Prototype chrome ============================ -->
+<div class="switcher" role="group" aria-label="切换原型稿">
+  <button type="button" class="switcher-arrow" id="sw-prev" aria-label="上一稿">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>
+  </button>
+  <div class="switcher-label" aria-live="polite">
+    <span class="switcher-eyebrow">原型</span>
+    <span class="switcher-name"><b id="sw-key">A</b><span id="sw-name">卷宗</span></span>
+  </div>
+  <button type="button" class="switcher-arrow" id="sw-next" aria-label="下一稿">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>
+  </button>
+</div>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script>
+(function () {
+  var variants = ['A', 'B', 'C'];
+  var names = { A: '卷宗', B: '数据室', C: '简报' };
+  var sections = Array.prototype.slice.call(document.querySelectorAll('.variant'));
+  var keyEl = document.getElementById('sw-key');
+  var nameEl = document.getElementById('sw-name');
+  var toastEl = document.getElementById('toast');
+  var reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  var current = 'A';
+  var toastTimer;
+
+  function toast(msg) {
+    toastEl.textContent = msg;
+    toastEl.classList.add('is-on');
+    window.clearTimeout(toastTimer);
+    toastTimer = window.setTimeout(function () { toastEl.classList.remove('is-on'); }, 2400);
+  }
+
+  function show(id, keepScroll) {
+    if (variants.indexOf(id) === -1) id = 'A';
+    current = id;
+    sections.forEach(function (el) { el.hidden = el.dataset.v !== id; });
+    keyEl.textContent = id;
+    nameEl.textContent = names[id];
+    try {
+      if (window.location.hash !== '#' + id) window.history.replaceState(null, '', '#' + id);
+    } catch (err) {
+      if (window.location.hash !== '#' + id) window.location.hash = '#' + id;
+    }
+    if (!keepScroll) window.scrollTo(0, 0);
+  }
+
+  function step(dir) {
+    var i = variants.indexOf(current);
+    show(variants[(i + dir + variants.length) % variants.length], false);
+  }
+
+  var query = new URLSearchParams(window.location.search).get('variant');
+  var initial = String(query || window.location.hash.slice(1) || 'A').toUpperCase();
+  show(variants.indexOf(initial) === -1 ? 'A' : initial, true);
+
+  document.getElementById('sw-prev').addEventListener('click', function () { step(-1); });
+  document.getElementById('sw-next').addEventListener('click', function () { step(1); });
+
+  window.addEventListener('keydown', function (event) {
+    if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    var target = event.target;
+    if (target && target.closest && target.closest('input, textarea, select, [contenteditable="true"], [contenteditable=""]')) return;
+    event.preventDefault();
+    step(event.key === 'ArrowRight' ? 1 : -1);
+  });
+
+  window.addEventListener('hashchange', function () {
+    var id = window.location.hash.slice(1).toUpperCase();
+    if (variants.indexOf(id) !== -1 && id !== current) show(id, false);
+  });
+
+  document.addEventListener('click', function (event) {
+    var target = event.target;
+    if (!(target instanceof Element)) return;
+
+    var otherTab = target.closest('.js-other-tab');
+    if (otherTab) { toast('本次 Demo 只展开「资料」页。'); return; }
+
+    var jump = target.closest('[data-jump]');
+    if (jump) {
+      var node = document.getElementById(jump.dataset.jump);
+      if (node) node.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'start' });
+      return;
+    }
+
+    var toaster = target.closest('[data-toast]');
+    if (toaster) { toast(toaster.dataset.toast); }
+  });
+
+  // B · 档案库：按来源 + 文件名筛选
+  var rows = Array.prototype.slice.call(document.querySelectorAll('.js-b-row'));
+  var chips = Array.prototype.slice.call(document.querySelectorAll('.b-chip[data-filter]'));
+  var search = document.getElementById('b-search');
+  var countEl = document.getElementById('b-count');
+  var filter = 'all';
+
+  function applyFilter() {
+    if (!rows.length) return;
+    var q = (search && search.value ? search.value : '').trim().toLowerCase();
+    var visible = 0;
+    rows.forEach(function (row) {
+      var srcOk = filter === 'all' || row.dataset.src === filter;
+      var nameOk = !q || (row.dataset.name || '').toLowerCase().indexOf(q) !== -1;
+      var ok = srcOk && nameOk;
+      row.hidden = !ok;
+      if (ok) visible += 1;
+    });
+    if (countEl) countEl.textContent = '显示 ' + visible + ' / ' + rows.length + ' 份';
+  }
+
+  chips.forEach(function (chip) {
+    chip.addEventListener('click', function () {
+      filter = chip.dataset.filter;
+      chips.forEach(function (other) {
+        var on = other === chip;
+        other.classList.toggle('is-on', on);
+        other.setAttribute('aria-pressed', String(on));
+      });
+      applyFilter();
+    });
+  });
+  if (search) search.addEventListener('input', applyFilter);
+  applyFilter();
+
+  // C · 立项会记录折叠
+  var scoreBtn = document.getElementById('c-score-btn');
+  var scoreDetail = document.getElementById('c-score-detail');
+  if (scoreBtn && scoreDetail) {
+    scoreBtn.addEventListener('click', function () {
+      var open = scoreBtn.getAttribute('aria-expanded') === 'true';
+      scoreBtn.setAttribute('aria-expanded', String(!open));
+      scoreDetail.hidden = open;
+      var plus = scoreBtn.querySelector('.c-plus');
+      if (plus) plus.textContent = open ? '+' : '−';
+    });
+  }
+})();
+</script>
+</body>
+</html>

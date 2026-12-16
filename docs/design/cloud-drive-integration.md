@@ -2,10 +2,12 @@
 
 ## 架构（最终形态）
 
-坚果云 ←WebDAV← SaaS（fa-cloud-drive 控制器）←REST← 本地网关 cloud-drive 模块 → 界面 + Agent 工具。
+双模路由：
+1. **本机已装坚果云（主力，0 限流）**：桌面端自动探测并直连本机坚果云目录（`LocalNutstoreClient`），0 次网络请求、支持坚果云原生按需同步/云桥。
+2. **未装坚果云（云端兜底）**：坚果云 ←WebDAV← AList（`127.0.0.1:5244`，`vendor: "other"`，30 分钟目录缓存）←REST← SaaS（`fa-cloud-drive`，全团队匀速排队 + 90s 目录缓存 + 128MB 热文件 LRU + 429 自动重试）←REST← 本地网关 `cloud-drive` 模块（按需读穿缓存至 `<dataDir>/cloud-mirror/<完整云盘路径>`，不预拉未访问文件）→ 界面 + Agent 工具。
 
-- 凭证只存两处：坚果云应用密码在 SaaS 服务器的 `.env`（CLOUD_DRIVE_WEBDAV_USERNAME / _PASSWORD，URL 默认坚果云）；桌面端零配置，走 fa-sync 交给网关的云端登录态（FaCloudSession），每 5 分钟的同步循环会自动补推。
-- 中间件 AList 已部署在 SaaS 服务器（docker，127.0.0.1:5244），但**不在本链路里**：实测 AList 的 WebDav 驱动解析坚果云小写百分号编码的 href 有缺陷，列任何子目录都退回挂载根（抓包证实 PROPFIND 打到地址根）；v3.52/v3.66 两版复现。SaaS 改用 webdav npm 包直连坚果云，子目录/上传/下载全部正常。AList 留作以后接其它网盘。
+- 凭证只存两处：坚果云应用密码在 AList / SaaS 服务器的 `.env`；桌面端零配置，走 fa-sync 交给网关的云端登录态（FaCloudSession）。
+- 2026-12-16 实测确认：AList `v3.52.0` 配置 `vendor: "other"` + `address: "https://dav.jianguoyun.com/dav/"` + `root_folder_path: "/"` 时，多层中文含空格子目录（如 `/谦恒资本/1. Live Deal/CYPLORE_天使轮`）全部 200 正常返回；此前“退回根目录”系参数配置误判。线上过去 7 天日志显示 94.4% 的 429 来自列目录，因此用 AList 30 分钟目录缓存 + 文件本体按需读穿缓存即可根治限流，不做后台全量预拉。
 
 ## 网关（EverRoom，apps/gateway/src/modules/cloud-drive/）
 - `alist-client.ts` 直连 AList 的客户端（保留给元数据直连的开发覆盖路径）。
