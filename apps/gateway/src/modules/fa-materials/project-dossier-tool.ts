@@ -17,6 +17,7 @@ import {
   faProjects,
   fileEntries,
   fileVersions,
+  parsedDocuments,
 } from "../../infrastructure/database/schema.js";
 import type { CloudDriveService } from "../cloud-drive/service.js";
 import type { RoomOverviewService } from "../context-rooms/overview-service.js";
@@ -29,6 +30,7 @@ import type { KnowledgeService } from "../knowledge/service.js";
 const CLOUD_DRIVE_LIST_TIMEOUT_MS = 3_500;
 const MAX_ROOM_DOCUMENTS = 50;
 const MAX_PROJECT_FILES = 80;
+const MAX_EMBEDDED_IMAGES = 24;
 const MAX_CLOUD_SUBDIRS = 14;
 const MAX_OVERVIEW_CHARS = 2_000;
 const MAX_CALL_REPORT_CHARS = 2_000;
@@ -286,7 +288,7 @@ function buildProjectFilesSection(
   }
 
   const allIds = [...orderedIds];
-  if (allIds.length === 0) return { items: [], dedupeHint: null as string | null };
+  if (allIds.length === 0) return { items: [], embeddedImages: [] as EmbeddedImageRef[], dedupeHint: null as string | null };
 
   const rows = db.select({
     id: fileEntries.id,
@@ -294,6 +296,7 @@ function buildProjectFilesSection(
     displayName: fileEntries.displayName,
     sourceKind: fileEntries.sourceKind,
     updatedAt: fileEntries.updatedAt,
+    currentVersionId: fileEntries.currentVersionId,
     contentHash: fileVersions.contentHash,
   })
     .from(fileEntries)
@@ -332,12 +335,118 @@ function buildProjectFilesSection(
     };
   });
 
+  const embeddedImages = collectEmbeddedImages(db, rows.slice(0, MAX_PROJECT_FILES), docTypeByFileId);
+
   const duplicateGroups = [...stemGroups.values()].filter((names) => names.length > 1);
   const dedupeHint = duplicateGroups.length > 0
     ? `检测到同主题多版本文件（如 ${duplicateGroups.slice(0, 3).map((g) => g.slice(0, 2).join(" / ")).join("；")}），列表中已按更新时间倒序排，只读最新一版即可，不要逐份重读。`
     : null;
 
-  return { items, dedupeHint };
+  return { items, embeddedImages, dedupeHint };
+}
+
+interface EmbeddedImageRef {
+  materialRef: string;
+  sourceFileId: string;
+  sourceFileName: string;
+  docType?: string;
+  pageNo: number | null;
+  pageHint?: string;
+}
+
+function isBpLikeFile(fileName: string, docType?: string): boolean {
+  if (docType === "bp" || docType === "pitch_deck") return true;
+  return /(?<![A-Za-z])(?:BP|Pitch|Deck)(?![A-Za-z])|商业计划书/i.test(fileName);
+}
+
+/** 从本项目已解析的非产物文档（如 BP PDF/PPTX）中提取内嵌图片引用，供 PPT/Teaser 直接复用。 */
+function collectEmbeddedImages(
+  db: GatewayDatabase,
+  rows: Array<{
+    id: string;
+    originalName: string;
+    displayName: string | null;
+    sourceKind: string;
+    currentVersionId: string | null;
+  }>,
+  docTypeByFileId: ReadonlyMap<string, string>,
+): EmbeddedImageRef[] {
+  const candidates = rows
+    .filter((row) => {
+      if (!row.currentVersionId) return false;
+      const { scopeKey } = scopeLabelOf(row.sourceKind);
+      if (scopeKey === "artifacts") return false;
+      return describeFileKind(row.originalName).kind !== "image";
+    })
+    .sort((a, b) => {
+      const aBp = isBpLikeFile(a.displayName ?? a.originalName, docTypeByFileId.get(a.id)) ? 0 : 1;
+      const bBp = isBpLikeFile(b.displayName ?? b.originalName, docTypeByFileId.get(b.id)) ? 0 : 1;
+      return aBp - bBp;
+    });
+
+  const versionIds = candidates.map((row) => row.currentVersionId!).filter(Boolean);
+  if (versionIds.length === 0) return [];
+
+  const parsedRows = db.select({
+    fileVersionId: parsedDocuments.fileVersionId,
+    artifact: parsedDocuments.artifact,
+  })
+    .from(parsedDocuments)
+    .where(inArray(parsedDocuments.fileVersionId, versionIds))
+    .all();
+
+  const artifactByVersion = new Map(parsedRows.map((row) => [row.fileVersionId, row.artifact]));
+  const seenHashes = new Set<string>();
+  const out: EmbeddedImageRef[] = [];
+
+  for (const row of candidates) {
+    if (out.length >= MAX_EMBEDDED_IMAGES) break;
+    const artifact = row.currentVersionId ? artifactByVersion.get(row.currentVersionId) : null;
+    const rawAssets = artifact && Array.isArray(artifact.assets)
+      ? artifact.assets as Array<{ kind?: unknown; mime?: unknown; contentHash?: unknown; pageNo?: unknown }>
+      : [];
+    if (rawAssets.length === 0) continue;
+
+    const pageHintByPage = new Map<number, string>();
+    const rawBlocks = artifact && Array.isArray(artifact.blocks)
+      ? artifact.blocks as Array<{ pageNo?: unknown; text?: unknown }>
+      : [];
+    for (const block of rawBlocks) {
+      if (typeof block?.pageNo !== "number" || pageHintByPage.has(block.pageNo)) continue;
+      const text = typeof block.text === "string" ? block.text.replace(/\s+/gu, " ").trim() : "";
+      if (text) pageHintByPage.set(block.pageNo, text.length > 40 ? `${text.slice(0, 40)}…` : text);
+    }
+
+    const docType = docTypeByFileId.get(row.id);
+    const sourceFileName = row.displayName ?? row.originalName;
+    const embedded = rawAssets
+      .filter((asset): asset is { kind: string; mime: string; contentHash: string; pageNo?: number | null } =>
+        asset?.kind === "embedded-image"
+        && typeof asset.mime === "string"
+        && asset.mime.startsWith("image/")
+        && typeof asset.contentHash === "string"
+        && /^[a-f0-9]{64}$/.test(asset.contentHash),
+      )
+      .sort((a, b) => (typeof a.pageNo === "number" ? a.pageNo : 9999) - (typeof b.pageNo === "number" ? b.pageNo : 9999));
+
+    for (const asset of embedded) {
+      if (out.length >= MAX_EMBEDDED_IMAGES) break;
+      const hash = asset.contentHash;
+      if (seenHashes.has(hash)) continue;
+      seenHashes.add(hash);
+      const pageNo = typeof asset.pageNo === "number" ? asset.pageNo : null;
+      const pageHint = pageNo !== null ? pageHintByPage.get(pageNo) : undefined;
+      out.push({
+        materialRef: `everroom-material://${hash}`,
+        sourceFileId: row.id,
+        sourceFileName,
+        ...(docType ? { docType } : {}),
+        pageNo,
+        ...(pageHint ? { pageHint } : {}),
+      });
+    }
+  }
+  return out;
 }
 
 async function buildCloudDriveSection(
@@ -529,6 +638,10 @@ export function createProjectDossierPiTool(deps: ProjectDossierToolDeps): PiAgen
         projectFiles: {
           total: filesSection.items.length,
           items: filesSection.items,
+          ...(filesSection.embeddedImages.length > 0 ? {
+            embeddedImages: filesSection.embeddedImages,
+            embeddedImagesHint: "以上为本项目已解析文档（如 BP PDF/PPTX）中提取的内嵌图片 materialRef，按 BP 优先、页码升序排列；可直接原样用于 PPT/Teaser 的 addImage.path。",
+          } : {}),
           ...(filesSection.dedupeHint ? { dedupeHint: filesSection.dedupeHint } : {}),
         },
         cloudDrive,
@@ -545,6 +658,7 @@ export function createProjectDossierPiTool(deps: ProjectDossierToolDeps): PiAgen
           hasDeal: Boolean(dealResult),
           roomDocumentCount: roomDocs.length,
           projectFileCount: filesSection.items.length,
+          embeddedImageCount: filesSection.embeddedImages.length,
           cloudDriveStatus: cloudDrive.status,
         },
       };

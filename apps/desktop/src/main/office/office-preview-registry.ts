@@ -774,12 +774,24 @@ export class OfficePreviewRegistry {
     }
     const wcId = instance?.view.webContentsId
     if (!instance || !this.runtime || typeof wcId !== 'number') {
-      // 文件未打开：page 落页转后台隐藏会话（与活会话同一条 applyAgentDeckPage 管线），
-      // 逐页生成不再依赖「用户恰好打开过这份 PPT」。read/ops 保持原 not_open 语义。
-      if (fileId !== 'active' && 'page' in req) {
+      // 文件未打开：read / page / ops 统一转后台隐藏会话（与活会话同一条 genoffice 管线），
+      // 不再依赖「用户先在窗口里打开这份 PPT」（FA 工作台已无旧多页 open-edit 监听）。
+      if (fileId !== 'active') {
         const headless = this.ensureAgentSlides()
         if (headless) {
-          const outcome = await headless.applyPage(fileId, req.page)
+          if (req.mode === 'read') {
+            const outcome = await headless.read(fileId)
+            if (outcome.ok) return { ok: true, info: outcome.info }
+            return {
+              ok: false,
+              reason: 'not_open',
+              ...(outcome.message ? { message: outcome.message } : {}),
+              open: this.listOpenOffice(),
+            }
+          }
+          const outcome = 'page' in req
+            ? await headless.applyPage(fileId, req.page)
+            : await headless.applyOps(fileId, req.ops, { dryRun: req.dryRun, isolation: req.isolation })
           if (outcome.ok) return { ok: true, result: outcome.result }
           return {
             ok: false,

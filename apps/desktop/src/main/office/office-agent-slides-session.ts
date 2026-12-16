@@ -5,6 +5,7 @@ import type { BrowserWindow, WebContentsView } from 'electron'
 import { logDesktop } from '../logging/desktop-logger'
 import type { AgentDocFailureReason } from './office-agent-doc-session'
 import type {
+  AgentSlidesDeckInfo,
   AgentSlidesEditResult,
   GenOfficeMaterialResolver,
   GenOfficeSlidesRuntime,
@@ -88,6 +89,47 @@ export class AgentSlidesSessionManager {
     materialResolver(): GenOfficeMaterialResolver | null
     editSync: AgentSlidesEditSyncPort
   }) {}
+
+  /** 后台只读读取 PPT 结构（slides_read）：无需用户先打开窗口。 */
+  async read(
+    fileId: string,
+  ): Promise<{ ok: true; info: AgentSlidesDeckInfo & { editable: boolean } } | { ok: false; reason: AgentSlidesFailureReason; message?: string }> {
+    const ensured = await this.ensure(fileId)
+    if (!ensured.ok) return ensured
+    const { session } = ensured
+    const info = this.options.slides.describeAgentDeck(session.view.webContents.id)
+    this.touch(session)
+    if (!info) {
+      return failure('open_failed', `《${session.meta.originalName}》后台编辑器未能读取幻灯片结构`)
+    }
+    return { ok: true, info: { ...info, editable: true } }
+  }
+
+  /** 后台应用编辑 ops（slides_edit）：ensure 会话 → applyAgentDeckOps → 排空版本回填。 */
+  async applyOps(
+    fileId: string,
+    ops: unknown[],
+    opts?: { dryRun?: boolean; isolation?: 'atomic' | 'per_op' },
+  ): Promise<{ ok: true; result: AgentSlidesEditResult } | { ok: false; reason: AgentSlidesFailureReason; message?: string }> {
+    const ensured = await this.ensure(fileId)
+    if (!ensured.ok) return ensured
+    const { session } = ensured
+    const result = await this.options.slides.applyAgentDeckOps(session.view.webContents.id, ops, opts)
+    this.touch(session)
+    if (!result.ok) {
+      logDesktop('office', 'warn', {
+        event: 'office.agent-slides.apply-ops-failed',
+        fileId,
+        error: result.error,
+      })
+      return { ok: false, reason: 'open_failed', message: result.error }
+    }
+    if (!opts?.dryRun) {
+      const drained = await this.options.editSync.drain(fileId).catch(() => null)
+      if (drained?.contentHash) session.baseContentHash = drained.contentHash.toLowerCase()
+    }
+    return { ok: true, result }
+  }
 
   /** 逐页落页：ensure 会话 → applyAgentDeckPage（事务 + 广播 + 静默保存）→ 排空版本回填。 */
   async applyPage(
@@ -218,6 +260,11 @@ export class AgentSlidesSessionManager {
     // createSlidesView 只建视图 + 排队路径 + 加载渲染器（不接管 active/shell 指针），
     // 渲染端 mount 后 consumePendingOpen → openAndBuild 注册 genoffice session。
     const view = slides.createSlidesView(workingCopyPath, { readonly: false })
+    // 隐藏视图默认开启后台节流，Chromium 会暂停 requestAnimationFrame，导致
+    // renderSlidesToPngBase64（exportAgentDeckPdf / renderAgentDeckPagePng）永远等不到下一帧而超时。
+    if (typeof view.webContents.setBackgroundThrottling === 'function') {
+      view.webContents.setBackgroundThrottling(false)
+    }
     try {
       window.contentView.addChildView(view)
       view.setBounds(HIDDEN_VIEW_BOUNDS)

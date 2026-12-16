@@ -151,9 +151,50 @@ interface RecordedOp {
   text: string
   shapeType?: string
   filled?: boolean
+  bordered?: boolean
+  fontSize?: number
+  lineSpacingMultiple?: number
 }
 
-interface RectItem { label: string; x: number; y: number; w: number; h: number; order: number }
+interface RectItem {
+  label: string
+  x: number
+  y: number
+  w: number
+  h: number
+  order: number
+  text?: string
+  fontSize?: number
+  lineSpacingMultiple?: number
+}
+
+/** 估算文本框在给定宽度与字号下占用的行数（CJK 按 1em、ASCII 按 0.55em）。 */
+function estimateTextLines(text: string, widthIn: number, fontSizePt: number): number {
+  const charIn = Math.max(fontSizePt, 6) / 72
+  const usableW = Math.max(widthIn - 0.04, charIn)
+  const paragraphs = text.split(/\r?\n/)
+  let lines = 0
+  for (const para of paragraphs) {
+    if (!para.trim()) {
+      lines += 1
+      continue
+    }
+    let lineW = 0
+    let paraLines = 1
+    for (const ch of para) {
+      const code = ch.codePointAt(0) ?? 32
+      const cw = code > 0x2e80 ? charIn : charIn * 0.55
+      if (lineW + cw > usableW && lineW > 0) {
+        paraLines += 1
+        lineW = cw
+      } else {
+        lineW += cw
+      }
+    }
+    lines += paraLines
+  }
+  return Math.max(1, lines)
+}
 
 function rectOf(options: Record<string, unknown>): NonNullable<RecordedOp['rect']> | null {
   const x = options.x, y = options.y, w = options.w, h = options.h
@@ -245,7 +286,14 @@ function lintSlideOps(ops: RecordedOp[]): string[] {
     if (!rect) continue
     const label = clip(op.text.replace(/\s+/g, " ").trim(), 24)
     if (op.name === "addText") {
-      texts.push({ ...rect, label, order })
+      texts.push({
+        ...rect,
+        label,
+        order,
+        text: op.text,
+        ...(op.fontSize ? { fontSize: op.fontSize } : {}),
+        ...(op.lineSpacingMultiple ? { lineSpacingMultiple: op.lineSpacingMultiple } : {}),
+      })
     } else if (op.name === "addTable") {
       tables.push({ ...rect, label: "表格", order })
     } else if (op.name === "addChart") {
@@ -255,7 +303,7 @@ function lintSlideOps(ops: RecordedOp[]): string[] {
       // 带文字的形状按文字处理（按钮/标签），不当作覆盖块。
       if (op.text.trim()) {
         texts.push({ ...rect, label, order })
-      } else if (op.filled && shapeType !== "line" && shapeType !== "lineArrow") {
+      } else if ((op.filled || op.bordered) && shapeType !== "line" && shapeType !== "lineArrow") {
         boxes.push({ ...rect, label: `色块(${shapeType})`, order })
       }
     }
@@ -300,6 +348,35 @@ function lintSlideOps(ops: RecordedOp[]): string[] {
       if (inter > 0 && inter / (tb.w * tb.h) >= 0.5) {
         issues.push(`${box.label}遮挡表格 ${Math.round(inter / (tb.w * tb.h) * 100)}%`)
       }
+    }
+  }
+  // 5) 文本框溢出截断风险：仅对显式传了 fontSize 的 addText 估算所需高度，阈值保守（> 1.35× 框高）。
+  for (const t of texts) {
+    if (!t.text?.trim() || !t.fontSize || t.w <= 0 || t.h <= 0) continue
+    const lines = estimateTextLines(t.text, t.w, t.fontSize)
+    const lineMult = t.lineSpacingMultiple && t.lineSpacingMultiple > 0 ? t.lineSpacingMultiple : 1.22
+    const requiredH = lines * (t.fontSize / 72) * lineMult
+    if (requiredH > t.h * 1.35 && requiredH - t.h >= 0.08) {
+      issues.push(
+        `文字可能溢出截断：「${t.label || "文字框"}」估算约 ${lines} 行（需 ${requiredH.toFixed(2)}"），当前框高仅 ${t.h.toFixed(2)}"`,
+      )
+    }
+  }
+  // 6) 文字穿出父卡片底边：文字画在卡片之后、水平完全落在卡片内且顶部在卡片内，但底边超出卡片底边 > 0.03"。
+  for (const t of texts) {
+    let bestBox: RectItem | null = null
+    for (const box of boxes) {
+      if (box.order >= t.order) continue
+      if (box.h < 0.45 || box.w < 0.8) continue
+      const insideX = t.x >= box.x - 0.02 && t.x + t.w <= box.x + box.w + 0.02
+      const topInside = t.y >= box.y - 0.02 && t.y < box.y + box.h - 0.05
+      if (!insideX || !topInside) continue
+      if (!bestBox || box.w * box.h < bestBox.w * bestBox.h) bestBox = box
+    }
+    if (bestBox && t.y + t.h > bestBox.y + bestBox.h + 0.03) {
+      issues.push(
+        `文字穿出卡片底边：「${t.label || "文字框"}」底边 ${(t.y + t.h).toFixed(2)}" 超出卡片底边 ${(bestBox.y + bestBox.h).toFixed(2)}"`,
+      )
     }
   }
   return issues.slice(0, 12)
@@ -384,12 +461,19 @@ function wrapPptxgen(
                     }
                     // 调用时立即快照：pptxgenjs 之后会把 options 原地改写为 EMU。
                     const rect = rectOf(options)
+                    const fontSize = typeof options.fontSize === 'number' && options.fontSize > 0 ? options.fontSize : undefined
+                    const lineSpacingMultiple = typeof options.lineSpacingMultiple === 'number' && options.lineSpacingMultiple > 0
+                      ? options.lineSpacingMultiple
+                      : undefined
                     slideOps.get(slideNo)?.push({
                       name: slideProp,
                       rect,
                       text: snapshotText(textArg, options),
                       ...(slideProp === 'addShape' ? { shapeType: String(options.shapeType ?? 'rect') } : {}),
                       ...(slideProp === 'addShape' ? { filled: Boolean(options.fill || options.gradient) } : {}),
+                      ...(slideProp === 'addShape' ? { bordered: Boolean(options.line) } : {}),
+                      ...(fontSize ? { fontSize } : {}),
+                      ...(lineSpacingMultiple ? { lineSpacingMultiple } : {}),
                     })
                     return (value as (...a: unknown[]) => unknown).apply(slideTarget, callArgs)
                   }

@@ -50,8 +50,12 @@ export interface DocumentToolDefinition {
   };
 }
 
+export type DocumentToolContentBlock =
+  | { type: "text"; text: string }
+  | { type: "image"; data: string; mimeType: string };
+
 export type DocumentToolResult = Record<string, unknown> & {
-  content: Array<{ type: "text"; text: string }>;
+  content: DocumentToolContentBlock[];
   structuredContent: Record<string, unknown>;
 };
 
@@ -106,6 +110,24 @@ export function success(value: unknown): DocumentToolResult {
   const structuredContent = record(value);
   return {
     content: [{ type: "text", text: JSON.stringify(value) }],
+    structuredContent,
+  };
+}
+
+export function successWithImages(
+  value: unknown,
+  images: ReadonlyArray<{ data: string; mimeType: string }>,
+): DocumentToolResult {
+  const structuredContent = record(value);
+  return {
+    content: [
+      { type: "text", text: JSON.stringify(value) },
+      ...images.map((image) => ({
+        type: "image" as const,
+        data: image.data,
+        mimeType: image.mimeType,
+      })),
+    ],
     structuredContent,
   };
 }

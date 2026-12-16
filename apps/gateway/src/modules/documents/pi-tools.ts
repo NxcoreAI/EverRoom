@@ -23,8 +23,18 @@ class DocumentRouteMismatchError extends Error {
 }
 
 function toPiResult(result: DocumentMcpToolResult): PiAgentRuntimeToolResult {
+  const texts: string[] = [];
+  const images: Array<{ data: string; mimeType: string }> = [];
+  for (const item of result.content) {
+    if (item.type === "text") {
+      texts.push(item.text);
+    } else if (item.type === "image") {
+      images.push({ data: item.data, mimeType: item.mimeType });
+    }
+  }
   return {
-    content: result.content.map((item) => item.text).join("\n"),
+    content: texts.join("\n"),
+    ...(images.length > 0 ? { images } : {}),
     details: result.structuredContent,
   };
 }

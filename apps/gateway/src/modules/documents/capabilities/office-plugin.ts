@@ -6,7 +6,8 @@ import { colIndexToLetters, evaluateWorkbook, sanitizeWorkbookSheetNames, type W
 import { annotations, manifest } from "./shared.js";
 import { inspectOfficeHtml, summarizeFindings } from "./office-quality.js";
 import { formatSheetsQualityBlockers, inspectSheetsQuality } from "./sheets-quality.js";
-import { stringArg, success, type DocumentCapabilityPlugin, type DocumentCapabilityTool, type SlidesPageProgressReporter } from "./types.js";
+import { stringArg, success, successWithImages, type DocumentCapabilityPlugin, type DocumentCapabilityTool, type SlidesPageProgressReporter } from "./types.js";
+import { buildMaterialContactSheet, MAX_CONTACT_SHEET_ITEMS } from "./material-contact-sheet.js";
 import { bundledAgentDefinitionsDir } from "../../../config.js";
 import type {
   OfficeAgentToolCall,
@@ -650,6 +651,7 @@ export function officePlugin(
       ? [...mergedSheets].sort((a, b) => (a.name ?? "").localeCompare(b.name ?? "", "en", { numeric: true }))
       : mergedSheets;
 
+    const replaceFileId = typeof args.replaceFileId === "string" && args.replaceFileId.trim() ? args.replaceFileId.trim() : null;
     const result = await bridge.generate({
       title,
       format: "xlsx",
@@ -657,6 +659,7 @@ export function officePlugin(
       roomId: opts.requireRoom ? context.roomId! : (context.roomId ?? null),
       fileName,
       idempotencyKey: idempotencyKey("agent-sheets", context.runId, title),
+      ...(replaceFileId ? { fileEntryId: replaceFileId } : {}),
     });
     if (!result.fileEntryId) throw new Error("OFFICE_GENERATION_FAILED: 桌面端未返回文件条目");
     sheetDrafts.delete(draftKey);
@@ -714,6 +717,7 @@ export function officePlugin(
         title: { type: "string", minLength: 1, maxLength: 120, description: "文档标题（同时是默认文件名）" },
         html: { type: "string", minLength: 1, maxLength: MAX_HTML_LENGTH, description: "文档正文（受限 HTML 片段）" },
         fileName: { type: "string", minLength: 5, maxLength: 120, description: "可选文件名，必须以 .docx 结尾" },
+        replaceFileId: { type: "string", minLength: 1, description: "可选：要原地覆盖更新的已有文件 id（先用 file_search 定位）。用户要求修改/更新同一份文件且不新建时传入（续接版本链）；留空则新建独立文件（同名自动加 (2)/(3)）" },
         format: { type: "string", enum: ["docx"], description: "文档格式，当前仅支持 docx" },
       },
       required: ["title", "html"],
@@ -728,6 +732,7 @@ export function officePlugin(
       const format = args.format === undefined ? "docx" : args.format;
       if (format !== "docx") throw new Error("INVALID_REQUEST: 目前仅支持 docx 格式");
       const fileName = optionalFileName(args, ".docx");
+      const replaceFileId = typeof args.replaceFileId === "string" && args.replaceFileId.trim() ? args.replaceFileId.trim() : null;
       // 发出前确定性自检（算术/时效/内部批注/敏感信息/空占位符/表格/标题）：只检查不拦截，
       // 结果随 success 回给 Agent，由 Agent 按 SYSTEM.md「对外文件发出前自检」在回复里列明。
       const qualityFindings = inspectOfficeHtml(html);
@@ -738,6 +743,7 @@ export function officePlugin(
         roomId: context.roomId ?? null,
         fileName,
         idempotencyKey: idempotencyKey("agent-word", context.runId, title),
+        ...(replaceFileId ? { fileEntryId: replaceFileId } : {}),
       });
       if (!result.fileEntryId) throw new Error("OFFICE_GENERATION_FAILED: 桌面端未返回文件条目");
       const qualitySummary = summarizeFindings(qualityFindings);
@@ -767,12 +773,12 @@ export function officePlugin(
     description: "按系统提示词内联 pptx skill（<skill name=\"pptx\">）的方法，写一个完整的 pptxgenjs 构建脚本，一次性生成整册 .pptx 并保存到文件库。"
       + "写脚本前必须先调用 file_search（extension 传 [\"png\",\"jpg\",\"jpeg\",\"webp\",\"gif\"]，scope 传 library）查看资料库图片素材："
       + "有与主题相关的图就用条目的 materialRef（everroom-material://…）原样作为 addImage 的 path，不要凭空不配图。"
-      + "资料库没有相关图时，先调 cloud_drive_images 列项目云盘里的图片（按目录名判断用途），选中的图调 cloud_drive_material 换回 everroom-material:// 引用再配图；不要在云盘有图时说不配图。"
+      + "资料库没有相关图时，先调 cloud_drive_images 列项目云盘里的图片（按目录名判断用途），选中的图调 cloud_drive_material 换回 everroom-material:// 引用再配图；若有多张候选图（文件名无语义或需避开无关 Logo/拼图/水印），调一次 material_contact_sheet 合成编号拼图看一眼再定槽位，不要盲猜配图。"
       + "脚本硬约定（其余设计规范一律以 skill 全文为准）：CommonJS 写法（require()，不要 import 语法，环境不装包）；"
       + "require 白名单只有 'pptxgenjs' 与 'pptx/apply_theme.js'（需要结构化 deck 主题色时用后者，路径相对当前目录写 \"deck.pptx\"）；"
-      + "先设 pres.layout = \"LAYOUT_WIDE\"（13.33×7.5 英寸），最后一步必须 await pres.writeFile({ fileName: \"deck.pptx\" })；"
+      + "常规横版 PPT 先设 pres.layout = \"LAYOUT_WIDE\"（13.33×7.5 英寸）；若对应 skill 指定自定义画布（如竖向单页 Teaser），按 skill 调 pres.defineLayout(...) 并立即设 pres.layout = 该名称。最后一步必须 await pres.writeFile({ fileName: \"deck.pptx\" })；"
       + "页数 1~" + MAX_SLIDES_PAGES + "；图片 path 用 http(s) 直链或 everroom-material://（file_search 返回的 materialRef，原样使用，不要用 fileId 或文件名拼接），无素材不硬凑图。"
-      + "本环境没有命令行与 python：skill 的 QA 章节里脚本化校验/渲染不可用——生成结果带 warnings，内容核查用 slides_read，局部修改用 slides_edit。"
+      + "生成结果带几何 warnings；落盘后可用 slides_preview 渲染查看真实画面（如单页 Teaser 或关键页，排查截断/贴边/重叠/配图错位），大纲核查用 slides_read，局部修改用 slides_edit。"
       + "title 用作默认文件名（<title>.pptx，可用 fileName 覆盖）。同一会话内修订脚本重新调用本工具：同内容去重、新内容进同一文件的版本链（不产生新文件）。",
     inputSchema: {
       type: "object",
@@ -786,6 +792,7 @@ export function officePlugin(
           description: "整册 pptxgenjs 构建脚本（CommonJS require 写法）：从 new pptxgen() 到 await pres.writeFile({ fileName: \"deck.pptx\" }) 的完整生成代码，设计遵循内联 pptx skill",
         },
         fileName: { type: "string", minLength: 6, maxLength: 120, description: "可选文件名，必须以 .pptx 结尾" },
+        replaceFileId: { type: "string", minLength: 1, description: "可选：要原地覆盖更新的已有 PPT 文件 id（先用 file_search 定位）。用户要求修改/重排同一份 PPT 且不新建文件时传入（续接版本链）；留空则新建独立文件（同名自动加 (2)/(3)）" },
       },
       required: ["title", "script"],
     },
@@ -797,6 +804,7 @@ export function officePlugin(
         throw new Error("INVALID_REQUEST: 脚本最后一步必须 await pres.writeFile({ fileName: \"deck.pptx\" })");
       }
       const fileName = optionalFileName(args, ".pptx");
+      const replaceFileId = typeof args.replaceFileId === "string" && args.replaceFileId.trim() ? args.replaceFileId.trim() : null;
       const result = await bridge.generate({
         title,
         format: "pptx",
@@ -805,6 +813,7 @@ export function officePlugin(
         roomId: context.roomId ?? null,
         fileName,
         idempotencyKey: idempotencyKey("agent-slides", context.runId, title),
+        ...(replaceFileId ? { fileEntryId: replaceFileId } : {}),
       });
       if (!result.fileEntryId) throw new Error("OFFICE_GENERATION_FAILED: 桌面端未返回文件条目");
       visualReviewer?.forgetDeck(result.fileEntryId);
@@ -819,7 +828,7 @@ export function officePlugin(
         ...(result.warnings?.length ? { warnings: result.warnings } : {}),
         roomRoutingRequested: result.roomRequested,
         nextAction: "report_result",
-        hint: "文件已生成并自动打开。核查内容用 slides_read（fileId=" + result.fileEntryId + " 或 \"active\"）；局部修改用 slides_edit；结构性问题修订脚本后重新调用 slides_create（同一会话会进同一文件的版本链，不产生新文件）。",
+        hint: "文件已生成并自动打开。视觉自检用 slides_preview（fileId=" + result.fileEntryId + ", slideIndex=0）；大纲核查用 slides_read；局部修改用 slides_edit；版式/截断/配图问题修订脚本后重新调用 slides_create（同一会话会进同一文件的版本链，不产生新文件）。",
       });
     },
   };
@@ -857,6 +866,7 @@ export function officePlugin(
           },
         },
         fileName: { type: "string", minLength: 6, maxLength: 120, description: "可选文件名，必须以 .xlsx 结尾" },
+        replaceFileId: { type: "string", minLength: 1, description: "可选：要原地覆盖更新的已有表格文件 id（先用 file_search 定位）。用户要求更新同一份表格且不新建文件时传入（续接版本链）；留空则新建独立文件（同名自动加 (2)/(3)）" },
         stageOnly: {
           type: "boolean",
           description: "设为 true 时仅暂存本批工作表并返回精确行列坐标映射（coordinateGuide），不落盘；复杂财务模型（≥5 张表）建议分 2 批写入，避免单次输出超限。最后一批不传或传 false 时自动合并全部已暂存工作表并完成门禁校验与落盘。",
@@ -905,6 +915,119 @@ export function officePlugin(
       });
     },
   };
+
+  const slidesPreview: DocumentCapabilityTool = {
+    name: "slides_preview",
+    title: "渲染预览 PPT 页面",
+    description: "将已打开或文件库中的 .pptx 指定页离屏渲染为 PNG 预览图并直接返回给模型做视觉自检。"
+      + "适用于 slides_create 落盘后检查单页 Teaser 或 BP 关键页（封面/产品架构/核心数据页）是否存在文字截断、贴底边、孤字换行、重叠、留白失衡或配图错位。"
+      + "发现明显视觉缺陷时，修订脚本重调 slides_create（同会话进版本链）或 slides_edit 修正；单页 Teaser/关键页最多迭代 1~2 轮即可收口，不要对整册每一页逐页渲染。",
+    inputSchema: {
+      type: "object",
+      additionalProperties: false,
+      properties: {
+        fileId: {
+          type: "string",
+          minLength: 1,
+          description: "PPT 文件 id（fileEntryId）；缺省或 \"active\" = 当前打开的那个 PPT",
+        },
+        slideIndex: {
+          type: "integer",
+          minimum: 0,
+          description: "要渲染的页码（从 0 开始，缺省 0 即第 1 页）",
+        },
+      },
+      required: [],
+    },
+    annotations: annotations(true, false),
+    execute: async (args) => {
+      const rawFileId = args.fileId;
+      const fileId = typeof rawFileId === "string" && rawFileId.trim() ? rawFileId.trim() : "active";
+      const slideIndex = typeof args.slideIndex === "number" && Number.isInteger(args.slideIndex) && args.slideIndex >= 0
+        ? args.slideIndex
+        : 0;
+      const base64Png = await bridge.renderPage({ fileId, slideIndex });
+      if (!base64Png) {
+        throw new Error("OFFICE_PREVIEW_FAILED: 桌面端未返回页面渲染图");
+      }
+      let visualReview: VisualReviewOutcome | null = null;
+      if (visualReviewer) {
+        const pngBuffer = Buffer.from(base64Png, "base64");
+        visualReview = await visualReviewer.reviewPage({
+          fileId,
+          slideIndex,
+          fetchPng: async () => pngBuffer,
+        }).catch((cause): VisualReviewOutcome => ({
+          status: "error",
+          reason: cause instanceof Error ? cause.message : String(cause),
+        }));
+      }
+      const reviewPayload = visualReview ? visualReviewToolPayload(visualReview) : null;
+      return successWithImages(
+        {
+          fileId,
+          slideIndex,
+          rendered: true,
+          ...(reviewPayload ? { visualReview: reviewPayload } : {}),
+          hint: "已返回该页真实渲染图。请检查是否有文字截断、贴底边、孤字换行、重叠或配图错位；如有明显问题，直接修订脚本重调 slides_create（或 slides_edit）修正，无问题则可导出 PDF 或交付。",
+        },
+        [{ data: base64Png, mimeType: "image/png" }],
+      );
+    },
+  };
+
+  const materialContactSheet: DocumentCapabilityTool | null = illustration
+    ? {
+        name: "material_contact_sheet",
+        title: "候选配图拼图速览",
+        description: `将 1~${MAX_CONTACT_SHEET_ITEMS} 张候选配图（everroom-material://…）拼成一张带 #1..#${MAX_CONTACT_SHEET_ITEMS} 编号与像素尺寸的 JPEG 网格图返回，用于一次视觉调用筛选 Hero/产品/技术槽位配图，避开无关 Logo、拼图、缩略图总览或带水印素材。不要对单张图反复调用；凑齐候选 refs 后一次性调用。`,
+        inputSchema: {
+          type: "object",
+          additionalProperties: false,
+          properties: {
+            refs: {
+              type: "array",
+              minItems: 1,
+              maxItems: MAX_CONTACT_SHEET_ITEMS,
+              items: { type: "string", minLength: 1 },
+              description: "候选配图的 everroom-material://<64位hex> 引用列表（最多 9 张）",
+            },
+            labels: {
+              type: "array",
+              maxItems: MAX_CONTACT_SHEET_ITEMS,
+              items: { type: "string" },
+              description: "可选：与 refs 一一对应的短文件名或来源备注（会标注在网格标题栏）",
+            },
+          },
+          required: ["refs"],
+        },
+        annotations: annotations(true, false),
+        execute: async (args) => {
+          const rawRefs = Array.isArray(args.refs)
+            ? args.refs.filter((item): item is string => typeof item === "string" && item.trim().length > 0)
+            : [];
+          if (rawRefs.length === 0) {
+            throw new Error("INVALID_REQUEST: refs 必须是非空的 everroom-material:// 字符串数组");
+          }
+          const rawLabels = Array.isArray(args.labels)
+            ? args.labels.map((item) => (typeof item === "string" ? item : ""))
+            : undefined;
+          const sheet = await buildMaterialContactSheet(
+            rawRefs,
+            (hash) => illustration.read(hash),
+            rawLabels,
+          );
+          const payload = {
+            count: sheet.items.length,
+            loaded: sheet.items.filter((item) => item.ok).length,
+            items: sheet.items,
+            hint: "请根据拼图中的 #编号 辨认每张图的真实画面与构图，选出匹配各槽位的 everroom-material:// 引用，跳过无关公司 Logo、二维码、拼图或水印图。",
+          };
+          if (!sheet.imageBase64) return success(payload);
+          return successWithImages(payload, [{ data: sheet.imageBase64, mimeType: sheet.mimeType }]);
+        },
+      }
+    : null;
 
   const slidesEdit: DocumentCapabilityTool = {
     name: "slides_edit",
@@ -1739,7 +1862,7 @@ export function officePlugin(
   const wordExportPdf: DocumentCapabilityTool = {
     name: "word_export_pdf",
     title: "把 Word 导出为 PDF 并加入文件库",
-    description: "把任意已入库 .docx 导出为 PDF（桌面端进程内渲染；同名 PDF 已存在时按版本更新那一份，不新增重复文件），"
+    description: "把任意已入库 .docx 导出为 PDF（桌面端进程内渲染；传 replaceFileId 可原地更新已有 PDF 版本链，不传则新建独立文件、同名自动加 (2)/(3)），"
       + "适合“导出 PDF / 发我一份 PDF / 转成 PDF”这类请求。fileId 省略 = 用户当前浏览的文件；"
       + "不需要文件已经在界面上打开。返回 PDF 的 fileId 与 originalName（原 .docx 不受影响、不会改版本）。"
       + "fileName 可选，必须以 .pdf 结尾（默认沿用原文件名）。",
@@ -1754,6 +1877,11 @@ export function officePlugin(
           maxLength: 120,
           description: "可选输出文件名，必须以 .pdf 结尾（默认取原文件名）",
         },
+        replaceFileId: {
+          type: "string",
+          minLength: 1,
+          description: "可选：要原地更新的已有 PDF 文件 id（用户要求覆盖原 PDF 时传入；留空则新建独立文件，同名自动加 (2)/(3)）",
+        },
       },
       required: [],
     },
@@ -1765,12 +1893,14 @@ export function officePlugin(
         throw new Error(`INVALID_TARGET: word_export_pdf 只支持 .docx；《${target.entry.originalName}》不是 Word 文档`);
       }
       const fileName = optionalFileName(args, ".pdf");
+      const replaceFileId = typeof args.replaceFileId === "string" && args.replaceFileId.trim() ? args.replaceFileId.trim() : null;
       let exported: Awaited<ReturnType<OfficeBridgeClient["exportPdf"]>>;
       try {
         exported = await bridge.exportPdf({
           fileId: target.fileId,
           ...(fileName ? { fileName } : {}),
-            roomId: context.roomId ?? null,
+          ...(replaceFileId ? { fileEntryId: replaceFileId } : {}),
+          roomId: context.roomId ?? null,
         });
       } catch (error) {
         throw new Error(
@@ -1796,7 +1926,7 @@ export function officePlugin(
   const slidesExportPdf: DocumentCapabilityTool = {
     name: "slides_export_pdf",
     title: "把 PPT 导出为 PDF 并加入文件库",
-    description: "把任意已入库 .pptx 导出为 PDF（桌面端进程内渲染；同名 PDF 已存在时按版本更新那一份，不新增重复文件），"
+    description: "把任意已入库 .pptx 导出为 PDF（桌面端进程内渲染；传 replaceFileId 可原地更新已有 PDF 版本链，不传则新建独立文件、同名自动加 (2)/(3)），"
       + "适合“导出 PDF / 发我一份 PDF / 转成 PDF”这类请求，以及 Teaser、BP 这类要求 pptx + pdf 两份交付的场景。"
       + "fileId 省略 = 用户当前浏览的文件；不需要文件已经在界面上打开。返回 PDF 的 fileId 与 originalName（原 .pptx 不受影响、不会改版本）。"
       + "fileName 可选，必须以 .pdf 结尾（默认沿用原文件名）。",
@@ -1811,6 +1941,11 @@ export function officePlugin(
           maxLength: 120,
           description: "可选输出文件名，必须以 .pdf 结尾（默认取原文件名）",
         },
+        replaceFileId: {
+          type: "string",
+          minLength: 1,
+          description: "可选：要原地更新的已有 PDF 文件 id（用户要求覆盖原 PDF 时传入；留空则新建独立文件，同名自动加 (2)/(3)）",
+        },
       },
       required: [],
     },
@@ -1822,12 +1957,14 @@ export function officePlugin(
         throw new Error(`INVALID_TARGET: slides_export_pdf 只支持 .pptx；《${target.entry.originalName}》不是 PPT 文档`);
       }
       const fileName = optionalFileName(args, ".pdf");
+      const replaceFileId = typeof args.replaceFileId === "string" && args.replaceFileId.trim() ? args.replaceFileId.trim() : null;
       let exported: Awaited<ReturnType<OfficeBridgeClient["exportPdf"]>>;
       try {
         exported = await bridge.exportPdf({
           fileId: target.fileId,
           kind: "slides",
           ...(fileName ? { fileName } : {}),
+          ...(replaceFileId ? { fileEntryId: replaceFileId } : {}),
           roomId: context.roomId ?? null,
         });
       } catch (error) {
@@ -2276,6 +2413,7 @@ export function officePlugin(
         title: { type: "string", minLength: 1, maxLength: 120, description: "文档标题（同时是默认文件名）" },
         html: { type: "string", minLength: 1, maxLength: MAX_HTML_LENGTH, description: "文档正文（受限 HTML 片段）" },
         fileName: { type: "string", minLength: 5, maxLength: 120, description: "可选文件名，必须以 .docx 结尾" },
+        replaceFileId: { type: "string", minLength: 1, description: "可选：要原地覆盖更新的已有文件 id（先用 file_search 定位）。用户要求修改/更新同一份文件且不新建时传入（续接版本链）；留空则新建独立文件（同名自动加 (2)/(3)）" },
         format: { type: "string", enum: ["docx"], description: "文档格式，当前仅支持 docx" },
       },
       required: ["title", "html"],
@@ -2349,6 +2487,7 @@ export function officePlugin(
           },
         },
         fileName: { type: "string", minLength: 6, maxLength: 120, description: "可选文件名，必须以 .xlsx 结尾" },
+        replaceFileId: { type: "string", minLength: 1, description: "可选：要原地覆盖更新的已有表格文件 id（先用 file_search 定位）。用户要求更新同一份表格且不新建文件时传入（续接版本链）；留空则新建独立文件（同名自动加 (2)/(3)）" },
         stageOnly: {
           type: "boolean",
           description: "设为 true 时仅暂存本批工作表并返回精确行列坐标映射（coordinateGuide），不落盘；复杂财务模型（≥5 张表）建议分 2 批写入，避免单次输出超限。最后一批不传或传 false 时自动合并全部已暂存工作表并完成门禁校验与落盘。",
@@ -2645,7 +2784,9 @@ export function officePlugin(
       slidesCreate,
       sheetsCreate,
       slidesRead,
+      slidesPreview,
       slidesEdit,
+      ...(materialContactSheet ? [materialContactSheet] : []),
       // EverRoom Room 归属工具面：office/sheets 生成入 Room（要求先选 Room）。
       contextRoomOfficeCreate,
       contextRoomSheetsCreate,

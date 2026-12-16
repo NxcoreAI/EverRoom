@@ -9,6 +9,7 @@ import {
   fileBlobs,
   fileEntries,
   fileVersions,
+  parsedDocuments,
   projectCloudMounts,
   roomDocumentLinks,
 } from "../src/infrastructure/database/schema.js";
@@ -364,5 +365,162 @@ describe("project_dossier 工具", () => {
     expect(listedPaths).toContain("10. 交易结构");
     expect(listedPaths).toContain("6. BP 和 Teaser");
     expect(listedPaths.indexOf("7. DP 和 FM")).toBeLessThan(listedPaths.indexOf("13. PR 稿"));
+  });
+
+  it("从本项目已解析的 BP 文档提取内嵌图片 materialRef，按页码排序并排除 agent 生成产物", async () => {
+    seedRoom(test.db, "room-dossier-img", "光影科技", "项目");
+    test.db.insert(faProjects).values({
+      id: "deal-dossier-img",
+      roomId: "room-dossier-img",
+      shortName: "光影科技",
+      status: "执行中",
+    }).run();
+
+    const hashBp = "1".repeat(64);
+    const hashGen = "2".repeat(64);
+    const imgHero = "a1".repeat(32);
+    const imgTech = "b2".repeat(32);
+    const imgFromGen = "c3".repeat(32);
+
+    for (const [hash, path, mime] of [
+      [hashBp, "/tmp/bp.pdf", "application/pdf"],
+      [hashGen, "/tmp/teaser.pptx", "application/vnd.openxmlformats-officedocument.presentationml.presentation"],
+    ] as const) {
+      test.db.insert(fileBlobs).values({
+        contentHash: hash,
+        storagePath: path,
+        byteSize: 256,
+        mime,
+        createdAt: FA_TEST_NOW,
+      }).run();
+    }
+
+    for (const row of [
+      { id: "fe-bp-img", name: "光影科技_BP_v3.pdf", ext: ".pdf", hash: hashBp, sourceKind: "manual-upload" as const },
+      { id: "fe-gen-teaser", name: "光影科技_Teaser.pptx", ext: ".pptx", hash: hashGen, sourceKind: "agent-generated" as const },
+    ]) {
+      test.db.insert(fileEntries).values({
+        id: row.id,
+        sourceKind: row.sourceKind,
+        sourceKey: `${row.sourceKind}:${row.id}`,
+        originalName: row.name,
+        extension: row.ext,
+        currentVersionId: `fv-${row.id}`,
+        state: "ready",
+        createdAt: FA_TEST_NOW,
+        updatedAt: FA_TEST_NOW,
+      }).run();
+      test.db.insert(fileVersions).values({
+        id: `fv-${row.id}`,
+        fileEntryId: row.id,
+        versionNo: 1,
+        contentHash: row.hash,
+        parserId: "test",
+        parserVersion: 1,
+        status: "parsed",
+        createdAt: FA_TEST_NOW,
+      }).run();
+    }
+
+    test.db.insert(faDealDocuments).values({
+      id: "dd-bp-img",
+      dealId: "deal-dossier-img",
+      docType: "bp",
+      fileName: "光影科技_BP_v3.pdf",
+      fileUrl: "fe-bp-img",
+      localFileId: "fe-bp-img",
+    }).run();
+
+    test.db.insert(parsedDocuments).values([
+      {
+        id: "pd-bp-img",
+        fileVersionId: "fv-fe-bp-img",
+        parserRevision: "test",
+        format: "pdf",
+        artifact: {
+          blocks: [
+            { id: "b1", kind: "heading", pageNo: 1, text: "光影科技 A 轮商业计划书", order: 1 },
+            { id: "b2", kind: "heading", pageNo: 6, text: "核心光学引擎架构", order: 2 },
+          ],
+          assets: [
+            { id: "a2", kind: "embedded-image", pageNo: 6, mime: "image/png", contentHash: imgTech, storageRef: null },
+            { id: "a1", kind: "embedded-image", pageNo: 1, mime: "image/jpeg", contentHash: imgHero, storageRef: null },
+            { id: "a3", kind: "page-image", pageNo: 1, mime: "image/png", contentHash: "d4".repeat(32), storageRef: null },
+          ],
+        },
+        markdown: "",
+        quality: { status: "complete", nativeTextCoverage: 1, ocrCoverage: 0, visualCoverage: 0, requiresReview: false },
+        createdAt: FA_TEST_NOW,
+        updatedAt: FA_TEST_NOW,
+      },
+      {
+        id: "pd-gen-teaser",
+        fileVersionId: "fv-fe-gen-teaser",
+        parserRevision: "test",
+        format: "pptx",
+        artifact: {
+          blocks: [],
+          assets: [
+            { id: "ag1", kind: "embedded-image", pageNo: 1, mime: "image/png", contentHash: imgFromGen, storageRef: null },
+          ],
+        },
+        markdown: "",
+        quality: { status: "complete", nativeTextCoverage: 1, ocrCoverage: 0, visualCoverage: 0, requiresReview: false },
+        createdAt: FA_TEST_NOW,
+        updatedAt: FA_TEST_NOW,
+      },
+    ]).run();
+
+    const tool = createProjectDossierPiTool({
+      db: test.db,
+      faDataService: () => faData,
+      knowledgeService: () => ({
+        resolveRoomWikiId: () => null,
+        listRoomFiles: () => [
+          {
+            id: "fe-gen-teaser",
+            originalName: "光影科技_Teaser.pptx",
+            bytes: 256,
+            title: null,
+            status: "ready",
+            decidedBy: "auto",
+            confidence: 1,
+            sourceKind: "agent-generated",
+            uploadedAt: FA_TEST_NOW,
+            versionNo: 1,
+            updatedAt: FA_TEST_NOW,
+          },
+        ],
+      }),
+      roomOverviewService: () => null,
+      cloudDriveService: () => null,
+    });
+
+    const res = JSON.parse((await tool.execute({
+      runId: "r-img", sessionId: "s1", runtimeSessionRef: null, prompt: "写 Teaser", pageLabel: "FA 项目", roomId: "room-dossier-img",
+    }, {})).content) as {
+      projectFiles: {
+        embeddedImages?: Array<{ materialRef: string; sourceFileName: string; pageNo: number | null; pageHint?: string }>;
+      };
+    };
+
+    expect(res.projectFiles.embeddedImages).toEqual([
+      {
+        materialRef: `everroom-material://${imgHero}`,
+        sourceFileId: "fe-bp-img",
+        sourceFileName: "光影科技_BP_v3.pdf",
+        docType: "bp",
+        pageNo: 1,
+        pageHint: "光影科技 A 轮商业计划书",
+      },
+      {
+        materialRef: `everroom-material://${imgTech}`,
+        sourceFileId: "fe-bp-img",
+        sourceFileName: "光影科技_BP_v3.pdf",
+        docType: "bp",
+        pageNo: 6,
+        pageHint: "核心光学引擎架构",
+      },
+    ]);
   });
 });

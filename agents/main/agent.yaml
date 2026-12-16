@@ -49,8 +49,10 @@ tools:
   - office_create
   - slides_create
   - slides_read
+  - slides_preview
   - slides_edit
   - slides_export_pdf
+  - material_contact_sheet
   - sheets_create
   - sheets_read
   - sheets_edit

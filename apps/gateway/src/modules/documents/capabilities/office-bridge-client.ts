@@ -26,6 +26,8 @@ export interface OfficeGenerateInput {
   roomId: string | null;
   fileName: string | null;
   idempotencyKey: string;
+  /** 可选：原地覆盖更新的已有文件条目 id（续接版本链，不新建文件）。 */
+  fileEntryId?: string | null;
   /** pptx：true = 不广播 done（骨架入库阶段），由网关全部落页后经 completeDeck 补发真完成。 */
   deferDone?: boolean;
 }
@@ -81,6 +83,8 @@ export interface OfficeExportPdfInput {
   kind?: "docx" | "slides";
   /** 输出文件名（可选，默认取原文件名 .pdf）；桌面端校验 .pdf 后缀。 */
   fileName?: string | null;
+  /** 可选：原地覆盖更新的已有 PDF 文件条目 id（续接版本链，不新建文件）。 */
+  fileEntryId?: string | null;
   roomId?: string | null;
 }
 

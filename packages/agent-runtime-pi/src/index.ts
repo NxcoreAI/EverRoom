@@ -308,8 +308,15 @@ export interface PiBashApprovalRequest {
   toolName?: string;
 }
 
+export interface PiAgentRuntimeToolResultImage {
+  data: string;
+  mimeType: string;
+}
+
 export interface PiAgentRuntimeToolResult {
   content: string;
+  /** 可选多模态图片块（如 PPT 渲染预览或候选素材拼图），透传给支持视觉的模型。 */
+  images?: ReadonlyArray<PiAgentRuntimeToolResultImage>;
   details?: unknown;
 }
 
@@ -1003,22 +1010,38 @@ export class PiAgentRuntime implements AgentRuntime {
             signal,
           );
           const clamped = clampToolResultText(result.content, this.config.maxToolResultChars ?? 0);
+          const hasImages = Array.isArray(result.images) && result.images.length > 0;
           if (active) {
             const details = result.details as { ok?: unknown; status?: unknown } | undefined;
             const readFailed = details?.ok === false
               || (typeof details?.status === "string" && details.status !== "ok" && details.status !== "empty");
-            if (isReadOnlyMemoTool(tool.name)) {
+            if (isReadOnlyMemoTool(tool.name) && !hasImages) {
               if (!readFailed) recordReadCallMemo(active.readMemo, tool.name, params, clamped);
-            } else {
+            } else if (!isReadOnlyMemoTool(tool.name)) {
               invalidateReadCallMemoOnMutation(active.readMemo);
             }
           }
+          const contentBlocks: Array<
+            | { type: "text"; text: string }
+            | { type: "image"; data: string; mimeType: string }
+          > = [{
+            type: "text" as const,
+            // 同一 run 内字节级相同的大结果只保留一份，避免重复快照反复进上下文。
+            text: active ? dedupeToolResult(active.toolResults, tool.name, clamped) : clamped,
+          }];
+          if (hasImages) {
+            for (const img of result.images!) {
+              if (img.data && img.mimeType) {
+                contentBlocks.push({
+                  type: "image" as const,
+                  data: img.data,
+                  mimeType: img.mimeType,
+                });
+              }
+            }
+          }
           return {
-            content: [{
-              type: "text" as const,
-              // 同一 run 内字节级相同的大结果只保留一份，避免重复快照反复进上下文。
-              text: active ? dedupeToolResult(active.toolResults, tool.name, clamped) : clamped,
-            }],
+            content: contentBlocks,
             details: result.details ?? {},
           };
         } catch (error) {

@@ -38,6 +38,8 @@ export interface OfficeGenerateRequest {
   roomId: string | null
   fileName: string | null
   idempotencyKey: string
+  /** 可选：原地覆盖更新的已有文件条目 id（续接版本链，不新建文件）。 */
+  fileEntryId?: string | null
   /** pptx：true = 骨架入库阶段不广播 done，等全部页落定后由 /v1/office-complete 补发。 */
   deferDone?: boolean
 }
@@ -159,6 +161,8 @@ export interface OfficeExportPdfRequest {
   kind?: 'docx' | 'slides' | null
   /** 输出文件名（可选，默认取原文件名 .pdf）。 */
   fileName?: string | null
+  /** 可选：原地覆盖更新的已有 PDF 文件条目 id（续接版本链，不新建文件）。 */
+  fileEntryId?: string | null
   roomId?: string | null
 }
 
@@ -168,6 +172,7 @@ function validExportPdfBody(value: unknown): value is OfficeExportPdfRequest {
   if (typeof input.fileId !== 'string' || !input.fileId.trim()) return false
   if (input.kind !== undefined && input.kind !== null && input.kind !== 'docx' && input.kind !== 'slides') return false
   if (input.fileName !== undefined && input.fileName !== null && typeof input.fileName !== 'string') return false
+  if (input.fileEntryId !== undefined && input.fileEntryId !== null && typeof input.fileEntryId !== 'string') return false
   if (input.roomId !== undefined && input.roomId !== null && typeof input.roomId !== 'string') return false
   return true
 }
@@ -280,6 +285,7 @@ function validBody(value: unknown): value is OfficeGenerateRequest {
   }
   return (input.roomId == null || typeof input.roomId === 'string')
     && (input.fileName == null || typeof input.fileName === 'string')
+    && (input.fileEntryId == null || typeof input.fileEntryId === 'string')
     && typeof input.idempotencyKey === 'string' && input.idempotencyKey.length >= 8
     && (input.deferDone === undefined || typeof input.deferDone === 'boolean')
 }
@@ -935,8 +941,10 @@ export class OfficeBridgeServer {
         accepted = await files.importAgentGeneratedFile({
           filePath: generated.filePath,
           originalName,
-          // 同 idempotencyKey 重试 → 同 sourceKey：同内容去重 / 新内容进版本链。
+          // 同 idempotencyKey 重试 → 同 sourceKey：同内容去重 / 新内容进版本链；
+          // 显式指定 fileEntryId → 原地更新已有条目（续接版本链，不新建文件）。
           sourceKey: `agent:${FORMAT_SOURCE[format]}:${parsed.idempotencyKey}`,
+          ...(parsed.fileEntryId?.trim() ? { fileEntryId: parsed.fileEntryId.trim() } : {}),
           ...(parsed.roomId ? { roomId: parsed.roomId } : {}),
         })
       } catch (error) {
@@ -947,13 +955,14 @@ export class OfficeBridgeServer {
         )
       }
       await rm(generated.filePath, { force: true }).catch(() => undefined)
+      const savedName = accepted.originalName?.trim() || originalName
       if (!deferDone) {
         this.broadcast({
           type: 'done',
           title: parsed.title,
           format,
           fileId: accepted.fileEntryId,
-          originalName,
+          originalName: savedName,
           roomId: parsed.roomId,
         })
       }
@@ -969,7 +978,7 @@ export class OfficeBridgeServer {
             versionDeduped: accepted.versionDeduped,
             // Room 已删除：roomRequested 仅表达调用方是否传了 scope，字段保留兼容旧消费方。
             roomRequested: Boolean(parsed.roomId),
-            originalName,
+            originalName: savedName,
             ...((generated as { warnings?: string[] }).warnings?.length
               ? { warnings: (generated as unknown as { warnings: string[] }).warnings }
               : {}),

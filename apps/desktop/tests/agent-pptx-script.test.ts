@@ -219,4 +219,33 @@ describe('版式自查（layoutLint）', () => {
     ].join('\n'))
     expect(run.ok).toBe(true)
   })
+
+  it('文本框高度明显不足导致截断风险 → 拒收并提示估算行数', async () => {
+    const run = await runAgentPptxScript([
+      'const pptxgen = require("pptxgenjs");',
+      'const pres = new pptxgen();',
+      'pres.layout = "LAYOUT_WIDE";',
+      'const s = pres.addSlide();',
+      's.addText("这是一段非常长的中文说明文案用于测试单行窄框明显装不下多行文字的情况", { x: 0.5, y: 1.0, w: 1.6, h: 0.18, fontSize: 12, isTextBox: true });',
+      'await pres.writeFile({ fileName: "deck.pptx" });',
+    ].join('\n'))
+    expect(run.ok).toBe(false)
+    if (run.ok) return
+    expect(run.error).toContain('文字可能溢出截断')
+  })
+
+  it('文字穿出所在卡片底边 → 拒收并指出卡片底边', async () => {
+    const run = await runAgentPptxScript([
+      'const pptxgen = require("pptxgenjs");',
+      'const pres = new pptxgen();',
+      'pres.layout = "LAYOUT_WIDE";',
+      'const s = pres.addSlide();',
+      's.addShape("roundRect", { x: 0.5, y: 1.0, w: 3.0, h: 1.2, fill: { color: "F4EFE6" } });',
+      's.addText("穿出底边的要点", { x: 0.7, y: 1.9, w: 2.5, h: 0.5, fontSize: 10, isTextBox: true });',
+      'await pres.writeFile({ fileName: "deck.pptx" });',
+    ].join('\n'))
+    expect(run.ok).toBe(false)
+    if (run.ok) return
+    expect(run.error).toContain('文字穿出卡片底边')
+  })
 })
