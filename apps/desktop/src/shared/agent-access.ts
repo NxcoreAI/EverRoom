@@ -107,3 +107,10 @@ export interface AgentAccessOpenSkillsBundleOutcomeDto {
   directoryPath: string
   status: AgentAccessSkillsBundleStatusDto
 }
+
+export interface AgentAccessDownloadSkillsBundleOutcomeDto {
+  saved: boolean
+  cancelled?: boolean
+  savedPath: string | null
+  status: AgentAccessSkillsBundleStatusDto
+}

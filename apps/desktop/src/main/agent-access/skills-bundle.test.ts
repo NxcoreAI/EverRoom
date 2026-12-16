@@ -59,4 +59,39 @@ describe('AgentAccessSkillsBundleService', () => {
     expect(reveal).toHaveBeenCalledTimes(1)
     expect(reveal).toHaveBeenCalledWith(outcome.zipPath)
   })
+
+  it('saveBundleAs 重新打包并复制到目标路径后打开所在目录', async () => {
+    const dataDir = makeDataDir()
+    const downloadDir = makeDataDir()
+    const targetZip = join(downloadDir, 'everroom-context-skills.zip')
+    const reveal = vi.fn()
+    const service = new AgentAccessSkillsBundleService(dataDir, reveal)
+
+    const outcome = await service.saveBundleAs(
+      async () => fixtureBundle,
+      async (fileName) => {
+        expect(fileName).toBe('everroom-context-skills.zip')
+        return targetZip
+      },
+    )
+    expect(outcome.saved).toBe(true)
+    expect(outcome.savedPath).toBe(targetZip)
+    expect(outcome.status.exists).toBe(true)
+    expect(reveal).toHaveBeenCalledWith(targetZip)
+
+    const zip = await JSZip.loadAsync(readFileSync(targetZip))
+    expect(Object.keys(zip.files)).toContain('everroom-context-skills/everroom-context/SKILL.md')
+  })
+
+  it('saveBundleAs 取消保存时返回 cancelled=true 且不调用 revealInFolder', async () => {
+    const dataDir = makeDataDir()
+    const reveal = vi.fn()
+    const service = new AgentAccessSkillsBundleService(dataDir, reveal)
+
+    const outcome = await service.saveBundleAs(async () => fixtureBundle, async () => null)
+    expect(outcome.saved).toBe(false)
+    expect(outcome.cancelled).toBe(true)
+    expect(outcome.savedPath).toBeNull()
+    expect(reveal).not.toHaveBeenCalled()
+  })
 })

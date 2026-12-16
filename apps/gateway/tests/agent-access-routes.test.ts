@@ -216,6 +216,27 @@ describe("agent-access REST（全局 bearer）", () => {
     expect(plan.skillFiles.map((file) => file.path)).toContain("SKILL.md");
     expect(plan.mcpConfig).toContain(`"Authorization": "Bearer ${created.token}"`);
   });
+
+  it("skills-bundle 端点不被 Bearer 脱敏规则破坏脚本与 JSON 模板", async () => {
+    const config = await testConfig();
+    const app = await createServer(config);
+    const response = await app.inject({
+      method: "GET",
+      url: "/v1/agent-access/skills-bundle",
+      headers: authHeaders(config.authToken),
+    });
+    expect(response.statusCode).toBe(200);
+    const bundle = response.json() as { files: Array<{ path: string; content: string }> };
+    const cli = bundle.files.find((file) => file.path === "everroom-context/scripts/everroom-call.mjs");
+    const mcpExample = bundle.files.find((file) => file.path === "mcp.example.json");
+    const readme = bundle.files.find((file) => file.path === "README.md");
+
+    expect(cli?.content).toContain("Authorization: `Bearer ${token}`");
+    expect(cli?.content).not.toContain("[REDACTED]");
+    expect(() => JSON.parse(mcpExample?.content ?? "")).not.toThrow();
+    expect(mcpExample?.content).not.toContain("[REDACTED]");
+    expect(readme?.content).not.toContain("[REDACTED]");
+  });
 });
 
 describe("agent-access MCP 端点（连接 token 自鉴权）", () => {

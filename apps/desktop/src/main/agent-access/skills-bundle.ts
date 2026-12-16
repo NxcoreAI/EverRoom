@@ -1,8 +1,9 @@
-import { existsSync, mkdirSync, statSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { copyFileSync, existsSync, mkdirSync, statSync, writeFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
 import { shell } from 'electron'
 import JSZip from 'jszip'
 import type {
+  AgentAccessDownloadSkillsBundleOutcomeDto,
   AgentAccessOpenSkillsBundleOutcomeDto,
   AgentAccessSkillsBundleDto,
   AgentAccessSkillsBundleStatusDto,
@@ -91,6 +92,30 @@ export class AgentAccessSkillsBundleService {
       zipPath: this.zipPath,
       directoryPath: this.directoryPath,
       status: this.status(),
+    }
+  }
+
+  async saveBundleAs(
+    ensureBundle: () => Promise<AgentAccessSkillsBundleDto>,
+    pickSavePath: (defaultFileName: string) => Promise<string | null>,
+  ): Promise<AgentAccessDownloadSkillsBundleOutcomeDto> {
+    const status = await this.exportBundle(await ensureBundle())
+    const targetPath = await pickSavePath(ARCHIVE_FILE_NAME)
+    if (!targetPath) {
+      return {
+        saved: false,
+        cancelled: true,
+        savedPath: null,
+        status,
+      }
+    }
+    mkdirSync(dirname(targetPath), { recursive: true })
+    copyFileSync(this.zipPath, targetPath)
+    this.revealInFolder(targetPath)
+    return {
+      saved: true,
+      savedPath: targetPath,
+      status,
     }
   }
 }

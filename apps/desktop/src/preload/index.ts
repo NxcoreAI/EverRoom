@@ -1224,7 +1224,7 @@ const api: NxcoreDesktopApi = {
       fileId: string,
       originalName?: string,
       contentHash?: string,
-      options?: { editable?: boolean; roomId?: string },
+      options?: { editable?: boolean; roomId?: string; external?: boolean },
     ) =>
       invoke('files:open-original', fileId, originalName, contentHash, options),
     pickAndImport: (options?: { pipelines?: IngestPipelines; roomId?: string; extensions?: string[] }) =>
