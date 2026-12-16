@@ -30,8 +30,56 @@ function tableRow(nodes: JsonNode[] | undefined): string {
   return `| ${cells.join(' | ')} |`
 }
 
+function formatListItem(item: JsonNode, marker: string, depth: number): string[] {
+  const indent = '  '.repeat(depth)
+  const contIndent = `${indent}  `
+  const children = item.content ?? []
+  if (children.length === 0) return [`${indent}${marker}`]
+
+  const lines: string[] = []
+  let placedMarker = false
+  for (const child of children) {
+    if (child.type === 'bulletList' || child.type === 'orderedList' || child.type === 'taskList') {
+      if (!placedMarker) {
+        lines.push(`${indent}${marker}`)
+        placedMarker = true
+      }
+      lines.push(...formatListLines(child, depth + 1))
+      continue
+    }
+    const childLines = blocksOf(child, depth + 1).flatMap((block) => block.split('\n'))
+    for (const line of childLines) {
+      if (!placedMarker) {
+        lines.push(`${indent}${marker}${line}`)
+        placedMarker = true
+      } else {
+        lines.push(`${contIndent}${line}`)
+      }
+    }
+  }
+  return lines
+}
+
+function formatListLines(node: JsonNode, depth: number): string[] {
+  const items = node.content ?? []
+  if (node.type === 'bulletList') {
+    return items.flatMap((item) => formatListItem(item, '- ', depth))
+  }
+  if (node.type === 'orderedList') {
+    const start = typeof node.attrs?.start === 'number' && Number.isFinite(node.attrs.start) ? node.attrs.start : 1
+    return items.flatMap((item, index) => formatListItem(item, `${String(start + index)}. `, depth))
+  }
+  if (node.type === 'taskList') {
+    return items.flatMap((item) => {
+      const checked = item.attrs?.checked === true
+      return formatListItem(item, `- [${checked ? 'x' : ' '}] `, depth)
+    })
+  }
+  return []
+}
+
 /** 一个节点摊成若干块；每块之间用空行隔开。 */
-function blocksOf(node: JsonNode): string[] {
+function blocksOf(node: JsonNode, depth = 0): string[] {
   switch (node.type) {
     case 'heading': {
       const level = typeof node.attrs?.level === 'number' ? node.attrs.level : 2
@@ -44,27 +92,24 @@ function blocksOf(node: JsonNode): string[] {
       return [`\`\`\`${language}\n${inlineText(node.content)}\n\`\`\``]
     }
     case 'blockquote':
-      return [(node.content ?? []).flatMap((child) => blocksOf(child)).join('\n\n').split('\n').map((line) => `> ${line}`).join('\n')]
+      return [(node.content ?? []).flatMap((child) => blocksOf(child, depth)).join('\n\n').split('\n').map((line) => `> ${line}`).join('\n')]
     case 'bulletList':
-      return (node.content ?? []).flatMap((item) => blocksOf(item).join(' ').split('\n').map((line) => `- ${line}`))
     case 'orderedList':
-      return (node.content ?? []).flatMap((item, index) => blocksOf(item).join(' ').split('\n').map((line) => `${String(index + 1)}. ${line}`))
-    case 'taskList':
-      return (node.content ?? []).flatMap((item) => {
-        const checked = item.attrs?.checked === true
-        return [`- [${checked ? 'x' : ' '}] ${blocksOf(item).join(' ')}`]
-      })
+    case 'taskList': {
+      const lines = formatListLines(node, depth)
+      return lines.length > 0 ? [lines.join('\n')] : []
+    }
     case 'listItem':
-      return [(node.content ?? []).flatMap((child, index) => blocksOf(child)).join('\n')]
+      return [(node.content ?? []).flatMap((child) => blocksOf(child, depth)).join('\n')]
     case 'table': {
       const [head, ...body] = node.content ?? []
-      const blocks: string[] = []
+      const rows: string[] = []
       if (head) {
         const columnCount = (head.content ?? []).length
-        blocks.push([tableRow(head.content), `| ${Array.from({ length: columnCount }, () => '---').join(' | ')} |`].join('\n'))
+        rows.push(tableRow(head.content), `| ${Array.from({ length: columnCount }, () => '---').join(' | ')} |`)
       }
-      for (const row of body) blocks.push(tableRow(row.content))
-      return blocks
+      for (const row of body) rows.push(tableRow(row.content))
+      return rows.length > 0 ? [rows.join('\n')] : []
     }
     case 'image': {
       const src = typeof node.attrs?.src === 'string' ? node.attrs.src : ''
@@ -76,9 +121,9 @@ function blocksOf(node: JsonNode): string[] {
     case 'tableRow':
     case 'tableCell':
     case 'tableHeader':
-      return (node.content ?? []).flatMap((child, index) => blocksOf(child))
+      return (node.content ?? []).flatMap((child) => blocksOf(child, depth))
     default:
-      return node.content ? node.content.flatMap((child, index) => blocksOf(child)) : []
+      return node.content ? node.content.flatMap((child) => blocksOf(child, depth)) : []
   }
 }
 

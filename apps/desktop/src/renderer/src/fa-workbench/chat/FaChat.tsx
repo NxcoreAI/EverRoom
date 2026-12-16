@@ -112,6 +112,9 @@ function FaProjectPick({
   )
 }
 
+const COMPOSER_BASE_PADDING_TOP = 6
+const MENTION_LINE_HEIGHT = 20
+
 const threadOf = (anchor: HTMLElement | null): HTMLElement | null => (
   anchor?.closest<HTMLElement>('.fa-thread') ?? null
 )
@@ -174,8 +177,16 @@ export function FaChat({
   const { t, locale } = useLocale()
   const {
     messages, activeRunId, toolCallsByRun, activityByRun, reasoningByRun, pendingApprovals, resolvingApprovalIds,
-    cancelledRunIds, interruptedRunIds, failedRunErrors, error, loading, resolveApproval, stop, sessions,
+    cancelledRunIds, interruptedRunIds, failedRunErrors, error, loading, resolveApproval, setSessionPermissionMode, stop, sessions,
   } = session
+  const allowAllApprovals = useCallback(() => {
+    void (async () => {
+      await setSessionPermissionMode?.('full_access').catch(() => undefined)
+      for (const item of pendingApprovals) {
+        await resolveApproval(item.approvalId, 'approved_session').catch(() => undefined)
+      }
+    })()
+  }, [pendingApprovals, resolveApproval, setSessionPermissionMode])
   const busy = Boolean(activeRunId)
   // 空对话时浮在消息区正中的开场建议：后台模型按最近的会话记录生成，点了直接发出去。
   // 转交记录也算对话内容，有它在就不提开场建议。
@@ -195,6 +206,9 @@ export function FaChat({
   const [pickError, setPickError] = useState<string | null>(null)
   const [draft, setDraft] = useState('')
   const textareaRef = useRef<HTMLTextAreaElement>(null)
+  const mentionsRef = useRef<HTMLSpanElement>(null)
+  const caretAnchorRef = useRef<HTMLSpanElement>(null)
+  const [mentionIndent, setMentionIndent] = useState({ left: 0, top: 0 })
   const endRef = useRef<HTMLDivElement>(null)
   /** 用户停在最下面时，新内容来了就跟着滚；往上翻了就不打扰。 */
   const stickToBottom = useRef(true)
@@ -333,12 +347,48 @@ export function FaChat({
     if (thread && stickToBottom.current) thread.scrollTop = thread.scrollHeight
   }, [chatOpen])
 
+  const queued = notes ?? []
+  const cited = mentions ?? []
+  const citedKey = cited.map((item) => `${item.id}:${item.label}`).join('\0')
+
+  const syncMentionScroll = useCallback(() => {
+    if (!mentionsRef.current || !textareaRef.current) return
+    mentionsRef.current.style.transform = `translateY(-${String(textareaRef.current.scrollTop)}px)`
+  }, [])
+
+  // 测量内联蓝色引用末尾的光标落点，让输入框正文（含折行）与引用无缝排在同一段文本流里。
+  useLayoutEffect(() => {
+    if (!cited.length) {
+      setMentionIndent((current) => (current.left === 0 && current.top === 0 ? current : { left: 0, top: 0 }))
+      return
+    }
+    const container = mentionsRef.current
+    const anchor = caretAnchorRef.current
+    if (!container || !anchor || typeof container.getBoundingClientRect !== 'function') return
+    const measure = () => {
+      const containerRect = container.getBoundingClientRect()
+      const anchorRect = anchor.getBoundingClientRect()
+      if (containerRect.width <= 0) return
+      const left = Math.max(0, Math.round(anchorRect.left - containerRect.left))
+      const rawTop = Math.max(0, anchorRect.top - containerRect.top)
+      const lineIndex = Math.max(0, Math.floor((rawTop + MENTION_LINE_HEIGHT * 0.25) / MENTION_LINE_HEIGHT))
+      const top = lineIndex * MENTION_LINE_HEIGHT
+      setMentionIndent((current) => (current.left === left && current.top === top ? current : { left, top }))
+    }
+    measure()
+    if (typeof ResizeObserver !== 'function') return
+    const observer = new ResizeObserver(measure)
+    observer.observe(container)
+    return () => { observer.disconnect() }
+  }, [citedKey, cited.length, chatOpen])
+
   useEffect(() => {
     const input = textareaRef.current
     if (!input) return
     input.style.height = '0px'
     input.style.height = `${String(Math.min(input.scrollHeight, 160))}px`
-  }, [draft])
+    syncMentionScroll()
+  }, [draft, citedKey, mentionIndent.left, mentionIndent.top, syncMentionScroll])
 
   // 点“问 AI”把资料引用进输入框后：自动聚焦到输入框，把光标停在高亮引用后（自然隔开一个空格），不自动发送。
   useEffect(() => {
@@ -394,8 +444,6 @@ export function FaChat({
     }
   }
 
-  const queued = notes ?? []
-  const cited = mentions ?? []
   /** 输入框上方那排材料按钮这一轮能不能点：会话在加载时不能发。 */
   const materialsReady = materials && !loading
   const submit = async (
@@ -572,6 +620,14 @@ export function FaChat({
                   type="button"
                   className="fa-btn"
                   disabled={resolvingApprovalIds.has(approval.approvalId)}
+                  onClick={allowAllApprovals}
+                >
+                  {t('faWorkbench:chat.allowAll')}
+                </button>
+                <button
+                  type="button"
+                  className="fa-btn"
+                  disabled={resolvingApprovalIds.has(approval.approvalId)}
                   onClick={() => { void resolveApproval(approval.approvalId, 'denied').catch(() => undefined) }}
                 >
                   {t('faWorkbench:chat.deny')}
@@ -661,30 +717,32 @@ export function FaChat({
           className="fa-composer-field"
           onClick={() => { textareaRef.current?.focus() }}
         >
-          {cited.map((mention) => (
-            <span key={mention.id} className="fa-mention" data-fa-mention={mention.fileId ?? mention.label}>
-              <span className="fa-mention-label">{mention.label}</span>
-              <button
-                type="button"
-                className="fa-mention-remove"
-                aria-label={t('faWorkbench:chat.noteRemove')}
-                onClick={(event) => {
-                  event.stopPropagation()
-                  removeProjectMention(mention.id)
-                  textareaRef.current?.focus()
-                }}
-              >
-                <X size={11} strokeWidth={2} aria-hidden="true" />
-              </button>
+          {cited.length > 0 ? (
+            <span ref={mentionsRef} className="fa-mentions-inline">
+              {cited.map((mention, index) => (
+                <Fragment key={mention.id}>
+                  {index > 0 ? ' ' : null}
+                  <span className="fa-mention" data-fa-mention={mention.fileId ?? mention.label}>
+                    {mention.label}
+                  </span>
+                </Fragment>
+              ))}
+              {' '}
+              <span ref={caretAnchorRef} className="fa-mention-caret" aria-hidden="true" />
             </span>
-          ))}
+          ) : null}
           <textarea
             ref={textareaRef}
             className="fa-composer-input"
             rows={1}
             value={draft}
+            style={cited.length > 0 ? {
+              textIndent: `${String(mentionIndent.left)}px`,
+              paddingTop: `${String(COMPOSER_BASE_PADDING_TOP + mentionIndent.top)}px`,
+            } : undefined}
             aria-label={t('faWorkbench:chat.inputLabel')}
             onChange={(event) => { setDraft(event.currentTarget.value) }}
+            onScroll={syncMentionScroll}
             onKeyDown={onKeyDown}
           />
         </div>

@@ -12,7 +12,7 @@
  * 文档、剪藏不归资料页管：改名、删除去文件库；这里只给“问 AI”。
  */
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Search } from 'lucide-react'
+import { MoreHorizontal, Search } from 'lucide-react'
 import { useLocale, type Translate } from '@/i18n/LocaleContext'
 import type { FaDealDocument } from '../../../../shared/fa-data'
 import type { FaMaterialItem } from '../../../../shared/fa-workbench'
@@ -89,7 +89,7 @@ function openRow(
 ): void {
   if (row.doc) {
     const fileId = row.doc.local_file_id ?? row.doc.file_url
-    window.dispatchEvent(new CustomEvent('nxcore:office:open', { detail: { fileId, originalName: row.doc.file_name, documentId: row.doc.id } }))
+    window.dispatchEvent(new CustomEvent('nxcore:office:open', { detail: { fileId, originalName: row.doc.file_name, documentId: row.doc.id, roomId } }))
     return
   }
   if (!row.item) return
@@ -116,7 +116,27 @@ export function ProjectMaterialsSection({
   const [search, setSearch] = useState<string>('')
   const [recordsFor, setRecordsFor] = useState<string | null>(null)
   const [deleting, setDeleting] = useState<string | null>(null)
+  const [menuFor, setMenuFor] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
+
+  // 点击菜单外或按 Esc 收起操作菜单。
+  useEffect(() => {
+    if (!menuFor || typeof document === 'undefined') return
+    const onPointerDown = (event: PointerEvent) => {
+      const target = event.target as HTMLElement | null
+      if (target?.closest?.('.fa-doc-menu-wrap')) return
+      setMenuFor(null)
+    }
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setMenuFor(null)
+    }
+    document.addEventListener('pointerdown', onPointerDown)
+    document.addEventListener('keydown', onKeyDown)
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown)
+      document.removeEventListener('keydown', onKeyDown)
+    }
+  }, [menuFor])
   // 从搜索点过来某一条分发记录：这份文件的分发记录展开。
   const reveal = useCallback((request: FaSearchReveal) => { setSource('all'); setYear('all'); setRecordsFor(request.id) }, [])
   useFaReveal('deal-doc', reveal)
@@ -221,23 +241,46 @@ export function ProjectMaterialsSection({
     })
   }
 
-  /** 移出项目资料：项目文件删记录，原件留在文件库；另外两种不归资料页删。 */
+  /** 移出项目资料（项目文件）或删除文件库原件（文件）。 */
   const remove = (row: MaterialRow) => {
-    if (!row.doc) {
-      setNotice(t('faWorkbench:res.removeElsewhere'))
+    if (row.doc) {
+      const doc = row.doc
+      void write.run(async (data, rowsApi) => {
+        await data.remove('deal_documents', doc.id)
+        rowsApi.drop('deal_documents', doc.id)
+        reload()
+      })
+      setDeleting(null)
       return
     }
-    const doc = row.doc
-    void write.run(async (data, rowsApi) => {
-      await data.remove('deal_documents', doc.id)
-      rowsApi.drop('deal_documents', doc.id)
-      reload()
-    })
+    if (row.item?.kind === 'file') {
+      const fileItem = row.item
+      const files = window.nxcore?.files
+      if (!files || typeof files.delete !== 'function') {
+        setNotice(t('faWorkbench:res.deleteFileFailed', { message: t('faWorkbench:content.unavailable') }))
+        setDeleting(null)
+        return
+      }
+      setNotice(null)
+      void files.delete(fileItem.id).then(
+        () => {
+          setDeleting(null)
+          refreshMaterials()
+          window.dispatchEvent(new CustomEvent(FA_MATERIALS_CHANGED_EVENT, { detail: { roomId: project.roomId } }))
+        },
+        (error: unknown) => {
+          setDeleting(null)
+          setNotice(t('faWorkbench:res.deleteFileFailed', { message: error instanceof Error ? error.message : String(error) }))
+        },
+      )
+      return
+    }
+    setNotice(t('faWorkbench:res.removeElsewhere'))
     setDeleting(null)
   }
 
   return (
-    <section className="fa-cx fa-doc-sec" aria-label={t('faWorkbench:res.title')}>
+    <section className="fa-cx fa-doc-sec fa-doc-sec-materials" aria-label={t('faWorkbench:res.title')}>
       <div className="fa-doc-head">
         <h2 className="fa-doc-title">
           {t('faWorkbench:res.title')}
@@ -321,6 +364,9 @@ export function ProjectMaterialsSection({
                   t={t}
                   locale={locale}
                   rows={rows}
+                  menuOpen={menuFor === row.key}
+                  onToggleMenu={() => { setMenuFor((cur) => (cur === row.key ? null : row.key)) }}
+                  onCloseMenu={() => { setMenuFor(null) }}
                   onOpen={() => { openRow(row, project.roomId, onOpenDocument) }}
                   onAsk={() => { ask(row.doc?.file_name ?? row.item?.title ?? '', row.doc?.local_file_id ?? row.doc?.file_url ?? row.item?.id) }}
                   onReveal={row.item?.kind === 'file' ? () => {
@@ -331,7 +377,7 @@ export function ProjectMaterialsSection({
                   } : null}
                   onSaveName={row.doc ? async (value) => { await save(row.doc!, { file_name: value || row.doc!.file_name }); return true } : null}
                   onToggleCurrent={row.doc ? () => { makeCurrent(row.doc!) } : null}
-                  onDeleteStart={row.doc ? () => { setDeleting(row.key) } : null}
+                  onDeleteStart={row.doc || row.item?.kind === 'file' ? () => { setDeleting(row.key) } : null}
                   deleting={deleting === row.key}
                   onDelete={() => { remove(row) }}
                   onDeleteCancel={() => { setDeleting(null) }}
@@ -362,12 +408,15 @@ export function ProjectMaterialsSection({
 
 /** 清单里的一行。 */
 function DocumentLine({
-  row, t, locale, rows, onOpen, onAsk, onReveal, onSaveName, onToggleCurrent, onDeleteStart, deleting, onDelete, onDeleteCancel, records, showRecords, onToggleRecords,
+  row, t, locale, rows, menuOpen, onToggleMenu, onCloseMenu, onOpen, onAsk, onReveal, onSaveName, onToggleCurrent, onDeleteStart, deleting, onDelete, onDeleteCancel, records, showRecords, onToggleRecords,
 }: {
   row: MaterialRow
   t: Translate
   locale: string
   rows: FaLibraryRows | null
+  menuOpen: boolean
+  onToggleMenu: () => void
+  onCloseMenu: () => void
   onOpen: () => void
   onAsk: () => void
   onReveal: (() => void) | null
@@ -390,8 +439,12 @@ function DocumentLine({
   // 网页剪藏没有本体，不能打开。
   const openable = !(item?.kind === 'web')
   const badge = fileBadgeOf(name, item?.kind)
+  const runAndClose = (fn: (() => void) | null | undefined) => {
+    onCloseMenu()
+    fn?.()
+  }
   return (
-    <div className="fa-doc-row file-row" data-fa-doc={doc?.id ?? item?.id}>
+    <div className={`fa-doc-row file-row${menuOpen ? ' is-menu-open' : ''}`} data-fa-doc={doc?.id ?? item?.id}>
       <span className={`fa-doc-ftype ${badge.tone}`} aria-hidden="true">{badge.label}</span>
       <span className="fa-doc-text">
         <span className="fa-doc-name">
@@ -410,20 +463,62 @@ function DocumentLine({
         </span>
       </span>
       <span className="fa-doc-acts row-actions">
-        {openable ? <button type="button" className="fa-doc-link" onClick={onOpen}>{t('faWorkbench:mat.open')}</button> : null}
-        {onReveal ? <button type="button" className="fa-doc-link" onClick={onReveal}>{t('faWorkbench:res.reveal')}</button> : null}
-        <button type="button" className="fa-doc-link is-ai" onClick={onAsk}>{t('faWorkbench:res.ask')}</button>
-        {doc ? <button type="button" className="fa-doc-link" onClick={onToggleRecords}>{t('faWorkbench:mat.records', { n: records.length })}</button> : null}
-        {doc ? (
-          deleting
-            ? <FaConfirm text={t('faWorkbench:mat.deleteConfirm')} onOk={onDelete} onCancel={onDeleteCancel} />
-            : (
-              <>
-                <button type="button" className="fa-doc-link" onClick={onToggleCurrent ?? undefined}>{isCurrent ? t('faWorkbench:res.unsetCurrent') : t('faWorkbench:res.setCurrent')}</button>
-                <button type="button" className="fa-doc-link fa-doc-danger" onClick={onDeleteStart ?? undefined}>{t('faWorkbench:res.remove')}</button>
-              </>
-            )
-        ) : null}
+        {deleting ? (
+          <FaConfirm text={t('faWorkbench:mat.deleteConfirm')} onOk={onDelete} onCancel={onDeleteCancel} />
+        ) : (
+          <span className="fa-doc-menu-wrap">
+            <button
+              type="button"
+              className="fa-doc-more-btn"
+              aria-label={t('faWorkbench:res.moreActions')}
+              aria-haspopup="menu"
+              aria-expanded={menuOpen}
+              onClick={onToggleMenu}
+            >
+              <MoreHorizontal size={15} strokeWidth={1.8} aria-hidden="true" />
+            </button>
+            {menuOpen ? (
+              <div className="fa-doc-more-menu" role="menu">
+                {openable ? (
+                  <button type="button" role="menuitem" className="fa-doc-menu-item" onClick={() => { runAndClose(onOpen) }}>
+                    {t('faWorkbench:mat.open')}
+                  </button>
+                ) : null}
+                {onReveal ? (
+                  <button type="button" role="menuitem" className="fa-doc-menu-item" onClick={() => { runAndClose(onReveal) }}>
+                    {t('faWorkbench:res.reveal')}
+                  </button>
+                ) : null}
+                <button type="button" role="menuitem" className="fa-doc-menu-item is-ai" onClick={() => { runAndClose(onAsk) }}>
+                  {t('faWorkbench:res.ask')}
+                </button>
+                {doc ? (
+                  <button type="button" role="menuitem" className="fa-doc-menu-item" onClick={() => { runAndClose(onToggleRecords) }}>
+                    {t('faWorkbench:mat.records', { n: records.length })}
+                  </button>
+                ) : null}
+                {doc ? (
+                  <button type="button" role="menuitem" className="fa-doc-menu-item" onClick={() => { runAndClose(onToggleCurrent) }}>
+                    {isCurrent ? t('faWorkbench:res.unsetCurrent') : t('faWorkbench:res.setCurrent')}
+                  </button>
+                ) : null}
+                {onDeleteStart ? (
+                  <>
+                    <div className="fa-doc-menu-sep" role="separator" />
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className="fa-doc-menu-item fa-doc-danger"
+                      onClick={() => { runAndClose(onDeleteStart) }}
+                    >
+                      {doc ? t('faWorkbench:res.remove') : t('faWorkbench:res.deleteFile')}
+                    </button>
+                  </>
+                ) : null}
+              </div>
+            ) : null}
+          </span>
+        )}
       </span>
       {showRecords ? (
         <div className="fa-doc-recs">

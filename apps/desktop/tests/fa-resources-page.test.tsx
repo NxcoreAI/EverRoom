@@ -88,6 +88,10 @@ type Node = TestRenderer.ReactTestInstance
 const textOf = (node: Node): string => node.children.map((child) => (typeof child === 'string' ? child : textOf(child as Node))).join('')
 const buttonsWith = (renderer: TestRenderer, text: string): Node[] =>
   renderer.root.findAll((node) => node.type === 'button' && textOf(node).trim() === text)
+const openRowMenu = async (row: Node) => {
+  const trigger = row.findAll((node) => node.type === 'button' && node.props?.['aria-label'] === '更多操作')[0]!
+  await act(async () => { trigger.props.onClick() })
+}
 
 async function mount(rows: FaLibraryRows, items: FaMaterialItem[] = ITEMS) {
   vi.stubGlobal('window', Object.assign(Object.create(null), {
@@ -154,7 +158,7 @@ describe('资料清单：三种来源一份清单', () => {
     expect(afterWeb).not.toContain('融资进展')
   })
 
-  it('项目文件行上有“设为当前版”；点了以后同一个写库的更新', async () => {
+  it('项目文件行操作默认收在三点菜单里；点开后有“设为当前版”，点了以后同一个写库的更新', async () => {
     const { renderer, api } = await mount(rowsOf({
       deal_documents: [
         document({ id: 'doc-v3', file_name: 'BP v3.pdf', is_current: true }),
@@ -162,6 +166,8 @@ describe('资料清单：三种来源一份清单', () => {
       ],
     }))
     const oldRow = renderer.root.findAll((node) => node.props?.['data-fa-doc'] === 'doc-v2')[0]!
+    expect(oldRow.findAll((node) => node.type === 'button' && textOf(node).trim() === '设为当前版')).toHaveLength(0)
+    await openRowMenu(oldRow)
     const setCurrent = oldRow.findAll((node) => node.type === 'button' && textOf(node).trim() === '设为当前版')[0]!
     await act(async () => { setCurrent.props.onClick() })
     await flush()
@@ -172,6 +178,7 @@ describe('资料清单：三种来源一份清单', () => {
   it('“移出项目资料”先确认；确认后删掉这一条记录', async () => {
     const { renderer, api } = await mount(rowsOf({ deal_documents: [document()] }))
     const row = renderer.root.findAll((node) => node.props?.['data-fa-doc'] === 'doc-bp')[0]!
+    await openRowMenu(row)
     await act(async () => { row.findAll((node) => node.type === 'button' && textOf(node).trim() === '移出项目资料')[0]!.props.onClick() })
     expect(textOf(renderer.root)).toContain('删除以后不能恢复。')
     const confirm = renderer.root.findAll((node) => node.type === 'button' && textOf(node).trim() === '删除').at(-1)!
@@ -180,9 +187,25 @@ describe('资料清单：三种来源一份清单', () => {
     expect(api.remove).toHaveBeenCalledWith('deal_documents', 'doc-bp')
   })
 
+  it('文件行的三点菜单里有“删除文件”；确认后调 files.delete 并刷新清单', async () => {
+    const { renderer } = await mount(rowsOf({ deal_documents: [document()] }))
+    const deleteFile = vi.fn(async () => ({ deleted: true, knowledgeCleanup: true, deletedMemoryDocuments: [], blobCollected: true }))
+    ;(window as unknown as { nxcore?: { files?: { delete: typeof deleteFile } } }).nxcore = { files: { delete: deleteFile } }
+    const fileRow = renderer.root.findAll((node) => node.props?.['data-fa-doc'] === 'file-model')[0]!
+    expect(fileRow.findAll((node) => node.type === 'button' && textOf(node).trim() === '删除文件')).toHaveLength(0)
+    await openRowMenu(fileRow)
+    await act(async () => { fileRow.findAll((node) => node.type === 'button' && textOf(node).trim() === '删除文件')[0]!.props.onClick() })
+    expect(textOf(renderer.root)).toContain('删除以后不能恢复。')
+    const confirm = renderer.root.findAll((node) => node.type === 'button' && textOf(node).trim() === '删除').at(-1)!
+    await act(async () => { confirm.props.onClick() })
+    await flush()
+    expect(deleteFile).toHaveBeenCalledWith('file-model')
+  })
+
   it('问 AI：点一下只引用到输入框高亮并展开对话区，绝对不直接发送消息', async () => {
     const { renderer, states } = await mount(rowsOf({ deal_documents: [document()] }))
     const row = renderer.root.findAll((node) => node.props?.['data-fa-doc'] === 'doc-bp')[0]!
+    await openRowMenu(row)
     await act(async () => { row.findAll((node) => node.type === 'button' && textOf(node).trim() === '问 AI')[0]!.props.onClick() })
     await flush()
     // 绝对不走自动发送
@@ -211,6 +234,8 @@ describe('资料清单：三种来源一份清单', () => {
         contact_id: null, distributed_by: null, created_at: at(5),
       } as never],
     }))
+    const teaserRow = renderer.root.findAll((node) => node.props?.['data-fa-doc'] === 'doc-teaser')[0]!
+    await openRowMenu(teaserRow)
     await act(async () => { buttonsWith(renderer, '分发记录 1')[0]!.props.onClick() })
     const page = textOf(renderer.root)
     expect(page).toContain('澜峰资本')

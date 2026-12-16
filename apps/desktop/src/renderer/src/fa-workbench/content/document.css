@@ -77,6 +77,9 @@
   box-shadow: 0 1px 2px rgba(15, 23, 42, .035), 0 0 0 1px var(--fa-line);
   overflow: hidden;
 }
+.fa-doc-sec-materials {
+  overflow: visible;
+}
 .fa-doc-head {
   display: flex;
   align-items: center;
@@ -556,8 +559,90 @@
   transition: opacity 140ms ease;
 }
 .fa-doc-row:hover .fa-doc-acts,
-.fa-doc-row:focus-within .fa-doc-acts {
+.fa-doc-row:focus-within .fa-doc-acts,
+.fa-doc-row.is-menu-open .fa-doc-acts {
   opacity: 1;
+}
+.fa-doc-row.is-menu-open {
+  position: relative;
+  z-index: 20;
+  background: #f8f9fb;
+}
+.fa-doc-menu-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+.fa-doc-more-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--fa-ink-2);
+  cursor: pointer;
+  transition: background 120ms ease, color 120ms ease;
+}
+.fa-doc-more-btn:hover,
+.fa-doc-more-btn[aria-expanded='true'] {
+  background: var(--fa-well);
+  color: var(--fa-ink);
+}
+.fa-doc-more-menu {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  min-width: 148px;
+  padding: 4px;
+  border: 1px solid var(--fa-line);
+  border-radius: 10px;
+  background: var(--fa-paper);
+  box-shadow: 0 8px 24px rgba(15, 23, 42, .12), 0 1px 3px rgba(15, 23, 42, .06);
+}
+.fa-doc-menu-item {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--fa-ink);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 450;
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 100ms ease, color 100ms ease;
+}
+.fa-doc-menu-item:hover {
+  background: var(--fa-well);
+}
+.fa-doc-menu-item.is-ai {
+  color: #1d4ed8;
+  font-weight: 500;
+}
+.fa-doc-menu-item.is-ai:hover {
+  background: #eef4ff;
+}
+.fa-doc-menu-item.fa-doc-danger {
+  color: var(--fa-alert-ink);
+}
+.fa-doc-menu-item.fa-doc-danger:hover {
+  background: rgba(229, 72, 77, .1);
+}
+.fa-doc-menu-sep {
+  height: 1px;
+  margin: 4px 6px;
+  background: var(--fa-line);
 }
 .fa-doc-text {
   display: flex;

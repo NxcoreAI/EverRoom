@@ -289,59 +289,40 @@
 }
 
 .fa-composer-field {
-  display: flex;
+  position: relative;
   flex: 1;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 5px 6px;
   min-width: 0;
+  overflow: hidden;
   cursor: text;
 }
 
+/* 资料页“问 AI”带入的引用：与输入正文同字号同基线，纯蓝文字排在光标前，不画胶囊和关闭按钮。 */
+.fa-mentions-inline {
+  position: absolute;
+  top: 6px;
+  right: 0;
+  left: 0;
+  pointer-events: none;
+  color: var(--fa-ink);
+  font: 400 14px/20px var(--fa-font);
+  overflow-wrap: break-word;
+}
+
 .fa-mention {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  max-width: 100%;
-  height: 24px;
-  padding: 0 5px 0 8px;
-  border-radius: 6px;
-  background: #eaf2ff;
-  border: 1px solid rgba(29, 78, 216, .18);
   color: #1d4ed8;
-  font-size: 12.5px;
-  font-weight: 550;
-  line-height: 1;
+  font: inherit;
 }
 
-.fa-mention-label {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.fa-mention-remove {
-  display: grid;
-  width: 16px;
-  height: 16px;
-  flex: none;
-  place-items: center;
-  border: 0;
-  border-radius: 4px;
-  background: transparent;
-  color: #1d4ed8;
-  opacity: .68;
-  cursor: pointer;
-}
-
-.fa-mention-remove:hover {
-  background: rgba(29, 78, 216, .12);
-  opacity: 1;
+.fa-mention-caret {
+  display: inline-block;
+  width: 1px;
+  height: 20px;
+  vertical-align: top;
 }
 
 .fa-composer-input {
-  flex: 1 1 80px;
-  min-width: 60px;
+  display: block;
+  width: 100%;
   min-height: 32px;
   max-height: 160px;
   padding: 6px 0;

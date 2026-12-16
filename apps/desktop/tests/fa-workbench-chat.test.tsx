@@ -10,6 +10,7 @@ import { FaGeneralChat } from '../src/renderer/src/fa-workbench/chat/FaGeneralCh
 import { FaProjectChat } from '../src/renderer/src/fa-workbench/chat/FaProjectChat'
 import { resetFaChatOpenForTests, toggleFaChatPanel, useFaChatOpen } from '../src/renderer/src/fa-workbench/chat/chatPanel'
 import { resetHandOffs } from '../src/renderer/src/fa-workbench/chat/handoff'
+import { mentionInProjectChat, resetProjectMentions } from '../src/renderer/src/fa-workbench/chat/mentions'
 import {
   mergeOutputs,
   outputHref,
@@ -88,6 +89,7 @@ function setup(options: { sessions?: AgentSession[]; snapshot?: AgentSessionSnap
     }),
     cancelRun: vi.fn(async () => undefined),
     resolveApproval: vi.fn(async () => undefined),
+    setPermissionMode: vi.fn(async () => ({ mode: 'full_access' as const, applied: true })),
     generateSessionTitle: vi.fn(async () => ({ title: '' })),
   }
   const windowStub = {
@@ -119,6 +121,7 @@ const renderers: TestRenderer[] = []
 afterEach(() => {
   renderers.splice(0).forEach((renderer) => act(() => { renderer.unmount() }))
   resetHandOffs()
+  resetProjectMentions()
   resetDismissedRequests()
   resetFaChatOpenForTests()
   resetStarterPromptsForTests()
@@ -380,6 +383,17 @@ describe('FA 项目对话：发消息、停止、授权、选文档', () => {
       view.root().findAll((node) => node.type === 'button' && node.children.includes('允许'))[0]!.props.onClick()
     })
     // 点一次就放行这个会话里后续的命令，不再一条条问。
+    expect(agent.resolveApproval).toHaveBeenCalledWith('ap-1', 'approved_session', undefined)
+  })
+
+  it('点全部允许时切到 full_access 并放行当前全部待审批项', async () => {
+    const { agent, emit } = setup()
+    const view = await mount()
+    await view.type('整理一下资料')
+    await view.pressEnter()
+    await emit(event('run-1', 1, 'approval.requested', { approvalId: 'ap-1', toolName: 'bash', command: 'ls -la' }))
+    await view.click(view.buttonNamed('全部允许'))
+    expect(agent.setPermissionMode).toHaveBeenCalledWith('session-new', 'full_access')
     expect(agent.resolveApproval).toHaveBeenCalledWith('ap-1', 'approved_session', undefined)
   })
 
@@ -1007,5 +1021,46 @@ describe('带给首页的数据', () => {
   it('项目现状写成一行', () => {
     expect(projectLine(XINGXI, t)).toBe('- 星析科技：环节 3 · 尽职调查 · 第 12 天；等你确认 2 项，1 项任务超期，待向对方交付 1 项材料')
     expect(projectLine(YAOTU, t)).toBe('- 曜途科技：环节 3 · 尽职调查 · 第 12 天；暂无需要你处理的事项')
+  })
+})
+
+describe('项目对话输入框的内联引用', () => {
+  it('引用作为纯蓝内联文本显示（无关闭按钮），光标在后；退格移走，发送后清空', async () => {
+    const view = await mountProject()
+    act(() => {
+      mentionInProjectChat({ roomId: ROOM, label: '锥光创新 BP_VF.pdf', fileId: 'file-bp' })
+    })
+    await settle()
+
+    const mentionNodes = view.root().findAll((node) => node.props?.['data-fa-mention'] === 'file-bp')
+    expect(mentionNodes).toHaveLength(1)
+    expect(view.root().findAll((node) => node.props?.className === 'fa-mentions-inline')).toHaveLength(1)
+    expect(view.root().findAll((node) => node.props?.className === 'fa-mention-remove')).toHaveLength(0)
+
+    await view.type('用这个风格重写teaser')
+    await view.pressEnter()
+    expect(view.agent.startRun).toHaveBeenCalledTimes(1)
+    const input = view.agent.startRun.mock.calls[0]![1] as { prompt: string; displayPrompt?: string }
+    expect(input.prompt).toContain('《锥光创新 BP_VF.pdf》（文件编号：file-bp）')
+    expect(input.prompt).toContain('用这个风格重写teaser')
+    expect(input.displayPrompt).toBe('「锥光创新 BP_VF.pdf」 用这个风格重写teaser')
+    expect(view.root().findAll((node) => node.props?.['data-fa-mention'] === 'file-bp')).toHaveLength(0)
+
+    act(() => {
+      mentionInProjectChat({ roomId: ROOM, label: '第二份材料.pdf', fileId: 'file-2' })
+    })
+    await settle()
+    expect(view.root().findAll((node) => node.props?.['data-fa-mention'] === 'file-2')).toHaveLength(1)
+    await act(async () => {
+      view.root().findByType('textarea').props.onKeyDown({
+        key: 'Backspace',
+        shiftKey: false,
+        nativeEvent: { isComposing: false },
+        currentTarget: { selectionStart: 0, selectionEnd: 0 },
+        preventDefault: vi.fn(),
+      })
+    })
+    await settle()
+    expect(view.root().findAll((node) => node.props?.['data-fa-mention'] === 'file-2')).toHaveLength(0)
   })
 })
