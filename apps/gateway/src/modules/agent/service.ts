@@ -604,9 +604,16 @@ export class AgentService {
       setBashSessionAuthorizationChecker?: (checker: ((sessionId: string) => boolean) | null) => void;
       setEditSessionAuthorizationChecker?: (checker: ((sessionId: string) => boolean) | null) => void;
     };
+    const isFullAccess = (sessionId: string): boolean => {
+      const row = this.db.select({ permissionMode: agentSessions.permissionMode })
+        .from(agentSessions).where(eq(agentSessions.id, sessionId)).get();
+      return row?.permissionMode === "full_access";
+    };
     runtimeWithApprovals.setBashApprovalHandler?.((request) => this.requestBashApproval(request));
-    runtimeWithApprovals.setBashSessionAuthorizationChecker?.((sessionId: string) => this.bashAuthorizedSessions.has(sessionId));
-    runtimeWithApprovals.setEditSessionAuthorizationChecker?.((sessionId: string) => this.editAuthorizedSessions.has(sessionId));
+    runtimeWithApprovals.setBashSessionAuthorizationChecker?.((sessionId: string) =>
+      this.bashAuthorizedSessions.has(sessionId) || isFullAccess(sessionId));
+    runtimeWithApprovals.setEditSessionAuthorizationChecker?.((sessionId: string) =>
+      this.editAuthorizedSessions.has(sessionId) || isFullAccess(sessionId));
   }
 
   private requestBashApproval(request: PiBashApprovalRequest): Promise<boolean> {
@@ -701,6 +708,10 @@ export class AgentService {
       .where(eq(agentSessions.id, sessionId))
       .returning({ id: agentSessions.id }).get();
     if (!updated) throw new Error("agent_session_not_found");
+    if (mode === "full_access") {
+      this.bashAuthorizedSessions.add(sessionId);
+      this.editAuthorizedSessions.add(sessionId);
+    }
     let applied = false;
     const liveRun = this.db.select({ id: agentRuns.id })
       .from(agentRuns)

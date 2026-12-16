@@ -291,6 +291,12 @@ export function useAgentSession(
   const mountedRef = useRef(true)
   /** 这个对话区当前订着的会话：卸载时只退这一份，别把新页刚订上的推流拆掉。 */
   const subscribedSessionRef = useRef<string | null>(null)
+  /** 水合期间暂存实时事件，避免 await getEvents 期间到达的增量被旧快照覆盖丢弃。 */
+  const hydratingCountRef = useRef(0)
+  const hydrateVersionRef = useRef(0)
+  const hydrateBufferRef = useRef<AgentEvent[]>([])
+  /** 最近一次收到实时流事件的时间戳，供活跃运行期增量补齐心跳使用。 */
+  const lastLiveEventAtRef = useRef(0)
   const scopeRef = useRef(scope)
   scopeRef.current = scope
   const activeScopeRef = useRef(sessionScopeKey(scope))
@@ -444,6 +450,7 @@ export function useAgentSession(
           })
         }
       }
+      setError(null)
       setActiveRunId(event.runId)
       setRunStartedAtByRun((current) => current[event.runId]
         ? current
@@ -608,6 +615,8 @@ export function useAgentSession(
       } else if (event.type === 'run.interrupted') {
         const message = (event.payload as { message?: unknown }).message
         setError(typeof message === 'string' ? message : t('surface:useAgentSession.runInterrupted'))
+      } else {
+        setError(null)
       }
     }
   }, [retireApprovals, updateToolCall])
@@ -622,8 +631,15 @@ export function useAgentSession(
     if (!queued.length) return
     pendingEventsRef.current = []
     const currentSessionId = sessionIdRef.current
+    if (hydratingCountRef.current > 0) {
+      for (const event of queued) {
+        if (event.sessionId === currentSessionId) hydrateBufferRef.current.push(event)
+      }
+      return
+    }
     for (const event of queued) {
       if (event.sessionId !== currentSessionId) continue
+      lastLiveEventAtRef.current = Date.now()
       applyEvent(event)
     }
   }, [applyEvent])
@@ -639,31 +655,44 @@ export function useAgentSession(
     expectedScope = activeScopeRef.current,
   ) => {
     if (expectedScope !== activeScopeRef.current || snapshot.session.id !== sessionIdRef.current) return false
-    sequenceByRun.current.clear()
-    activityAccByRun.current.clear()
-    terminalRunIdsRef.current.clear()
-    retiredApprovalIdsRef.current.clear()
-    userPromptByRun.current.clear()
-    assistantContentByRun.current.clear()
-    sessionRunIds.current.clear()
-    const runIds = [...new Set([
-      ...snapshot.messages.map((message) => message.runId),
-      ...(snapshot.activeRun ? [snapshot.activeRun.id] : []),
-    ].filter((runId) => runId && runId !== 'pending'))]
-    for (const runId of runIds) {
-      sessionRunIds.current.add(runId)
-      if (runId !== snapshot.activeRun?.id) terminalRunIdsRef.current.add(runId)
-    }
-    const eventGroups = api
-      ? await Promise.all(runIds.map(async (runId) => ({
-        runId,
-        events: await api.getEvents(snapshot.session.id, runId, 0),
-      })))
-      : []
-    const nextSessionLinks = api ? await api.listSessionLinks(snapshot.session.id) : []
-    const nextPermissionMode = api
-      ? await api.getPermissionMode(snapshot.session.id).catch(() => null)
-      : null
+    const version = ++hydrateVersionRef.current
+    hydratingCountRef.current += 1
+    try {
+      const runIds = [...new Set([
+        ...snapshot.messages.map((message) => message.runId),
+        ...(snapshot.activeRun ? [snapshot.activeRun.id] : []),
+      ].filter((runId) => runId && runId !== 'pending'))]
+      const eventGroups = api
+        ? await Promise.all(runIds.map(async (runId) => ({
+          runId,
+          events: await api.getEvents(snapshot.session.id, runId, 0),
+        })))
+        : []
+      const nextSessionLinks = api ? await api.listSessionLinks(snapshot.session.id) : []
+      const nextPermissionMode = api
+        ? await api.getPermissionMode(snapshot.session.id).catch(() => null)
+        : null
+
+      // 若 await 期间有更新一次水合、或已切换会话/作用域，直接放弃过期快照。
+      if (
+        version !== hydrateVersionRef.current
+        || expectedScope !== activeScopeRef.current
+        || snapshot.session.id !== sessionIdRef.current
+      ) {
+        return false
+      }
+
+      sequenceByRun.current.clear()
+      activityAccByRun.current.clear()
+      terminalRunIdsRef.current.clear()
+      retiredApprovalIdsRef.current.clear()
+      userPromptByRun.current.clear()
+      assistantContentByRun.current.clear()
+      sessionRunIds.current.clear()
+      for (const runId of runIds) {
+        sessionRunIds.current.add(runId)
+        if (runId !== snapshot.activeRun?.id) terminalRunIdsRef.current.add(runId)
+      }
     const nextTools: Record<string, DisplayAgentToolCall[]> = {}
     const nextActivity: Record<string, AgentRunActivity> = {}
     const nextReasoning: Record<string, string> = {}
@@ -674,7 +703,6 @@ export function useAgentSession(
     const nextCancelledRunIds = new Set<string>()
     const nextInterruptedRunIds = new Set<string>()
     const nextFailedRunErrors = new Map<string, string>()
-    let nextError: string | null = null
     const reducedByRun = new Map<string, ReducedAgentRunEvents>()
     for (const group of eventGroups) {
       const reduced = reduceAgentRunEvents(group.events)
@@ -689,7 +717,7 @@ export function useAgentSession(
       if (!hasCompleted && group.events.some((event) => event.type === 'run.interrupted')) {
         nextInterruptedRunIds.add(group.runId)
       }
-      // 失败的那一轮重开以后也要说明原因；最近一次失败同时留在底部错误行。
+      // 失败的那一轮重开以后也要说明原因；底部错误行只反映“最新一轮”的失败，避免旧失败盖在新一轮上面。
       if (!hasCompleted) {
         const failed = group.events.find((event) => event.type === 'run.failed')
         const failedMessage = (failed?.payload as { message?: unknown } | undefined)?.message
@@ -698,7 +726,6 @@ export function useAgentSession(
             ? failedMessage
             : t('surface:useAgentSession.runFailed')
           nextFailedRunErrors.set(group.runId, text)
-          nextError = text
         }
       }
       reducedByRun.set(group.runId, reduced)
@@ -762,6 +789,10 @@ export function useAgentSession(
     setResolvingApprovalIds(new Set())
     setCancelledRunIds(nextCancelledRunIds)
     setInterruptedRunIds(nextInterruptedRunIds)
+    const latestRunId = runIds[runIds.length - 1]
+    const nextError = snapshot.activeRun
+      ? null
+      : (latestRunId ? (nextFailedRunErrors.get(latestRunId) ?? null) : null)
     setFailedRunErrors(nextFailedRunErrors)
     setError(nextError)
     setRunNotice(null)
@@ -780,8 +811,24 @@ export function useAgentSession(
     sessionIdRef.current = snapshot.session.id
     channelAgentRef.current = snapshot.session.channelAgentId ?? null
     storeSession(scopeRef.current, snapshot.session.id)
+    // 重放水合 await 期间暂存的实时事件（按 seq 自然去重），防止工具调用/思考/正文丢帧。
+    const buffered = hydrateBufferRef.current
+    if (buffered.length > 0) {
+      hydrateBufferRef.current = []
+      for (const event of buffered) {
+        if (event.sessionId !== snapshot.session.id) continue
+        lastLiveEventAtRef.current = Date.now()
+        applyEvent(event)
+      }
+    }
     return true
-  }, [api, retireApprovals])
+    } finally {
+      hydratingCountRef.current = Math.max(0, hydratingCountRef.current - 1)
+      if (hydratingCountRef.current === 0 && pendingEventsRef.current.length > 0) {
+        scheduleAgentEventFlush()
+      }
+    }
+  }, [api, applyEvent, retireApprovals, scheduleAgentEventFlush])
 
   const selectSession = useCallback(async (
     session: AgentSession,
@@ -801,8 +848,8 @@ export function useAgentSession(
       // 已有对话区可能还占着（切页交界时新旧两层并存）：主进程按会话记引用，
       // 同会话只是加一份，另一个对话区退订也不会拆掉这里的推流。
       if (!mountedRef.current) return
-      await api.subscribe(session.id)
       subscribedSessionRef.current = session.id
+      await api.subscribe(session.id)
       const snapshot = await api.getSession(session.id)
       const hydrated = await hydrateSnapshot(snapshot, pendingMessages, expectedScope)
       if (!hydrated || expectedScope !== activeScopeRef.current) return
@@ -913,10 +960,45 @@ export function useAgentSession(
       }
       agentEventFlushRef.current = null
       pendingEventsRef.current = []
-      void api?.unsubscribe(subscribedSessionRef.current ?? undefined)
+      hydrateBufferRef.current = []
+      // 仅退订本实例实际订阅过的会话；绝不传 undefined 误杀新切入项目的推流。
+      const subscribed = subscribedSessionRef.current
       subscribedSessionRef.current = null
+      if (subscribed) {
+        void api?.unsubscribe(subscribed)
+      }
     }
   }, [api, applyEvent, hydrateSnapshot, reloadNonce, selectSession, scheduleAgentEventFlush])
+
+  // 活跃运行期增量补齐兜底：若 WebSocket 偶发抖动/重连丢帧导致超过 3 秒无实时事件，
+  // 按 afterSeq 轻量补拉新事件喂给 applyEvent，确保工具调用/思考/正文不会卡死到切页才刷。
+  useEffect(() => {
+    if (!api || !activeRunId || !sessionId) return
+    let stopped = false
+    let polling = false
+    const timer = globalThis.setInterval(() => {
+      if (stopped || polling || hydratingCountRef.current > 0) return
+      if (Date.now() - lastLiveEventAtRef.current < 3_000) return
+      if (sessionIdRef.current !== sessionId) return
+      polling = true
+      const afterSeq = sequenceByRun.current.get(activeRunId) ?? 0
+      void api.getEvents(sessionId, activeRunId, afterSeq)
+        .then((events) => {
+          if (stopped || sessionIdRef.current !== sessionId) return
+          for (const event of events) {
+            if (event.sessionId !== sessionId) continue
+            lastLiveEventAtRef.current = Date.now()
+            applyEvent(event)
+          }
+        })
+        .catch(() => undefined)
+        .finally(() => { polling = false })
+    }, 3_000)
+    return () => {
+      stopped = true
+      globalThis.clearInterval(timer)
+    }
+  }, [api, activeRunId, sessionId, applyEvent])
 
   // 全局默认档位：新会话创建时锁定到 session.activeAgentId（后端权威）。
   // 切换只影响下一个新会话，进行中的会话档位以 currentSession.modelPreference 为准。
@@ -965,8 +1047,9 @@ export function useAgentSession(
   /** 新建对话＝回到草稿态：不建会话，首条消息发出时（ensureSession）才用当前档位/渠道默认创建。 */
   const startNewConversation = useCallback(async (): Promise<void> => {
     if (activeRunId) throw new Error(t('surface:useAgentSession.stopBeforeCreating'))
-    await api?.unsubscribe(subscribedSessionRef.current ?? undefined)
+    const prevSubscribed = subscribedSessionRef.current
     subscribedSessionRef.current = null
+    if (prevSubscribed) await api?.unsubscribe(prevSubscribed)
     setSessionId(null)
     sessionIdRef.current = null
     storeSession(scopeRef.current, null)
@@ -1066,8 +1149,9 @@ export function useAgentSession(
       const remaining = sessions.filter((item) => item.id !== session.id)
       setSessions(remaining)
       if (session.id === sessionIdRef.current) {
-        await api.unsubscribe(subscribedSessionRef.current ?? undefined)
+        const prevSubscribed = subscribedSessionRef.current
         subscribedSessionRef.current = null
+        if (prevSubscribed) await api.unsubscribe(prevSubscribed)
         const next = remaining[0]
         if (next) await selectSession(next)
         else {
@@ -1253,6 +1337,11 @@ export function useAgentSession(
     setError(null)
     try {
       const currentSessionId = await ensureSession([optimisticMessage])
+      // 兜底确保当前会话已订阅推流，防止任何切换竞态导致漏收实时事件。
+      if (subscribedSessionRef.current !== currentSessionId) {
+        subscribedSessionRef.current = currentSessionId
+        await api!.subscribe(currentSessionId)
+      }
       // 渠道会话整段锁定在本机 CLI Agent：每轮显式带 targetAgentId，
       // 桌面端 main 才会走 localAgent 重建（沙箱与工作区授权链路）。
       const channelLocked = Boolean(channelAgentRef.current)
@@ -1318,7 +1407,7 @@ export function useAgentSession(
       setDisplayTitle(nextTitle)
       if (!runCompleted) {
         setActiveRunId(run.id)
-        setReasoningByRun((current) => ({ ...current, [run.id]: '' }))
+        setReasoningByRun((current) => current[run.id] !== undefined ? current : { ...current, [run.id]: '' })
       }
       setMessages((current) => current.map((item) => item.id === optimisticId
         ? { ...item, runId: run.id }
@@ -1426,7 +1515,7 @@ export function useAgentSession(
         : current)
       if (!runCompleted) {
         setActiveRunId(run.id)
-        setReasoningByRun((current) => ({ ...current, [run.id]: '' }))
+        setReasoningByRun((current) => current[run.id] !== undefined ? current : { ...current, [run.id]: '' })
       }
       return run.id
     } catch (requestError) {
