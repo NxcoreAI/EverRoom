@@ -84,8 +84,8 @@ const confirmedEntry = (extra: Partial<FaMeetingProjectEntry> = {}): FaMeetingPr
 
 const rowsOf = (parts: Partial<FaLibraryRows> = {}): FaLibraryRows => ({
   profiles: [profile], deals: [deal()], deal_progress: [], deal_tracklog: [], deal_todos: [
-    { id: 'todo-a', deal_id: DEAL, title: '发数据包给澜峰资本', description: '', deadline: at(2), assignees: ['p-lizp'], created_by: null, calendar_event_id: null, created_at: at(-1), updated_at: at(-1), completed: false, completed_at: null, updated_by: null },
-    { id: 'todo-b', deal_id: DEAL, title: '补一份毛利率口径说明', description: '', deadline: at(3), assignees: ['p-lizp'], created_by: null, calendar_event_id: null, created_at: at(-1), updated_at: at(-1), completed: false, completed_at: null, updated_by: null },
+    { id: 'todo-a', deal_id: DEAL, title: '发数据包给澜峰资本', description: '', deadline: at(-2), assignees: ['p-lizp'], created_by: null, calendar_event_id: null, created_at: at(1), updated_at: at(1), completed: false, completed_at: null, updated_by: null },
+    { id: 'todo-b', deal_id: DEAL, title: '补一份毛利率口径说明', description: '', deadline: at(-3), assignees: ['p-lizp'], created_by: null, calendar_event_id: null, created_at: at(1), updated_at: at(1), completed: false, completed_at: null, updated_by: null },
   ], deal_state_changes: [], deal_call_reports: [], calendar_events: [],
   deal_documents: [], deal_closings: [], deal_roadshow_summaries: [], investment_firms: [], investor_contacts: [], custom_options: [], track_categories: [],
   activity_log: [], deal_insights: [], actor: [], investment_events: [], investment_event_rounds: [], watermark_logs: [], ...parts,

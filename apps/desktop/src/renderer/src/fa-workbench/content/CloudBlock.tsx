@@ -15,6 +15,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ArrowUp, ChevronRight, Download, FileText, Folder, FolderOpen, Link2, RefreshCw, Search, Sparkles, Unlink, Upload, X,
 } from 'lucide-react'
+import type { CloudDriveMode } from '../../../../shared/cloud-drive'
 import { useLocale } from '@/i18n/LocaleContext'
 import { showToast } from '@/state/toast'
 import { faMonthDay } from '../format'
@@ -57,10 +58,17 @@ export function CloudBlock({ project }: { project: FaListedProject }) {
   // 速读要把对话区放出来：云盘页和对话区在同一页的骨架下，这个钩子拿到的是这一页的开合。
   const chat = useFaChatOpen()
   const [status, setStatus] = useState<{
-    configured: boolean; baseUrl: string | null; reachable: boolean; username: string | null; error: string | null
+    configured: boolean
+    baseUrl: string | null
+    reachable: boolean
+    username: string | null
+    error: string | null
+    mode?: CloudDriveMode
+    localRoot?: string | null
   } | null>(null)
   const [statusFailed, setStatusFailed] = useState(false)
   const [mount, setMount] = useState<{ drivePath: string; mountedAt: string } | null>(null)
+  const [mountLoaded, setMountLoaded] = useState(false)
   const [mountBusy, setMountBusy] = useState(false)
   const [suggestions, setSuggestions] = useState<SuggestionRow[]>([])
   const [browsePath, setBrowsePath] = useState('/')
@@ -71,6 +79,7 @@ export function CloudBlock({ project }: { project: FaListedProject }) {
   const [picked, setPicked] = useState<ReadonlySet<string>>(new Set())
   const [tick, setTick] = useState(0)
   const [listTick, setListTick] = useState(0)
+  const [syncing, setSyncing] = useState(false)
 
   const refreshStatus = useCallback(() => {
     if (!cloud) return
@@ -85,32 +94,72 @@ export function CloudBlock({ project }: { project: FaListedProject }) {
 
   useEffect(() => { refreshStatus() }, [refreshStatus, tick])
 
-  // 挂载关系和备选目录：连接状态、项目、手动刷新变了都重取。
+  // 自动探测本机坚果云：若已安装且找到同步目录、且用户未主动切回云端，则零配置自动切入本地免限流模式。
   useEffect(() => {
-    if (!cloud || !status?.configured || !status?.reachable) { setMount(null); setSuggestions([]); return }
+    if (!cloud || typeof cloud.detectLocalNutstore !== 'function') return
+    if (status === null) return
     let cancelled = false
-    void cloud.getMount(project.dealId).then((value) => { if (!cancelled) setMount(value) }).catch(() => undefined)
-    void cloud.suggest(project.dealId).then((value) => { if (!cancelled) setSuggestions(value.suggestions) }).catch(() => undefined)
+    void cloud.detectLocalNutstore().then((detected) => {
+      if (cancelled) return
+      const optOut = typeof window !== 'undefined' && window.localStorage.getItem('fa.cloud.preferWebdav') === '1'
+      if (
+        !optOut &&
+        status.mode !== 'local_nutstore' &&
+        status.mode !== 'alist' &&
+        detected.recommendedRoot &&
+        typeof cloud.setLocalNutstoreRoot === 'function'
+      ) {
+        void cloud.setLocalNutstoreRoot(detected.recommendedRoot).then((nextStatus) => {
+          if (!cancelled) {
+            setStatus(nextStatus)
+            setTick((v) => v + 1)
+          }
+        }).catch(() => undefined)
+      }
+    }).catch(() => undefined)
+    return () => { cancelled = true }
+  }, [cloud, status?.mode, status === null])
+
+  // 挂载关系和备选目录：先查本地 SQLite 挂载（0 网络开销）；仅未挂载时才扫描备选目录，避免已挂载项目白打 WebDAV 触发 429。
+  useEffect(() => {
+    if (!cloud || !status?.configured || !status?.reachable) {
+      setMount(null)
+      setMountLoaded(false)
+      setSuggestions([])
+      return
+    }
+    let cancelled = false
+    setMountLoaded(false)
+    void cloud.getMount(project.dealId).then((value) => {
+      if (cancelled) return
+      setMount(value)
+      setBrowsePath(value?.drivePath ?? '/')
+      setQuery('')
+      setPicked(new Set())
+      setMountLoaded(true)
+      if (!value) {
+        void cloud.suggest(project.dealId).then((res) => {
+          if (!cancelled) setSuggestions(res.suggestions)
+        }).catch(() => undefined)
+      } else {
+        setSuggestions([])
+      }
+    }).catch(() => {
+      if (!cancelled) setMountLoaded(true)
+    })
     return () => { cancelled = true }
   }, [cloud, status?.configured, status?.reachable, project.dealId, tick])
 
-  // 挂上以后从挂载目录起步；换项目、换目录时清掉搜索和勾选。
+  // 浏览器：等挂载关系确定后再按真实路径拉目录，避免已挂载项目先多余打一次 list("/")。
   useEffect(() => {
-    setBrowsePath(mount?.drivePath ?? '/')
-    setQuery('')
-    setPicked(new Set())
-  }, [project.dealId, mount?.drivePath])
-
-  // 浏览器：跟着路径走。上传完成后借 listTick 重取。
-  useEffect(() => {
-    if (!cloud || !status?.configured || !status?.reachable) { setEntries(null); return }
+    if (!cloud || !status?.configured || !status?.reachable || !mountLoaded) { setEntries(null); return }
     let cancelled = false
     setEntries(null)
     setEntriesError(null)
     void cloud.list(browsePath).then((value) => { if (!cancelled) setEntries(value.entries) })
       .catch((error) => { if (!cancelled) setEntriesError(error instanceof Error ? error.message : String(error)) })
     return () => { cancelled = true }
-  }, [cloud, status?.configured, status?.reachable, browsePath, listTick])
+  }, [cloud, status?.configured, status?.reachable, mountLoaded, browsePath, listTick])
 
   const applyMount = async (drivePath: string): Promise<void> => {
     if (!cloud || mountBusy) return
@@ -176,6 +225,26 @@ export function CloudBlock({ project }: { project: FaListedProject }) {
   const atRoot = mountRoot !== null && browsePath === mountRoot
   const parentOfBrowse = browsePath === '/' ? null : browsePath.slice(0, browsePath.lastIndexOf('/')) || '/'
 
+  const refreshCloud = (): void => {
+    if (!cloud || !mount || syncing) return
+    setSyncing(true)
+    setTick((value) => value + 1)
+    setListTick((value) => value + 1)
+    window.setTimeout(() => { setSyncing(false) }, 800)
+  }
+
+  const openLocalFolder = async (): Promise<void> => {
+    if (typeof cloud?.openLocalMirror !== 'function' || !mount) return
+    try {
+      const result = await cloud.openLocalMirror(project.dealId)
+      if (!result.opened && result.error) {
+        showToast({ title: result.error, variant: 'error' })
+      }
+    } catch (error) {
+      showToast({ title: error instanceof Error ? error.message : String(error), variant: 'error' })
+    }
+  }
+
   /** 速读：把这份文件交给项目的对话，对话区展开。路径按挂载目录写相对路径，助手的 cloud_drive_read 认这个写法。 */
   const readWithAssistant = (name: string): void => {
     const root = mountRoot ?? ''
@@ -204,6 +273,33 @@ export function CloudBlock({ project }: { project: FaListedProject }) {
     return list
   }, [browsePath, mountRoot])
 
+  const handlePickLocalNutstore = async (): Promise<void> => {
+    if (!cloud || typeof cloud.pickLocalNutstoreRoot !== 'function') return
+    try {
+      const result = await cloud.pickLocalNutstoreRoot()
+      if (!result.selected || !result.status) return
+      if (typeof window !== 'undefined') window.localStorage.removeItem('fa.cloud.preferWebdav')
+      setStatus(result.status)
+      setTick((v) => v + 1)
+      showToast({ title: t('faWorkbench:cloud.localRootEnabled', { path: result.selected }) })
+    } catch (error) {
+      showToast({ title: error instanceof Error ? error.message : String(error), variant: 'error' })
+    }
+  }
+
+  const handleSwitchToCloud = async (): Promise<void> => {
+    if (!cloud || typeof cloud.setLocalNutstoreRoot !== 'function') return
+    try {
+      if (typeof window !== 'undefined') window.localStorage.setItem('fa.cloud.preferWebdav', '1')
+      const nextStatus = await cloud.setLocalNutstoreRoot(null)
+      setStatus(nextStatus)
+      setTick((v) => v + 1)
+      showToast({ title: t('faWorkbench:cloud.switchedToCloud') })
+    } catch (error) {
+      showToast({ title: error instanceof Error ? error.message : String(error), variant: 'error' })
+    }
+  }
+
   if (!cloud) {
     return <div className="fa-cx fa-cx-cbody fa-cloud"><p className="fa-empty">{t('faWorkbench:cloud.unavailable')}</p></div>
   }
@@ -225,7 +321,11 @@ export function CloudBlock({ project }: { project: FaListedProject }) {
   }
 
   if (!status.configured) {
-    return <div className="fa-cx fa-cx-cbody fa-cloud"><p className="fa-empty">{t('faWorkbench:cloud.notConnected')}</p></div>
+    return (
+      <div className="fa-cx fa-cx-cbody fa-cloud">
+        <p className="fa-empty">{t('faWorkbench:cloud.notConnected')}</p>
+      </div>
+    )
   }
   if (!status.reachable) {
     return (
@@ -297,7 +397,7 @@ export function CloudBlock({ project }: { project: FaListedProject }) {
                 className="fa-cloud-iconbtn"
                 title={t('faWorkbench:cloud.downloadAction')}
                 aria-label={t('faWorkbench:cloud.downloadAction')}
-                onClick={() => showToast({ title: t('faWorkbench:cloud.downloadToast', { name: entry.name }) })}
+                onClick={() => void readWithAssistant(entry.name)}
               >
                 <Download aria-hidden="true" strokeWidth={1.8} />
               </button>
@@ -337,10 +437,21 @@ export function CloudBlock({ project }: { project: FaListedProject }) {
           </tr>
         </thead>
         <tbody>
-          {visible === null ? (
+          {entriesError ? (
+            <tr>
+              <td colSpan={5}>
+                <div className="fa-cloud-tablepad">
+                  <FaCxError>{entriesError}</FaCxError>
+                  <div style={{ marginTop: 8 }}>
+                    <FaButton size="sm" icon={<RefreshCw strokeWidth={1.8} />} onClick={() => setListTick((value) => value + 1)}>
+                      {t('faWorkbench:cloud.refresh')}
+                    </FaButton>
+                  </div>
+                </div>
+              </td>
+            </tr>
+          ) : visible === null ? (
             <tr><td colSpan={5}><div className="fa-cloud-tablepad"><FaRowsSkeleton rows={5} /></div></td></tr>
-          ) : entriesError ? (
-            <tr><td colSpan={5}><div className="fa-cloud-tablepad"><FaCxError>{entriesError}</FaCxError></div></td></tr>
           ) : visible.length === 0 ? (
             <tr>
               <td colSpan={5}>
@@ -402,18 +513,38 @@ export function CloudBlock({ project }: { project: FaListedProject }) {
   )
 
   if (mount) {
+    const isLocalNutstore = status.mode === 'local_nutstore'
     return (
       <div className="fa-cx fa-cx-cbody fa-cloud">
         <div className="fa-cloud-strip">
-          <span className="fa-cloud-state" aria-hidden="true" />
+          <span
+            className="fa-cloud-state"
+            aria-hidden="true"
+          />
           <span className="fa-cloud-strip-label">{t('faWorkbench:cloud.mountedAt')}</span>
           <span className="fa-cloud-strip-path">{browsePath}</span>
-          <span className="fa-cloud-strip-date">{faMonthDay(mount.mountedAt)}</span>
           <span className="fa-cloud-strip-acts">
-            <button type="button" className="fa-cloud-stripbtn" onClick={() => setTick((value) => value + 1)} title={t('faWorkbench:cloud.refresh')}>
-              <RefreshCw aria-hidden="true" strokeWidth={1.8} />
-              {t('faWorkbench:cloud.refresh')}
-            </button>
+            {typeof cloud.openLocalMirror === 'function' ? (
+              <button type="button" className="fa-cloud-stripbtn" onClick={() => void openLocalFolder()} title={t('faWorkbench:cloud.openLocalAction')}>
+                <FolderOpen aria-hidden="true" strokeWidth={1.8} />
+                {t('faWorkbench:cloud.openLocalAction')}
+              </button>
+            ) : null}
+            {isLocalNutstore ? (
+              <>
+                <button type="button" className="fa-cloud-stripbtn" onClick={() => void handlePickLocalNutstore()} title={t('faWorkbench:cloud.changeLocalDir')}>
+                  {t('faWorkbench:cloud.changeLocalDir')}
+                </button>
+                <button type="button" className="fa-cloud-stripbtn" onClick={() => void handleSwitchToCloud()} title={t('faWorkbench:cloud.switchToCloud')}>
+                  {t('faWorkbench:cloud.switchToCloud')}
+                </button>
+              </>
+            ) : (
+              <button type="button" className="fa-cloud-stripbtn" disabled={syncing} onClick={() => { refreshCloud() }} title={t('faWorkbench:cloud.refresh')}>
+                <RefreshCw aria-hidden="true" strokeWidth={1.8} className={syncing ? 'is-spin' : undefined} />
+                {t('faWorkbench:cloud.refresh')}
+              </button>
+            )}
             <button type="button" className="fa-cloud-stripbtn" onClick={() => void removeMount()} title={t('faWorkbench:cloud.unmountAction')}>
               <Unlink aria-hidden="true" strokeWidth={1.8} />
               {t('faWorkbench:cloud.unmountAction')}

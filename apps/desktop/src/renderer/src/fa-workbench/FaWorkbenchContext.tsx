@@ -150,6 +150,13 @@ export function useFaResource<T>(key: string | null, load: (() => Promise<T>) | 
  * 工作台的最外层：旧读接口的客户端，加上内容区的数据底座（新表）。名单、内容区、对话区共用这一份数据。
  * 三样都可以由测试和验证页注入；不给就从桌面通道取，主进程和预加载层还是旧版本时如实报不可用。
  */
+const todayListeners = new Set<() => void>()
+
+/** 待办在别处完成、删除或变更时，让首页“今天”视图立刻重取，不等下一次轮询。 */
+export function notifyFaTodayChanged(): void {
+  for (const listener of todayListeners) listener()
+}
+
 export function FaWorkbenchProvider({
   client: injectedClient,
   data: injectedData,
@@ -225,8 +232,13 @@ function FaWorkbenchStateProvider({ client, activePage, children }: { client: Fa
   const refreshSidebar = useCallback(() => { setNonce((value) => value + 1) }, [])
   const [namingProjectId, setNamingProjectId] = useState<string | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
-  // “今天”是第几版：处理了一条待确认项，或者到了下一次定时，就加一，挂着它的地方重取。
+  // “今天”是第几版：处理了一条待确认项、待办变动，或者到了下一次定时，就加一，挂着它的地方重取。
   const [todayVersion, setTodayVersion] = useState(0)
+  useEffect(() => {
+    const bump = () => { setTodayVersion((value) => value + 1) }
+    todayListeners.add(bump)
+    return () => { todayListeners.delete(bump) }
+  }, [])
   const { locale } = useLocale()
   const { state: roomState, setState: setRoomState } = useContextRoomState()
 

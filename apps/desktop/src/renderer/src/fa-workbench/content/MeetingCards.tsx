@@ -14,6 +14,7 @@ import { faMonthDay } from '../format'
 import { recordMarkOf, FA_MEETING_MARK_LABEL, FA_MEETING_MARK_TONE } from '../meeting/model'
 import { FaStatus } from '../primitives'
 import { useFaLibrary } from './FaLibrary'
+import { faDay } from './model'
 
 /** 卡片上最多列几个参会人，多出来的写“等 N 人”。 */
 const PARTICIPANT_LIMIT = 4
@@ -126,9 +127,10 @@ export function MeetingCard({
 function MeetingTodoLinks({ ids, onOpenTodo }: { ids: string[]; onOpenTodo: (todoId: string) => void }) {
   const { t } = useLocale()
   const { rows } = useFaLibrary()
+  const today = faDay(new Date())
   const todos = ids
     .map((id) => rows?.deal_todos.find((row) => row.id === id))
-    .filter((row): row is NonNullable<typeof row> => row !== undefined)
+    .filter((row): row is NonNullable<typeof row> => row !== undefined && !row.completed && faDay(new Date(row.deadline)) >= today)
   if (todos.length === 0) return null
   return (
     <div className="fa-mcard-row">

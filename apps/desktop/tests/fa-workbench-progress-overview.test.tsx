@@ -214,7 +214,7 @@ describe('进展最上面的概览带', () => {
     expect(byClass(renderer, 'fa-cx-inv-card').map(textOf)).toEqual(['已接触3家机构有回复0还没有回复下一步等没有在等的下一步'])
     // 等确认、待办的数在下面那两张卡的标题上（原型里 hero 不再摆这一行）
     expect(byClass(renderer, 'fa-cx-ov-stat')).toHaveLength(0)
-    expect(byClass(renderer, 'fa-label').map(textOf)).toEqual(expect.arrayContaining(['等你确认3', '待办2']))
+    expect(byClass(renderer, 'fa-label').map(textOf)).toEqual(expect.arrayContaining(['等你确认3', '待办1']))
   })
 
   it('有事的数字写在标题上的那张卡，就是下面那一段；段上有 id，能滚过去', async () => {

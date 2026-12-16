@@ -63,8 +63,9 @@ const stillOpen = (deal: FaDeal): boolean => {
  * 看得到的日程：不挂项目的；挂在我参与的项目上的（团队成员、负责人，或者是我建的）。
  * 待办占的那一小时跟着待办走：待办没做完、而且是我的（负责人，或者挂在我参与的项目上）才列出来。
  */
-export function eventsOf(rows: FaLibraryRows): FaEventView[] {
+export function eventsOf(rows: FaLibraryRows, now = new Date()): FaEventView[] {
   const me = meIds(rows)
+  const today = faDay(now)
   const deals = new Map(rows.deals.map((deal) => [deal.id, deal]))
   const todoOfEvent = new Map<string, FaDealTodo>()
   for (const todo of rows.deal_todos) if (todo.calendar_event_id) todoOfEvent.set(todo.calendar_event_id, todo)
@@ -76,7 +77,8 @@ export function eventsOf(rows: FaLibraryRows): FaEventView[] {
     if (row.deal_id && !deal) continue
     if (todo) {
       const owner = deal ?? deals.get(todo.deal_id) ?? null
-      if (todo.completed || !owner || !stillOpen(owner)) continue
+      const expired = faDay(new Date(todo.deadline)) < today
+      if (todo.completed || expired || !owner || !stillOpen(owner)) continue
       if (!list(todo.assignees).some((id) => me.includes(id)) && !isMine(owner, me)) continue
     } else if (deal && (!stillOpen(deal) || !isMine(deal, me))) continue
     const start = new Date(row.start_time)

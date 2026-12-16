@@ -14,6 +14,7 @@ import type {
 } from '../../../../shared/fa-workbench'
 import { useEffect, useRef, useState, type RefObject } from 'react'
 import { FaContentArea } from '../content/FaContentArea'
+import { useFaLibrary } from '../content/FaLibrary'
 import { useFaInboxSettle, useFaWorkbench } from '../FaWorkbenchContext'
 import { FaGeneralTabIcon, FaGeneralTabPage } from '../content/general/FaGeneralTabs'
 import { FaReturnLink } from '../content/general/FaReturnLink'
@@ -187,15 +188,28 @@ export function FaGeneralRail({
   innerRef?: RefObject<HTMLElement>
 }) {
   const { t } = useLocale()
+  const { rows: libraryRows } = useFaLibrary()
   const tab = useFaGeneralTab()
   const listed = useFaProjectList()
   const [busy, setBusy] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const settling = useFaInboxSettle()
   const overdue = sidebar.projects.reduce((sum, project) => sum + project.presence.overdueTasks, 0)
-  // 首页的状态和这一页的“今天到期”清单同一个口径：等你确认的条数，加上到期没做完的待办。
-  // 名单接口的待办读的是旧任务表，和新表的待办对不上，所以待办数从“今天”的数据里取。
-  const dueCount = today ? (today.dueTasks ? today.dueTasks.length : today.dueCount ?? 0) : 0
+  // 首页的状态和这一页的“今天到期”清单同一个口径：等你确认的条数，加上今天到期且未完成、未过期的待办。
+  // 名单接口的待办读的是旧任务表，和新表的待办对不上，所以待办数从“今天”的数据里取，并用实时数据底座过滤已完成项。
+  const liveTodos = libraryRows ? new Map(libraryRows.deal_todos.map((todo) => [todo.id, todo])) : null
+  const dueCount = today
+    ? (today.dueTasks
+        ? today.dueTasks.filter((task) => {
+            if (task.state === 'overdue') return false
+            if (liveTodos) {
+              const live = liveTodos.get(task.id)
+              if (!live || live.completed) return false
+            }
+            return true
+          }).length
+        : (today.dueCount ?? 0))
+    : 0
   const todoCount = sidebar.pendingCount + dueCount
   const todoStatus: 'need' | 'calm' = todoCount > 0 ? 'need' : 'calm'
   const run = async (item: FaInboxItemView, reject: boolean): Promise<boolean> => {

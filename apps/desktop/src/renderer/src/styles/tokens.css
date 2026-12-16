@@ -61,12 +61,8 @@
   --fa-alert-ink: #cf3a40;
   --fa-good-ink: #15804b;
   --fa-sidebar: 248px;
-  /* 侧栏的冷蓝灰三段渐变、两处光晕、分隔线、深色选中项和冰蓝徽标（2026-12-03 用户给的参考示例）。 */
-  --fa-side-bg-top: #ebf1f7;
-  --fa-side-bg-mid: #eff2f6;
-  --fa-side-bg-bottom: #ececf5;
-  --fa-side-glow-top: rgba(218, 233, 248, 0.72);
-  --fa-side-glow-bottom: rgba(226, 224, 244, 0.55);
+  /* 侧栏的冷蓝灰底色（原是三段渐变加两处光晕，2026-12-16 去掉了）、分隔线、深色选中项和冰蓝徽标。 */
+  --fa-side-bg: #eff2f6;
   --fa-side-line: rgba(15, 23, 42, 0.06);
   --fa-side-active: #23262b;
   --fa-side-badge: #dae6f2;

@@ -60,6 +60,8 @@ const pageOf = async (data: FaDataApi, resource: FaResourceName): Promise<FaRow<
   const pageSize = pageSizeOf(resource)
   if (pageSize === undefined) return (await data.list(resource)).items
   const first = await data.list(resource, { pageSize })
+  // 活动记录只取最近一页（ACTIVITY_PAGE 条），不翻页扫整张历史日志表。
+  if (resource === 'activity_log') return first.items
   const out = [...first.items]
   let page = 1
   while (out.length < first.total && out.length < ALL_ROWS_CAP) {

@@ -13,6 +13,7 @@ import { FaMeetingBriefView } from '../meeting/FaMeetingBriefView'
 import { useBriefOpener } from '../meeting/hooks'
 import { TodayMeetings } from '../meeting/TodayMeetings'
 import { FaStatus } from '../primitives'
+import { notifyFaTodayChanged } from '../FaWorkbenchContext'
 import { useFaLibrary, useFaWrite, optionsOf } from './FaLibrary'
 import { listProjects } from './FaProjectList'
 import { FA_STATUS, faShortDay, type FaLife } from './model'
@@ -56,7 +57,16 @@ export function FaGeneralContent({
   const rest = listed.filter((project) => !need.includes(project))
   const pending = pendingItems.filter((item) => item.tier === 'single' || item.tier === 'batch')
   const meetings = today?.meetings ?? []
-  const due = (today?.dueTasks ?? []).filter((task) => !done.has(task.id))
+  const todoMap = rows ? new Map(rows.deal_todos.map((todo) => [todo.id, todo])) : null
+  const due = (today?.dueTasks ?? []).filter((task) => {
+    if (done.has(task.id)) return false
+    if (task.state === 'overdue') return false
+    if (todoMap) {
+      const live = todoMap.get(task.id)
+      if (!live || live.completed) return false
+    }
+    return true
+  })
   /** 每种状态各有几个项目、几个要你处理、最近动过的几个名字：圆饼按这个画。 */
   const counts: Record<FaLife, number> = { leads: 0, pitch: 0, run: 0, follow: 0, hold: 0, won: 0, lose: 0, pass: 0 }
   const pendingByLife: Record<FaLife, number> = { leads: 0, pitch: 0, run: 0, follow: 0, hold: 0, won: 0, lose: 0, pass: 0 }
@@ -77,6 +87,7 @@ export function FaGeneralContent({
     setDone((current) => new Set(current).add(task.id))
     showToast({ title: t('faWorkbench:general.doneToast') })
     reload()
+    notifyFaTodayChanged()
   }
 
   if (brief.eventId) return <FaMeetingBriefView eventId={brief.eventId} onBack={brief.back} />

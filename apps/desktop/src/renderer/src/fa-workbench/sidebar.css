@@ -19,27 +19,23 @@
 
 /* ===== 底色 ===== */
 
-/* 三段式冷色渐变：顶部雾霾冰蓝、中部冷云灰、底部冷薰衣草灰。
-   两处光晕：左上冰蓝、右下淡紫。右边一道 1 像素极淡分隔线；顶部一条白色内高光，让边缘像玻璃。 */
+/* 底色：一整块冷的浅蓝灰。右边一道 1 像素极淡分隔线；顶部一条白色内高光，让边缘像玻璃。 */
 .sidebar.fa-sidebar {
   width: var(--fa-sidebar);
   padding: 0;
-  background:
-    radial-gradient(120% 45% at 15% 0%, var(--fa-side-glow-top) 0%, rgba(235, 241, 247, 0) 70%),
-    radial-gradient(110% 40% at 85% 100%, var(--fa-side-glow-bottom) 0%, rgba(236, 236, 245, 0) 72%),
-    linear-gradient(180deg, var(--fa-side-bg-top) 0%, var(--fa-side-bg-mid) 52%, var(--fa-side-bg-bottom) 100%);
+  background: var(--fa-side-bg);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.65), inset -1px 0 0 var(--fa-side-line);
   color: var(--fa-side-ink);
   font: 400 14px/1.6 var(--fa-font);
   -webkit-font-smoothing: antialiased;
 }
 
-/* 出顶栏时（Windows、文稿标签页），顶栏左段接上侧栏顶部的颜色和那道分隔线；
+/* 出顶栏时（Windows、文稿标签页），顶栏左段接上侧栏的颜色和那道分隔线；
    主区那一段仍是画布色。 */
 .app-shell[data-shell='fa'][data-fa-bare='false'] .topbar {
   background:
     linear-gradient(90deg, transparent 0 calc(var(--nav-width) - 1px), var(--fa-side-line) calc(var(--nav-width) - 1px) var(--nav-width), transparent var(--nav-width)),
-    linear-gradient(90deg, var(--fa-side-bg-top) 0 var(--nav-width), var(--bg) var(--nav-width));
+    linear-gradient(90deg, var(--fa-side-bg) 0 var(--nav-width), var(--bg) var(--nav-width));
 }
 
 /* ===== 顶部：收起、搜索、新建 ===== */
@@ -115,7 +111,7 @@
 
 /* 导航项：36 像素高的圆角条，图标和文字同色；当前这一项是深色胶囊配白字和一层浅投影。 */
 .fa-side-tab {
-  --fa-ring: var(--fa-side-bg-mid);
+  --fa-ring: var(--fa-side-bg);
   display: flex;
   width: 100%;
   height: 36px;
@@ -249,7 +245,7 @@
 
 /* 名单行：徽标、两行文字、右侧项目状态。平时透明，悬停浮出一层白，选中是一块更实的白。 */
 .fa-row {
-  --fa-ring: var(--fa-side-bg-mid);
+  --fa-ring: var(--fa-side-bg);
   display: grid;
   width: 100%;
   min-height: 46px;
@@ -679,7 +675,7 @@
   padding-left: max(var(--nav-width), 80px);
   background:
     linear-gradient(90deg, transparent 0 calc(var(--nav-width) - 1px), var(--fa-side-line) calc(var(--nav-width) - 1px) var(--nav-width), transparent var(--nav-width)),
-    linear-gradient(90deg, var(--fa-side-bg-top) 0 var(--nav-width), var(--bg) var(--nav-width));
+    linear-gradient(90deg, var(--fa-side-bg) 0 var(--nav-width), var(--bg) var(--nav-width));
 }
 
 /* 顶部那一行不放按钮。不出顶栏时它仍是拖动窗口的区域，高度照旧，卡片紧跟在红绿灯下面。 */
@@ -780,7 +776,7 @@
   place-items: center;
   border-radius: 16px;
   background: none;
-  --fa-ring: var(--fa-side-bg-mid);
+  --fa-ring: var(--fa-side-bg);
 }
 
 .app-shell[data-fa-nav='rail'][data-fa-bare='false'] .fa-row[data-general] {

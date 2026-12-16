@@ -7,6 +7,7 @@
 import { useRef, useState } from 'react'
 import { useLocale } from '@/i18n/LocaleContext'
 import type { FaDealTodo } from '../../../../shared/fa-data'
+import { notifyFaTodayChanged } from '../FaWorkbenchContext'
 import type { FaListedProject } from './FaProjectList'
 import { meKey, personName, useFaLibrary, useFaWrite } from './FaLibrary'
 import { faDayBucket, faMonthDayTime } from '../format'
@@ -63,6 +64,7 @@ export function TodoSection({ project }: { project: FaListedProject }) {
   const [quick, setQuick] = useState('')
   const [when, setWhen] = useState<QuickWhen>('today')
   const [editing, setEditing] = useState<string | null>(null)
+  const [showExpired, setShowExpired] = useState(false)
   const [showDone, setShowDone] = useState(false)
   const [deleting, setDeleting] = useState<string | null>(null)
   const quickRef = useRef<HTMLInputElement>(null)
@@ -71,6 +73,8 @@ export function TodoSection({ project }: { project: FaListedProject }) {
   const open = openTodos(todos)
   const done = todos.filter((todo) => todo.completed)
   const now = new Date()
+  const expired = open.filter((todo) => bucketOf(todo.deadline, now).bucket === 'late')
+  const active = open.filter((todo) => bucketOf(todo.deadline, now).bucket !== 'late')
 
   const add = () => {
     const title = quick.trim()
@@ -84,6 +88,7 @@ export function TodoSection({ project }: { project: FaListedProject }) {
       })
       rowsApi.apply('deal_todos', saved)
       reload()
+      notifyFaTodayChanged()
     })
     setQuick('')
     quickRef.current?.focus()
@@ -104,6 +109,7 @@ export function TodoSection({ project }: { project: FaListedProject }) {
       const saved = await data.update('deal_todos', todo.id, { completed: !todo.completed })
       rowsApi.apply('deal_todos', saved)
       reload()
+      notifyFaTodayChanged()
     })
   }
 
@@ -154,7 +160,7 @@ export function TodoSection({ project }: { project: FaListedProject }) {
           <button type="button" className="fa-pt-iconbtn" aria-label={t('faWorkbench:todo.edit')} onClick={() => { setEditing(todo.id) }}>改</button>
           {deleting === todo.id ? (
             <FaConfirm text={t('faWorkbench:todo.deleteConfirm')} onOk={() => {
-              void write.run(async (data, rowsApi) => { await data.remove('deal_todos', todo.id); rowsApi.drop('deal_todos', todo.id); reload() })
+              void write.run(async (data, rowsApi) => { await data.remove('deal_todos', todo.id); rowsApi.drop('deal_todos', todo.id); reload(); notifyFaTodayChanged() })
               setDeleting(null)
             }} onCancel={() => { setDeleting(null) }} />
           ) : (
@@ -165,12 +171,12 @@ export function TodoSection({ project }: { project: FaListedProject }) {
     )
   }
 
-  const groups: Array<{ key: Bucket; items: FaDealTodo[] }> = (['late', 'today', 'week', 'later'] as const)
-    .map((key) => ({ key, items: open.filter((todo) => bucketOf(todo.deadline, now).bucket === key) }))
+  const groups: Array<{ key: Bucket; items: FaDealTodo[] }> = (['today', 'week', 'later'] as const)
+    .map((key) => ({ key, items: active.filter((todo) => bucketOf(todo.deadline, now).bucket === key) }))
     .filter((group) => group.items.length)
 
   return (
-    <FaSection title={t('faWorkbench:todo.title')} count={open.length}>
+    <FaSection title={t('faWorkbench:todo.title')} count={active.length}>
       <div className="fa-pt-todos">
         <div className="fa-pt-qa">
           <input
@@ -200,10 +206,16 @@ export function TodoSection({ project }: { project: FaListedProject }) {
             {t('faWorkbench:todo.emptyHint')}
           </div>
         )}
-        {showDone ? <div className="fa-pt-tg"><i aria-hidden="true" />{t('faWorkbench:todo.groupDone')}</div> : null}
+        {showExpired && expired.length > 0 ? <div className="fa-pt-tg fa-pt-is-late"><i aria-hidden="true" />{t(BUCKET_LABEL.late)}</div> : null}
+        {showExpired ? expired.map(row) : null}
+        {showDone && done.length > 0 ? <div className="fa-pt-tg"><i aria-hidden="true" />{t('faWorkbench:todo.groupDone')}</div> : null}
         {showDone ? done.map(row) : null}
         <div className="fa-pt-todo-foot">
-          {done.length > 0 ? <FaLink onClick={() => { setShowDone(!showDone) }}>{showDone ? t('faWorkbench:todo.hideDone') : t('faWorkbench:todo.showDone', { n: done.length })}</FaLink> : <span />}
+          <span>
+            {expired.length > 0 ? <FaLink onClick={() => { setShowExpired(!showExpired) }}>{showExpired ? t('faWorkbench:todo.hideExpired') : t('faWorkbench:todo.showExpired', { n: expired.length })}</FaLink> : null}
+            {expired.length > 0 && done.length > 0 ? ' · ' : null}
+            {done.length > 0 ? <FaLink onClick={() => { setShowDone(!showDone) }}>{showDone ? t('faWorkbench:todo.hideDone') : t('faWorkbench:todo.showDone', { n: done.length })}</FaLink> : null}
+          </span>
           <span className="fa-pt-faint">{t('faWorkbench:todo.footNote')}</span>
         </div>
       </div>
