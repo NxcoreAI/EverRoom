@@ -351,7 +351,9 @@ export class FaDataService {
       afterUpdate(ctx, resource, before, selectById(db, resource, id)!, patch);
       const saved = selectById(db, resource, id)!;
       const changes = changesOf(comparableFields(resource), before, saved);
-      logActivity(ctx, { resource: resource.name, recordId: id, action: "update", dealId: dealIdOf(resource, saved), changes });
+      if (changes.length > 0 || context.origin !== "cloud") {
+        logActivity(ctx, { resource: resource.name, recordId: id, action: "update", dealId: dealIdOf(resource, saved), changes });
+      }
       this.notify(ctx, { action: "update", resource: resource.name, recordId: id, dealId: dealIdOf(resource, saved), before, after: saved, changes });
       return saved;
     }, context);

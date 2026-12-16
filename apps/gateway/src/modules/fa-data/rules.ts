@@ -596,7 +596,7 @@ export function afterCreate(ctx: FaRuleContext, resource: FaResource, row: FaRow
       startItem(ctx, String(row.id), "项目获取与登记");
       return null;
     case "deal_todos": {
-      if (row.calendar_event_id) return null;
+      if (row.completed === true || row.calendar_event_id) return null;
       const eventId = createTodoEvent(ctx, row);
       const patch: FaRow = { calendar_event_id: eventId };
       updateRow(ctx.db, resource, String(row.id), patch);
@@ -683,15 +683,28 @@ export function afterUpdate(ctx: FaRuleContext, resource: FaResource, before: Fa
     case "watermark_logs":
       syncTracklogFromWatermark(ctx, after);
       break;
-    case "deal_todos":
-      if (after.calendar_event_id && ["title", "deadline", "assignees"].some((field) => field in patch)) {
-        const dealId = String(after.deal_id);
+    case "deal_todos": {
+      const dealId = String(after.deal_id);
+      if (patch.completed === true && after.calendar_event_id) {
+        const eventId = String(after.calendar_event_id);
+        deleteRow(ctx.db, resourceOf("calendar_events"), eventId);
+        updateRow(ctx.db, resource, String(after.id), { calendar_event_id: null });
+        logActivity(ruleContext(ctx), { resource: "calendar_events", recordId: eventId, action: "delete", dealId });
+        break;
+      }
+      if (patch.completed === false && !after.calendar_event_id) {
+        const eventId = createTodoEvent(ctx, after);
+        updateRow(ctx.db, resource, String(after.id), { calendar_event_id: eventId });
+        break;
+      }
+      if (after.calendar_event_id && !after.completed && ["title", "deadline", "assignees"].some((field) => field in patch)) {
         const dealName = text(selectById(ctx.db, resourceOf("deals"), dealId)?.short_name) || dealId;
         const events = resourceOf("calendar_events");
         updateRow(ctx.db, events, String(after.calendar_event_id), { ...todoEventValues(ctx, after, dealName), updated_at: at(ctx.now) });
         logActivity(ruleContext(ctx), { resource: "calendar_events", recordId: String(after.calendar_event_id), action: "update", dealId });
       }
       break;
+    }
     default:
       break;
   }

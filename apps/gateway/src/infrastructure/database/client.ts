@@ -351,7 +351,8 @@ function repairIncompleteRoomDuplicateMigration(
 
 /** 0110 的两条 ADD COLUMN 中间有语句断点；升级库在断点处被打断时，
  * 迁移游标已记成已应用，但后一列缺失，查询按列名读会报 no such column。
- * 按 PRAGMA 探测补齐，语义与其它 additive 修复一致。 */
+ * 必须在 migrate() 之后跑（不能在 migrate() 之前把 0110 的时间戳提前插进
+ * __drizzle_migrations，否则 Drizzle 会以为游标已越过 0107/0108/0109 而静默跳过它们）。 */
 function repairIncompleteFaSummaryStepTodosMigration(
   sqlite: Database.Database,
   migrationsDir: string,
@@ -371,6 +372,45 @@ function repairIncompleteFaSummaryStepTodosMigration(
     runAdditiveMigrationIdempotently(sqlite, migrationsDir, entry.tag!);
     recordMigration(sqlite, migrationsDir, entry);
   })();
+}
+
+/** 1.3.0 升级库补偿：此前 repairIncompleteFaSummaryStepTodosMigration 在 migrate() 之前
+ * 提前插入了 0110 的时间戳，导致从 1.2.0 升级到 1.3.0 的老库跳过了 0107（project_cloud_mounts）、
+ * 0108（fa_deal_documents.is_current）与 0109（fa_money_canonical）。
+ * 这里按实际表/列与 __drizzle_migrations 记录幂等补齐。 */
+function repairSkippedFa130Migrations(
+  sqlite: Database.Database,
+  migrationsDir: string,
+): void {
+  const hasTable = (name: string) => Boolean(sqlite.prepare(
+    "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ? LIMIT 1",
+  ).get(name));
+  const hasColumn = (table: string, column: string) => hasTable(table) && new Set(
+    (sqlite.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>).map((row) => row.name),
+  ).has(column);
+  if (!hasTable("__drizzle_migrations")) return;
+
+  const entries = readMigrationJournal(migrationsDir);
+  const hasRecorded = (when: number) => Boolean(sqlite.prepare(
+    "SELECT 1 FROM __drizzle_migrations WHERE created_at = ? LIMIT 1",
+  ).get(when));
+
+  const applyAndRecord = (tag: string, shouldApply: () => boolean) => {
+    const entry = entries.find((item) => item.tag === tag);
+    if (!entry?.tag || typeof entry.when !== "number") return;
+    if (!shouldApply()) return;
+    sqlite.transaction(() => {
+      runAdditiveMigrationIdempotently(sqlite, migrationsDir, entry.tag!);
+      recordMigration(sqlite, migrationsDir, entry);
+    })();
+  };
+
+  applyAndRecord("0107_project_cloud_mounts", () => !hasTable("project_cloud_mounts"));
+  applyAndRecord("0108_fa_document_current", () => hasTable("fa_deal_documents") && !hasColumn("fa_deal_documents", "is_current"));
+  applyAndRecord("0109_fa_money_canonical", () => {
+    const entry = entries.find((item) => item.tag === "0109_fa_money_canonical");
+    return hasTable("fa_projects") && typeof entry?.when === "number" && !hasRecorded(entry.when);
+  });
 }
 
 /** Adopt late development migrations when their complete schema was already
@@ -598,7 +638,6 @@ export function createDatabase(databasePath: string, migrationsDir: string): Dat
   adoptPreMergeContextRoomMigrations(sqlite, migrationsDir);
   repairContextRoomSchema(sqlite);
   repairWritingStyleUserContentColumns(sqlite);
-  repairIncompleteFaSummaryStepTodosMigration(sqlite, migrationsDir);
   // Compatibility repairs may create file_entries from the current schema,
   // including source_path, before the canonical additive migration runs.
   // Apply/record it idempotently so Drizzle never repeats ADD COLUMN.
@@ -625,8 +664,24 @@ export function createDatabase(databasePath: string, migrationsDir: string): Dat
     runAdditiveMigrationIdempotently(sqlite, migrationsDir, importBatchForceNewEntry.tag!);
     recordMigration(sqlite, migrationsDir, importBatchForceNewEntry);
   }
+  // repairContextRoomSchema 可能已在 migrate 前补齐 documents.origin，避免 Drizzle 重复执行 ADD COLUMN。
+  const documentOriginEntry = readMigrationJournal(migrationsDir)
+    .find((item) => item.tag === "0064_document_origin");
+  const hasDocumentsTable = Boolean(sqlite.prepare(
+    "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'documents' LIMIT 1",
+  ).get());
+  if (documentOriginEntry && hasMigrationTable && hasDocumentsTable) {
+    const docColumns = new Set(
+      (sqlite.prepare("PRAGMA table_info(documents)").all() as Array<{ name: string }>).map((row) => row.name),
+    );
+    if (docColumns.has("origin")) {
+      recordMigration(sqlite, migrationsDir, documentOriginEntry);
+    }
+  }
   const db = drizzle(sqlite, { schema });
   migrate(db, { migrationsFolder: migrationsDir });
+  repairSkippedFa130Migrations(sqlite, migrationsDir);
+  repairIncompleteFaSummaryStepTodosMigration(sqlite, migrationsDir);
   // 指令表迁移须在 migrate 之后：老库的 writing_style_user_content 由
   // migrate 创建，先迁移会把旧指令丢进不存在的表。
   migrateLegacyWritingStyleDirectives(sqlite);

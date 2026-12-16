@@ -352,9 +352,10 @@ function mergeCloudRow(runner: FaDb, resource: string, row: FaRow): void {
 /**
  * 整表拉下来的一行走真实的写入接口：动态里留一行（云端为准改掉了哪一条），本地的规则跟着跑
  * （例如云端先把项目收了、再下来一条自动待办，规则照常给它建日程）。来路记“云端”，观察点不放它进箱。
- * 返回 false 表示这一行走不了接口（接口不收这一列之类的），调用方退回直接写库。
+ * 返回 "unchanged" 表示本地已是同样内容，跳过写入避免重复写库和刷屏空动态；
+ * 返回 "fallback" 表示这一行走不了接口（接口不收这一列之类的），调用方退回直接写库。
  */
-function writeCloudRow(service: FaDataService, runner: FaDb, resource: string, row: FaRow): boolean {
+function writeCloudRow(service: FaDataService, runner: FaDb, resource: string, row: FaRow): "written" | "unchanged" | "fallback" {
   const def = resourceOf(resource);
   const id = String(row.id);
   const patch = cloudAsApi(resource, Object.fromEntries(
@@ -363,7 +364,12 @@ function writeCloudRow(service: FaDataService, runner: FaDb, resource: string, r
   ));
   if (resource === "deals" && !patch.room_id) patch.room_id = `fa-deal-${id}`;
   try {
-    if (service.exists(resource, id)) {
+    const existing = selectById(runner, def, id);
+    if (existing) {
+      const hasChange = Object.entries(patch).some(([key, value]) =>
+        value !== undefined && JSON.stringify(existing[key] ?? null) !== JSON.stringify(value ?? null),
+      );
+      if (!hasChange) return "unchanged";
       service.update(resource, id, patch, { origin: "cloud" });
     } else {
       // 项目先有自己的房间，接口才收这一行（和直接写库的做法一样）。
@@ -378,9 +384,9 @@ function writeCloudRow(service: FaDataService, runner: FaDb, resource: string, r
       }
       service.create(resource, { ...patch, id }, { origin: "cloud" });
     }
-    return true;
+    return "written";
   } catch {
-    return false;
+    return "fallback";
   }
 }
 
@@ -444,8 +450,9 @@ export async function pullResource(
         cloudIds.add(String(row.id));
         if (pendingIds.has(String(row.id))) continue;
         if (service) {
-          const written = writeCloudRow(service, runner, resource, row);
-          if (written) {
+          const outcome = writeCloudRow(service, runner, resource, row);
+          if (outcome === "unchanged") continue;
+          if (outcome === "written") {
             summary.upserted += 1;
             continue;
           }

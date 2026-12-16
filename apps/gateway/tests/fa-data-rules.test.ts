@@ -456,4 +456,22 @@ describe("FA 内容区规则：活动记录和删项目", () => {
     expect(test.service.list("activity_log", { deal_id: id }).items[0]).toMatchObject({ resource: "deals", action: "delete", source: "human" });
     expect(codeOf(attempt(() => test.service.get("deals", id)))).toBe("record_not_found");
   });
+
+  it("待办标记完成后删除占用的日程，改回未完成时补建回来", () => {
+    const deal = createProject(test, "proj-todo-complete-cal", "待办完成项目");
+    const dealId = String(deal.id);
+    const created = test.service.create("deal_todos", { deal_id: dealId, title: "发送数据室链接", deadline: offset(24) });
+    const eventId = String(created.calendar_event_id);
+    expect(eventId).toBeTruthy();
+    expect(test.service.get("calendar_events", eventId)).toBeTruthy();
+
+    test.service.update("deal_todos", String(created.id), { completed: true });
+    expect(test.service.get("deal_todos", String(created.id)).calendar_event_id).toBeNull();
+    expect(codeOf(attempt(() => test.service.get("calendar_events", eventId)))).toBe("record_not_found");
+
+    test.service.update("deal_todos", String(created.id), { completed: false });
+    const reopened = test.service.get("deal_todos", String(created.id));
+    expect(typeof reopened.calendar_event_id).toBe("string");
+    expect(test.service.get("calendar_events", String(reopened.calendar_event_id))).toBeTruthy();
+  });
 });

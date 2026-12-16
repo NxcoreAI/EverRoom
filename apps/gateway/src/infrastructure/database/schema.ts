@@ -2846,7 +2846,10 @@ export const faExtActivityLog = sqliteTable(
     evidence: faObject<unknown>("evidence"),
     createdAt: faAt("created_at").notNull().$defaultFn(() => new Date()),
   },
-  (table) => [index("fa_ext_activity_log_deal_idx").on(table.dealId, table.createdAt)],
+  (table) => [
+    index("fa_ext_activity_log_deal_idx").on(table.dealId, table.createdAt),
+    index("fa_ext_activity_log_created_idx").on(table.createdAt),
+  ],
 );
 
 /**
@@ -4440,3 +4443,4 @@ export const projectCloudMounts = sqliteTable(
       .$defaultFn(() => new Date()),
   },
 );
+

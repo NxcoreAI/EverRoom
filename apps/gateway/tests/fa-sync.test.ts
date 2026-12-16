@@ -260,9 +260,13 @@ describe("FA 云端同步：拉取", () => {
     expect(activity?.source).toBe("human");
     // 观察点挂着也不进箱：不然下一轮把云端自己的行又推回去。
     test.service.observeWrites(observer());
-    await pullResource(test.db, cloud, "deals", undefined, test.service);
+    const repeat = await pullResource(test.db, cloud, "deals", undefined, test.service);
+    expect(repeat.upserted).toBe(0);
     const outbox = test.connection.prepare("select count(*) as n from fa_sync_outbox where resource = 'deals'").get() as { n: number };
     expect(outbox.n).toBe(0);
+    // 无字段变化的重复拉取不写空 update 动态。
+    const emptyUpdates = test.connection.prepare("select count(*) as n from fa_ext_activity_log where resource = 'deals' and record_id = '11111111-2222-4333-8444-555555555555' and action = 'update'").get() as { n: number };
+    expect(emptyUpdates.n).toBe(0);
   });
 
   it("金额过一次云端不变：本地库里万元，推上去万元，拉回来还是万元，接口读出来是元", async () => {

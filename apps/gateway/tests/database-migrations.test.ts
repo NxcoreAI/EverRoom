@@ -12,6 +12,25 @@ afterEach(async () => {
   ));
 });
 
+async function buildLegacyMigrationsDir(
+  parentDir: string,
+  sourceMigrationsDir: string,
+  upToTag: string,
+): Promise<string> {
+  const legacyDir = join(parentDir, `legacy-migrations-${upToTag}`);
+  await mkdir(join(legacyDir, "meta"), { recursive: true });
+  const journal = JSON.parse(
+    await readFile(join(sourceMigrationsDir, "meta", "_journal.json"), "utf8"),
+  ) as { version: string; dialect: string; entries: Array<{ tag: string; when: number }> };
+  const cutoffIdx = journal.entries.findIndex((entry) => entry.tag === upToTag);
+  const entries = cutoffIdx >= 0 ? journal.entries.slice(0, cutoffIdx + 1) : journal.entries;
+  await Promise.all(entries.map((entry) =>
+    copyFile(join(sourceMigrationsDir, `${entry.tag}.sql`), join(legacyDir, `${entry.tag}.sql`)),
+  ));
+  await writeFile(join(legacyDir, "meta", "_journal.json"), JSON.stringify({ ...journal, entries }));
+  return legacyDir;
+}
+
 describe("database migrations", () => {
   it("repairs room duplicate tables skipped by an advanced migration cursor", async () => {
     const dataDir = await mkdtemp(join(tmpdir(), "nxcore-room-duplicates-migration-test-"));
@@ -141,7 +160,8 @@ describe("database migrations", () => {
     temporaryDirectories.push(dataDir);
     const databasePath = join(dataDir, "gateway.sqlite");
     const migrationsDir = resolve("drizzle");
-    const beforeMerge = createDatabase(databasePath, migrationsDir);
+    const legacyMigrationsDir = await buildLegacyMigrationsDir(dataDir, migrationsDir, "0043_stale_vargas");
+    const beforeMerge = createDatabase(databasePath, legacyMigrationsDir);
     beforeMerge.sqlite.prepare(
       "INSERT INTO room_relations (id, room_a_id, room_b_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?)",
     ).run("relation-1", "room-a", "room-b", 1, 1);
@@ -188,7 +208,8 @@ describe("database migrations", () => {
     temporaryDirectories.push(dataDir);
     const databasePath = join(dataDir, "gateway.sqlite");
     const migrationsDir = resolve("drizzle");
-    const beforeMerge = createDatabase(databasePath, migrationsDir);
+    const legacyMigrationsDir = await buildLegacyMigrationsDir(dataDir, migrationsDir, "0043_stale_vargas");
+    const beforeMerge = createDatabase(databasePath, legacyMigrationsDir);
     const now = Date.now();
     const content = JSON.stringify({
       type: "doc",
@@ -578,5 +599,40 @@ describe("database migrations", () => {
       { id: "session-1", room_id: "room-1" },
     ]);
     upgraded.sqlite.close();
+  });
+
+  it("repairs 1.3.0 upgraded databases whose 0107/0108/0109 migrations were skipped by 0110 cursor jump", async () => {
+    const tempDir = await mkdtemp(join(tmpdir(), "nxcore-fa130-repair-"));
+    temporaryDirectories.push(tempDir);
+    const databasePath = join(tempDir, "gateway.sqlite");
+    const currentMigrationsDir = join(process.cwd(), "drizzle");
+
+    // 1. 先正常建库，再模拟 1.3.0 升级故障现场：0110/0111 已记入 __drizzle_migrations，
+    //    但 0107（project_cloud_mounts）与 0108（fa_deal_documents.is_current）被跳过。
+    const initial = createDatabase(databasePath, currentMigrationsDir);
+    const journal = JSON.parse(await readFile(join(currentMigrationsDir, "meta", "_journal.json"), "utf8")) as {
+      entries: Array<{ tag: string; when: number }>;
+    };
+    const skippedTags = new Set(["0107_project_cloud_mounts", "0108_fa_document_current", "0109_fa_money_canonical"]);
+    for (const entry of journal.entries) {
+      if (skippedTags.has(entry.tag)) {
+        initial.sqlite.prepare("DELETE FROM __drizzle_migrations WHERE created_at = ?").run(entry.when);
+      }
+    }
+    initial.sqlite.exec("DROP TABLE project_cloud_mounts");
+    initial.sqlite.exec("ALTER TABLE fa_deal_documents DROP COLUMN is_current");
+    initial.sqlite.close();
+
+    // 2. 重启网关建库：repairSkippedFa130Migrations 必须幂等补回表与列。
+    const repaired = createDatabase(databasePath, currentMigrationsDir);
+    const hasMountsTable = Boolean(repaired.sqlite.prepare(
+      "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'project_cloud_mounts' LIMIT 1",
+    ).get());
+    expect(hasMountsTable).toBe(true);
+    const docCols = new Set(
+      (repaired.sqlite.prepare("PRAGMA table_info(fa_deal_documents)").all() as Array<{ name: string }>).map((r) => r.name),
+    );
+    expect(docCols.has("is_current")).toBe(true);
+    repaired.sqlite.close();
   });
 });
