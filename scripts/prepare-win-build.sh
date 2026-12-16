@@ -20,10 +20,14 @@ dest="$build_root/win"
 
 echo "复制 $src -> $dest"
 mkdir -p "$dest"
+# 排除写成带根锚点的路径：不带锚点的 --exclude dist 会连 node_modules 里每个依赖的 dist 一起挡掉，
+# 构建时解析 import 会失败。
 rsync -a \
-  --exclude release --exclude out --exclude dist --exclude release-local \
-  --exclude .git --exclude .env --exclude .env.signing --exclude .env.release \
-  --exclude .claude --exclude .win-native \
+  --exclude '/release' --exclude '/out' --exclude '/dist' --exclude '/release-local' \
+  --exclude '/apps/desktop/release' --exclude '/apps/desktop/out' \
+  --exclude '/apps/gateway/dist' \
+  --exclude '/.git' --exclude '/.env' --exclude '/.env.signing' --exclude '/.env.release' \
+  --exclude '/.claude' --exclude '/.win-native' \
   "$src/" "$dest/"
 cp -f "$src/.env" "$dest/.env" 2>/dev/null || true
 
