@@ -229,6 +229,7 @@ export function filesRoutes(
             202: Type.Object({
               fileEntryId: Type.String(), fileVersionId: Type.String(), jobId: Type.String(),
               contentHash: Type.String(), blobDeduped: Type.Boolean(), versionDeduped: Type.Boolean(),
+              originalName: Type.Optional(Type.String()),
             }),
             400: Type.Object({ error: Type.String() }),
           },
@@ -283,6 +284,7 @@ export function filesRoutes(
             202: Type.Object({
               fileEntryId: Type.String(), fileVersionId: Type.String(), jobId: Type.String(),
               contentHash: Type.String(), blobDeduped: Type.Boolean(), versionDeduped: Type.Boolean(),
+              originalName: Type.Optional(Type.String()),
             }),
             400: Type.Object({ error: Type.String() }),
             413: Type.Object({ error: Type.String() }),

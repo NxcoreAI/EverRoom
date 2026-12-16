@@ -64,6 +64,7 @@ export interface FileImportAcceptedDto {
   contentHash: string
   blobDeduped: boolean
   versionDeduped: boolean
+  originalName?: string
 }
 
 /** 统一导入的每份文件结果（导入对话框逐行展示）。 */

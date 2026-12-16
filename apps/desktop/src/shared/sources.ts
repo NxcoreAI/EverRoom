@@ -1294,6 +1294,7 @@ export interface NxcoreDesktopApi {
     skillsBundleStatus(): Promise<import('./agent-access').AgentAccessSkillsBundleStatusDto>
     exportSkillsBundle(): Promise<import('./agent-access').AgentAccessSkillsBundleStatusDto>
     openSkillsBundleFolder(): Promise<import('./agent-access').AgentAccessOpenSkillsBundleOutcomeDto>
+    downloadSkillsBundle(): Promise<import('./agent-access').AgentAccessDownloadSkillsBundleOutcomeDto>
   }
   slides: {
     pageImagesStatus(documentId: string): Promise<import('./slides').SlidesPageImagesStatus | null>

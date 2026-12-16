@@ -411,10 +411,31 @@ export class FilesGatewayBridge {
     return result.storagePath
   }
 
-  /** 使用操作系统为该文件类型配置的默认查看器打开文件本体。 */
-  async openOriginal(fileId: string): Promise<void> {
+  /**
+   * 使用操作系统为该文件类型配置的默认查看器打开文件本体。
+   * CAS 对象库路径（files/sha256/...）没有扩展名，直接交给系统预览器会无法识别文件类型；
+   * 缺少扩展名时先按原始文件名复制到临时预览目录再打开（避免污染只读 CAS 对象）。
+   */
+  async openOriginal(fileId: string, originalName?: string): Promise<void> {
     const storagePath = await this.storagePath(fileId)
-    const error = await shell.openPath(storagePath)
+    let openTarget = storagePath
+    if (!extname(storagePath)) {
+      let resolvedName = originalName?.trim() || ''
+      if (!resolvedName) {
+        const entry = await this.catalogEntry(fileId).catch(() => null)
+        resolvedName = entry?.originalName?.trim() || ''
+      }
+      if (resolvedName && extname(resolvedName)) {
+        const safeName = resolvedName.replace(/[/\\:*?"<>|]/g, '_').trim() || 'file'
+        const hashKey = basename(storagePath).replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 16) || 'blob'
+        const dir = join(tmpdir(), 'perago-open', hashKey)
+        await mkdir(dir, { recursive: true })
+        const staged = join(dir, safeName)
+        await copyFile(storagePath, staged)
+        openTarget = staged
+      }
+    }
+    const error = await shell.openPath(openTarget)
     if (error) throw new Error(error)
   }
 

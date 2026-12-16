@@ -9,7 +9,7 @@ import { tiptapToMarkdown } from './tiptapMarkdown'
  * 交给系统应用按本地文件库编号打开；打不开就如实提示，不当成功。
  */
 export function openLibraryFile(fileId: string, originalName?: string): void {
-  void window.nxcore?.files?.openOriginal(fileId, originalName).catch((error: unknown) => {
+  void window.nxcore?.files?.openOriginal(fileId, originalName, undefined, { external: true }).catch((error: unknown) => {
     showToast({
       title: '打不开这份文件',
       message: error instanceof Error ? error.message : String(error),

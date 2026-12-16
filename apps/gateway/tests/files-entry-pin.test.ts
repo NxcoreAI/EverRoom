@@ -5,6 +5,7 @@ import Fastify from "fastify";
 import type { TypeBoxTypeProvider } from "@fastify/type-provider-typebox";
 import { afterEach, describe, expect, it } from "vitest";
 import { createDatabase } from "../src/infrastructure/database/client.js";
+import { routeDecisions } from "../src/infrastructure/database/schema.js";
 import { FilesService } from "../src/modules/files/service.js";
 import { filesRoutes } from "../src/modules/files/routes.js";
 
@@ -110,6 +111,57 @@ describe("file imports pinned by fileEntryId", () => {
     expect(response.statusCode).toBe(422);
     expect(response.json()).toMatchObject({ error: "file_entry_not_found" });
     await app.close();
+    test.sqlite.close();
+  });
+
+  it("keeps separate entries and appends (2)/(3) for duplicate agent-generated names in the same room", async () => {
+    const test = await serviceForTest();
+    test.service.setRoomEntrySink(({ fileEntryId, roomId }) => {
+      test.db.insert(routeDecisions).values({
+        id: `rd-${fileEntryId}-${Date.now()}-${Math.random()}`,
+        sourceKind: "file",
+        sourceId: fileEntryId,
+        sourceVersion: 1,
+        primaryRoomId: roomId,
+        confidence: 1,
+        decidedBy: "entry",
+      }).run();
+    });
+    const first = await test.service.importFile({
+      sourceKind: "agent-generated",
+      sourceKey: "agent:pptx:run-1",
+      originalName: "CYPLORE Teaser.pptx",
+      roomId: "room-a",
+      buffer: Buffer.from("pptx-v1"),
+    });
+    const second = await test.service.importFile({
+      sourceKind: "agent-generated",
+      sourceKey: "agent:pptx:run-2",
+      originalName: "CYPLORE Teaser.pptx",
+      roomId: "room-a",
+      buffer: Buffer.from("pptx-v2"),
+    });
+    const third = await test.service.importFile({
+      sourceKind: "agent-generated",
+      sourceKey: "agent:pptx:run-3",
+      originalName: "CYPLORE Teaser.pptx",
+      roomId: "room-a",
+      buffer: Buffer.from("pptx-v3"),
+    });
+    const otherRoom = await test.service.importFile({
+      sourceKind: "agent-generated",
+      sourceKey: "agent:pptx:run-4",
+      originalName: "CYPLORE Teaser.pptx",
+      roomId: "room-b",
+      buffer: Buffer.from("pptx-room-b"),
+    });
+    expect(first.originalName).toBe("CYPLORE Teaser.pptx");
+    expect(second.fileEntryId).not.toBe(first.fileEntryId);
+    expect(second.originalName).toBe("CYPLORE Teaser (2).pptx");
+    expect(third.fileEntryId).not.toBe(second.fileEntryId);
+    expect(third.originalName).toBe("CYPLORE Teaser (3).pptx");
+    expect(otherRoom.fileEntryId).not.toBe(first.fileEntryId);
+    expect(otherRoom.originalName).toBe("CYPLORE Teaser.pptx");
     test.sqlite.close();
   });
 });

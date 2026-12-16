@@ -15,8 +15,8 @@ import { RuntimeConfigGate } from '@/fa-workbench/home/RuntimeConfigGate'
 import { OpenDocumentView } from '@/fa-workbench/preview/OpenDocumentView'
 import { openLibraryFile } from '@/fa-workbench/preview/libraryFile'
 import { takeOverOfficeAsk } from '@/fa-workbench/preview/officeAsk'
-import { takeOverOfficeOpen } from '@/fa-workbench/preview/officeOpen'
 import { SearchPalette } from '@/fa-workbench/search/FaSearchPalette'
+import { showToast } from '@/state/toast'
 
 const NAV_WIDTH_STORAGE_KEY = 'nxcore-ce:fa-nav-width:v1'
 const NAV_WIDTH_DEFAULT = 232
@@ -133,15 +133,31 @@ export function App() {
     setDocumentView({ roomId: target.roomId, documentId: target.documentId })
   }, [])
 
-  // 助手生成的文件、以及“在文件里选中内容发给助手”：工作台页面上交给项目的对话区和内容区。
-  // 没被接手的文件交给系统应用打开。
+  // 文件打开：默认直接使用系统默认的文件预览器/应用打开。
+  // 若是只有云端记录的项目文件（非本地 file-...），先物化到本地文件库再打开。
   useEffect(() => {
     const open = (event: Event) => {
-      const detail = (event as CustomEvent<{ fileId: string; originalName: string; documentId?: string }>).detail
+      const detail = (event as CustomEvent<{ fileId: string; originalName: string; documentId?: string; roomId?: string }>).detail
       if (!detail?.fileId) return
-      if (takeOverOfficeOpen(activePageRef.current, detail)) return
-      void window.nxcore?.files?.openOriginal(detail.fileId, detail.originalName).catch((error: unknown) => {
+      const run = async (): Promise<void> => {
+        const files = window.nxcore?.files
+        if (!files) return
+        let localFileId = detail.fileId
+        if (detail.documentId && !/^file-[0-9a-f-]{12,}$/u.test(localFileId)) {
+          const entry = await files.get(localFileId).catch(() => null)
+          if (!entry && detail.roomId && window.nxcore?.faSync?.materializeDocument) {
+            const local = await window.nxcore.faSync.materializeDocument(detail.documentId, detail.roomId)
+            localFileId = local.fileId
+          }
+        }
+        await files.openOriginal(localFileId, detail.originalName, undefined, { external: true })
+      }
+      void run().catch((error: unknown) => {
         console.error('Failed to open the file with the system app.', error)
+        showToast({
+          title: '打不开这份文件',
+          message: error instanceof Error ? error.message : String(error),
+        })
       })
     }
     window.addEventListener('nxcore:office:open', open as EventListener)

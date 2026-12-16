@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { readFile, rm, stat } from "node:fs/promises";
-import { isAbsolute, join } from "node:path";
+import { extname, isAbsolute, join } from "node:path";
 import { Readable } from "node:stream";
 import { and, desc, eq, inArray, isNull, like, ne, notInArray, or } from "drizzle-orm";
 import type { GatewayDatabase } from "../../infrastructure/database/client.js";
@@ -21,12 +21,14 @@ import {
   parsedContents,
   parsedDocuments,
   roomSourceMemberships,
+  routeDecisions,
   uploadedFiles,
 } from "../../infrastructure/database/schema.js";
 import {
   contentHashOf,
   fileIdOf,
   MARKDOWN_PARSER_VERSION,
+  normalizeFilename,
   storageRelPath,
   storeFileBlob,
   storeFileBlobStream,
@@ -102,6 +104,8 @@ export interface FileImportResult {
   contentHash: string;
   blobDeduped: boolean;
   versionDeduped: boolean;
+  /** 实际入库文件名（同 Room 同名生成产物去重加序号后可能不同于请求名）。 */
+  originalName?: string;
 }
 
 export interface CatalogFileDto {
@@ -348,6 +352,12 @@ export class FilesService {
           eq(fileEntries.sourceKey, input.sourceKey),
         )).get();
     if (input.fileEntryId && !entry) throw new Error("file_entry_not_found");
+    // 同一 Room 下 Agent 再次生成同名产物（如跨轮重出同名 pptx/pdf/docx/xlsx）：
+    // 保留独立文件，文件名自动加 (2) / (3) 去重。
+    const effectiveOriginalName =
+      !entry && !input.fileEntryId && input.sourceKind === "agent-generated" && input.roomId
+        ? this.deduplicateRoomFileName(input.roomId, input.originalName)
+        : input.originalName;
     const fileEntryId = entry?.id ?? `file-${randomUUID()}`;
     const existingVersion = entry
       ? this.db.select().from(fileVersions).where(and(
@@ -400,6 +410,7 @@ export class FilesService {
         contentHash,
         blobDeduped: Boolean(existingBlob),
         versionDeduped: true,
+        originalName: effectiveOriginalName,
       };
       if (shouldEnqueue) this.kickFileJobs();
       this.emitRoomEntry(input, fileEntryId);
@@ -426,7 +437,7 @@ export class FilesService {
           id: fileEntryId,
           sourceKind: input.sourceKind,
           sourceKey: input.sourceKey,
-          originalName: input.originalName,
+          originalName: effectiveOriginalName,
           extension: capability.extension,
           provider: input.provider,
           connectionId: input.connectionId,
@@ -484,10 +495,59 @@ export class FilesService {
     });
     entry = this.db.select().from(fileEntries).where(eq(fileEntries.id, fileEntryId)).get();
     if (!input.deferIngest) this.kickFileJobs();
-    this.emitRoomEntry(input, fileEntryId);
+    this.emitRoomEntry({ roomId: input.roomId, originalName: effectiveOriginalName }, fileEntryId);
     // 统一搜索：登记即建 meta（正文等解析完成后再入队补齐）。
     enqueueSearchIndex(this.db, { itemType: "file", refId: fileEntryId, priority: "high" });
-    return { fileEntryId, fileVersionId, jobId, contentHash, blobDeduped: Boolean(existingBlob), versionDeduped: false };
+    return {
+      fileEntryId,
+      fileVersionId,
+      jobId,
+      contentHash,
+      blobDeduped: Boolean(existingBlob),
+      versionDeduped: false,
+      originalName: effectiveOriginalName,
+    };
+  }
+
+  /** 同 Room 内若已存在同名未删除文件，自动追加 (2) / (3) ... 避免重名，保留独立文件。 */
+  private deduplicateRoomFileName(roomId: string, originalName: string): string {
+    const normalized = normalizeFilename(originalName);
+    if (!normalized) return originalName;
+    const candidateIds = new Set<string>();
+    const routed = this.db.select({ sourceId: routeDecisions.sourceId })
+      .from(routeDecisions)
+      .where(and(
+        eq(routeDecisions.sourceKind, "file"),
+        eq(routeDecisions.primaryRoomId, roomId),
+      ))
+      .all();
+    for (const row of routed) candidateIds.add(row.sourceId);
+    const members = this.db.select({ sourceId: roomSourceMemberships.sourceId })
+      .from(roomSourceMemberships)
+      .where(and(
+        eq(roomSourceMemberships.roomId, roomId),
+        eq(roomSourceMemberships.sourceKind, "file"),
+      ))
+      .all();
+    for (const row of members) candidateIds.add(row.sourceId);
+    if (candidateIds.size === 0) return originalName;
+    const rows = this.db.select({ originalName: fileEntries.originalName })
+      .from(fileEntries)
+      .where(and(
+        inArray(fileEntries.id, [...candidateIds]),
+        isNull(fileEntries.deletedAt),
+      ))
+      .all();
+    const existingNames = new Set(rows.map((row) => normalizeFilename(row.originalName)));
+    if (!existingNames.has(normalized)) return originalName;
+    const ext = extname(originalName);
+    const rawStem = ext ? originalName.slice(0, -ext.length) : originalName;
+    const baseStem = rawStem.replace(/\s*\(\d+\)$/u, "").trim() || rawStem;
+    for (let index = 2; index < 10_000; index += 1) {
+      const candidate = `${baseStem} (${index})${ext}`;
+      if (!existingNames.has(normalizeFilename(candidate))) return candidate;
+    }
+    return `${baseStem} (${Date.now()})${ext}`;
   }
 
   /** 归属保底失败不阻断导入：异步路由链路（file.ingest → route job）仍会补齐。 */

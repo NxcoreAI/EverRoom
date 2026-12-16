@@ -3148,24 +3148,6 @@ function registerThesisFormatHandlers(
  * 不依赖具体 IPC 事件（面板的宿主钩子拿不到 event）——目标窗口取第一个存活的
  * 主窗口；同一 fileId 复用预览实例，内容变化原地重建。
  */
-/** 同一 Room 内同名的 agent 生成 PDF：导出复用该条目走版本链，不新增重复文件。 */
-async function findReusableAgentPdf(
-  files: FilesGatewayBridge | null,
-  name: string,
-  roomId: string | null | undefined,
-): Promise<string | null> {
-  if (!files || !name || !roomId) return null
-  try {
-    const catalog = await files.list(200, 0)
-    const hits = (catalog?.items ?? []).filter(
-      (item) => item.originalName === name && item.sourceKind === 'agent-generated',
-    )
-    return hits.length === 1 ? hits[0]!.id : null
-  } catch {
-    return null
-  }
-}
-
 async function openFileInAppPreview(
   bridge: FilesGatewayBridge,
   fileId: string,
@@ -3175,7 +3157,7 @@ async function openFileInAppPreview(
   const extension = extname(originalName).toLowerCase()
   const legacy = extension === '.doc' || extension === '.xls' || extension === '.ppt'
   if (officePreviewKindForFileName(originalName) === null) {
-    await bridge.openOriginal(fileId)
+    await bridge.openOriginal(fileId, originalName)
     return { openedWith: 'external' }
   }
 
@@ -3205,7 +3187,7 @@ async function openFileInAppPreview(
       originalName,
       message: error instanceof Error ? error.message : String(error),
     })
-    await bridge.openOriginal(fileId)
+    await bridge.openOriginal(fileId, originalName)
     return { openedWith: 'external' }
   }
   return { openedWith: 'office' as const, instanceId: descriptor.id, kind: descriptor.kind, title: descriptor.title }
@@ -3246,10 +3228,10 @@ function registerFilesHandlers(
     fileId: string,
     originalName?: string,
     contentHash?: string,
-    options?: { editable?: unknown; roomId?: unknown },
+    options?: { editable?: unknown; roomId?: unknown; external?: unknown },
   ) => {
-    if (!originalName) {
-      await bridge.openOriginal(fileId)
+    if (!originalName || options?.external === true) {
+      await bridge.openOriginal(fileId, originalName)
       return { openedWith: 'external' as const }
     }
     return openFileInAppPreview(bridge, fileId, originalName, {
@@ -4733,6 +4715,25 @@ function registerAgentAccessHandlers(): void {
     if (!agentAccessSkillsBundleService) throw new Error('外部技能打包服务尚未就绪。')
     return agentAccessSkillsBundleService.openFolder(() => requireBridge().skillsBundle())
   })
+  handle(AGENT_ACCESS_CHANNELS.skillsBundleDownload, async (event) => {
+    if (!agentAccessSkillsBundleService) throw new Error('外部技能打包服务尚未就绪。')
+    const owner = BrowserWindow.fromWebContents(event.sender) ?? BrowserWindow.getFocusedWindow() ?? undefined
+    return agentAccessSkillsBundleService.saveBundleAs(
+      () => requireBridge().skillsBundle(),
+      async (defaultFileName) => {
+        const defaultPath = join(app.getPath('downloads'), defaultFileName)
+        const options = {
+          title: '下载外部 Agent 技能包',
+          defaultPath,
+          filters: [{ name: 'ZIP Archive', extensions: ['zip'] }],
+        }
+        const selection = owner
+          ? await dialog.showSaveDialog(owner, options)
+          : await dialog.showSaveDialog(options)
+        return selection.canceled || !selection.filePath ? null : selection.filePath
+      },
+    )
+  })
 }
 
 function isAppWindowNavigationAllowed(url: string): boolean {
@@ -5195,28 +5196,23 @@ if (hasSingleInstanceLock) app.whenReady().then(async () => {
             return { ok: false, message: `《${originalName}》不是 ${isSlides ? 'PPT' : 'Word'} 文档，无法导出 PDF。` }
           }
           const exportDirectory = join(app.getPath('userData'), 'office-exports')
-          let converted: { ok: true; pdfPath: string } | { ok: false; message: string }
-          if (isSlides) {
-            await mkdir(exportDirectory, { recursive: true })
-            const slidesOut = join(
-              exportDirectory,
-              `${basename(originalName, extname(originalName)) || 'presentation'}.pdf`,
-            )
-            const outcome = await officePreviewRegistry.exportSlidesPdf(req.fileId, slidesOut)
-            converted = outcome.ok
-              ? { ok: true, pdfPath: outcome.pdfPath }
-              : { ok: false, message: outcome.message }
-          } else {
-            const storagePath = await files.storagePath(req.fileId)
-            converted = await exportDocxToPdf({
-              registry: officePreviewRegistry,
-              fileId: req.fileId,
-              storagePath,
-              originalName,
-              targetDir: exportDirectory,
-              ...(req.roomId ? { hints: { roomId: req.roomId } } : {}),
-            })
-          }
+          const storagePath = await files.storagePath(req.fileId)
+          const converted: { ok: true; pdfPath: string } | { ok: false; message: string } = isSlides
+            ? await exportSlidesToPdf({
+                registry: officePreviewRegistry,
+                fileId: req.fileId,
+                storagePath,
+                originalName,
+                targetDir: exportDirectory,
+              })
+            : await exportDocxToPdf({
+                registry: officePreviewRegistry,
+                fileId: req.fileId,
+                storagePath,
+                originalName,
+                targetDir: exportDirectory,
+                ...(req.roomId ? { hints: { roomId: req.roomId } } : {}),
+              })
           if (!converted.ok) {
             return { ok: false, message: converted.message }
           }
@@ -5224,23 +5220,23 @@ if (hasSingleInstanceLock) app.whenReady().then(async () => {
             || `${basename(originalName, extname(originalName))}.pdf`
           const safeName = (rawName.replace(/[\\/:*?"<>|]+/g, '-').slice(0, 120) || 'document.pdf')
           const pdfName = /\.pdf$/i.test(safeName) ? safeName : `${safeName}.pdf`
-          // 同一 Room 已有同名（agent 生成的）PDF：这次导出按「更新那份文件」走版本链，
-          // 不再新增重复条目——用户要的是「改完还是那份文件」。
-          const reuseEntryId = await findReusableAgentPdf(files, pdfName, req.roomId)
+          // 显式传 fileEntryId 时原地更新已有 PDF 版本链；否则新建独立文件（同 Room 同名由网关自动加 (2)/(3)）。
+          const replaceEntryId = req.fileEntryId?.trim() || null
           try {
             const imported = await files.importAgentGeneratedFile({
               filePath: converted.pdfPath,
               originalName: pdfName,
-              sourceKey: reuseEntryId
-                ? `agent:${isSlides ? 'slides' : 'word'}:pdf:update:${reuseEntryId}`
+              sourceKey: replaceEntryId
+                ? `agent:${isSlides ? 'slides' : 'word'}:pdf:update:${replaceEntryId}`
                 : `agent:${isSlides ? 'slides' : 'word'}:pdf:${req.fileId}:${Date.now()}`,
-              ...(reuseEntryId ? { fileEntryId: reuseEntryId } : {}),
+              ...(replaceEntryId ? { fileEntryId: replaceEntryId } : {}),
               ...(req.roomId ? { roomId: req.roomId } : {}),
             })
+            const savedPdfName = imported.originalName?.trim() || pdfName
             // 导出完成即「打开」：按与对话文件卡同一条预览管线建实例，再补一条
             // 预览请求让工作台在归属 Room 的产物区里显示它。打开失败不改变导出
             // 成功的语义（文件已入库，文件卡仍是可靠入口）。
-            const opened = await openFileInAppPreview(files, imported.fileEntryId, pdfName, {
+            const opened = await openFileInAppPreview(files, imported.fileEntryId, savedPdfName, {
               ...(req.roomId ? { roomId: req.roomId } : {}),
               // 从对话/文档面板发起：把主窗口提到前台，否则右侧开了也看不见。
               focusWindow: true,
@@ -5251,7 +5247,7 @@ if (hasSingleInstanceLock) app.whenReady().then(async () => {
             return {
               ok: true,
               fileId: imported.fileEntryId,
-              originalName,
+              originalName: savedPdfName,
               ...(imported.contentHash ? { contentHash: imported.contentHash } : {}),
             }
           } finally {

@@ -1,3 +1,6 @@
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 
 const { openPath, showItemInFolder } = vi.hoisted(() => ({
@@ -46,5 +49,28 @@ describe('FilesGatewayBridge.openOriginal', () => {
 
     await expect(new FilesGatewayBridge(supervisor).openOriginal('file-2'))
       .rejects.toThrow('No application can open the file')
+  })
+
+  it('stages extensionless CAS blobs with their original filename before opening', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'perago-cas-test-'))
+    const casBlob = join(dir, 'abcdef1234567890abcdef1234567890')
+    await writeFile(casBlob, 'pptx-bytes')
+    openPath.mockResolvedValueOnce('')
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(new Response(
+      JSON.stringify({ storagePath: casBlob }),
+      { headers: { 'Content-Type': 'application/json' } },
+    ))
+    const supervisor = {
+      getConnection: () => ({ baseUrl: 'http://gateway.test', token: 'token' }),
+    } as unknown as GatewaySupervisor
+
+    try {
+      await new FilesGatewayBridge(supervisor).openOriginal('file-3', 'Teaser.pptx')
+      const openedPath = openPath.mock.calls.at(-1)?.[0] as string
+      expect(openedPath).toMatch(/Teaser\.pptx$/)
+      expect(await readFile(openedPath, 'utf8')).toBe('pptx-bytes')
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
   })
 })
